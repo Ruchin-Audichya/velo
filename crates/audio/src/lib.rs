@@ -37,10 +37,9 @@ mod recorder;
 mod resample;
 mod waveform;
 
-/// Pitch-preserving re-timing, for the player that does its own mixing. A
-/// browser re-times with `playbackRate`, which resamples instead — see
-/// `web::AudioPlayer::set_speed`.
-#[cfg(not(target_family = "wasm"))]
+/// Pitch-preserving re-timing: the native player's speeds, and voice effects
+/// on every platform. A browser's player re-times with `playbackRate`, which
+/// resamples instead — see `web::AudioPlayer::set_speed`.
 mod timescale;
 /// Time-stretch keeping pitch; used by voice effects as well as playback speed.
 pub use timescale::stretch;

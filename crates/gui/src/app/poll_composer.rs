@@ -105,6 +105,12 @@ impl WhatsAppApp {
         }
     }
 
+    pub(super) fn poll_question_input(&self) -> Option<Entity<InputState>> {
+        self.poll_composer
+            .as_ref()
+            .map(|composer| composer.question.clone())
+    }
+
     /// Close the composer, if it is up. For Escape and Cancel.
     pub(super) fn close_poll_composer(&mut self, cx: &mut Context<Self>) -> bool {
         if self.poll_composer.take().is_some() {

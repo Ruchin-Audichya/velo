@@ -75,6 +75,12 @@ impl WhatsAppApp {
         cx.notify();
     }
 
+    pub(super) fn command_palette_input(&self) -> Option<Entity<InputState>> {
+        self.command_palette
+            .as_ref()
+            .map(|palette| palette.input.clone())
+    }
+
     pub(super) fn close_command_palette(&mut self, cx: &mut Context<Self>) -> bool {
         if self.command_palette.take().is_some() {
             cx.notify();
