@@ -80,6 +80,37 @@ pub fn scan() -> Result<Vec<Entry>, String> {
     imp::scan()
 }
 
+/// The person's Downloads folder, where one-click downloads go.
+///
+/// # Errors
+///
+/// No home folder could be found.
+#[cfg(not(target_family = "wasm"))]
+pub fn downloads() -> Result<PathBuf, String> {
+    imp::downloads()
+}
+
+/// `name` in `folder`, numbered " (1)", " (2)"… past any file already
+/// there, so a download never overwrites one.
+#[cfg(not(target_family = "wasm"))]
+pub fn unused_path(folder: &std::path::Path, name: &str) -> PathBuf {
+    let candidate = folder.join(name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let (stem, extension) = match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => (stem, Some(extension)),
+        _ => (name, None),
+    };
+    (1..10_000)
+        .map(|n| match extension {
+            Some(extension) => folder.join(format!("{stem} ({n}).{extension}")),
+            None => folder.join(format!("{stem} ({n})")),
+        })
+        .find(|path| !path.exists())
+        .unwrap_or(candidate)
+}
+
 pub fn size_label(size: u64) -> String {
     if size >= 1_073_741_824 {
         format!("{:.1} GB", size as f64 / 1_073_741_824.0)
@@ -94,10 +125,54 @@ pub fn size_label(size: u64) -> String {
 mod imp {
     use super::*;
 
+    /// The desktop's own Downloads folder. On Linux that is whatever
+    /// `user-dirs.dirs` names, which is translated on a non-English desktop
+    /// ("Téléchargements"), so guessing `~/Downloads` would miss it.
+    fn user_dirs_download() -> Option<PathBuf> {
+        if cfg!(windows) {
+            return None;
+        }
+        let home = std::env::var_os("HOME").filter(|value| !value.is_empty())?;
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(&home).join(".config"));
+        let text = std::fs::read_to_string(config.join("user-dirs.dirs")).ok()?;
+        parse_user_dirs(&text, &PathBuf::from(home))
+    }
+
+    pub(super) fn parse_user_dirs(text: &str, home: &std::path::Path) -> Option<PathBuf> {
+        text.lines().find_map(|line| {
+            let value = line.trim().strip_prefix("XDG_DOWNLOAD_DIR=")?;
+            let value = value.trim().trim_matches('"');
+            let path = match value.strip_prefix("$HOME") {
+                Some(rest) => home.join(rest.trim_start_matches('/')),
+                None => PathBuf::from(value),
+            };
+            // `$HOME/` alone means "no Downloads folder": the home itself.
+            (path.is_absolute() && path != home).then_some(path)
+        })
+    }
+
+    pub(super) fn downloads() -> Result<PathBuf, String> {
+        std::env::var_os("XDG_DOWNLOAD_DIR")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .or_else(user_dirs_download)
+            .or_else(|| {
+                std::env::var_os("USERPROFILE")
+                    .or_else(|| std::env::var_os("HOME"))
+                    .filter(|value| !value.is_empty())
+                    .map(|value| PathBuf::from(value).join("Downloads"))
+            })
+            .ok_or_else(|| "The Downloads folder could not be located.".to_string())
+    }
+
     pub(super) fn root() -> Result<PathBuf, String> {
         let base = std::env::var_os("XDG_DOWNLOAD_DIR")
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
+            .or_else(user_dirs_download)
             .or_else(|| {
                 std::env::var_os("USERPROFILE")
                     .or_else(|| std::env::var_os("HOME"))
@@ -189,5 +264,45 @@ mod tests {
         assert_eq!(Category::of(Path::new("voice.opus")), Category::Audio);
         assert_eq!(Category::of(Path::new("movie.mp4")), Category::Videos);
         assert_eq!(Category::of(Path::new("report.xlsx")), Category::Documents);
+    }
+}
+
+#[cfg(all(test, not(target_family = "wasm")))]
+mod download_folder_tests {
+    #[cfg(unix)]
+    use std::path::{Path, PathBuf};
+
+    // Linux's user-dirs file, with Linux paths.
+    #[cfg(unix)]
+    #[test]
+    fn the_desktop_names_its_downloads_folder() {
+        let home = Path::new("/home/person");
+        let text = "# written by xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$HOME/Bureau\"\nXDG_DOWNLOAD_DIR=\"$HOME/Téléchargements\"\n";
+        assert_eq!(
+            super::imp::parse_user_dirs(text, home),
+            Some(PathBuf::from("/home/person/Téléchargements"))
+        );
+        assert_eq!(
+            super::imp::parse_user_dirs("XDG_DOWNLOAD_DIR=\"$HOME/\"\n", home),
+            None,
+            "the home itself means none was set"
+        );
+    }
+
+    #[test]
+    fn a_download_never_overwrites_a_file() {
+        let folder = std::env::temp_dir().join(format!("velo-unused-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("report.pdf"), b"x").unwrap();
+        std::fs::write(folder.join("report (1).pdf"), b"x").unwrap();
+        assert_eq!(
+            super::unused_path(&folder, "report.pdf"),
+            folder.join("report (2).pdf")
+        );
+        assert_eq!(
+            super::unused_path(&folder, "new.txt"),
+            folder.join("new.txt")
+        );
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 }

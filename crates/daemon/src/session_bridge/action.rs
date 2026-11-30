@@ -105,6 +105,10 @@ pub enum Action {
     /// means the session took it, and a vote it cannot cast (unknown poll,
     /// bad index, missing secret) is a log line rather than a state change.
     VotePoll(velo_ipc::VotePoll),
+    /// A new poll. Accepted when the session takes it; a failure is logged.
+    SendPoll(velo_ipc::SendPoll),
+    /// A contact card. Accepted when the session takes it.
+    SendContact(velo_ipc::SendContact),
     /// Fetch media and answer on `answer_to` rather than through the command's
     /// own reply, which resolves in microseconds while this takes seconds.
     Download {

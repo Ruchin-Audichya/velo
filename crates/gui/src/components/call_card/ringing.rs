@@ -7,7 +7,10 @@
 //! gave both a red `Cancel`, which said the same word for leaving a call
 //! unanswered and for hanging up on someone.
 
-use gpui::{App, Entity, InteractiveElement, IntoElement, ParentElement, Styled, div};
+use gpui::{
+    App, Entity, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement as _,
+    Styled, div,
+};
 use gpui_component::ActiveTheme as _;
 use gpui_component::Icon;
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -48,40 +51,85 @@ pub fn incoming(
             cx,
         ))
         .child(
+            // Two round buttons of equal size, red and green, the way every
+            // phone answers a call: the choice reads before the words do.
             div()
                 .w_full()
                 .flex()
-                .gap(metrics.space_lg())
-                .mt(metrics.space_xs())
-                .child(
-                    Button::new("call-decline")
-                        .icon(ProductIcon::PhoneOff)
-                        .label(crate::tr!(Decline))
-                        .danger()
-                        .outline()
-                        .flex_1()
-                        .h(metrics.call_action_height())
-                        .cursor_pointer()
-                        .on_click(move |_, _window, cx| {
-                            decline_entity.update(cx, |app, cx| app.decline_call(cx));
-                        }),
-                )
-                .child(
-                    // Primary because Enter does this: the emphasis and the
-                    // default key have to name the same action.
-                    Button::new("call-accept")
-                        .icon(ProductIcon::Phone)
-                        .label(crate::tr!(Accept))
-                        .primary()
-                        .flex_1()
-                        .h(metrics.call_action_height())
-                        .cursor_pointer()
-                        .on_click(move |_, _window, cx| {
-                            accept_entity.update(cx, |app, cx| app.accept_call(cx));
-                        }),
-                ),
+                .justify_center()
+                .gap(metrics.space_xxl() * 2.0)
+                .mt(metrics.space_md())
+                .child(round_action(
+                    "call-decline",
+                    ProductIcon::PhoneOff,
+                    crate::tr!(Decline),
+                    cx.theme().danger,
+                    metrics,
+                    cx,
+                    move |cx| decline_entity.update(cx, |app, cx| app.decline_call(cx)),
+                ))
+                .child(round_action(
+                    "call-accept",
+                    if call.is_video {
+                        ProductIcon::Video
+                    } else {
+                        ProductIcon::Phone
+                    },
+                    crate::tr!(Accept),
+                    cx.theme().success,
+                    metrics,
+                    cx,
+                    move |cx| accept_entity.update(cx, |app, cx| app.accept_call(cx)),
+                )),
         )
         .child(hint(crate::tr!(EnterAcceptsEscDeclines), metrics, cx))
+}
+
+/// A large round call button with its word beneath, breathing gently so
+/// the eye finds it while the call rings.
+fn round_action(
+    id: &'static str,
+    icon: ProductIcon,
+    label: impl Into<gpui::SharedString>,
+    tint: gpui::Hsla,
+    metrics: Metrics,
+    cx: &App,
+    on_press: impl Fn(&mut App) + 'static,
+) -> gpui::AnyElement {
+    let size = metrics.call_action_height() * 1.55;
+    let foreground = cx.theme().foreground;
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(metrics.space_sm())
+        .child(
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .size(size)
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(tint)
+                .cursor_pointer()
+                .shadow_lg()
+                .hover(|style| style.opacity(0.88))
+                .child(
+                    Icon::new(icon)
+                        .size(metrics.icon_media())
+                        .text_color(gpui::white()),
+                )
+                .on_click(move |_, _, cx| on_press(cx)),
+        )
+        .child(
+            div()
+                .text_size(metrics.text_small())
+                .text_color(foreground)
+                .child(label.into()),
+        )
+        .into_any_element()
 }
 
 /// We are calling out.

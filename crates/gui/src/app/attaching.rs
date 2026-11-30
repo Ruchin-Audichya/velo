@@ -16,6 +16,12 @@ use crate::components::PreviewFile;
 
 use super::*;
 
+/// A file name ending in `.jpg`, for a photo re-encoded before sending.
+fn jpeg_name(name: &str) -> String {
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    format!("{stem}.jpg")
+}
+
 impl WhatsAppApp {
     pub(crate) fn ensure_file_drop(&mut self, cx: &mut Context<Self>) {
         if self.file_drop_listener.is_none() {
@@ -218,6 +224,9 @@ impl WhatsAppApp {
             caption,
             list_scroll: gpui::ScrollHandle::new(),
             chat_was_visible,
+            photo_edit: Default::default(),
+            photo_quality: self.photo_quality,
+            preview_epoch: 0,
         });
         cx.notify();
         true
@@ -356,8 +365,66 @@ impl WhatsAppApp {
             caption: _,
             list_scroll: _,
             chat_was_visible,
+            photo_edit,
+            photo_quality,
+            preview_epoch: _,
         } = preview;
+        self.photo_quality = photo_quality;
         let quoted = self.take_reply_draft(reply, cx);
+        let sole = files.len() == 1;
+        let files: Vec<crate::platform::picker::Picked> =
+            files.into_iter().map(|file| file.file).collect();
+        let needs_work = files
+            .iter()
+            .any(|file| file.kind == velo_core::OutgoingMedia::Image);
+        if !needs_work {
+            self.send_prepared(jid, files, quoted, caption, chat_was_visible, cx);
+            return;
+        }
+        // Resizing and re-encoding a camera photo takes a moment: off the UI
+        // thread, then sent in the order picked.
+        let task = cx.background_executor().spawn(async move {
+            files
+                .into_iter()
+                .map(|mut file| {
+                    if file.kind == velo_core::OutgoingMedia::Image {
+                        let edit = if sole { photo_edit } else { Default::default() };
+                        match crate::components::photo_edit::prepare(
+                            &file.bytes,
+                            edit,
+                            photo_quality,
+                        ) {
+                            Ok(Some(bytes)) => {
+                                file.bytes = bytes;
+                                file.mime_type = "image/jpeg".to_string();
+                                file.file_name = jpeg_name(&file.file_name);
+                            }
+                            Ok(None) => {}
+                            Err(error) => warn!("a photo was sent unedited: {error}"),
+                        }
+                    }
+                    file
+                })
+                .collect::<Vec<_>>()
+        });
+        cx.spawn(async move |entity: WeakEntity<Self>, cx| {
+            let files = task.await;
+            let _ = entity.update(cx, |app, cx| {
+                app.send_prepared(jid, files, quoted, caption, chat_was_visible, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn send_prepared(
+        &mut self,
+        jid: String,
+        files: Vec<crate::platform::picker::Picked>,
+        quoted: Option<QuotedMessage>,
+        caption: Option<String>,
+        chat_was_visible: bool,
+        cx: &mut Context<Self>,
+    ) {
         // One caption for the trip, and it goes on the first file: quoting
         // once is the same rule the refusals follow, and a caption repeated
         // on every file of four reads as four captions to the recipient.
@@ -365,7 +432,7 @@ impl WhatsAppApp {
         let mut caption = caption;
         let mut drawn = false;
         for file in files {
-            drawn |= self.send_attachment(&jid, file.file, quoted.take(), caption.take(), cx);
+            drawn |= self.send_attachment(&jid, file, quoted.take(), caption.take(), cx);
         }
         let destination_still_open = self.destination.has_conversations()
             && self.selected_chat.as_deref() == Some(jid.as_str());
@@ -373,6 +440,83 @@ impl WhatsAppApp {
             self.scroll_to_last_message();
         }
         cx.notify();
+    }
+
+    /// Turn the photo in the preview a quarter clockwise.
+    pub(crate) fn rotate_preview_photo(&mut self, cx: &mut Context<Self>) {
+        if let Some(preview) = self.paste_preview.as_mut() {
+            preview.photo_edit = preview.photo_edit.rotated();
+        }
+        self.redraw_preview_photo(cx);
+    }
+
+    /// Crop the photo in the preview to `shape`.
+    pub(crate) fn crop_preview_photo(
+        &mut self,
+        shape: crate::components::photo_edit::CropShape,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(preview) = self.paste_preview.as_mut() {
+            preview.photo_edit.crop = shape;
+        }
+        self.redraw_preview_photo(cx);
+    }
+
+    /// Switch the photos in the preview between Standard and HD.
+    pub(crate) fn toggle_preview_hd(&mut self, cx: &mut Context<Self>) {
+        use crate::components::photo_edit::PhotoQuality;
+        if let Some(preview) = self.paste_preview.as_mut() {
+            preview.photo_quality = match preview.photo_quality {
+                PhotoQuality::Standard => PhotoQuality::Hd,
+                PhotoQuality::Hd => PhotoQuality::Standard,
+            };
+        }
+        cx.notify();
+    }
+
+    /// Draw the sole photo again with its edits, off the UI thread.
+    fn redraw_preview_photo(&mut self, cx: &mut Context<Self>) {
+        let Some(preview) = self.paste_preview.as_mut() else {
+            return;
+        };
+        let [only] = preview.files.as_slice() else {
+            return;
+        };
+        if only.file.kind != velo_core::OutgoingMedia::Image {
+            return;
+        }
+        preview.preview_epoch += 1;
+        let epoch = preview.preview_epoch;
+        let edit = preview.photo_edit;
+        let bytes = only.file.bytes.clone();
+        cx.notify();
+        let task = cx
+            .background_executor()
+            .spawn(async move { crate::components::photo_edit::preview(&bytes, edit) });
+        cx.spawn(async move |entity: WeakEntity<Self>, cx| {
+            let drawn = task.await;
+            let _ = entity.update(cx, |app, cx| {
+                let Some(preview) = app.paste_preview.as_mut() else {
+                    return;
+                };
+                if preview.preview_epoch != epoch {
+                    return;
+                }
+                match drawn {
+                    Ok(jpeg) => {
+                        if let Some(file) = preview.files.first_mut() {
+                            file.image = Some(std::sync::Arc::new(gpui::Image::from_bytes(
+                                gpui::ImageFormat::Jpeg,
+                                jpeg,
+                            )));
+                        }
+                    }
+                    Err(error) => warn!("the photo preview could not be redrawn: {error}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Hand one file to the session and draw its bubble.

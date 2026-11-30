@@ -140,6 +140,37 @@ where
     )
 }
 
+/// One of a list arriving together, each a beat after the one before: a
+/// menu's rows cascading in. `index` is the row's place in the list.
+pub fn stagger_in<E>(
+    element: E,
+    id: impl Into<ElementId>,
+    index: usize,
+    distance: Pixels,
+) -> impl IntoElement
+where
+    E: IntoElement + Styled + 'static,
+{
+    const BEAT: f32 = 0.028;
+    let distance = travel(distance);
+    let each = duration(ARRIVE).as_secs_f32();
+    let delay = BEAT * index as f32 * (each / ARRIVE.as_secs_f32().max(f32::EPSILON));
+    let total = each + delay;
+    element.with_animation(
+        id,
+        Animation::new(Duration::from_secs_f32(total.max(0.001))),
+        move |el, t| {
+            let local = if each <= 0.0 {
+                1.0
+            } else {
+                ((t * total - delay) / each).clamp(0.0, 1.0)
+            };
+            let eased = 1.0 - (1.0 - local).powi(5);
+            el.relative().top(distance * (1.0 - eased)).opacity(eased)
+        },
+    )
+}
+
 /// Fade in while sliding `distance` in from the right — a side panel.
 pub fn slide_in_right<E>(element: E, id: impl Into<ElementId>, distance: Pixels) -> impl IntoElement
 where

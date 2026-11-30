@@ -19,6 +19,7 @@ pub(crate) mod editing;
 mod events;
 pub(crate) mod forward;
 pub use editing::EditMessage;
+pub(crate) mod camera_capture;
 #[cfg(test)]
 mod frame_cost;
 pub(crate) mod global_search;
@@ -31,11 +32,14 @@ mod messages;
 pub mod notices;
 mod paging;
 mod plugins_ctl;
+pub(crate) mod poll_composer;
 mod recording;
 mod recovery;
+pub(crate) mod scheduling;
 mod search;
 pub(crate) mod settings;
 mod status;
+pub(crate) mod sticker_hub;
 mod timeline_ctl;
 mod viewer;
 
@@ -195,6 +199,12 @@ struct PendingPastePreview {
     /// Whether the captured destination was the conversation on screen before
     /// this modal deliberately hid it from read/paging accounting.
     chat_was_visible: bool,
+    /// Turns and crop on a sole photo.
+    photo_edit: crate::components::photo_edit::PhotoEdit,
+    /// The size photos go out at: Standard or HD.
+    photo_quality: crate::components::photo_edit::PhotoQuality,
+    /// Counts preview redraws, so a slow one cannot land over a newer edit.
+    preview_epoch: u64,
 }
 
 /// The layout a set of row heights was measured against.
@@ -1030,6 +1040,8 @@ pub struct WhatsAppApp {
     /// Downloads that were started by "Save as…": once in the cache, the
     /// save dialog opens for them.
     save_as_after_download: std::collections::HashSet<(String, String, String)>,
+    /// As `save_as_after_download`, for a one-click download to Downloads.
+    downloads_after_download: std::collections::HashSet<(String, String, String)>,
     /// Invalidates detached saves when the active account/session is reset.
     document_state_generation: u64,
     /// What call is happening, where this window draws it, and what it has
@@ -1111,6 +1123,20 @@ pub struct WhatsAppApp {
     unfocused_at: Option<wacore::time::Instant>,
     /// The "Message info" panel, while it is up.
     message_info: Option<message_info::MessageInfoPanel>,
+    /// A poll being written, while its composer is open.
+    poll_composer: Option<poll_composer::PollComposer>,
+    /// The size photos were last sent at, offered again next time.
+    photo_quality: crate::components::photo_edit::PhotoQuality,
+    /// The camera, while a photo is being taken.
+    camera_capture: Option<camera_capture::CameraCapture>,
+    /// The Sticker Hub, while it is open.
+    sticker_hub: Option<sticker_hub::StickerHub>,
+    /// Choosing when to send a message.
+    schedule_picker: Option<scheduling::SchedulePicker>,
+    /// The scheduled messages of one chat, while their list is open.
+    scheduled_list: Option<scheduling::ScheduledList>,
+    /// Every scheduled message, as the daemon last said.
+    scheduled: Vec<velo_ipc::ScheduledMessage>,
     /// A chat clear or delete waiting on the user's word.
     chat_confirmation: Option<chat_actions::ChatConfirmation>,
     /// The forward picker, while one message waits for a destination.
@@ -1699,6 +1725,7 @@ impl WhatsAppApp {
             saved_documents: HashMap::new(),
             document_downloads_in_flight: std::collections::HashSet::new(),
             save_as_after_download: std::collections::HashSet::new(),
+            downloads_after_download: std::collections::HashSet::new(),
             document_state_generation: 0,
             calls: cx.new(|cx| {
                 cx.on_release(|calls: &mut calls_ctl::Calls, cx| calls.silence_alerts(cx))
@@ -1735,6 +1762,13 @@ impl WhatsAppApp {
             reaction_picker_for: None,
             delete_confirmation: None,
             message_info: None,
+            poll_composer: None,
+            photo_quality: Default::default(),
+            camera_capture: None,
+            sticker_hub: None,
+            schedule_picker: None,
+            scheduled_list: None,
+            scheduled: Vec::new(),
             unfocused_at: None,
             update: crate::updates::UpdateState::default(),
             chat_confirmation: None,
@@ -2200,12 +2234,8 @@ impl WhatsAppApp {
                 .await;
             let _ = entity.update(cx, |app, cx| {
                 match result {
-                    Ok(()) => {
-                        app.notify_user(
-                            "The installer is open. Click Update there; you stay signed in.",
-                            notices::Tone::Info,
-                            cx,
-                        );
+                    Ok(done) => {
+                        app.notify_user(done, notices::Tone::Info, cx);
                         app.update = crate::updates::UpdateState::Available(release);
                     }
                     Err(error) => {
@@ -3459,6 +3489,9 @@ impl WhatsAppApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // What is scheduled here, for the strip above the composer: cheap,
+        // a small file the daemon reads.
+        self.refresh_scheduled(cx);
         if let Some(chat) = self.chat_named(&jid)
             && !self.destination.matches(chat)
         {
@@ -3833,6 +3866,13 @@ impl WhatsAppApp {
             }
             InputAreaEvent::AttachFiles(category) => {
                 self.attach_category(*category, cx);
+            }
+            InputAreaEvent::CreatePoll => self.open_poll_composer(window, cx),
+            InputAreaEvent::ShareContact => self.open_contact_share(window, cx),
+            InputAreaEvent::TakePhoto => self.open_camera_capture(cx),
+            InputAreaEvent::ImportStickers => self.open_sticker_hub(window, cx),
+            InputAreaEvent::ScheduleText(text) => {
+                self.open_schedule_picker(text.clone(), window, cx)
             }
             InputAreaEvent::PickerOpened => {
                 let media = self.picker_media();
@@ -5116,6 +5156,8 @@ impl Render for WhatsAppApp {
             render_paste_preview(
                 PastePreviewProps {
                     files: &preview.files,
+                    photo_edit: preview.photo_edit,
+                    photo_quality: preview.photo_quality,
                     caption: preview.caption.as_ref(),
                     list_scroll: &preview.list_scroll,
                     app: cx.entity().clone(),
@@ -5157,6 +5199,62 @@ impl Render for WhatsAppApp {
                 self.message_info.as_ref().map(|panel| {
                     message_info::render_message_info(
                         panel,
+                        cx.entity().clone(),
+                        &self.message_delete_focus,
+                        cx,
+                    )
+                    .into_any_element()
+                })
+            })
+            .or_else(|| {
+                self.schedule_picker.as_ref().map(|picker| {
+                    scheduling::render_schedule_picker(
+                        picker,
+                        cx.entity().clone(),
+                        &self.message_delete_focus,
+                        cx,
+                    )
+                    .into_any_element()
+                })
+            })
+            .or_else(|| {
+                self.scheduled_list.as_ref().map(|list| {
+                    scheduling::render_scheduled_list(
+                        list,
+                        &self.scheduled,
+                        cx.entity().clone(),
+                        &self.message_delete_focus,
+                        cx,
+                    )
+                    .into_any_element()
+                })
+            })
+            .or_else(|| {
+                self.sticker_hub.as_ref().map(|hub| {
+                    sticker_hub::render_sticker_hub(
+                        hub,
+                        cx.entity().clone(),
+                        &self.message_delete_focus,
+                        cx,
+                    )
+                    .into_any_element()
+                })
+            })
+            .or_else(|| {
+                self.camera_capture.as_ref().map(|_| {
+                    camera_capture::render_camera_capture(
+                        self,
+                        cx.entity().clone(),
+                        &self.message_delete_focus,
+                        cx,
+                    )
+                    .into_any_element()
+                })
+            })
+            .or_else(|| {
+                self.poll_composer.as_ref().map(|composer| {
+                    poll_composer::render_poll_composer(
+                        composer,
                         cx.entity().clone(),
                         &self.message_delete_focus,
                         cx,

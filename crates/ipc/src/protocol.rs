@@ -452,6 +452,11 @@ pub enum DaemonMessage {
     },
     /// What this account occupies on disk, answering
     /// [`ClientRequest::StorageUsage`].
+    /// Every message waiting to be sent, soonest first.
+    Scheduled {
+        id: RequestId,
+        items: Vec<ScheduledMessage>,
+    },
     Storage {
         id: RequestId,
         /// The shared store: the database and its journal files.
@@ -927,6 +932,38 @@ pub struct MarkStatusWatched {
     pub message_ids: Vec<String>,
 }
 
+/// A message waiting to be sent at its time. See
+/// [`ClientRequest::ScheduleMessage`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScheduledMessage {
+    pub id: String,
+    pub jid: String,
+    pub text: String,
+    /// When to send it, in Unix milliseconds.
+    pub at_ms: i64,
+}
+
+/// A contact card. See [`ClientRequest::SendContact`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SendContact {
+    pub jid: String,
+    /// The name on the card.
+    pub name: String,
+    /// The number, digits only with the country code.
+    pub number: String,
+}
+
+/// A new poll. See [`ClientRequest::SendPoll`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SendPoll {
+    pub jid: String,
+    pub question: String,
+    pub options: Vec<String>,
+    /// Whether a voter may pick more than one option.
+    #[serde(default)]
+    pub multiple: bool,
+}
+
 /// A vote on a poll. See [`ClientRequest::VotePoll`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VotePoll {
@@ -1216,6 +1253,23 @@ pub enum ClientRequest {
     /// from the stored creation message, so a vote on a poll this device
     /// never saw is refused rather than guessed.
     VotePoll(VotePoll),
+    /// Ask a question with options in a chat.
+    SendPoll(SendPoll),
+    /// Share someone's contact card in a chat.
+    SendContact(SendContact),
+    /// Send `text` to `jid` at `at_ms`, by the daemon, window open or not.
+    /// Answered with [`DaemonMessage::Scheduled`].
+    ScheduleMessage {
+        jid: String,
+        text: String,
+        at_ms: i64,
+    },
+    /// Take a scheduled message off the list. Answered as above.
+    CancelScheduled {
+        scheduled_id: String,
+    },
+    /// What is scheduled. Answered as above.
+    ListScheduled,
     /// One page of a chat's messages, older than `before`.
     ///
     /// Answered with [`DaemonMessage::Messages`] under the request's id. This

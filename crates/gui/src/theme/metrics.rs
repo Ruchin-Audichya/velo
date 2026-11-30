@@ -211,7 +211,7 @@ impl Metrics {
 
     /// A length the design specified as `design_px` at the reference base,
     /// scaled to the current base font. Type and hairlines use this directly.
-    fn scaled(&self, design_px: f32) -> Pixels {
+    pub(crate) fn scaled(&self, design_px: f32) -> Pixels {
         px(design_px * self.rem_size / REFERENCE_REM)
     }
 

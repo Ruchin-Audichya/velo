@@ -40,6 +40,8 @@ pub struct Picked {
 /// The two choices offered by the attachment button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttachmentCategory {
+    /// Music and recordings, sent as a file the recipient can play.
+    Audio,
     Sticker,
     Gif,
     PhotosVideos,
@@ -57,6 +59,7 @@ impl AttachmentCategory {
             Self::Sticker => Some("image/webp,image/png,image/jpeg"),
             Self::Gif => Some("image/gif,video/mp4"),
             Self::Document => None,
+            Self::Audio => Some("audio/*"),
         }
     }
 }
@@ -230,6 +233,22 @@ fn kind_for_category(
     match category {
         None => Ok(kind_for(mime_type)),
         Some(AttachmentCategory::Document) => Ok(OutgoingMedia::Document),
+        Some(AttachmentCategory::Audio) => {
+            let audio = mime_type.to_ascii_lowercase().starts_with("audio/")
+                || matches!(
+                    file_name
+                        .rsplit('.')
+                        .next()
+                        .map(str::to_ascii_lowercase)
+                        .as_deref(),
+                    Some("mp3" | "m4a" | "aac" | "ogg" | "opus" | "wav" | "flac" | "amr" | "wma")
+                );
+            if audio {
+                Ok(OutgoingMedia::Document)
+            } else {
+                Err(crate::tr!(unsupported_media, file_name))
+            }
+        }
         Some(AttachmentCategory::Sticker) => Ok(OutgoingMedia::Sticker),
         Some(AttachmentCategory::Gif) => Ok(OutgoingMedia::Gif),
         Some(AttachmentCategory::PhotosVideos) => match kind_for(mime_type) {

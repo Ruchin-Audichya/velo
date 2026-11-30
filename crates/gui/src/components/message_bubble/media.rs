@@ -761,6 +761,20 @@ fn render_document_placeholder(
                             open_entity.update(cx, |app, cx| app.open_saved_document(&id, cx));
                         }
                     });
+                    let download_entity = entity.clone();
+                    let download_id = id.clone();
+                    let download = parts::icon_button(
+                        SharedString::from(format!("download-{id}")),
+                        Icon::new(crate::components::ProductIcon::Download)
+                            .size(metrics.icon_small()),
+                        "Save to Downloads",
+                        metrics.icon_button(),
+                    )
+                    .cursor_pointer()
+                    .on_click(move |_, _, cx| {
+                        let id = download_id.clone();
+                        download_entity.update(cx, |app, cx| app.download_media(&id, cx));
+                    });
                     let reveal = parts::icon_button(
                         SharedString::from(format!("save-as-{id}")),
                         Icon::new(IconName::Folder).size(metrics.icon_small()),
@@ -772,7 +786,7 @@ fn render_document_placeholder(
                         let id = id.clone();
                         entity.update(cx, |app, cx| app.save_media_as(&id, cx));
                     });
-                    row.child(open).child(reveal)
+                    row.child(open).child(download).child(reveal)
                 } else {
                     row
                 }

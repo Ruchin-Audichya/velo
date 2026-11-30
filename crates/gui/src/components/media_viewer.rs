@@ -289,6 +289,19 @@ fn render_bar(
                 .text_color(on_scrim.opacity(0.7))
                 .child(position)
         }))
+        .child({
+            let download_entity = save_entity.clone();
+            let download_id = message_id.clone();
+            Button::new("viewer-download")
+                .icon(Icon::new(crate::components::ProductIcon::Download))
+                .ghost()
+                .disabled(!can_save)
+                .tooltip("Save to Downloads")
+                .when(can_save, |button| button.cursor_pointer())
+                .on_click(move |_, _window, cx| {
+                    download_entity.update(cx, |app, cx| app.download_media(&download_id, cx));
+                })
+        })
         .child(
             Button::new("viewer-save")
                 .icon(Icon::new(IconName::ArrowDown))

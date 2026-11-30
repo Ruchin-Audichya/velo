@@ -989,6 +989,10 @@ impl AccountSupervisor {
         // loading — the same order `main.rs`/`embedded.rs` used to keep
         // by hand for the one account each assembled inline.
         let plugins = crate::plugins::start(&hub, commands.clone()).await;
+        // Beside the plugins and for the same reason: it acts through the
+        // command channel, for this account, for as long as it runs.
+        #[cfg(not(target_family = "wasm"))]
+        crate::scheduled::start(Arc::clone(&hub), commands.clone());
         let runtime = Arc::new(AccountRuntime::new_with_registry(
             id,
             hub,

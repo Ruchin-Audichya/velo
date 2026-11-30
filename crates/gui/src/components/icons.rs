@@ -56,11 +56,23 @@ pub enum ProductIcon {
     AvatarPerson,
     /// The picture of a group that has not set one.
     AvatarGroup,
+    AttachDocument,
+    AttachPhotos,
+    AttachCamera,
+    AttachAudio,
+    AttachContact,
+    AttachPoll,
+    AttachSticker,
+    RotateCw,
+    Crop,
+    Download,
+    CalendarClock,
+    Import,
 }
 
 impl ProductIcon {
     /// Every icon, so a test can prove each one actually loads.
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 48] = [
         Self::Phone,
         Self::PhoneOff,
         Self::Video,
@@ -97,6 +109,18 @@ impl ProductIcon {
         Self::VeloMark,
         Self::AvatarPerson,
         Self::AvatarGroup,
+        Self::AttachDocument,
+        Self::AttachPhotos,
+        Self::AttachCamera,
+        Self::AttachAudio,
+        Self::AttachContact,
+        Self::AttachPoll,
+        Self::AttachSticker,
+        Self::RotateCw,
+        Self::Crop,
+        Self::Download,
+        Self::CalendarClock,
+        Self::Import,
     ];
 
     /// Path inside the embedded asset bundle.
@@ -138,6 +162,18 @@ impl ProductIcon {
             Self::VeloMark => "icons/velo-mark.svg",
             Self::AvatarPerson => "icons/avatar-person.svg",
             Self::AvatarGroup => "icons/avatar-group.svg",
+            Self::AttachDocument => "icons/attach-document.svg",
+            Self::AttachPhotos => "icons/attach-photos.svg",
+            Self::AttachCamera => "icons/attach-camera.svg",
+            Self::AttachAudio => "icons/attach-audio.svg",
+            Self::AttachContact => "icons/attach-contact.svg",
+            Self::AttachPoll => "icons/attach-poll.svg",
+            Self::AttachSticker => "icons/attach-sticker.svg",
+            Self::RotateCw => "icons/rotate-cw.svg",
+            Self::Crop => "icons/crop.svg",
+            Self::Download => "icons/download.svg",
+            Self::CalendarClock => "icons/calendar-clock.svg",
+            Self::Import => "icons/import.svg",
         }
     }
 }

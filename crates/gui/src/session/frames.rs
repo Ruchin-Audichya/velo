@@ -417,6 +417,15 @@ impl<'a> Frames<'a> {
                     None => debug!("a plugin listing arrived for {id}, which nobody is waiting on"),
                 }
             }
+            DaemonMessage::Scheduled { id, items } => match take_pending(self.pending, id) {
+                Some(Awaiting::Scheduled(tx)) => {
+                    let _ = tx.send(Ok(items));
+                }
+                Some(waiting) => {
+                    self.fail(waiting, &Failure::permanent("unexpected schedule answer"))
+                }
+                None => debug!("a schedule answer arrived for {id}, which nobody is waiting on"),
+            },
             DaemonMessage::Storage {
                 id,
                 database_bytes,

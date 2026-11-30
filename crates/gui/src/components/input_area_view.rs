@@ -15,7 +15,6 @@ use gpui_component::{
     ActiveTheme, Disableable as _, Icon, IconName, Sizable as _,
     button::{Button, ButtonVariants},
     input::{Enter, Input, InputEvent, InputState, Paste, Textarea, TextareaState},
-    menu::{DropdownMenu as _, PopupMenuItem},
 };
 
 use crate::components::{ProductIcon, parts};
@@ -33,6 +32,16 @@ pub enum InputAreaEvent {
     /// Which conversation is the app's to know, and the files are chosen
     /// after the press — a dialog the composer neither owns nor waits for.
     AttachFiles(AttachmentCategory),
+    /// Write a poll for the open chat.
+    CreatePoll,
+    /// Share one of your contacts as a card.
+    ShareContact,
+    /// Take a photo with the camera and send it.
+    TakePhoto,
+    /// Add sticker packs from a file or a link.
+    ImportStickers,
+    /// Choose a time to send this text instead of sending it now.
+    ScheduleText(String),
     /// Ask the parent to paste clipboard media after it reserves the
     /// incoming-file slot.
     PasteMedia,
@@ -71,6 +80,13 @@ pub struct PickerMedia {
     pub image: std::sync::Arc<gpui::Image>,
     /// Set for one of Velo's own stickers: its name in the built-in packs.
     pub builtin: Option<String>,
+}
+
+/// What a row of the attachment card does when pressed.
+#[derive(Clone)]
+enum AttachChoice {
+    Files(AttachmentCategory),
+    Event(InputAreaEvent),
 }
 
 /// Which page of the emoji panel is showing.
@@ -165,12 +181,14 @@ pub struct InputAreaView {
     /// not always one, and the design asks it to grow with what is typed.
     input: Entity<TextareaState>,
     emoji_open: bool,
+    /// Whether the attachment card is open.
+    attach_open: bool,
     emoji_search: Entity<InputState>,
     picker_tab: PickerTab,
     recent_media: Vec<PickerMedia>,
     /// Which sticker shelf is showing: a built-in pack, or `None` for the
     /// ones from your chats.
-    sticker_pack: Option<&'static str>,
+    sticker_pack: Option<gpui::SharedString>,
     language: crate::i18n::Language,
     /// Whether PTT recording is active
     is_recording: bool,
@@ -238,10 +256,11 @@ impl InputAreaView {
             .detach();
         Self {
             emoji_open: false,
+            attach_open: false,
             emoji_search,
             picker_tab: PickerTab::default(),
             recent_media: Vec::new(),
-            sticker_pack: Some(crate::components::sticker_packs::PACKS[0].0),
+            sticker_pack: Some(crate::components::sticker_packs::PACKS[0].0.into()),
             input,
             language: crate::i18n::Language::current(),
             is_recording: false,
@@ -394,6 +413,14 @@ impl InputAreaView {
         });
         self.stop_typing_internal(cx);
         cx.emit(InputAreaEvent::SendMessage(text));
+    }
+
+    /// Empty the field, once what was in it has been handed elsewhere.
+    pub fn clear_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.input
+            .update(cx, |state, cx| state.set_value("", window, cx));
+        self.stop_typing_internal(cx);
+        cx.notify();
     }
 
     /// Toggle PTT recording
@@ -617,14 +644,20 @@ impl InputAreaView {
     ) -> impl IntoElement + use<> {
         // A search looks through every pack and your chats at once; without
         // one, the shelf the chips picked.
-        let builtin = crate::components::sticker_packs::tiles();
-        let shelf = self.sticker_pack;
+        let mut builtin = crate::components::sticker_packs::tiles();
+        let user_shelves = crate::components::sticker_packs::user_shelves();
+        builtin.extend(
+            user_shelves
+                .iter()
+                .flat_map(|shelf| shelf.tiles.iter().cloned()),
+        );
+        let shelf = self.sticker_pack.clone();
         let from_chats = self
             .recent_media
             .iter()
             .filter(|item| item.sticker == stickers);
         let tiles: Vec<&PickerMedia> = if stickers && query.is_empty() {
-            match shelf {
+            match shelf.as_deref() {
                 Some(pack) => builtin
                     .iter()
                     .filter(|item| {
@@ -650,41 +683,68 @@ impl InputAreaView {
                 .collect()
         };
         let empty = tiles.is_empty();
-        let shelf_chip =
-            |pack: Option<&'static str>, label: &'static str, cx: &mut Context<Self>| {
-                let selected = shelf == pack;
-                let primary = cx.theme().primary;
+        let shelf_chip = |pack: Option<gpui::SharedString>,
+                          label: gpui::SharedString,
+                          cx: &mut Context<Self>| {
+            let selected = shelf == pack;
+            let primary = cx.theme().primary;
+            div()
+                .id(gpui::ElementId::Name(format!("shelf-{label}").into()))
+                .px(metrics.space_md())
+                .py(metrics.space_xxs())
+                .rounded_full()
+                .cursor_pointer()
+                .text_size(metrics.text_small())
+                .border_1()
+                .border_color(if selected { primary } else { cx.theme().border })
+                .when(selected, |el| {
+                    el.bg(primary.opacity(0.14)).text_color(primary)
+                })
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.sticker_pack = pack.clone();
+                    cx.notify();
+                }))
+                .child(label)
+        };
+        let shelves = stickers.then(|| {
+            let mut row = div().flex().flex_wrap().gap(metrics.space_sm());
+            for (pack, label) in crate::components::sticker_packs::PACKS {
+                row = row.child(shelf_chip(Some(pack.into()), label.into(), cx));
+            }
+            for user in &user_shelves {
+                row = row.child(shelf_chip(Some(user.id.clone()), user.title.clone(), cx));
+            }
+            let primary = cx.theme().primary;
+            row.child(shelf_chip(None, "From chats".into(), cx)).child(
                 div()
-                    .id(gpui::ElementId::Name(format!("shelf-{label}").into()))
+                    .id("shelf-add")
+                    .debug_selector(|| "sticker-add".into())
+                    .flex()
+                    .items_center()
+                    .gap(metrics.space_xxs())
                     .px(metrics.space_md())
                     .py(metrics.space_xxs())
                     .rounded_full()
                     .cursor_pointer()
                     .text_size(metrics.text_small())
+                    .text_color(primary)
                     .border_1()
-                    .border_color(if selected { primary } else { cx.theme().border })
-                    .when(selected, |el| {
-                        el.bg(primary.opacity(0.14)).text_color(primary)
-                    })
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.sticker_pack = pack;
-                        cx.notify();
-                    }))
-                    .child(label)
-            };
-        let shelves = stickers.then(|| {
-            let mut row = div().flex().flex_wrap().gap(metrics.space_sm());
-            for (pack, label) in crate::components::sticker_packs::PACKS {
-                row = row.child(shelf_chip(Some(pack), label, cx));
-            }
-            row.child(shelf_chip(None, "From chats", cx))
+                    .border_color(primary.opacity(0.5))
+                    .hover(move |style| style.bg(primary.opacity(0.12)))
+                    .child(
+                        Icon::new(crate::components::ProductIcon::Import)
+                            .size(metrics.icon_small()),
+                    )
+                    .child("Add stickers")
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(InputAreaEvent::ImportStickers))),
+            )
         });
         let tile = metrics.touch_target() * 1.9;
         // Keyed by what is showing, so a new search replays the arrival.
         let round = format!(
             "{}-{}-{query}",
             if stickers { "s" } else { "g" },
-            shelf.unwrap_or("chats")
+            shelf.as_deref().unwrap_or("chats")
         );
         div()
             .flex()
@@ -908,67 +968,7 @@ impl InputAreaView {
             .flex()
             .items_center()
             .gap(metrics.space_md())
-            .child(
-                parts::icon_button(
-                    "attach",
-                    Icon::new(ProductIcon::Paperclip),
-                    crate::tr!(AttachAPhotoAVideoOrADocument),
-                    control,
-                )
-                .disabled(self.editing)
-                .cursor_pointer()
-                .debug_selector(|| "attach-trigger".into())
-                .dropdown_menu(move |menu, _window, _cx| {
-                    let sticker_entity = attach_entity.clone();
-                    let gif_entity = attach_entity.clone();
-                    let photos_entity = attach_entity.clone();
-                    let document_entity = attach_entity.clone();
-                    // Document and photos first: they are what an attachment
-                    // usually is, and the keyboard lands on the first item.
-                    menu.item(
-                        PopupMenuItem::new(crate::tr!(Document))
-                            .icon(Icon::from(ProductIcon::FileText))
-                            .on_click(move |_, _window, cx| {
-                                document_entity.update(cx, |_view, cx| {
-                                    cx.emit(InputAreaEvent::AttachFiles(
-                                        AttachmentCategory::Document,
-                                    ));
-                                });
-                            }),
-                    )
-                    .item(
-                        PopupMenuItem::new(crate::tr!(PhotosAndVideos))
-                            .icon(Icon::from(ProductIcon::Image))
-                            .on_click(move |_, _window, cx| {
-                                photos_entity.update(cx, |_view, cx| {
-                                    cx.emit(InputAreaEvent::AttachFiles(
-                                        AttachmentCategory::PhotosVideos,
-                                    ));
-                                });
-                            }),
-                    )
-                    .item(
-                        PopupMenuItem::new("GIF or looping video")
-                            .icon(Icon::from(ProductIcon::Film))
-                            .on_click(move |_, _, cx| {
-                                gif_entity.update(cx, |_, cx| {
-                                    cx.emit(InputAreaEvent::AttachFiles(AttachmentCategory::Gif))
-                                });
-                            }),
-                    )
-                    .item(
-                        PopupMenuItem::new("Sticker from image")
-                            .icon(Icon::from(ProductIcon::Sticker))
-                            .on_click(move |_, _, cx| {
-                                sticker_entity.update(cx, |_, cx| {
-                                    cx.emit(InputAreaEvent::AttachFiles(
-                                        AttachmentCategory::Sticker,
-                                    ))
-                                });
-                            }),
-                    )
-                }),
-            )
+            .child(self.render_attach_menu(attach_entity, control, metrics, cx))
             .child(
                 div()
                     .flex_1()
@@ -1009,6 +1009,25 @@ impl InputAreaView {
             // Record or send, never both: which one is available follows
             // whether there is anything to send, the way every messaging
             // client behaves.
+            .children((has_text && !self.editing).then(|| {
+                let schedule = entity.clone();
+                Button::new("schedule")
+                    .icon(ProductIcon::CalendarClock)
+                    .ghost()
+                    .tooltip("Schedule message")
+                    .w(control)
+                    .h(control)
+                    .cursor_pointer()
+                    .on_click(move |_, _, cx| {
+                        schedule.update(cx, |view, cx| {
+                            let text = view.input.read(cx).text().to_string();
+                            if !text.trim().is_empty() {
+                                cx.emit(InputAreaEvent::ScheduleText(text));
+                            }
+                        });
+                    })
+                    .map(|button| crate::motion::swap_in(button, "composer-schedule-in"))
+            }))
             .child(if has_text || self.editing {
                 Button::new("send")
                     .icon(IconName::ArrowRight)
@@ -1059,6 +1078,138 @@ impl InputAreaView {
     /// The old UI turned the microphone button red and said nothing else — no
     /// duration, no level, and no way to abandon a recording without sending
     /// it.
+    /// The paperclip and the card it opens: one row per kind of thing to
+    /// send, each with its own colour, the way the phone app draws them.
+    fn render_attach_menu(
+        &self,
+        entity: Entity<Self>,
+        control: gpui::Pixels,
+        metrics: Metrics,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        let rows: [(ProductIcon, &'static str, gpui::Hsla, AttachChoice); 7] = [
+            (
+                ProductIcon::AttachDocument,
+                "Document",
+                theme.magenta,
+                AttachChoice::Files(AttachmentCategory::Document),
+            ),
+            (
+                ProductIcon::AttachPhotos,
+                "Photos & videos",
+                theme.blue,
+                AttachChoice::Files(AttachmentCategory::PhotosVideos),
+            ),
+            (
+                ProductIcon::AttachCamera,
+                "Camera",
+                theme.red,
+                AttachChoice::Event(InputAreaEvent::TakePhoto),
+            ),
+            (
+                ProductIcon::AttachAudio,
+                "Audio",
+                theme.yellow.blend(theme.red.opacity(0.45)),
+                AttachChoice::Files(AttachmentCategory::Audio),
+            ),
+            (
+                ProductIcon::AttachContact,
+                "Contact",
+                theme.cyan,
+                AttachChoice::Event(InputAreaEvent::ShareContact),
+            ),
+            (
+                ProductIcon::AttachPoll,
+                "Poll",
+                theme.yellow,
+                AttachChoice::Event(InputAreaEvent::CreatePoll),
+            ),
+            (
+                ProductIcon::AttachSticker,
+                "New sticker",
+                theme.green,
+                AttachChoice::Files(AttachmentCategory::Sticker),
+            ),
+        ];
+        let open = self.attach_open;
+        let editing = self.editing;
+        let trigger = parts::icon_button(
+            "attach",
+            Icon::new(ProductIcon::Paperclip),
+            crate::tr!(AttachAPhotoAVideoOrADocument),
+            control,
+        )
+        .disabled(editing)
+        .when(!editing, |button| button.cursor_pointer())
+        .debug_selector(|| "attach-trigger".into());
+        let close_entity = entity.clone();
+        gpui_component::popover::Popover::new("attach-menu")
+            .anchor(gpui::Anchor::BottomLeft)
+            .offset(metrics.space_md())
+            .open(open && !editing)
+            .on_open_change(move |open, _, cx| {
+                let open = *open;
+                close_entity.update(cx, |view, cx| {
+                    view.attach_open = open;
+                    cx.notify();
+                });
+            })
+            .trigger(trigger)
+            .p(metrics.space_sm())
+            .rounded(metrics.radius_xl())
+            .content(move |_, _, cx| {
+                let hover = cx.theme().secondary;
+                let foreground = cx.theme().foreground;
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_w(metrics.scaled(220.))
+                    .children(rows.clone().into_iter().enumerate().map(
+                        |(index, (icon, label, tint, choice))| {
+                            let entity = entity.clone();
+                            let row = div()
+                                .id(("attach-choice", index))
+                                .debug_selector(move || format!("attach-{index}"))
+                                .flex()
+                                .items_center()
+                                .gap(metrics.space_lg())
+                                .px(metrics.space_lg())
+                                .py(metrics.space_md())
+                                .rounded(metrics.radius_lg())
+                                .cursor_pointer()
+                                .hover(move |style| style.bg(hover))
+                                .child(Icon::new(icon).size(metrics.scaled(22.)).text_color(tint))
+                                .child(
+                                    div()
+                                        .text_size(metrics.text_body())
+                                        .text_color(foreground)
+                                        .child(label),
+                                )
+                                .on_click(move |_, _, cx| {
+                                    let choice = choice.clone();
+                                    entity.update(cx, |view, cx| {
+                                        view.attach_open = false;
+                                        match choice {
+                                            AttachChoice::Files(category) => {
+                                                cx.emit(InputAreaEvent::AttachFiles(category));
+                                            }
+                                            AttachChoice::Event(event) => cx.emit(event),
+                                        }
+                                        cx.notify();
+                                    });
+                                });
+                            crate::motion::stagger_in(
+                                row,
+                                gpui::ElementId::Name(format!("attach-row-{index}").into()),
+                                index,
+                                metrics.scaled(6.),
+                            )
+                        },
+                    ))
+            })
+    }
+
     fn render_recording(
         &self,
         control: gpui::Pixels,
@@ -1528,14 +1679,12 @@ mod tests {
             "opening the category menu must not emit an attachment event"
         );
 
-        // The menu is keyboard-focused on open. Its first item is Document,
-        // matching the user-facing menu order and preserving keyboard access.
-        // The pointer is moved off the menu first: a taller menu opens under
-        // the click, and hovering an item selects it, which is a fact about
-        // the mouse rather than the keyboard order this test is about.
-        let away = gpui::point(gpui::px(1.0), gpui::px(1.0));
-        cx.simulate_mouse_move(away, None, gpui::Modifiers::default());
-        cx.simulate_keystrokes("down enter");
+        // A row of the card sends its category; Document is first, the
+        // way the phone app lists them.
+        let document = cx
+            .debug_bounds("attach-0")
+            .expect("the card should list Document first");
+        cx.simulate_click(document.center(), gpui::Modifiers::default());
         cx.run_until_parked();
 
         assert_eq!(
@@ -1545,8 +1694,10 @@ mod tests {
 
         cx.simulate_click(attach.center(), gpui::Modifiers::default());
         cx.run_until_parked();
-        cx.simulate_mouse_move(away, None, gpui::Modifiers::default());
-        cx.simulate_keystrokes("down down enter");
+        let photos = cx
+            .debug_bounds("attach-1")
+            .expect("the card should list Photos & videos second");
+        cx.simulate_click(photos.center(), gpui::Modifiers::default());
         cx.run_until_parked();
         assert_eq!(
             attachment_categories.borrow().as_slice(),

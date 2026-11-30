@@ -291,7 +291,7 @@ use std::path::PathBuf;
 /// 43 adds message info (who a sent message was delivered to and read by)
 /// and finding a person's stored chat under any of their addresses, and a
 /// clicked notification opening its chat.
-pub const PROTOCOL_VERSION: u32 = 43;
+pub const PROTOCOL_VERSION: u32 = 44;
 
 /// Where the daemon's web bridge listens when nobody says otherwise.
 ///

@@ -28,6 +28,7 @@ pub mod media;
 /// is a fact about the daemon rather than about the process around it.
 pub mod plugins;
 mod publisher;
+pub mod scheduled;
 pub mod server;
 pub mod session_bridge;
 pub mod state;

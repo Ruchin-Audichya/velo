@@ -317,6 +317,8 @@ enum Awaiting {
     MessageInfo(oneshot::Sender<Result<velo_core::MessageInfo, String>>),
     ChatFound(oneshot::Sender<Result<Option<String>, String>>),
     FileMatches(oneshot::Sender<Result<Vec<velo_ipc::FileMatch>, String>>),
+    /// The scheduled messages, after an add, a cancel or a listing.
+    Scheduled(oneshot::Sender<Result<Vec<velo_ipc::ScheduledMessage>, String>>),
     CallDevices(oneshot::Sender<Result<velo_ipc::CallDeviceReply, String>>),
     /// A message drawn before it was sent. On refusal it has to stop being
     /// pending, and the front end is the side that knows which bubble it is.
@@ -398,6 +400,7 @@ impl Awaiting {
             Self::MessageInfo(tx) => tx.is_closed(),
             Self::ChatFound(tx) => tx.is_closed(),
             Self::FileMatches(tx) => tx.is_closed(),
+            Self::Scheduled(tx) => tx.is_closed(),
             Self::Acted(tx) => tx.is_closed(),
             Self::Installed { tell, .. } => tell.is_closed(),
             Self::Removed(tx) => tx.is_closed(),
@@ -444,6 +447,9 @@ impl Awaiting {
                 let _ = tx.send(Err(detail.to_string()));
             }
             Self::MessageInfo(tx) => {
+                let _ = tx.send(Err(detail.to_string()));
+            }
+            Self::Scheduled(tx) => {
                 let _ = tx.send(Err(detail.to_string()));
             }
             Self::ChatFound(tx) => {
@@ -1428,6 +1434,26 @@ impl SessionHandle {
         }));
     }
 
+    /// Send a poll to `jid`. Accepted when the daemon takes it; the poll
+    /// appears in the chat once it has been sent and stored.
+    pub fn send_poll(&self, jid: &str, question: String, options: Vec<String>, multiple: bool) {
+        self.tell(ClientRequest::SendPoll(velo_ipc::SendPoll {
+            jid: jid.to_string(),
+            question,
+            options,
+            multiple,
+        }));
+    }
+
+    /// Send a contact card for `number` (digits only) named `name` to `jid`.
+    pub fn send_contact(&self, jid: &str, name: String, number: String) {
+        self.tell(ClientRequest::SendContact(velo_ipc::SendContact {
+            jid: jid.to_string(),
+            name,
+            number,
+        }));
+    }
+
     /// Ask the daemon to republish the history it holds.
     ///
     /// Only used to settle a disagreement this side cannot settle on its own:
@@ -1920,6 +1946,46 @@ impl SessionHandle {
             ClientRequest::CallDevices(Box::new(action)),
             Awaiting::CallDevices(tx),
         );
+        rx
+    }
+
+    /// Send `text` to `jid` at `at_ms`, by the daemon. Answers with what is
+    /// scheduled afterwards.
+    pub fn schedule_message(
+        &self,
+        jid: &str,
+        text: String,
+        at_ms: i64,
+    ) -> oneshot::Receiver<Result<Vec<velo_ipc::ScheduledMessage>, String>> {
+        let (tx, rx) = oneshot::channel();
+        self.ask(
+            ClientRequest::ScheduleMessage {
+                jid: jid.to_string(),
+                text,
+                at_ms,
+            },
+            Awaiting::Scheduled(tx),
+        );
+        rx
+    }
+
+    pub fn cancel_scheduled(
+        &self,
+        scheduled_id: String,
+    ) -> oneshot::Receiver<Result<Vec<velo_ipc::ScheduledMessage>, String>> {
+        let (tx, rx) = oneshot::channel();
+        self.ask(
+            ClientRequest::CancelScheduled { scheduled_id },
+            Awaiting::Scheduled(tx),
+        );
+        rx
+    }
+
+    pub fn list_scheduled(
+        &self,
+    ) -> oneshot::Receiver<Result<Vec<velo_ipc::ScheduledMessage>, String>> {
+        let (tx, rx) = oneshot::channel();
+        self.ask(ClientRequest::ListScheduled, Awaiting::Scheduled(tx));
         rx
     }
 

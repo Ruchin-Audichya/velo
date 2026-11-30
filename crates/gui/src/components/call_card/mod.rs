@@ -288,27 +288,36 @@ fn expanded_card(
         .into_any_element(),
     };
 
-    div()
-        .w(width)
-        .rounded(metrics.radius_xl())
-        .bg(cx.theme().secondary)
-        .border_1()
-        // A connected call outlines itself in the accent colour: at a glance,
-        // across the window, that is the difference between "ringing" and
-        // "you are live".
-        .border_color(if stage.active().is_some() {
-            cx.theme().primary.opacity(0.35)
-        } else {
-            cx.theme().border
-        })
-        // The strongest elevation in the app, because this is the layer that
-        // sits above everything and must not read as part of the page.
-        .shadow_2xl()
-        .overflow_hidden()
-        .when(!card.is_maximized(), |el| {
-            el.child(drag_handle(card, entity.clone(), layout, metrics, cx))
-        })
-        .child(body)
+    let entrance = match stage {
+        Stage::Incoming(_) => "call-card-in-incoming",
+        Stage::Outgoing(_) => "call-card-in-outgoing",
+        Stage::Active(_) => "call-card-in-active",
+    };
+    crate::motion::rise_in(
+        div()
+            .w(width)
+            .rounded(metrics.radius_xl())
+            .bg(cx.theme().secondary)
+            .border_1()
+            // A connected call outlines itself in the accent colour: at a glance,
+            // across the window, that is the difference between "ringing" and
+            // "you are live".
+            .border_color(if stage.active().is_some() {
+                cx.theme().primary.opacity(0.35)
+            } else {
+                cx.theme().border
+            })
+            // The strongest elevation in the app, because this is the layer that
+            // sits above everything and must not read as part of the page.
+            .shadow_2xl()
+            .overflow_hidden()
+            .when(!card.is_maximized(), |el| {
+                el.child(drag_handle(card, entity.clone(), layout, metrics, cx))
+            })
+            .child(body),
+        entrance,
+        metrics.space_lg(),
+    )
 }
 
 /// The grip strip along the card's top edge.

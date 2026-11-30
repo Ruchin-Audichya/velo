@@ -105,6 +105,121 @@ impl WhatsAppClient {
         })
     }
 
+    /// Send a contact card: a name and a WhatsApp number, as a vCard.
+    pub fn send_contact(
+        &self,
+        to: String,
+        name: String,
+        number: String,
+    ) -> Task<Result<SentReceipt, String>> {
+        let session = self.session.clone();
+        let reload = self.reload.clone();
+        self.exec.spawn(async move {
+            let chat: Jid = to.parse().map_err(|_| "not a chat address".to_string())?;
+            let digits: String = number.chars().filter(char::is_ascii_digit).collect();
+            if digits.len() < 6 {
+                return Err("that is not a phone number".to_string());
+            }
+            let name = name.trim();
+            let name = if name.is_empty() {
+                digits.as_str()
+            } else {
+                name
+            };
+            let message = {
+                let mut constructed: wa::Message = Default::default();
+                constructed.contact_message = whatsapp_rust::buffa::MessageField::some({
+                    let mut card: wa::message::ContactMessage = Default::default();
+                    card.display_name = Some(name.to_string());
+                    card.vcard = Some(contact_vcard(name, &digits));
+                    card
+                });
+                constructed
+            };
+            let Some(live) = session.lock().await.clone() else {
+                return Err("no session yet".to_string());
+            };
+            let client = &live.client;
+            let msg_id = client.generate_message_id();
+            super::record_outgoing(
+                &live.chat_store,
+                &chat,
+                msg_id.as_str(),
+                &message,
+                &live.resolve_chat_names,
+            )?;
+            reload.notify_one();
+            let options = whatsapp_rust::SendOptions::default().with_message_id(msg_id.clone());
+            match client
+                .send(whatsapp_rust::SendRequest::new(&chat, message).with_options(options))
+                .await
+            {
+                Ok(_) => Ok((
+                    msg_id.into_string(),
+                    whatsapp_rust::wacore::time::now_millis(),
+                )),
+                Err(e) => {
+                    super::mark_send_failed(&live.chat_store, &chat, msg_id.as_str());
+                    Err(e.to_string())
+                }
+            }
+        })
+    }
+
+    /// Send a poll: a question and its options, single or multiple choice.
+    ///
+    /// The library builds, encrypts and sends the creation with its secret;
+    /// the row is written afterwards from what was sent, so the bubble votes
+    /// exactly as one received from another device would.
+    pub fn send_poll(
+        &self,
+        to: String,
+        question: String,
+        options: Vec<String>,
+        multiple: bool,
+    ) -> Task<Result<SentReceipt, String>> {
+        let session = self.session.clone();
+        let reload = self.reload.clone();
+        self.exec.spawn(async move {
+            let chat: Jid = to.parse().map_err(|_| "not a chat address".to_string())?;
+            let question = question.trim().to_string();
+            let options: Vec<String> = options
+                .into_iter()
+                .map(|option| option.trim().to_string())
+                .filter(|option| !option.is_empty())
+                .collect();
+            if question.is_empty() {
+                return Err("a poll needs a question".to_string());
+            }
+            if options.len() < 2 {
+                return Err("a poll needs at least two options".to_string());
+            }
+            let Some(live) = session.lock().await.clone() else {
+                return Err("no session yet".to_string());
+            };
+            let selectable = if multiple { 0 } else { 1 };
+            let created = live
+                .client
+                .polls()
+                .create(&chat, &question, &options, selectable)
+                .await
+                .map_err(|error| error.to_string())?;
+            let sent = created.send_result();
+            let message_id = sent.message_id.as_str().to_string();
+            super::record_outgoing(
+                &live.chat_store,
+                &chat,
+                &message_id,
+                &sent.message,
+                &live.resolve_chat_names,
+            )?;
+            // Windows learn of a row written outside their own send by the
+            // reload every window already follows.
+            reload.notify_one();
+            Ok((message_id, whatsapp_rust::wacore::time::now_millis()))
+        })
+    }
+
     /// Send a file read from a daemon-local path.
     ///
     /// The kind comes from the mime — images and video inline, everything
@@ -556,5 +671,35 @@ mod announcement_tests {
                 }
             }
         }
+    }
+}
+
+/// The card WhatsApp's own apps write: the `waid` parameter is what makes
+/// "Message" and "Add contact" work on the recipient's side.
+fn contact_vcard(name: &str, digits: &str) -> String {
+    let mut escaped = String::with_capacity(name.len());
+    for c in name.chars() {
+        match c {
+            '\r' | '\n' => {}
+            ';' | ',' | '\\' => {
+                escaped.push('\\');
+                escaped.push(c);
+            }
+            other => escaped.push(other),
+        }
+    }
+    format!(
+        "BEGIN:VCARD\nVERSION:3.0\nN:;{escaped};;;\nFN:{escaped}\nTEL;type=CELL;type=VOICE;waid={digits}:+{digits}\nEND:VCARD"
+    )
+}
+
+#[cfg(test)]
+mod contact_card_tests {
+    #[test]
+    fn a_card_names_the_number_whatsapp_opens() {
+        let card = super::contact_vcard("Test; Person", "15550001111");
+        assert!(card.contains("FN:Test\\; Person"));
+        assert!(card.contains("waid=15550001111:+15550001111"));
+        assert!(card.starts_with("BEGIN:VCARD") && card.ends_with("END:VCARD"));
     }
 }

@@ -20,6 +20,8 @@ path = "src/main.rs"
 embed-resource = "3.0.12"
 
 [dependencies]
+# Reading .wastickers packs, which are zip files.
+miniz_oxide = "0.8.9"
 # The video's own audio track: `mp4` demuxes the container and `symphonia`
 # decodes the AAC out of it. Both were desktop-only while the only caller was
 # `video/native.rs`, which needs openh264 and so was a desktop path from
@@ -98,12 +100,12 @@ wacore-binary = { workspace = true }
 smol = "2.0.2"
 gpui_platform = { package = "gpui-fast-platform", version = "0.1.13", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
 openh264 = "0.9.9" # H.264 software decoder
+# In-app updates and sticker packs from a link.
+ureq = "3.5.0"
 # Moving data across from the names Velo had before, on every desktop.
 velo-platform = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-# In-app updates: ask GitHub for the latest release and fetch its installer.
-ureq = "3.5.0"
 raw-window-handle = "0.6.2"
 # The taskbar badge: `ITaskbarList3` is COM, which `windows-sys` leaves out.
 windows = { version = "0.62.2", features = [

@@ -1,258 +1,332 @@
 <p align="center">
-  <img src="assets/velo-logo-256.png" width="112" alt="Velo logo: a white speech bubble with a V, on a green tile">
+  <img src="assets/velo-logo-256.png" width="120" alt="Velo logo: a white speech bubble with a V, on a green tile">
 </p>
 
 <h1 align="center">Velo</h1>
 
 <p align="center">
-  <b>WhatsApp, at home on Windows.</b><br>
-  A fast, native desktop client that doesn't secretly want to be a browser tab.
+  <b>WhatsApp, at home on your desktop.</b><br>
+  A fast, native client for Windows and Linux, written in Rust and drawn on your GPU.<br>
+  No browser inside. No gigabyte of RAM. Just your chats, instantly.
 </p>
 
 <p align="center">
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-Setup-1.3.1-x64.exe"><b>⬇ Download Velo 1.3 for Windows</b></a>
-  &nbsp;·&nbsp; Windows 10 &amp; 11, 64-bit &nbsp;·&nbsp; free
-  <br><b>New:</b> <a href="#linux">Linux</a> for Ubuntu, Debian and Fedora
-  <br><sub><a href="https://github.com/Ruchin-Audichya/velo/releases/latest">All downloads, portable zip and checksums</a></sub>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Ruchin-Audichya/velo?label=release&color=25D366"></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Ruchin-Audichya/velo/total?color=7C5CFF"></a>
+  <img alt="Windows and Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-3B82F6">
+  <img alt="Written in Rust" src="https://img.shields.io/badge/made%20with-Rust-DEA584">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-0EA5E9"></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/Ruchin-Audichya/velo?style=flat&color=F59E0B"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-Setup-1.4.0-x64.exe"><b>⬇ Windows</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo_1.4.0_amd64.deb"><b>⬇ Ubuntu / Debian</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo-1.4.0-1.x86_64.rpm"><b>⬇ Fedora</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest">All downloads</a>
+  <br><sub>Free and open source · Windows 10 &amp; 11 · Ubuntu 22.04+, Debian 12+, Fedora · 64-bit</sub>
 </p>
 
 ---
 
-## The problem
+## Why Velo?
 
-Let's be honest about WhatsApp on a PC.
+**WhatsApp Web** lives in a browser tab, somewhere between tab #14 and tab #31, one accidental Ctrl+W away from vanishing. **WhatsApp Desktop** is that same web page in an app costume: slow to open, hungry for memory, and fond of logging you out.
 
-**WhatsApp Web** lives in a browser tab. That tab is somewhere between tab #14 ("Q3 report FINAL v7") and tab #31 (a recipe you will never cook). You close it by accident during a Ctrl+W spree, and your mum's "call me" message waits patiently in the void.
-
-**WhatsApp Desktop** solved that by… also being a web page, just wearing an app costume. It takes its sweet time to open. It eats memory like it's training for something. Sometimes it decides you have been logged out, as a treat.
-
-Meanwhile your PC has a perfectly good processor that would love to draw some chat bubbles, quickly, if anybody asked.
-
-## Why Velo exists
-
-Someone asked.
-
-Velo is a **real Windows app**: written in Rust, drawn on your GPU, no embedded browser anywhere. It links to your phone the same way WhatsApp Web does, by scanning a QR code, and then it just… works. Quickly. Quietly. In about **118 MB for the window plus ~18 MB for the background service** on the machine it was built on, against roughly 1 GB for the official app. (Your mileage may vary. Your RAM will thank you either way.)
-
-It also keeps running in the tray when you close the window, so messages and calls still reach you. Like a messenger is supposed to.
-
-## Velo vs the official app
+Velo is a **real desktop app**. It links to your phone exactly like WhatsApp Web, with a QR code, and then it simply works: it opens in a blink, stays light, and keeps delivering messages and calls from the tray when the window is closed.
 
 | | Official WhatsApp app | **Velo** |
 |-|-|-|
-| What it is | WhatsApp Web inside a browser engine (WebView2) | A native app: Rust, drawn on your GPU |
-| Memory, idle | ~1,053 MB across 8 processes | **~136 MB across 2 processes** |
+| What it is | WhatsApp Web inside a browser engine | A native app: Rust, drawn on the GPU |
+| Memory when idle | ~1,053 MB across 8 processes | **~136 MB across 2 processes** |
 | Opens in | not measured | **~0.2 s** |
-| Download | Microsoft Store | **35 MB installer, no admin** |
+| Download | Microsoft Store only | **~35 MB, no admin needed** |
+| Linux | no app | **.deb, .rpm and portable** |
+| Schedule messages | no | **yes** |
+| Photo preview before downloading | no | **yes** |
 
-**What you get on top:** an unread count on the taskbar, notifications that arrive with the window closed, a preview of photos and videos before you download them, search across every chat plus a search for any file by name, one-click HD camera presets, and 16 wallpapers, 8 themes and your own accent colour.
+<sub>Memory measured with Task Manager on the same laptop and account, both apps idle on the chat list (Intel i5-11300H, Windows 11). Your numbers will vary.</sub>
 
-<sub>Memory is private bytes from Task Manager, measured on the same laptop with the same account and both apps idle on the chat list (Intel i5-11300H, Windows 11). Your numbers will vary.</sub>
+## Everything Velo does
 
-## New in 1.3
+<table>
+<tr>
+<td width="50%" valign="top">
 
-The biggest update yet, much of it from users' feedback.
+<img src="assets/readme/chat.svg" width="36" align="left" alt="">
 
-- **Message info:** right-click a message you sent to see when it was delivered and read, and in a group, who read it
-- **60 stickers built in:** Hinglish, English and Memes packs, plus *Emoji · Stickers · GIFs* tabs with search
-- **A new sidebar:** bigger icons, a marker on where you are, unread counts that never get cut off, and an expanded mode with labels (**Ctrl+B**)
-- **Clean ringtones:** the incoming-call stutter is fixed, and there are two new original tones, *Velo Signature* and *Glass Chime*
-- **Communities organised like WhatsApp:** each community's header, then its Announcements and groups
-- **A redesigned Calls screen:** photos for everyone, no overlapping rows, and a side panel
-- **Downloads work like WhatsApp:** files go to Velo's own cache, *Save as…* puts a copy where you choose, and old files clear themselves
-- **Pictures everywhere:** Status shows each update's preview, and channel and community pictures load
-- **Motion you control:** quick, light animations, with Off, Minimal, Balanced or Expressive in Settings
-- **Read-only groups and channels** show WhatsApp's own line instead of a message box that can't send
-- **Connect Claude to Velo** with `velo-cli mcp --serve` ([setup](docs/cli.md))
-- **Fixes:** duplicate chats, missing group messages, jumps while scrolling history, notification clicks, the taskbar badge, and a background-service crash. Logs no longer include personal data.
+**All your conversations**<br>
+Chats, groups, communities (organised like WhatsApp, with Announcements under each), channels and Status, synced from your phone. Reply, react, edit, forward, and delete for you or for everyone.
 
-## New in 1.2
+</td>
+<td width="50%" valign="top">
 
-- **Message anyone from a group:** click a name on a message, or a person in the group's member list, to open your private chat with them
-- **Reactions that pop:** the reaction bar springs open, emoji pop in one after another, and they're bigger
-- **16 wallpapers**, including Aurora, Sunset, a subtle Dots pattern, Lavender, Rose, Mint, Sand, Midnight and Graphite
-- **Proper file tabs** in a chat's shared files: Docs, Photos, Videos and more, each with a count
-- Settings shows what you've chosen at a glance
+<img src="assets/readme/attach.svg" width="36" align="left" alt="">
 
-## New in 1.1
+**A full attach menu**<br>
+Document, Photos & videos, Camera, Audio, Contact, Poll and New sticker, in WhatsApp's own colours. Drag files in or paste from the clipboard too.
 
-- **An unread count on the taskbar icon**, so a glance at the taskbar tells you if anything's new
-- **The Velo logo on every notification**, instead of a blank square
-- **A new ringtone**: a bright marimba (Classic) or a soft kalimba (Gentle), loud enough to hear across the room, with no clicks
-- **HD video calls in one click**: pick *Data saver*, *Standard* or *HD* instead of scrolling a list of 40 camera modes. Webcams like the Logitech C920 and C922 get 720p.
-- **Find any file you've ever been sent**: a fast search across file names in every chat, even ones you haven't opened
-- **Start a chat from your contacts**, or add a new contact right from Velo
-- A redesigned Calls and Files screen, photos on Status, and a "jump to latest" button in long chats
-- Velo now uses its own name everywhere on your PC. Updating from 1.0 moves your chats across automatically, and you stay signed in.
+</td>
+</tr>
+<tr>
+<td valign="top">
 
-## What it does
+<img src="assets/readme/photo.svg" width="36" align="left" alt="">
 
-**The everyday stuff, done properly**
-- Your chats, groups, communities, channels and status updates, synced from your phone
-- Send text, photos, videos, documents, voice notes, stickers and GIFs
-- Reply, react, edit, forward, and delete for you or for everyone
-- Right-click a chat to **pin, mute, archive, mark unread, clear or delete** it
-- **New chat by phone number** (Ctrl+N), no need to save the contact first
-- Voice and video calls *(beta, be nice to it)*
+**Edit photos before sending**<br>
+Rotate, crop to Square, 4:5 or 16:9, add a caption, and send in **Standard or HD**. GIFs and short videos loop, and any image becomes a sticker.
 
-**The stuff WhatsApp Web doesn't do**
-- **Preview photos and videos before downloading them**, so you know if that 40 MB video is worth it
-- **Search across every chat at once**, and **find any file by name** across all your chats in a blink
-- **HD video calls** with one-click quality presets for your webcam
-- Native **notifications with soft chimes and the Velo logo**, an **unread badge on the taskbar**, a tray icon, and **start at sign-in**
-- Keyboard-first: Ctrl+K search, Alt+↑↓ to move between chats, Alt+Shift+↓ for the next unread, Ctrl+N for a new chat
-- **Themes, accent colours and chat wallpapers**: Classic dark & light, plus Velo violet, Ultramarine and Coral accents
-- Snappy, native animations: things fade and settle, nothing bounces at you
+</td>
+<td valign="top">
+
+<img src="assets/readme/schedule.svg" width="36" align="left" alt="">
+
+**Scheduled messages**<br>
+Write now and pick *In 1 hour*, *Tonight*, *Tomorrow* or any time. Velo sends it on schedule, even with the window closed, and shows what's waiting in each chat.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+<img src="assets/readme/poll.svg" width="36" align="left" alt="">
+
+**Polls and contact cards**<br>
+Ask a question with up to 12 options, single or multiple choice, and vote on polls you receive. Share any contact as a card the other person can message or save.
+
+</td>
+<td valign="top">
+
+<img src="assets/readme/sticker.svg" width="36" align="left" alt="">
+
+**Sticker Hub**<br>
+60 original stickers built in (Hinglish, English and memes), plus your own: add packs from `.wastickers` or `.zip` files, pictures, or a link. Emoji, Stickers and GIFs tabs with search.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+<img src="assets/readme/call.svg" width="36" align="left" alt="">
+
+**Voice and video calls**<br>
+Ring with clean, original ringtones, answer with round Accept and Decline buttons, and pick one-click HD camera presets. Calls are in beta, so please report what you find.
+
+</td>
+<td valign="top">
+
+<img src="assets/readme/search.svg" width="36" align="left" alt="">
+
+**Search everything**<br>
+Search across every chat at once (Ctrl+K), search inside one chat, and **find any file by name** across all your conversations, even ones you haven't opened.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+<img src="assets/readme/download.svg" width="36" align="left" alt="">
+
+**Media done right**<br>
+Preview photos and videos **before** downloading them, save to Downloads in one click, or *Save as…* anywhere. Old cached files clear themselves.
+
+</td>
+<td valign="top">
+
+<img src="assets/readme/volume.svg" width="36" align="left" alt="">
+
+**Never miss a message**<br>
+Native notifications with the Velo logo (click one to open the chat), an unread badge on the taskbar, a tray icon, start at sign-in, and Message info showing who read what.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+<img src="assets/readme/theme.svg" width="36" align="left" alt="">
+
+**Make it yours**<br>
+8 themes, your own accent colour, 16 chat wallpapers, adjustable text size, a compact or expanded sidebar (Ctrl+B), and animations from Off to Expressive.
+
+</td>
+<td valign="top">
+
+<img src="assets/readme/update.svg" width="36" align="left" alt="">
+
+**Updates itself**<br>
+When a new version is out, an **Update** button appears in the sidebar. Velo downloads it from this page, checks its checksum and installs it. You stay signed in.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+<img src="assets/readme/plugin.svg" width="36" align="left" alt="">
+
+**For power users**<br>
+Keyboard-first (Ctrl+N new chat, Alt+↑↓ between chats), a command-line client `velo-cli`, sandboxed WebAssembly plugins, and an MCP server so Claude can read and send for you ([setup](docs/cli.md)).
+
+</td>
+<td valign="top">
+
+<img src="assets/readme/lock.svg" width="36" align="left" alt="">
+
+**Private by design**<br>
+End-to-end encrypted, exactly like WhatsApp Web. Your chats are stored only on your computer, logs leave out personal data, and nothing is sent anywhere except to WhatsApp.
+
+</td>
+</tr>
+</table>
 
 ## Install
 
 ### Windows
 
-1. Download the **`Velo-Setup-…-x64.exe`** installer from the [latest release](https://github.com/Ruchin-Audichya/velo/releases/latest).
-2. Run it and press **Install**. It installs just for you, with no administrator prompt.
-3. Open Velo, then on your phone go to **WhatsApp → Settings → Linked devices → Link a device** and scan the QR code.
+1. Download **[Velo-Setup-1.4.0-x64.exe](https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-Setup-1.4.0-x64.exe)** and run it. It installs just for you, with no administrator prompt.
+2. Open Velo, then on your phone go to **WhatsApp → Settings → Linked devices → Link a device** and scan the QR code.
 
-That's it. Your chats show up and you're in.
+That's it: your chats appear and you're in. Prefer no installer? Use the **portable zip** from the [release page](https://github.com/Ruchin-Audichya/velo/releases/latest) and run `velo.exe`.
 
-Prefer no installer? Grab the **portable zip**, unzip it anywhere, and run `velo.exe`.
-
-**Already on 1.0?** Just run the new installer. It updates in place, keeps your chats and your taskbar pin, and you stay signed in.
-
-**To remove Velo:** Windows Settings → Apps → Installed apps → Velo → Uninstall. You choose whether to keep your chats on this PC for next time.
-
-> **A note on Windows warnings.** Velo isn't code-signed yet (signing certificates cost money, and this is a free app). Until it is, Windows SmartScreen may show a notice the first time you run the installer, and PCs with **Smart App Control** switched on won't run it at all. Signing is on the roadmap. Every release lists SHA-256 checksums so you can check the file you downloaded is the one published here.
+> **About the Windows warning.** Velo isn't code-signed yet (certificates cost money, and Velo is free), so SmartScreen may show a notice the first time, and PCs with **Smart App Control** turned on won't run it. Every release lists SHA-256 checksums so you can verify your download.
 
 ### Linux
 
-64-bit Linux, tested on **Ubuntu 22.04 and 24.04, Debian 12 and Fedora**. Anything at least as new as Ubuntu 22.04 should work.
-
-**Ubuntu, Debian, Linux Mint, Pop!_OS:**
+Tested on **Ubuntu 22.04 and 24.04, Debian 12 and Fedora**, with every feature Windows has, including in-app updates.
 
 ```bash
-wget https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo_1.3.1_amd64.deb
-sudo apt install ./velo_1.3.1_amd64.deb
+# Ubuntu, Debian, Linux Mint, Pop!_OS
+wget https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo_1.4.0_amd64.deb
+sudo apt install ./velo_1.4.0_amd64.deb
 ```
-
-**Fedora:**
 
 ```bash
-sudo dnf install https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo-1.3.1-1.x86_64.rpm
+# Fedora
+sudo dnf install https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo-1.4.0-1.x86_64.rpm
 ```
 
-Then open **Velo** from your app menu (or run `velo`) and scan the QR code, the same as on Windows.
+Then open **Velo** from your app menu and scan the QR code. On another distribution, extract `velo-1.4.0-linux-x86_64.tar.gz` and run `./velo` (`./install-desktop.sh` adds it to your menu).
 
-**Other distributions:** download `velo-1.3.1-linux-x86_64.tar.gz`, extract it somewhere it can stay, and run `./velo`. Run `./install-desktop.sh` once to add Velo to your app menu.
+### Updating and removing
 
-To remove it: `sudo apt remove velo` or `sudo dnf remove velo`. Your chats stay in `~/.local/share/velo` until you delete that folder.
+Velo tells you when an update is out: click **Update** in the sidebar. To remove it, use *Settings → Apps* on Windows, or `sudo apt remove velo` / `sudo dnf remove velo` on Linux. Your chats are kept on your computer (`%LOCALAPPDATA%\velo` or `~/.local/share/velo`) until you delete that folder.
 
-Velo doesn't update itself on Linux yet. Install the new package over the old one when a release comes out.
+What changed in each version is in the **[release notes](https://github.com/Ruchin-Audichya/velo/releases)**.
 
 ## Is it safe?
 
-- **Your messages stay end-to-end encrypted.** Velo is a *linked device*, exactly like WhatsApp Web. Your phone stays the boss.
-- **Your data stays on your PC**, in `%LOCALAPPDATA%\velo`. Nothing is sent anywhere except to WhatsApp itself.
-- **The honest part:** Velo is *unofficial*. WhatsApp's terms don't love third-party clients, so there's a small but real chance WhatsApp restricts an account that uses one. Plenty of people use unofficial clients without trouble, but you should know it's a possibility. Use it at your own risk.
+- **Your messages stay end-to-end encrypted.** Velo is a *linked device*, exactly like WhatsApp Web, and your phone stays in charge.
+- **Your data stays on your computer.** Nothing is sent anywhere except to WhatsApp itself. The only other request Velo makes is the update check, which reads this project's public release page and sends nothing about you.
+- **Open source, start to finish.** Everything in the installer is built from this repository by a public script.
+- **The honest part:** Velo is *unofficial*. WhatsApp's terms don't love third-party clients, so there is a small but real chance WhatsApp restricts an account that uses one. Use it at your own risk.
 
-## What it's built on
+## How it works
 
-Velo stands on the shoulders of some excellent open-source work:
-
-- **[oxidezap/client](https://github.com/oxidezap/client)**, the Rust WhatsApp desktop client Velo is built from, by João Lucas de Oliveira Lopes and contributors
-- **[whatsapp-rust](https://github.com/oxidezap/whatsapp-rust)**, the library that actually speaks WhatsApp
-- **[GPUI](https://github.com/zed-industries/zed)**, the GPU-accelerated UI framework behind the Zed editor, and **[gpui-kit](https://github.com/longbridge/gpui-kit)** by Longbridge for the components
-
-Velo adds the redesign, the logo, the animations, the chat actions, the installer and a lot of polish. All of it is released under the MIT License, the same as the projects above. Full credits and the licences of all 700-odd libraries inside are in [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt).
-
-## Build it yourself
-
-Velo is open source: everything that goes into the installer is in this repository.
-
-You need Rust (the version is pinned in `rust-toolchain.toml`, so `rustup` picks it up) and, on Windows, the MSVC build tools.
-
-```bash
-git clone https://github.com/Ruchin-Audichya/velo
-cd velo
-cargo build --release
-./target/release/velo
+```mermaid
+flowchart LR
+    phone["📱 Your phone<br/>(WhatsApp)"] <-- "end-to-end encrypted" --> service
+    subgraph pc["Your computer"]
+        service["velod<br/>background service<br/>holds the session"]
+        window["velo<br/>the window"]
+        cli["velo-cli<br/>command line, MCP"]
+        store[("chats, stored<br/>only here")]
+        service --- store
+        window <-- "local pipe" --> service
+        cli <-- "local pipe" --> service
+    end
 ```
 
-That builds the window (`velo`), the background service that holds your WhatsApp session (`velod`) and a command-line client (`velo-cli`). To build the Windows installer exactly as releases are made, run `packaging/windows/build-release.ps1`.
+The **background service** owns your one WhatsApp session, so messages, calls and scheduled sends keep working when the window is closed. The **window** and the **command line** are just views onto it. Under the hood:
 
-How the pieces fit together, and the reasoning behind the less obvious decisions, is in [docs/development.md](docs/development.md), [docs/architecture.md](docs/architecture.md) and [docs/gotchas.md](docs/gotchas.md).
+- **[whatsapp-rust](https://github.com/oxidezap/whatsapp-rust)** speaks the WhatsApp protocol.
+- **[GPUI](https://github.com/zed-industries/zed)**, the GPU framework behind the Zed editor, draws everything, with components from **[gpui-kit](https://github.com/longbridge/gpui-kit)**.
+- **SQLite** stores your history, with full-text search.
 
-## Contributing
+The reasoning behind the less obvious decisions is in [docs/architecture.md](docs/architecture.md) and [docs/gotchas.md](docs/gotchas.md).
 
-Velo is built in the open, and it gets better every time someone brings an idea. You don't need to know Rust to help.
+## Contribute to Velo 💚
 
-### Got an idea for a feature?
+**Velo is built in the open, and you can make it better this week.** Every feature above started as one person's idea. Yours could be next, and you don't need to be a Rust expert to help.
 
-1. **Check it isn't already there.** Search the [issues](https://github.com/Ruchin-Audichya/velo/issues?q=label%3Aenhancement) and the [Ideas board](https://github.com/Ruchin-Audichya/velo/discussions/categories/ideas). If someone beat you to it, add a 👍 and your own reason for wanting it. That's how we tell what matters most.
-2. **Share it.** Post in [Discussions → Ideas](https://github.com/Ruchin-Audichya/velo/discussions/new?category=ideas) to talk it through, or fill in the [feature request form](https://github.com/Ruchin-Audichya/velo/issues/new?template=feature_request.yml) if it's already clear. A good idea says:
-   - **the problem:** what you were trying to do, and what got in the way
-   - **what you'd like Velo to do** about it
-   - **how other apps handle it**, if they do. Screenshots help, but blur any private chats.
-3. **We shape it together.** An idea that fits Velo becomes an issue labelled `enhancement`. When it's ready for someone to pick up, it gets [`help wanted`](https://github.com/Ruchin-Audichya/velo/labels/help%20wanted).
-4. **Want to build it yourself?** Comment on the issue so nobody else starts the same thing, then follow [Sending a change](#sending-a-change).
+### Five ways in, from easiest to deepest
 
-### Ideas we'd love help with
+| | How | Time |
+|-|-|-|
+| ⭐ | **Star the repository** and tell a friend who's tired of WhatsApp Desktop | 1 minute |
+| 🐛 | **[Report a bug](https://github.com/Ruchin-Audichya/velo/issues/new?template=bug_report.yml)**: what you did, what you expected, what happened | 5 minutes |
+| 💡 | **[Share an idea](https://github.com/Ruchin-Audichya/velo/discussions/categories/ideas)**, or 👍 one you'd use | 5 minutes |
+| 🌍 | **Translate Velo** into your language ([how](docs/localization.md)) | an evening |
+| 🛠️ | **Write code**: a fix, a feature, a sticker pack or a plugin | a weekend |
+
+### Your first pull request in four steps
+
+1. **Pick something.** Browse [`good first issue`](https://github.com/Ruchin-Audichya/velo/labels/good%20first%20issue) and [`help wanted`](https://github.com/Ruchin-Audichya/velo/labels/help%20wanted), or the ideas below. Comment on the issue so nobody else starts the same thing.
+2. **Fork and build.** Click **Fork** at the top of this page, then:
+   ```bash
+   git clone https://github.com/<your-name>/velo
+   cd velo
+   cargo build --release
+   ./target/release/velo
+   ```
+   Rust installs itself at the right version (it's pinned in `rust-toolchain.toml`). On Windows you also need the MSVC build tools; on Linux, the packages listed in [docs/building.md](docs/building.md).
+3. **Make your change** and check it the way CI will:
+   ```bash
+   cargo fmt --all && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features
+   ```
+4. **Open a pull request.** Say what it changes and why, add a screenshot for anything visible (blur private chats), and you're done. You'll get a friendly review, and once it's merged your name joins the contributors below.
+
+### Ideas waiting for someone like you
 
 | Idea | Where to start |
 |-|-|
-| **Scheduled messages:** write now, send later | `crates/daemon`, which holds the session and could send at the right time |
-| **A command palette** (Ctrl+Shift+P) for every action | `crates/gui/src/app/` |
-| **Split view:** two chats side by side | `crates/gui/src/views/` |
-| **Voice-note transcription**, on your PC | `crates/audio` |
-| **More sticker packs** (original art only) | `crates/gui/assets/stickers/` and `scripts/make-stickers.py` |
-| **Translations** into your language | [docs/localization.md](docs/localization.md) and `crates/gui/src/i18n/` |
-| **Mac and Linux builds** | [docs/building.md](docs/building.md) |
-| **Plugins:** auto-replies, reminders, bots | [examples/template](examples/template) and [docs/plugin-abi.md](docs/plugin-abi.md) |
+| **Command palette** (Ctrl+Shift+P) for every action | `crates/gui/src/app/` |
+| **Split view**: two chats side by side | `crates/gui/src/views/` |
+| **Voice-note transcription**, on your computer | `crates/audio` |
+| **Animated GIFs and stickers** in the chat (they show their first frame today) | `crates/gui/src/components/message_bubble/` |
+| **A Mac build** (the code compiles there; it needs packaging) | [docs/building.md](docs/building.md) |
+| **More languages** | [docs/localization.md](docs/localization.md) |
+| **Plugins**: auto-replies, reminders, bots | [examples/template](examples/template), [docs/plugin-abi.md](docs/plugin-abi.md) |
 
-Plugins are the easiest way to add a feature without touching Velo's core. They're small WebAssembly modules that run inside the background service, and each one asks for exactly the permissions it needs. Copy `examples/template`, then build it with `cargo xtask plugin build examples/<name>`.
+**Plugins are the gentlest way in.** They're small WebAssembly modules that run inside Velo, each asking for exactly the permissions it needs. Copy `examples/template`, build it with `cargo xtask plugin build examples/<name>`, and you've extended Velo without touching its core.
 
-### Sending a change
+The full guide, with the house rules that keep the code tidy, is in **[CONTRIBUTING.md](CONTRIBUTING.md)**. Questions? Ask in [Discussions](https://github.com/Ruchin-Audichya/velo/discussions). There are no silly ones.
 
-1. **Fork the repository** and create a branch for your change.
-2. **Build and test** with `cargo build` and `cargo test --workspace --all-features` (see [Build it yourself](#build-it-yourself)).
-3. **Open a pull request** that says what it changes and why, with a before-and-after screenshot for anything visible.
+### Contributors
 
-A pull request is easy to merge when it:
-
-- does **one thing**, so it's quick to review
-- passes `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and the tests, the same checks CI runs
-- follows the house rules in [AGENTS.md](AGENTS.md): colours come from the theme, sizes from the rem, never hard-coded
-- uses **no real phone numbers, names or chats** in tests or screenshots
-
-For anything big, open an issue first so we can agree on the approach before you spend a weekend on it.
-
-### Other ways to help
-
-- **Report bugs** with the [bug form](https://github.com/Ruchin-Audichya/velo/issues/new?template=bug_report.yml): what you did, what you expected, what happened
-- **Try new releases** and say what feels off
-- **Answer questions** in [Q&A](https://github.com/Ruchin-Audichya/velo/discussions/categories/q-a)
-- **Star the repository** and tell a friend who's tired of WhatsApp Desktop
-
-The full guide is in **[CONTRIBUTING.md](CONTRIBUTING.md)**.
+<a href="https://github.com/Ruchin-Audichya/velo/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=Ruchin-Audichya/velo" alt="Everyone who has contributed to Velo">
+</a>
 
 ## FAQ
 
 **Is this made by WhatsApp or Meta?**
-No. Velo is an independent project and isn't affiliated with, endorsed by or sponsored by WhatsApp LLC or Meta Platforms, Inc. "WhatsApp" is their trademark; we only use it to say what Velo connects to.
+No. Velo is an independent project and isn't affiliated with, endorsed by or sponsored by WhatsApp LLC or Meta Platforms, Inc. "WhatsApp" is their trademark, used only to say what Velo connects to.
 
 **Does my phone need to stay online?**
 No. Like WhatsApp Web, Velo keeps working when your phone is off, for up to about two weeks.
 
-**Mac or Linux?**
-Linux, yes: see [Install → Linux](#linux). Mac isn't packaged yet. The code builds there, so if you'd like to help, see [Contributing](#contributing).
+**Can I use it on more than one computer?**
+Yes. Each computer is its own linked device, up to WhatsApp's limit of four.
+
+**What about Mac?**
+Not packaged yet. The code builds there, so if you have a Mac and some patience, [we'd love the help](#contribute-to-velo-).
 
 **Why "Velo"?**
-It's short for *velocity*. Also all the good names were taken by companies with lawyers.
+It's short for *velocity*. Also, all the good names were taken by companies with lawyers.
 
 **I found a bug.**
-Of course you did. Please [open an issue](https://github.com/Ruchin-Audichya/velo/issues) and say what you did, what you expected and what happened. Screenshots help, as long as there are no private chats in them.
+Of course you did. Please [open an issue](https://github.com/Ruchin-Audichya/velo/issues/new/choose) and say what you did, what you expected and what happened.
+
+## Credits
+
+Velo grew from **[oxidezap/client](https://github.com/oxidezap/client)** by João Lucas de Oliveira Lopes and contributors, and stands on **[whatsapp-rust](https://github.com/oxidezap/whatsapp-rust)**, **[GPUI](https://github.com/zed-industries/zed)** and **[gpui-kit](https://github.com/longbridge/gpui-kit)**. Velo adds the redesign, the logo, the features above, the installers and a great deal of polish. Everything is MIT-licensed; the licences of all 700-odd libraries inside are in [`THIRD-PARTY-NOTICES.txt`](THIRD-PARTY-NOTICES.txt).
 
 ---
 
 <p align="center">
-  Made with Rust, caffeine and mild frustration by <a href="https://github.com/Ruchin-Audichya">Ruchin Audichya</a>.<br>
+  <img src="assets/velo-logo-256.png" width="40" alt=""><br>
+  Made with Rust, caffeine and mild frustration by <a href="https://github.com/Ruchin-Audichya">Ruchin Audichya</a> and <a href="https://github.com/Ruchin-Audichya/velo/graphs/contributors">contributors</a>.<br>
   MIT License · Not affiliated with WhatsApp or Meta.
 </p>

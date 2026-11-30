@@ -428,6 +428,10 @@ pub fn render_connected_view(
                         plugin_actions,
                         media: media.clone(),
                         away_from_latest,
+                        scheduled: {
+                            let here = app.scheduled_here();
+                            here.first().map(|first| (here.len(), first.at_ms))
+                        },
                     },
                     &message_list,
                     entity.clone(),
@@ -579,6 +583,8 @@ struct ChatAreaProps<'a> {
     members: Option<&'a velo_core::GroupRoster>,
     search_bar: Option<gpui::AnyElement>,
     input_area: Option<Entity<InputAreaView>>,
+    /// How many messages are scheduled here, and when the next one goes.
+    scheduled: Option<(usize, i64)>,
     /// Whether anything can be sent from here at all.
     can_send: bool,
     /// Why this account may not post in the open group or channel: the
@@ -622,6 +628,7 @@ fn render_chat_area(
         plugin_actions,
         away_from_latest,
         media,
+        scheduled,
     } = props;
     let metrics = *layout.metrics();
     let base = if layout.is_mobile() {
@@ -736,7 +743,15 @@ fn render_chat_area(
                     } else if let Some(block) = posting_blocked {
                         el.child(render_posting_strip(block, metrics, cx))
                     } else {
-                        el.children(input_area)
+                        el.children(scheduled.map(|(count, next)| {
+                            crate::app::scheduling::render_scheduled_strip(
+                                count,
+                                next,
+                                entity.clone(),
+                                cx,
+                            )
+                        }))
+                        .children(input_area)
                     }
                 })
                 .on_drop({

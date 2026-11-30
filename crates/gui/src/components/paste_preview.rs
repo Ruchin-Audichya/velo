@@ -55,6 +55,8 @@ impl PreviewFile {
 /// list when the file list learned to scroll.
 pub struct PastePreviewProps<'a> {
     pub files: &'a [PreviewFile],
+    pub photo_edit: super::photo_edit::PhotoEdit,
+    pub photo_quality: super::photo_edit::PhotoQuality,
     pub caption: Option<&'a Entity<InputState>>,
     pub list_scroll: &'a gpui::ScrollHandle,
     pub app: Entity<WhatsAppApp>,
@@ -66,6 +68,8 @@ pub struct PastePreviewProps<'a> {
 pub fn render_paste_preview(props: PastePreviewProps<'_>, cx: &App) -> impl IntoElement + use<> {
     let PastePreviewProps {
         files,
+        photo_edit,
+        photo_quality,
         caption,
         list_scroll,
         app,
@@ -99,6 +103,10 @@ pub fn render_paste_preview(props: PastePreviewProps<'_>, cx: &App) -> impl Into
                 .text_color(parts::on_scrim(cx))
                 .child(title_for(files)),
         )
+        .children(
+            matches!(files, [only] if only.kind() == OutgoingMedia::Image)
+                .then(|| render_photo_tools(photo_edit, app.clone(), metrics, cx)),
+        )
         .child(render_files(files, list_scroll, metrics, cx))
         .children(caption.map(|caption| {
             div()
@@ -109,8 +117,15 @@ pub fn render_paste_preview(props: PastePreviewProps<'_>, cx: &App) -> impl Into
         .child(
             div()
                 .flex()
+                .items_center()
                 .justify_end()
                 .gap(metrics.space_lg())
+                .children(
+                    files
+                        .iter()
+                        .any(|file| file.kind() == OutgoingMedia::Image)
+                        .then(|| render_hd_toggle(photo_quality, app.clone(), metrics, cx)),
+                )
                 .child(
                     div()
                         .id("paste-preview-cancel")
@@ -146,6 +161,121 @@ pub fn render_paste_preview(props: PastePreviewProps<'_>, cx: &App) -> impl Into
                 ),
         )
         .focus_trap("paste-preview-trap", focus_handle)
+}
+
+/// Rotate and crop, above a sole photo.
+fn render_photo_tools(
+    edit: super::photo_edit::PhotoEdit,
+    app: gpui::Entity<WhatsAppApp>,
+    metrics: Metrics,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    use super::photo_edit::CropShape;
+    use gpui_component::ActiveTheme as _;
+    let on_scrim = parts::on_scrim(cx);
+    let primary = cx.theme().primary;
+    let rotate = app.clone();
+    let chip = move |id: String, label: &'static str, selected: bool| {
+        div()
+            .id(gpui::SharedString::from(id))
+            .px(metrics.space_lg())
+            .py(metrics.space_xs())
+            .rounded_full()
+            .cursor_pointer()
+            .text_size(metrics.text_small())
+            .border_1()
+            .border_color(if selected {
+                primary
+            } else {
+                on_scrim.opacity(0.35)
+            })
+            .when(selected, |el| el.bg(primary.opacity(0.22)))
+            .text_color(on_scrim)
+            .hover(|style| style.bg(on_scrim.opacity(0.12)))
+            .child(label)
+    };
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(metrics.space_md())
+        .child(
+            div()
+                .id("photo-rotate")
+                .debug_selector(|| "photo-rotate".into())
+                .flex()
+                .items_center()
+                .gap(metrics.space_sm())
+                .px(metrics.space_lg())
+                .py(metrics.space_xs())
+                .rounded_full()
+                .cursor_pointer()
+                .text_size(metrics.text_small())
+                .text_color(on_scrim)
+                .border_1()
+                .border_color(on_scrim.opacity(0.35))
+                .hover(|style| style.bg(on_scrim.opacity(0.12)))
+                .child(gpui_component::Icon::new(ProductIcon::RotateCw).size(metrics.icon_media()))
+                .child("Rotate")
+                .on_click(move |_, _, cx| {
+                    rotate.update(cx, |app, cx| app.rotate_preview_photo(cx));
+                }),
+        )
+        .child(
+            gpui_component::Icon::new(ProductIcon::Crop)
+                .size(metrics.icon_media())
+                .text_color(on_scrim.opacity(0.7)),
+        )
+        .children(CropShape::ALL.into_iter().map(move |shape| {
+            let app = app.clone();
+            chip(
+                format!("photo-crop-{}", shape.label()),
+                shape.label(),
+                edit.crop == shape,
+            )
+            .on_click(move |_, _, cx| {
+                app.update(cx, |app, cx| app.crop_preview_photo(shape, cx));
+            })
+        }))
+}
+
+/// WhatsApp's HD switch: lit when photos go out at full size.
+fn render_hd_toggle(
+    quality: super::photo_edit::PhotoQuality,
+    app: gpui::Entity<WhatsAppApp>,
+    metrics: Metrics,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    use gpui_component::ActiveTheme as _;
+    let hd = quality == super::photo_edit::PhotoQuality::Hd;
+    let on_scrim = parts::on_scrim(cx);
+    let primary = cx.theme().primary;
+    div()
+        .id("photo-hd")
+        .debug_selector(|| "photo-hd".into())
+        .flex()
+        .items_center()
+        .gap(metrics.space_sm())
+        .px(metrics.space_lg())
+        .py(metrics.space_xs())
+        .rounded(metrics.radius_md())
+        .cursor_pointer()
+        .border_2()
+        .border_color(if hd { primary } else { on_scrim.opacity(0.5) })
+        .when(hd, |el| el.bg(primary.opacity(0.22)))
+        .text_color(if hd { primary } else { on_scrim })
+        .font_weight(gpui::FontWeight::BOLD)
+        .text_size(metrics.text_small())
+        .child("HD")
+        .child(
+            div()
+                .font_weight(gpui::FontWeight::NORMAL)
+                .text_color(on_scrim.opacity(0.75))
+                .child(if hd { "Full quality" } else { "Standard" }),
+        )
+        .on_click(move |_, _, cx| {
+            app.update(cx, |app, cx| app.toggle_preview_hd(cx));
+        })
 }
 
 /// What the modal is confirming, in one line.

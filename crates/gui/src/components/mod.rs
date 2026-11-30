@@ -19,11 +19,13 @@ mod nav_rail;
 pub mod notice;
 pub mod parts;
 mod paste_preview;
+pub mod photo_edit;
 pub mod plugin_ui;
 mod rich_text;
 pub(crate) mod rich_text_selection;
 mod status;
 mod status_ticks;
+pub mod sticker_import;
 pub(crate) mod sticker_packs;
 #[cfg(not(target_family = "wasm"))]
 mod window_bar;

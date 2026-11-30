@@ -152,6 +152,12 @@ pub(super) async fn handle_request(
         ClientRequest::VotePoll(request) => {
             acted(dispatch(hub, commands, Action::VotePoll(request)).await)
         }
+        ClientRequest::SendPoll(request) => {
+            acted(dispatch(hub, commands, Action::SendPoll(request)).await)
+        }
+        ClientRequest::SendContact(request) => {
+            acted(dispatch(hub, commands, Action::SendContact(request)).await)
+        }
         ClientRequest::LoadCallHistory { refresh } => {
             let id = match addressed(id, "a call history request needs an id") {
                 Ok(id) => id,
@@ -434,6 +440,34 @@ pub(super) async fn handle_request(
         // process that opens the store or writes the media cache, so a front
         // end asking the filesystem would be guessing at paths it does not
         // own. No session needed — this is two directory reads.
+        request @ (ClientRequest::ScheduleMessage { .. }
+        | ClientRequest::CancelScheduled { .. }
+        | ClientRequest::ListScheduled) => {
+            let id = match addressed(id, "a schedule request needs an id to answer under") {
+                Ok(id) => id,
+                Err(refusal) => return refusal,
+            };
+            let account = hub.account_id().get();
+            let result = velo_session::unblock(move || match request {
+                ClientRequest::ScheduleMessage { jid, text, at_ms } => {
+                    crate::scheduled::add(account, jid, text, at_ms)
+                }
+                ClientRequest::CancelScheduled { scheduled_id } => {
+                    crate::scheduled::cancel(account, &scheduled_id)
+                }
+                _ => Ok(crate::scheduled::load(account)),
+            })
+            .await
+            .unwrap_or_else(|error| Err(error.to_string()));
+            match result {
+                Ok(items) => Answer::frame(always(
+                    Some(id),
+                    serde_json::to_string(&DaemonMessage::Scheduled { id, items })
+                        .map_err(anyhow::Error::from),
+                )),
+                Err(detail) => acted(Err(ProtocolError::Refused { detail })),
+            }
+        }
         ClientRequest::StorageUsage => {
             // Answered under an id like a download, because the numbers are
             // the answer rather than an acknowledgement of it — though this

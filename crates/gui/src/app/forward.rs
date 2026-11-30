@@ -34,6 +34,18 @@ pub(super) enum Purpose {
         message_id: String,
     },
     NewChat,
+    /// Send the chosen person's contact card to `to`.
+    ShareContact {
+        to: String,
+    },
+}
+
+impl Purpose {
+    /// Whether the list offers saved contacts and typed numbers, not only
+    /// the chats there already are.
+    fn lists_people(&self) -> bool {
+        matches!(self, Self::NewChat | Self::ShareContact { .. })
+    }
 }
 
 /// The picker while it is open.
@@ -150,6 +162,51 @@ impl WhatsAppApp {
             cx,
         );
         self.load_picker_contacts(cx);
+    }
+
+    /// Pick one of your contacts and send their card to the chat on screen.
+    pub(crate) fn open_contact_share(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.forward_picker.is_some()
+            || self.delete_confirmation.is_some()
+            || self.chat_confirmation.is_some()
+        {
+            return;
+        }
+        let Some(to) = self.selected_chat.clone() else {
+            return;
+        };
+        self.open_picker(
+            Purpose::ShareContact { to },
+            String::new(),
+            "Search a contact",
+            window,
+            cx,
+        );
+        self.load_picker_contacts(cx);
+    }
+
+    /// Send `contact`'s card to `to`. Only a phone address has a number to
+    /// put on a card; anyone else is refused by name.
+    fn share_contact(&mut self, to: &str, contact: &str, name: String, cx: &mut Context<Self>) {
+        let Some(number) = contact
+            .strip_suffix("@s.whatsapp.net")
+            .filter(|user| !user.is_empty() && user.bytes().all(|b| b.is_ascii_digit()))
+        else {
+            self.notify_user(
+                format!(
+                    "{name}'s phone number isn't known to Velo, so their card can't be shared."
+                ),
+                notices::Tone::Problem,
+                cx,
+            );
+            return;
+        };
+        let Some(client) = self.client.as_ref() else {
+            return;
+        };
+        client.send_contact(to, name.clone(), number.to_string());
+        self.notify_user(format!("Shared {name}'s contact."), notices::Tone::Info, cx);
+        cx.notify();
     }
 
     /// Fetch the saved contacts for New chat. The list shows chats until
@@ -385,6 +442,14 @@ impl WhatsAppApp {
             Some(Purpose::NewChat) => {
                 self.forward_picker = None;
                 self.message_person(target, name, window, cx);
+            }
+            Some(Purpose::ShareContact { to }) => {
+                let to = to.clone();
+                self.forward_picker = None;
+                let name = name
+                    .or_else(|| self.find_chat(&target).map(|chat| chat.name.clone()))
+                    .unwrap_or_else(|| target.split('@').next().unwrap_or_default().to_string());
+                self.share_contact(&to, &target, name, cx);
             }
             None => {}
         }
@@ -622,7 +687,9 @@ impl WhatsAppApp {
             .collect();
         // A typed number that is not already a chat gets its own first row,
         // the way WhatsApp's own new-chat search offers one.
-        let new_number = matches!(picker.purpose, Purpose::NewChat)
+        let new_number = picker
+            .purpose
+            .lists_people()
             .then(|| phone_jid(&query))
             .flatten()
             .filter(|jid| self.find_chat(jid).is_none());
@@ -675,7 +742,7 @@ impl WhatsAppApp {
                     .into_any_element(),
             );
         }
-        let is_new_chat = matches!(picker.purpose, Purpose::NewChat);
+        let is_new_chat = picker.purpose.lists_people();
         let section = |label: &'static str| {
             div()
                 .px(metrics.space_lg())
@@ -888,6 +955,7 @@ impl WhatsAppApp {
             Purpose::Forward { .. } => "Forward message to",
             Purpose::NewChat if picker.new_contact.is_some() => "New contact",
             Purpose::NewChat => "New chat",
+            Purpose::ShareContact { .. } => "Share contact",
         };
         // The New contact form, drawn in place of the search and the list.
         let form = picker.new_contact.as_ref().map(|form| {

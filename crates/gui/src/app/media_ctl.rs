@@ -1064,6 +1064,7 @@ impl WhatsAppApp {
         self.saved_documents.clear();
         self.document_downloads_in_flight.clear();
         self.save_as_after_download.clear();
+        self.downloads_after_download.clear();
     }
     /// Download a document into Velo's download cache, from where it opens.
     /// Documents open in external apps, so bytes on disk beat cached bytes.
@@ -1135,6 +1136,9 @@ impl WhatsAppApp {
                                         );
                                         if app.save_as_after_download.remove(&scope) {
                                             app.save_file_as(path.clone(), cx);
+                                        }
+                                        if app.downloads_after_download.remove(&scope) {
+                                            app.copy_to_downloads(path.clone(), cx);
                                         }
                                         app.saved_documents.insert(scope, path);
                                         cx.notify();
@@ -1268,6 +1272,68 @@ impl WhatsAppApp {
         self.save_media(message_id, cx);
     }
 
+    /// One click: a copy of a message's file in the Downloads folder, with
+    /// no dialog. A file not yet fetched is fetched first.
+    pub fn download_media(&mut self, message_id: &str, cx: &mut Context<Self>) {
+        if let Some(path) = self
+            .saved_document_path(message_id)
+            .filter(|path| path.is_file())
+        {
+            self.copy_to_downloads(path, cx);
+            return;
+        }
+        if crate::platform::download::SUPPORTS_SAVED_FILE_ACTIONS
+            && let Some(scope) = self.document_scope(message_id)
+        {
+            self.downloads_after_download.insert(scope);
+        }
+        self.save_media(message_id, cx);
+    }
+
+    /// Copy `source` into Downloads under its own name, never over a file.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn copy_to_downloads(&mut self, source: std::path::PathBuf, cx: &mut Context<Self>) {
+        let name = source
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "file".to_string());
+        cx.spawn(async move |entity: WeakEntity<Self>, cx| {
+            let copied = cx
+                .background_spawn(async move {
+                    let folder = crate::platform::files::downloads()?;
+                    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+                    let target = crate::platform::files::unused_path(&folder, &name);
+                    std::fs::copy(&source, &target)
+                        .map(|_| target)
+                        .map_err(|error| error.to_string())
+                })
+                .await;
+            let _ = entity.update(cx, |app, cx| match copied {
+                Ok(target) => {
+                    let shown = target
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    app.notify_user(
+                        format!("Saved to Downloads: {shown}"),
+                        notices::Tone::Info,
+                        cx,
+                    );
+                }
+                Err(error) => app.notify_user(
+                    crate::tr!(could_not_save_file, error),
+                    notices::Tone::Problem,
+                    cx,
+                ),
+            });
+        })
+        .detach();
+    }
+
+    /// A page hands files to the browser, which saves them itself.
+    #[cfg(target_family = "wasm")]
+    pub fn copy_to_downloads(&mut self, _source: std::path::PathBuf, _cx: &mut Context<Self>) {}
+
     /// Ask where to put `source` and copy it there.
     pub fn save_file_as(&mut self, source: std::path::PathBuf, cx: &mut Context<Self>) {
         let name = source
@@ -1380,6 +1446,9 @@ impl WhatsAppApp {
                         {
                             if app.save_as_after_download.remove(&scope) {
                                 app.save_file_as(path.clone(), cx);
+                            }
+                            if app.downloads_after_download.remove(&scope) {
+                                app.copy_to_downloads(path.clone(), cx);
                             }
                             app.saved_documents.insert(scope.clone(), path);
                             cx.notify();

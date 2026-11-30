@@ -1958,6 +1958,41 @@ impl Bridge {
                 );
                 CommandOutcome::Accepted
             }
+            Action::SendPoll(velo_ipc::SendPoll {
+                jid,
+                question,
+                options,
+                multiple,
+            }) => {
+                let Some(permit) = self.permit() else {
+                    return too_busy();
+                };
+                let task = client.send_poll(jid, question, options, multiple);
+                hold(
+                    permit,
+                    [velo_session::spawn(async move {
+                        if let Err(detail) = task.await {
+                            log::warn!("a poll could not be sent: {detail}");
+                        }
+                    })],
+                );
+                CommandOutcome::Accepted
+            }
+            Action::SendContact(velo_ipc::SendContact { jid, name, number }) => {
+                let Some(permit) = self.permit() else {
+                    return too_busy();
+                };
+                let task = client.send_contact(jid, name, number);
+                hold(
+                    permit,
+                    [velo_session::spawn(async move {
+                        if let Err(detail) = task.await {
+                            log::warn!("a contact card could not be sent: {detail}");
+                        }
+                    })],
+                );
+                CommandOutcome::Accepted
+            }
             // The daemon mirrors what the caller just did to its own call
             // state, because a call placed here is not an event anybody could
             // replay: `OutgoingCallStarted` only renames one that already
