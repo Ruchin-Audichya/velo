@@ -541,22 +541,17 @@ pub fn render_message_bubble(
             // route keyboard and assistive-technology users take to the
             // same command. Tapping ours again takes it back, exactly as
             // the strip does.
-            let mut menu = menu;
+            // Never taller than the window: a message near the foot of a
+            // chat opened a menu whose lower half, Forward and Delete among
+            // it, was cut off below the window with no way to reach it.
+            let mut menu = menu
+                .scrollable(true)
+                .max_h(window.viewport_size().height * 0.9);
             if crate::app::editing::can_edit_text(&menu_message, wacore::time::now_millis()) {
                 menu = menu.menu(
                     crate::tr!(Edit),
                     Box::new(EditMessage {
                         id: menu_id.clone().into(),
-                    }),
-                );
-            }
-            for emoji in WhatsAppApp::QUICK_REACTIONS {
-                let react_id = menu_id.clone();
-                menu = menu.menu(
-                    crate::tr!(react_emoji, emoji),
-                    Box::new(ReactToMessage {
-                        id: react_id.into(),
-                        emoji: SharedString::from(emoji),
                     }),
                 );
             }
@@ -626,6 +621,18 @@ pub fn render_message_bubble(
             // ranges answer only the pointer, and a menu item is activatable
             // once the menu is open, which those ranges never are.
             let mut menu = menu;
+            // Reactions after the everyday commands, so Reply, Forward and
+            // Copy are at the top where the pointer already is.
+            for emoji in WhatsAppApp::QUICK_REACTIONS {
+                let react_id = menu_id.clone();
+                menu = menu.menu(
+                    crate::tr!(react_emoji, emoji),
+                    Box::new(ReactToMessage {
+                        id: react_id.into(),
+                        emoji: SharedString::from(emoji),
+                    }),
+                );
+            }
             for target in menu_links.iter() {
                 menu = menu.menu(
                     crate::tr!(open_target, target),

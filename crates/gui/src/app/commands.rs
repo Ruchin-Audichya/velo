@@ -347,49 +347,38 @@ impl WhatsAppApp {
         }
         if section == SettingsSection::Labs {
             self.refresh_scheduled(cx);
-            if self.labs_search.is_none()
-                && let Some(window) = self.modal_window
-            {
-                let made = window
-                    .update(cx, |_, window, cx| {
-                        let search = cx.new(|cx| {
-                            gpui_component::input::InputState::new(window, cx)
-                                .placeholder("Search Velo Labs: ghost, focus, PIN, schedule…")
-                        });
-                        let pin = cx.new(|cx| {
-                            gpui_component::input::InputState::new(window, cx)
-                                .placeholder("PIN")
-                                .masked(true)
-                        });
-                        (search, pin)
-                    })
-                    .ok();
-                if let Some((search, pin)) = made {
-                    cx.observe(&search, |_, _, cx| cx.notify()).detach();
-                    self.labs_search = Some(search);
-                    self.pin_input = Some(pin);
-                }
-            }
-            if self.quick_reply_form.is_none()
-                && let Some(window) = self.modal_window
-            {
-                self.quick_reply_form = window
-                    .update(cx, |_, window, cx| {
-                        (
-                            cx.new(|cx| {
-                                gpui_component::input::InputState::new(window, cx)
-                                    .placeholder("/shortcut")
-                            }),
-                            cx.new(|cx| {
-                                gpui_component::input::InputState::new(window, cx)
-                                    .placeholder("The text it becomes")
-                            }),
-                        )
-                    })
-                    .ok();
-            }
         }
         cx.notify();
+    }
+
+    /// The Labs page's fields: built once, in a render pass, where the window
+    /// is at hand. Asking for the window from inside a click handler fails
+    /// while that same window is being updated, and the fields never appeared.
+    pub(crate) fn ensure_labs_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.labs_search.is_none() {
+            let search = cx.new(|cx| {
+                gpui_component::input::InputState::new(window, cx)
+                    .placeholder("Search Velo Labs: ghost, deleted, focus, PIN, schedule…")
+            });
+            cx.observe(&search, |_, _, cx| cx.notify()).detach();
+            self.labs_search = Some(search);
+            self.pin_input = Some(cx.new(|cx| {
+                gpui_component::input::InputState::new(window, cx)
+                    .placeholder("PIN")
+                    .masked(true)
+            }));
+        }
+        if self.quick_reply_form.is_none() {
+            self.quick_reply_form = Some((
+                cx.new(|cx| {
+                    gpui_component::input::InputState::new(window, cx).placeholder("/shortcut")
+                }),
+                cx.new(|cx| {
+                    gpui_component::input::InputState::new(window, cx)
+                        .placeholder("The text it becomes")
+                }),
+            ));
+        }
     }
 
     /// Close Settings, keeping whatever theme is currently installed.

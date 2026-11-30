@@ -120,7 +120,12 @@ impl WhatsAppApp {
         }
     }
 
-    fn schedule_at(&mut self, at: chrono::DateTime<Local>, cx: &mut Context<Self>) {
+    fn schedule_at(
+        &mut self,
+        at: chrono::DateTime<Local>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(picker) = self.schedule_picker.take() else {
             return;
         };
@@ -136,10 +141,10 @@ impl WhatsAppApp {
         let answer =
             client.schedule_message(&picker.jid, picker.text.clone(), at_ms, picker.repeat);
         // The text leaves the composer now: it is the daemon's to send.
-        if let (Some(input), Some(window)) = (self.input_area.clone(), self.modal_window) {
-            let _ = window.update(cx, |_, window, cx| {
-                input.update(cx, |view, cx| view.clear_text(window, cx));
-            });
+        // The click's own window: asking for it by handle here fails, since
+        // it is the window being updated, and the text used to stay put.
+        if let Some(input) = self.input_area.clone() {
+            input.update(cx, |view, cx| view.clear_text(window, cx));
         }
         cx.spawn(async move |entity: WeakEntity<Self>, cx| {
             let answer = answer.await;
@@ -164,14 +169,14 @@ impl WhatsAppApp {
         cx.notify();
     }
 
-    fn schedule_custom(&mut self, cx: &mut Context<Self>) {
+    fn schedule_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(picker) = self.schedule_picker.as_ref() else {
             return;
         };
         let date = picker.date.read(cx).value().to_string();
         let time = picker.time.read(cx).value().to_string();
         match parse_custom(&date, &time) {
-            Some(at) => self.schedule_at(at, cx),
+            Some(at) => self.schedule_at(at, window, cx),
             None => self.notify_user(
                 "Write the date as 2026-12-31 and the time as 9:00 am or 21:00.",
                 notices::Tone::Problem,
@@ -354,8 +359,8 @@ pub(super) fn render_schedule_picker(
                                         .text_color(muted)
                                         .child(when_label(at.timestamp_millis())),
                                 )
-                                .on_click(move |_, _, cx| {
-                                    app.update(cx, |app, cx| app.schedule_at(at, cx));
+                                .on_click(move |_, window, cx| {
+                                    app.update(cx, |app, cx| app.schedule_at(at, window, cx));
                                 })
                         }),
                 )
@@ -439,8 +444,8 @@ pub(super) fn render_schedule_picker(
                                 .label("Schedule")
                                 .primary()
                                 .cursor_pointer()
-                                .on_click(move |_, _, cx| {
-                                    custom.update(cx, |app, cx| app.schedule_custom(cx));
+                                .on_click(move |_, window, cx| {
+                                    custom.update(cx, |app, cx| app.schedule_custom(window, cx));
                                 }),
                         ),
                 ),

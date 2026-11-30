@@ -5109,6 +5109,7 @@ impl Render for WhatsAppApp {
             .update(cx, |search, cx| search.refresh_language(window, cx));
         self.reconcile_media_owner(cx);
         self.observe_window_activation(window, cx);
+        self.ensure_labs_inputs(window, cx);
         let unread = self.unread_chat_count();
         let theme = gpui_component::ActiveTheme::theme(&**cx);
         let (fill, ink) = (theme.primary.to_rgb(), theme.primary_foreground.to_rgb());

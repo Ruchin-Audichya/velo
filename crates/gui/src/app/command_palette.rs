@@ -125,8 +125,26 @@ impl WhatsAppApp {
                 self.set_settings_section(section, cx);
             }
             PaletteCommand::Theme(preset) => {
-                self.set_theme_preset(preset, window, cx);
-                self.save_theme(cx);
+                if self.showing_settings(cx) {
+                    self.set_theme_preset(preset, window, cx);
+                    self.save_theme(cx);
+                } else {
+                    // Settings edits a draft that only exists while it is
+                    // open; from the palette the theme is changed and kept
+                    // directly, or the choice was silently dropped.
+                    let mut theme = cx.product().settings();
+                    theme.preset = preset;
+                    theme.palette = preset.palette();
+                    crate::theme::install(theme.clone(), cx);
+                    window.refresh();
+                    if let Err(error) = crate::theme::config::save(&theme) {
+                        self.notify_user(
+                            format!("That theme couldn't be saved: {error}"),
+                            notices::Tone::Problem,
+                            cx,
+                        );
+                    }
+                }
             }
             PaletteCommand::FocusMode(on) => {
                 self.change_labs(
