@@ -59,6 +59,7 @@ pub use materialize::{
 pub use queries::MessageReadState;
 pub use store::ChatStore;
 pub use store::retirement::AccountRetirement;
+pub use store::set_keep_deleted_probe;
 pub use store::shared_history::PendingHistoryBundle;
 pub use types::{
     ArrivalCursor, AvatarDescriptor, ChannelMuteSnapshot, ChatArchiveFilter, ChatCursor, ChatEntry,

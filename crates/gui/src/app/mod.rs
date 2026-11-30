@@ -1148,6 +1148,11 @@ pub struct WhatsAppApp {
     /// The command palette, while it is open.
     command_palette: Option<command_palette::CommandPalette>,
     /// The new-quick-reply form in Velo Labs: shortcut and text.
+    /// The Labs search box and PIN field, built when Labs opens.
+    pub(crate) labs_search: Option<Entity<gpui_component::input::InputState>>,
+    pub(crate) pin_input: Option<Entity<gpui_component::input::InputState>>,
+    /// Whether the hidden-chats list has been unlocked with its PIN.
+    pub(crate) hidden_unlocked: bool,
     pub(crate) quick_reply_form: Option<(
         Entity<gpui_component::input::InputState>,
         Entity<gpui_component::input::InputState>,
@@ -1788,6 +1793,9 @@ impl WhatsAppApp {
             reminder_clock: false,
             command_palette: None,
             quick_reply_form: None,
+            labs_search: None,
+            pin_input: None,
+            hidden_unlocked: false,
             unfocused_at: None,
             update: crate::updates::UpdateState::default(),
             chat_confirmation: None,
@@ -2740,6 +2748,9 @@ impl WhatsAppApp {
                 return;
             }
             app.window_focused = focused;
+            if let Some(client) = app.client.as_ref() {
+                client.set_online(focused);
+            }
             if focused {
                 app.resume_visible_read(cx);
                 app.refresh_after_away();
@@ -4046,6 +4057,15 @@ impl WhatsAppApp {
             return;
         };
         client.send_message(&jid, text, local_id.clone(), quoted.clone());
+        // Ghost mode with "blue ticks once you reply": replying is the
+        // moment the sender learns you read, so the ticks go now.
+        if crate::labs::current().receipts_after_reply() {
+            let through = self
+                .find_chat(&jid)
+                .and_then(|chat| chat.messages.iter().rev().find(|m| !m.is_from_me))
+                .map(|m| m.id.clone());
+            client.mark_chat_read_aloud(&jid, through);
+        }
 
         // Add to local chat immediately for responsiveness; the client renames
         // it to the real id via MessageIdAssigned.
@@ -4447,8 +4467,9 @@ impl WhatsAppApp {
         while self.notified_messages.len() > REMEMBERED_MESSAGES {
             self.notified_messages.shift_remove_index(0);
         }
-        // Focus mode and quiet hours: counted as notified, and silent.
-        if crate::labs::current().silences_now() {
+        // Focus mode and quiet hours: counted as notified, and silent,
+        // unless this chat is one allowed through.
+        if crate::labs::current().silences_chat_now(chat_jid) {
             return;
         }
         let tag = notification_tag(chat_jid);

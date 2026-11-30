@@ -236,6 +236,9 @@ impl WhatsAppApp {
             UiEvent::Connected => {
                 self.recovery.update(cx, |recovering, _| recovering.stop());
                 self.app_state = AppState::Connected;
+                if let Some(client) = self.client.as_ref() {
+                    client.set_online(self.window_focused);
+                }
                 cx.notify();
             }
             UiEvent::LoggedOut(message) => {

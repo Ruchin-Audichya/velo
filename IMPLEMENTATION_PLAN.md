@@ -26,14 +26,17 @@ The user-facing summary is [docs/capabilities.md](docs/capabilities.md).
 | 1 | Follow system light/dark, scheduled day/night | ⬜ | |
 | 1 | Theme import/export, favourites, recents | ⬜ | `theme.json` is already hand-editable |
 | 1 | Typography, bubble radius, wallpaper blur, per-chat wallpaper, emoji styles | ⬜ | Text size, density, 16 wallpapers, accents exist |
-| 2 | Labs: modules (Ghost mode, Focus, Organise, Messaging+, Automation, More), master switch, reset | 🟡 | Searchable directory ⬜; Audio Studio and Sticker Studio not yet modules |
+| 2 | Labs: module dashboard (Ghost mode, Deleted messages, Focus, Organise, Privacy vault, Messaging+, Automation, Calls, Plugins), search, master switch, reset, experimental notice, sidebar button | ✅ | Audio Studio and Sticker Studio not yet modules |
 | 2 | Animated flask | ✅ | Bubbles only while Labs is visible and on |
 | 3 | Hide read receipts, hide typing | ✅ | |
 | 3 | Temporary Ghost mode (30 min, 1 h, until off) | ✅ | Restores on expiry |
-| 3 | Last seen / online / status privacy | 🔒 | Account settings, changed on the phone |
-| 3 | Blue ticks on reply | ⬜ | |
+| 3 | Hide online status, freeze last seen | ✅ | Velo only: it shows you online while focused unless these are on; the phone still announces you |
+| 3 | View deleted messages and statuses | ✅ | Store test; only deletions arriving while on, for content Velo received |
+| 3 | Last seen / online privacy for the whole account | 🔒 | Account settings, changed on the phone |
+| 3 | Blue ticks on reply | ✅ | |
 | 4 | Hidden chats | ✅ | |
-| 4 | PIN lock, OS authentication, auto-lock, encrypted local data | ⬜ | Hiding is not encryption, and the UI says so |
+| 4 | PIN for the hidden-chats list | ✅ | Salted SHA-256, never stored in clear |
+| 4 | OS authentication, auto-lock, encrypted local data | ⬜ | Hiding is not encryption, and the UI says so |
 | 5 | Scheduler: custom time, many per chat, cancel, survives restarts, no duplicates | ✅ | |
 | 5 | Recurring (daily, weekly, monthly) | ✅ | Unit tested; re-armed after each send |
 | 5 | Sent / failed history, retry | ⬜ | |
@@ -59,7 +62,8 @@ The user-facing summary is [docs/capabilities.md](docs/capabilities.md).
 | 13 | Custom folders, favourites, drag to reorder | ⬜ | |
 | 14 | Storage dashboard, backups, history transfer | ⬜ | Storage pane shows usage and clears cache |
 | 15 | Focus mode, quiet hours | ✅ | |
-| 15 | Contact exceptions, quick replies in notifications | ⬜ | |
+| 15 | Contact exceptions (Allow during Focus) | ✅ | |
+| 15 | Quick replies in notifications | ⬜ | |
 | 16 | Link reader | ⬜ | Links open in the system browser |
 | 17 | Updater (Windows, Linux) with checksums | ✅ | macOS ⬜ |
 | 18–19 | Design and motion polish | 🟡 | Ongoing; motion setting respected |

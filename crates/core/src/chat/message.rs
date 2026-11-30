@@ -1,5 +1,8 @@
 //! One row of a conversation.
 
+/// What a deleted message's content reads as once it has been wiped.
+pub const DELETED_PLACEHOLDER: &str = "[Message deleted]";
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -228,10 +231,17 @@ impl ChatMessage {
         self.is_from_me && self.status.is_failed()
     }
 
+    /// Deleted by its sender, with its content kept on this computer.
+    pub fn kept_after_delete(&self) -> bool {
+        self.revoked
+            && (self.media.is_some()
+                || (!self.content.is_empty() && self.content != DELETED_PLACEHOLDER))
+    }
+
     /// Apply an accepted deletion without retaining displayable original content.
     pub fn mark_revoked(&mut self) {
         self.revoked = true;
-        self.content = "[Message deleted]".into();
+        self.content = DELETED_PLACEHOLDER.into();
         self.media = None;
         self.quoted = None;
         self.poll = None;

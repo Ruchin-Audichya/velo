@@ -1397,7 +1397,11 @@ impl WhatsAppApp {
                     .find(|message| message.id == message_id)
                     .cloned()
             })
-            .and_then(|message| (!message.revoked).then_some(message.media).flatten())
+            .and_then(|message| {
+                (!crate::labs::hidden_by_delete(&message))
+                    .then_some(message.media)
+                    .flatten()
+            })
         else {
             warn!("nothing to save for {message_id}");
             return;

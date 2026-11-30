@@ -36,7 +36,9 @@ struct Target {
 impl Target {
     fn reference(message: &ChatMessage) -> Option<(&String, bool)> {
         let media = message.media.as_ref()?;
-        if message.revoked || (!media.data.is_empty() && !media.data_is_preview) {
+        if crate::labs::hidden_by_delete(message)
+            || (!media.data.is_empty() && !media.data_is_preview)
+        {
             return None;
         }
         media

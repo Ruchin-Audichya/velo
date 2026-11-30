@@ -330,6 +330,7 @@ impl WhatsAppClient {
         target_chat_jid: String,
     ) -> Task<Result<SendId, String>> {
         let session = self.session.clone();
+        let reload = self.reload.clone();
         self.exec.spawn(async move {
             let source: Jid = source_chat_jid
                 .parse()
@@ -354,6 +355,18 @@ impl WhatsAppClient {
                 .forward_message(target.clone(), &proto)
                 .await
                 .map_err(|e| e.to_string())?;
+            // Written now, as every other send is: without it the copy only
+            // appeared once WhatsApp echoed it back or the history reloaded,
+            // which is the delay people saw after forwarding.
+            if let Err(error) = super::record_outgoing(
+                &live.chat_store,
+                &target,
+                result.message_id.as_str(),
+                &result.message,
+                &live.resolve_chat_names,
+            ) {
+                log::warn!("a forwarded message could not be recorded: {error}");
+            }
             if let Err(error) = live
                 .chat_store
                 .record_operation(&target, result.message_id.as_str())
@@ -362,6 +375,7 @@ impl WhatsAppClient {
                     "message was forwarded but its acknowledgement could not be tracked: {error}"
                 );
             }
+            reload.notify_one();
             Ok(result.message_id.into_string())
         })
     }

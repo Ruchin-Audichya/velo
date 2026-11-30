@@ -47,6 +47,23 @@ pub struct Labs {
     pub reminders: Vec<crate::app::reminders::Reminder>,
     /// The voice effect chosen in the recording strip; Original by default.
     pub voice_effect: crate::components::voice_effects::VoiceEffect,
+    /// Ghost mode: send the blue ticks for a chat once you reply in it.
+    pub receipts_on_reply: bool,
+    /// Keep the voice and video call buttons out of the chat header.
+    pub hide_call_buttons: bool,
+    /// Chats that still notify during Focus mode and quiet hours.
+    pub focus_exceptions: Vec<String>,
+    /// SHA-256 of a salted PIN guarding the hidden-chats list; `None` for
+    /// no PIN. Not encryption: the chats are hidden, not encrypted.
+    pub hidden_pin: Option<String>,
+    /// Never show this account online from Velo.
+    pub hide_online: bool,
+    /// Keep last seen where it is: Velo never comes online, so it never
+    /// goes offline either, which is the moment last seen is taken.
+    pub freeze_last_seen: bool,
+    /// Keep what others delete: their message's text and media stay on
+    /// this computer, marked as deleted.
+    pub show_deleted: bool,
 }
 
 impl Labs {
@@ -68,6 +85,16 @@ impl Labs {
 
     pub fn hides_typing(&self) -> bool {
         self.on(self.hide_typing) || self.ghost_for_now()
+    }
+
+    /// Whether Velo may show you online while its window is in use.
+    pub fn announces_online(&self) -> bool {
+        !(self.on(self.hide_online) || self.on(self.freeze_last_seen) || self.ghost_for_now())
+    }
+
+    /// Whether messages others deleted are kept and shown.
+    pub fn shows_deleted(&self) -> bool {
+        self.on(self.show_deleted)
     }
 
     /// The voice-note speed to start at.
@@ -120,9 +147,36 @@ impl Labs {
         self.enabled && self.local_pins.iter().any(|pinned| pinned == jid)
     }
 
+    /// Whether a notification from `jid` stays silent now.
+    pub fn silences_chat_now(&self, jid: &str) -> bool {
+        self.silences_now() && !self.focus_exceptions.iter().any(|allowed| allowed == jid)
+    }
+
+    pub fn receipts_after_reply(&self) -> bool {
+        self.hides_read_receipts() && self.on(self.receipts_on_reply)
+    }
+
+    pub fn hides_call_buttons(&self) -> bool {
+        self.on(self.hide_call_buttons)
+    }
+
+    /// Whether `pin` is the hidden-chats PIN.
+    pub fn pin_matches(&self, pin: &str) -> bool {
+        self.hidden_pin.as_deref() == Some(hash_pin(pin).as_str())
+    }
+
     pub fn is_hidden(&self, jid: &str) -> bool {
         self.enabled && self.hidden_chats.iter().any(|hidden| hidden == jid)
     }
+}
+
+/// The stored form of a PIN: salted, hashed, never the digits themselves.
+pub fn hash_pin(pin: &str) -> String {
+    use sha2::Digest as _;
+    sha2::Sha256::digest(format!("velo-labs-hidden-chats:{}", pin.trim()))
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 static CURRENT: LazyLock<RwLock<Labs>> = LazyLock::new(|| RwLock::new(load()));
@@ -144,6 +198,21 @@ fn load() -> Labs {
 }
 
 /// The settings in force.
+/// Whether deleted messages with kept content are shown, without cloning
+/// the settings: asked once per message drawn.
+pub fn shows_deleted_now() -> bool {
+    CURRENT
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .shows_deleted()
+}
+
+/// Whether a message's content is gone from view: deleted by its sender,
+/// and either not kept or not to be shown.
+pub fn hidden_by_delete(message: &velo_core::ChatMessage) -> bool {
+    message.revoked && !(message.kept_after_delete() && shows_deleted_now())
+}
+
 pub fn current() -> Labs {
     CURRENT.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
@@ -172,6 +241,22 @@ pub fn update(change: impl FnOnce(&mut Labs)) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn presence_and_deleted_switches_need_labs_on() {
+        let mut labs = Labs {
+            hide_online: true,
+            show_deleted: true,
+            ..Labs::default()
+        };
+        assert!(labs.announces_online() && !labs.shows_deleted());
+        labs.enabled = true;
+        assert!(!labs.announces_online() && labs.shows_deleted());
+        labs.hide_online = false;
+        assert!(labs.announces_online());
+        labs.freeze_last_seen = true;
+        assert!(!labs.announces_online());
+    }
 
     #[test]
     fn nothing_is_on_until_the_master_switch_is() {
@@ -245,6 +330,21 @@ mod tests {
             .playback_speed(),
             1.0
         );
+    }
+
+    #[test]
+    fn a_focus_exception_still_notifies_and_a_pin_is_never_stored_plain() {
+        let labs = Labs {
+            enabled: true,
+            focus: true,
+            focus_exceptions: vec!["mum@s.whatsapp.net".into()],
+            hidden_pin: Some(hash_pin("2468")),
+            ..Labs::default()
+        };
+        assert!(!labs.silences_chat_now("mum@s.whatsapp.net"));
+        assert!(labs.silences_chat_now("work@g.us"));
+        assert!(labs.pin_matches("2468") && !labs.pin_matches("1357"));
+        assert!(!labs.hidden_pin.clone().unwrap().contains("2468"));
     }
 
     #[test]

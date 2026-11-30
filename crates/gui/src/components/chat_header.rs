@@ -362,30 +362,35 @@ fn render_actions(
                 }),
             )
         })
-        .when(callable && layout.show_call_buttons(), |el| {
-            el.child(
-                action(
-                    "voice-call",
-                    ProductIcon::Phone.into(),
-                    crate::tr!(VoiceCall),
+        .when(
+            callable && layout.show_call_buttons() && !crate::labs::current().hides_call_buttons(),
+            |el| {
+                el.child(
+                    action(
+                        "voice-call",
+                        ProductIcon::Phone.into(),
+                        crate::tr!(VoiceCall),
+                    )
+                    .cursor_pointer()
+                    .on_click(move |_, _window, cx| {
+                        call_entity
+                            .update(cx, |app, cx| app.start_call(call_jid.clone(), false, cx));
+                    }),
                 )
-                .cursor_pointer()
-                .on_click(move |_, _window, cx| {
-                    call_entity.update(cx, |app, cx| app.start_call(call_jid.clone(), false, cx));
-                }),
-            )
-            .child(
-                action(
-                    "video-call",
-                    ProductIcon::Video.into(),
-                    crate::tr!(VideoCall),
+                .child(
+                    action(
+                        "video-call",
+                        ProductIcon::Video.into(),
+                        crate::tr!(VideoCall),
+                    )
+                    .cursor_pointer()
+                    .on_click(move |_, _window, cx| {
+                        video_entity
+                            .update(cx, |app, cx| app.start_call(video_jid.clone(), true, cx));
+                    }),
                 )
-                .cursor_pointer()
-                .on_click(move |_, _window, cx| {
-                    video_entity.update(cx, |app, cx| app.start_call(video_jid.clone(), true, cx));
-                }),
-            )
-        })
+            },
+        )
         .child(render_overflow_menu(
             callable,
             overflow_jid,

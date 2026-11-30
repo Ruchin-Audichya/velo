@@ -9,16 +9,20 @@ Every release, newest first. The full notes, with downloads, are on the
 - Voice notes no longer fail with "The microphone could not be opened" or "Could not prepare that audio". Velo tries the device chosen in Settings, then the default, then every other one.
 - Contact info shows the phone number behind a privacy ID when WhatsApp has shared it with your account.
 - On Linux, scheduled messages and imported sticker packs survive logging out.
+- Forwarded messages appear in the target chat at once instead of after the next sync.
 
 **New**
 - **24 themes**, including Velo Original (still the default), AMOLED Black and Crimson, One Dark Pro, Dracula, Catppuccin, Nord, Gruvbox, Rosé Pine, GitHub, Monokai, Solarized, Midnight Blue and a Discord-inspired theme. Every one meets the same contrast rules, and the gallery filters by Dark and Light.
 - **Command palette** (Ctrl+Shift+P): chats, settings, themes, Focus and Ghost mode.
-- **Velo Labs**, replacing Plugins:
-  - **Ghost mode:** no blue ticks and no typing indicator, permanently or for 30 minutes, 1 hour or 8 hours.
-  - **Focus mode** and **quiet hours**.
+- **Velo Labs**, replacing Plugins, one click away in the sidebar. A searchable dashboard of modules under an *Experimental* notice:
+  - **Ghost mode:** hide blue ticks (optionally sent once you reply), hide typing, **hide online status** and **freeze last seen**, permanently or for 30 minutes, 1 hour or 8 hours.
+  - **View deleted content:** messages and statuses others delete for everyone stay readable, marked ⊘ Deleted.
+  - **Focus mode** and **quiet hours**, with chats allowed through.
   - **Pin in Velo:** unlimited local pins.
-  - **Hidden chats.**
+  - **Hidden chats**, with an optional PIN.
+  - **Hide call buttons.**
   - **Messaging+** and **Automation** dashboards.
+- Velo now shows you online while its window is in focus, as WhatsApp Web does. Hide online status in Labs turns this off.
 - **Voice changer:** Robot, Deep, Chipmunk, Echo, Slow, Fast, Underwater or Helium, chosen in the recording strip.
 - **Quick replies:** type `/busy` and a space.
 - **Remind me** on any message.

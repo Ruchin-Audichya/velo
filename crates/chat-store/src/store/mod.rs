@@ -29,6 +29,7 @@ mod receipt;
 mod recovery;
 pub(crate) mod retirement;
 mod revoke;
+pub use revoke::set_keep_deleted_probe;
 pub(crate) mod shared_history;
 mod writer;
 

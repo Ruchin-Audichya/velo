@@ -17,6 +17,10 @@ credit in the release notes if you'd like it.
   device.
 - **Velo Labs settings, reminders, quick replies, scheduled messages and
   sticker packs** are plain files in the same folder.
+- **View deleted content** (Velo Labs) keeps, on this computer only, what
+  others delete for everyone while it is on. Turning it off hides it again;
+  `velo-cli messages purge` wipes it for good.
+- **The hidden-chats PIN** is stored as a salted hash, never in clear.
 - **Hidden chats are hidden, not encrypted.** Hiding keeps a chat out of the
   list on this computer; it doesn't encrypt anything.
 - **Logs** leave out phone numbers and your home folder path.

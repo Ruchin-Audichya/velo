@@ -159,6 +159,19 @@ pub(crate) trait AsyncStream: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> AsyncStream for T {}
 pub(crate) type ClientStream = Box<dyn AsyncStream>;
 
+/// Takes the account offline when the window that held it goes.
+struct OfflineOnClose(Option<(Arc<crate::state::StateHub>, crate::session_bridge::Commands)>);
+
+impl Drop for OfflineOnClose {
+    fn drop(&mut self) {
+        if let Some((hub, commands)) = self.0.take() {
+            drop(velo_session::spawn(async move {
+                let _ = dispatch(&hub, &commands, Action::SetOnline(false)).await;
+            }));
+        }
+    }
+}
+
 pub(crate) async fn serve_client_with_registry(
     stream: ClientStream,
     registry: Arc<AccountRegistry>,
@@ -307,6 +320,13 @@ pub(crate) async fn serve_client_with_registry(
     // this task ends. What it answers is "is there a window to raise": see
     // `crate::window::show`.
     let _window = attached.owns_window.then(|| hub.attach_window());
+    // A window may have shown the account online; its going away, closed or
+    // crashed, must not leave it online for as long as the daemon runs.
+    let _offline = OfflineOnClose(
+        attached
+            .owns_window
+            .then(|| (Arc::clone(&hub), commands.clone())),
+    );
 
     // Frames addressed to this connection alone: a download's answer belongs
     // to whoever asked, and the ids are client-chosen.

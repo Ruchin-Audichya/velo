@@ -224,6 +224,18 @@ pub fn render_chat_item(
                             "Hide chat",
                             Box::new(crate::app::chat_actions::HideChat { jid: jid.clone() }),
                         )
+                        .menu(
+                            if crate::labs::current()
+                                .focus_exceptions
+                                .iter()
+                                .any(|j| *j == *jid)
+                            {
+                                "Silence during Focus"
+                            } else {
+                                "Allow during Focus"
+                            },
+                            Box::new(crate::app::chat_actions::FocusException { jid: jid.clone() }),
+                        )
                 })
                 .separator()
                 .menu("Clear chat", Box::new(ClearChat { jid: jid.clone() }))

@@ -124,6 +124,7 @@ pub fn render_nav_rail(
     let files_entity = entity.clone();
     let calls_entity = entity.clone();
     let settings_entity = entity.clone();
+    let labs_entity = entity.clone();
     let profile_entity = entity.clone();
 
     let destinations = Destination::ALL
@@ -227,6 +228,25 @@ pub fn render_nav_rail(
                         view.update(cx, |view, cx| view.refresh(cx));
                     }
                     cx.notify();
+                });
+            },
+        ))
+        .child(render_item(
+            Item {
+                id: "nav-labs".into(),
+                icon: crate::components::ProductIcon::Flask.into(),
+                label: "Velo Labs",
+                selected: false,
+                badge: 0,
+            },
+            target,
+            expanded,
+            metrics,
+            cx,
+            move |window, cx| {
+                labs_entity.update(cx, |app, cx| {
+                    app.open_settings(window, cx);
+                    app.set_settings_section(crate::app::SettingsSection::Labs, cx);
                 });
             },
         ))

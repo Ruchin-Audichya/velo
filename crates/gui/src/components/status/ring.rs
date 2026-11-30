@@ -116,7 +116,10 @@ pub fn status_thumbnail(message: &velo_core::ChatMessage) -> Option<std::sync::A
         static CACHE: RefCell<HashMap<String, std::sync::Arc<gpui::Image>>> =
             RefCell::new(HashMap::new());
     }
-    let media = message.media.as_ref().filter(|_| !message.revoked)?;
+    let media = message
+        .media
+        .as_ref()
+        .filter(|_| !crate::labs::hidden_by_delete(message))?;
     if media.data.is_empty() {
         return None;
     }

@@ -225,6 +225,24 @@ impl WhatsAppApp {
             .into_iter()
             .filter(|(text, _, _)| fuzzy(text, query))
             .collect();
+        // Whole words first, then a word that starts with what was typed,
+        // then letters scattered in order: "labs" finds Velo Labs before
+        // "Toggle sidebar labels".
+        let lower = query.to_lowercase();
+        let rank = |text: &str| {
+            let text = text.to_lowercase();
+            let mut words = text.split(|c: char| !c.is_alphanumeric());
+            if lower.is_empty() || words.clone().any(|word| word == lower) {
+                0
+            } else if words.any(|word| word.starts_with(&lower)) {
+                1
+            } else if text.contains(&lower) {
+                2
+            } else {
+                3
+            }
+        };
+        matched.sort_by_key(|(text, _, _)| rank(text));
         // Chats last, and only once something is typed: the list of every
         // chat is what the chat list already is.
         if !query.is_empty() {
@@ -291,7 +309,6 @@ pub(super) fn render_command_palette(
             div()
                 .id("command-palette-card")
                 .w(metrics.bubble_max_width())
-                .max_h(metrics.scaled(460.))
                 .flex()
                 .flex_col()
                 .rounded(metrics.radius_xl())
@@ -309,8 +326,7 @@ pub(super) fn render_command_palette(
                 .child(
                     div()
                         .id("command-palette-list")
-                        .flex_1()
-                        .min_h_0()
+                        .max_h(metrics.scaled(390.))
                         .overflow_y_scroll()
                         .pb(metrics.space_sm())
                         .when(commands.is_empty(), |list| {

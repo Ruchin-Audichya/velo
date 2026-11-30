@@ -256,7 +256,7 @@ impl MediaViewer {
 /// arrive, so looking at a photo never requires saving it first.
 fn is_viewable(message: &ChatMessage) -> bool {
     message.media.as_ref().is_some_and(|media| {
-        !message.revoked
+        !crate::labs::hidden_by_delete(message)
             && media.media_type == MediaType::Image
             && (media.cache_key.is_some()
                 || (!media.data.is_empty() && !media.data_is_preview)

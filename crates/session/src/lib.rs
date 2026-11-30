@@ -22,6 +22,7 @@ pub use exec::{Cancelled, Task, sleep, spawn, unblock, with_timeout};
 pub use store::{
     StoreRegistry, StoredAccount, is_durable as store_is_durable, same_account_identity,
 };
+pub use velo_chat_store::set_keep_deleted_probe;
 pub use video::{CameraPreview, set_camera_preferences};
 pub use whatsapp::{
     AvatarRecorder, BackfillFile, BackfillReport, ChannelView, ContactCheckView, ContactView,

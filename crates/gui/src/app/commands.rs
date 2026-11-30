@@ -347,6 +347,29 @@ impl WhatsAppApp {
         }
         if section == SettingsSection::Labs {
             self.refresh_scheduled(cx);
+            if self.labs_search.is_none()
+                && let Some(window) = self.modal_window
+            {
+                let made = window
+                    .update(cx, |_, window, cx| {
+                        let search = cx.new(|cx| {
+                            gpui_component::input::InputState::new(window, cx)
+                                .placeholder("Search Velo Labs: ghost, focus, PIN, schedule…")
+                        });
+                        let pin = cx.new(|cx| {
+                            gpui_component::input::InputState::new(window, cx)
+                                .placeholder("PIN")
+                                .masked(true)
+                        });
+                        (search, pin)
+                    })
+                    .ok();
+                if let Some((search, pin)) = made {
+                    cx.observe(&search, |_, _, cx| cx.notify()).detach();
+                    self.labs_search = Some(search);
+                    self.pin_input = Some(pin);
+                }
+            }
             if self.quick_reply_form.is_none()
                 && let Some(window) = self.modal_window
             {

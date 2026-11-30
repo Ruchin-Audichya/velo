@@ -25,6 +25,22 @@ use velo_session::StoreRegistry;
 #[cfg(target_os = "macos")]
 mod macos_main;
 
+/// Velo Labs' "View deleted content", read from the window's settings file
+/// at the moment a deletion arrives. Deletions are rare; the read is small.
+fn keeps_deleted() -> bool {
+    let Some(dir) = velo_ipc::data_dir() else {
+        return false;
+    };
+    let Ok(text) = std::fs::read_to_string(dir.join("labs.json")) else {
+        return false;
+    };
+    let Ok(labs) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return false;
+    };
+    let on = |key: &str| labs.get(key).and_then(serde_json::Value::as_bool) == Some(true);
+    on("enabled") && on("show_deleted")
+}
+
 fn main() -> Result<()> {
     if std::env::args().any(|a| a == "--help" || a == "-h") {
         println!(
@@ -35,6 +51,7 @@ fn main() -> Result<()> {
     // Before anything opens a file: the store, the lock and the log all live
     // under the folders this renames. Logged once logging is up, below.
     let renamed = velo_platform::legacy_names::migrate();
+    velo_session::set_keep_deleted_probe(keeps_deleted);
 
     // A named account profile owns its socket, lock, database and media
     // cache; without one this is the default profile on the historic paths.

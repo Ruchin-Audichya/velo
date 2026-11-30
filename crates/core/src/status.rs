@@ -76,7 +76,13 @@ impl StatusFeed {
     /// The clock is a parameter so expiry is something a test can state rather
     /// than something it has to wait for.
     pub fn from_chat_at(chat: &Chat, now: DateTime<Utc>) -> Self {
-        Self::from_messages(&chat.messages, chat, now)
+        Self::from_messages(&chat.messages, chat, now, false)
+    }
+
+    /// The feed at `now`, keeping updates their authors deleted when their
+    /// content was kept on this computer and the user asked to see them.
+    pub fn from_chat_keeping_deleted(chat: &Chat, now: DateTime<Utc>, keep: bool) -> Self {
+        Self::from_messages(&chat.messages, chat, now, keep)
     }
 
     /// When the next update on screen lapses, so a caller can arrange to
@@ -93,7 +99,12 @@ impl StatusFeed {
             .min()
     }
 
-    fn from_messages(messages: &[ChatMessage], chat: &Chat, now: DateTime<Utc>) -> Self {
+    fn from_messages(
+        messages: &[ChatMessage],
+        chat: &Chat,
+        now: DateTime<Utc>,
+        keep_deleted: bool,
+    ) -> Self {
         let mut mine: Option<StatusAuthor> = None;
         // A handful of contacts post on a given day, so a linear scan over the
         // authors found so far beats a map: no hashing, no allocation per
@@ -111,7 +122,7 @@ impl StatusFeed {
             // draws — but there is nothing left to watch, so counting it kept
             // a ring and a badge up for the rest of its 24 hours, over a
             // reader that opened on "[Message deleted]".
-            if message.revoked {
+            if message.revoked && !(keep_deleted && message.kept_after_delete()) {
                 continue;
             }
             // An update older than its lifetime is not there any more. The row

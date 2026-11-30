@@ -1,12 +1,29 @@
 //! Sender revokes. A revoked message is a fact, not a sentence: the row stays
 //! as a tombstone, and nothing arriving later resurrects its content.
 
+use std::sync::OnceLock;
+
 use diesel::prelude::*;
 
 use crate::schema;
 use crate::store::chat_rows::{ChatBump, bump_chat_row, refresh_preview_if_latest_row};
 use crate::store::message_identity::{resolve_target, stored_sender};
 use crate::store::writer::ChangeSet;
+
+/// Asked at each revoke whether the user keeps what others delete (Velo
+/// Labs). Unset, or answering no, is the tombstone this module has always
+/// written.
+static KEEP_DELETED: OnceLock<fn() -> bool> = OnceLock::new();
+
+/// Install the question [`apply_revoke`] asks before wiping someone else's
+/// message. First call wins.
+pub fn set_keep_deleted_probe(probe: fn() -> bool) {
+    let _ = KEEP_DELETED.set(probe);
+}
+
+fn keeps_deleted() -> bool {
+    KEEP_DELETED.get().is_some_and(|probe| probe())
+}
 
 /// Tombstone the target row. A revoke arriving before its content (offline
 /// drain reordering) inserts the tombstone up front, so the content's later
@@ -44,6 +61,21 @@ pub(super) fn apply_revoke(
         sender,
         changes,
     )? {
+        // Someone else's message, and the user keeps those: marked deleted,
+        // content left where it is. Your own deletions always wipe.
+        if !target_from_me && !locally_sent && keeps_deleted() {
+            let updated = diesel::update(
+                dsl::messages
+                    .filter(dsl::id.eq(target.id))
+                    .filter(dsl::revoked.eq(false)),
+            )
+            .set(dsl::revoked.eq(true))
+            .execute(conn)?;
+            if updated == 0 {
+                return Ok(false);
+            }
+            return refresh_preview_if_latest_row(conn, device_id, chat, target.id, None, None);
+        }
         let updated = diesel::update(
             dsl::messages
                 .filter(dsl::id.eq(target.id))

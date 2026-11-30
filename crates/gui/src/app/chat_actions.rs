@@ -22,6 +22,13 @@ pub struct LocalPinChat {
     pub jid: SharedString,
 }
 
+/// Velo Labs: let a chat notify during Focus mode and quiet hours.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = chat, no_json)]
+pub struct FocusException {
+    pub jid: SharedString,
+}
+
 /// Velo Labs: keep a chat out of the list until shown again.
 #[derive(Clone, PartialEq, gpui::Action)]
 #[action(namespace = chat, no_json)]
@@ -107,6 +114,19 @@ impl WhatsAppApp {
                         labs.local_pins.remove(at);
                     } else {
                         labs.local_pins.insert(0, jid);
+                    }
+                },
+                cx,
+            );
+        }))
+        .on_action(cx.listener(|app, action: &FocusException, _window, cx| {
+            let jid = action.jid.to_string();
+            app.change_labs(
+                move |labs| {
+                    if let Some(at) = labs.focus_exceptions.iter().position(|j| *j == jid) {
+                        labs.focus_exceptions.remove(at);
+                    } else {
+                        labs.focus_exceptions.push(jid);
                     }
                 },
                 cx,
@@ -421,6 +441,38 @@ pub(super) fn render_chat_confirmation(
 }
 
 impl WhatsAppApp {
+    /// Set, change or check the hidden-chats PIN from the Labs field.
+    pub(crate) fn submit_hidden_pin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(input) = self.pin_input.clone() else {
+            return;
+        };
+        let pin = input.read(cx).value().trim().to_string();
+        if pin.len() < 4 || !pin.chars().all(|c| c.is_ascii_digit()) {
+            self.notify_user("Use at least four digits.", notices::Tone::Problem, cx);
+            return;
+        }
+        let labs = crate::labs::current();
+        let locked = labs.hidden_pin.is_some() && !self.hidden_unlocked;
+        if locked {
+            if labs.pin_matches(&pin) {
+                self.hidden_unlocked = true;
+            } else {
+                self.notify_user("That PIN isn't right.", notices::Tone::Problem, cx);
+            }
+        } else {
+            let hash = crate::labs::hash_pin(&pin);
+            self.change_labs(move |l| l.hidden_pin = Some(hash), cx);
+            self.hidden_unlocked = true;
+            self.notify_user(
+                "PIN saved. Hidden chats stay locked until you enter it.",
+                notices::Tone::Info,
+                cx,
+            );
+        }
+        input.update(cx, |input, cx| input.set_value("", window, cx));
+        cx.notify();
+    }
+
     /// Save the quick reply typed into the Labs form.
     pub(crate) fn add_quick_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((shortcut, text)) = self.quick_reply_form.clone() else {
@@ -466,6 +518,10 @@ impl WhatsAppApp {
                 notices::Tone::Problem,
                 cx,
             );
+        }
+        // A presence switch takes effect now, not at the next focus change.
+        if let Some(client) = self.client.as_ref() {
+            client.set_online(self.window_focused);
         }
         self.invalidate_chat_cache();
         cx.notify();

@@ -1368,6 +1368,13 @@ impl SessionHandle {
         }));
     }
 
+    /// Show the account online, or take it offline. Velo Labs' hide-online
+    /// and freeze-last-seen switches keep it offline whatever is asked.
+    pub fn set_online(&self, online: bool) {
+        let online = online && crate::labs::current().announces_online();
+        self.tell(ClientRequest::SetOnline { online });
+    }
+
     /// Edit a sent message and await the daemon's correlated durable result.
     /// Refusal and disconnect are returned to the composer for retry.
     pub fn edit_message(
@@ -1417,6 +1424,16 @@ impl SessionHandle {
     /// computes either. `through_message_id` is the newest message this side
     /// holds, and the daemon refuses anything else — a read is irreversible
     /// and must not reach past what the user has seen.
+    /// As [`Self::mark_chat_read`], sending the read receipts whatever Ghost
+    /// mode says: for "blue ticks once you reply".
+    pub fn mark_chat_read_aloud(&self, jid: &str, through_message_id: Option<String>) {
+        self.tell(ClientRequest::MarkRead(MarkRead {
+            jid: jid.to_string(),
+            through_message_id,
+            silent: false,
+        }));
+    }
+
     pub fn mark_chat_read(&self, jid: &str, through_message_id: Option<String>) {
         self.tell(ClientRequest::MarkRead(MarkRead {
             jid: jid.to_string(),

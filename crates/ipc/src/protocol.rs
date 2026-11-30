@@ -1170,6 +1170,12 @@ pub enum ClientRequest {
     /// Tell the peer whether we are typing. One request rather than two,
     /// because it is one piece of state with two values.
     Typing(Typing),
+    /// Show this account online while the window is in use, or not. Velo
+    /// says nothing on its own; the window asks, and Velo Labs can keep it
+    /// from asking.
+    SetOnline {
+        online: bool,
+    },
     Call(CallAction),
     CallDevices(Box<CallDeviceAction>),
     LoadCallHistory {

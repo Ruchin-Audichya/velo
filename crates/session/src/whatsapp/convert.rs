@@ -51,7 +51,10 @@ pub(super) fn stored_to_chat_message(stored: velo_chat_store::StoredMessage) -> 
     // The stored proto still carries the media envelope: hydrate thumbnails +
     // download info so historical media renders and stays fetchable, instead
     // of degrading to a [kind] text row until a live redelivery.
-    let base_message = (!stored.revoked)
+    // A revoked row normally has nothing left to hydrate. One the store kept
+    // (Velo Labs' "View deleted content") still has its text and payload.
+    let kept = stored.revoked && (stored.text.is_some() || stored.message.is_some());
+    let base_message = (!stored.revoked || kept)
         .then_some(stored.message.as_deref())
         .flatten()
         .map(velo_chat_store::normalized_message);
@@ -61,7 +64,7 @@ pub(super) fn stored_to_chat_message(stored: velo_chat_store::StoredMessage) -> 
     let contacts = base_message.and_then(velo_chat_store::shared_contacts_text);
     let pack = base_message.and_then(velo_chat_store::sticker_pack_text);
     let content = match (&stored.text, stored.revoked) {
-        (_, true) => "[Message deleted]".to_string(),
+        (_, true) if !kept => velo_core::DELETED_PLACEHOLDER.to_string(),
         (_, _) if business.is_some() => business
             .as_ref()
             .map(|b| b.body.clone())
@@ -294,9 +297,16 @@ mod tests {
         assert_eq!(rendered.content, expected);
         assert!(rendered.content.contains("Example caption"));
         assert_eq!(rendered.quoted.unwrap().message_id, "ORIGINAL");
+        // Kept by Velo Labs: the store left the payload, so it still reads.
         row.revoked = true;
+        let kept = stored_to_chat_message(row.clone());
+        assert!(kept.revoked && kept.kept_after_delete());
+        assert!(kept.content.contains("Example caption"));
+        // The ordinary tombstone: the store wiped it.
+        row.message = None;
         let revoked = stored_to_chat_message(row);
         assert_eq!(revoked.content, "[Message deleted]");
+        assert!(!revoked.kept_after_delete());
         assert!(revoked.quoted.is_none());
     }
 

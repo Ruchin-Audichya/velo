@@ -2001,6 +2001,25 @@ impl Bridge {
                 );
                 CommandOutcome::Accepted
             }
+            Action::SetOnline(online) => {
+                let Some(permit) = self.permit() else {
+                    return too_busy();
+                };
+                let task = if online {
+                    client.set_available()
+                } else {
+                    client.set_unavailable()
+                };
+                hold(
+                    permit,
+                    [velo_session::spawn(async move {
+                        if let Err(detail) = task.await {
+                            log::warn!("presence could not be changed: {detail}");
+                        }
+                    })],
+                );
+                CommandOutcome::Accepted
+            }
             Action::SendContact(velo_ipc::SendContact { jid, name, number }) => {
                 let Some(permit) = self.permit() else {
                     return too_busy();

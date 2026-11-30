@@ -339,33 +339,41 @@ pub fn render_message_bubble(
                                         cx,
                                     )
                                 }))
-                                .when_some(message.media.clone(), |el, media_content| {
-                                    render_media_content(
-                                        el,
-                                        media_content,
-                                        message_id.clone(),
-                                        is_playing,
-                                        entity.clone(),
-                                        MediaProps {
-                                            chat_jid: props.chat_jid.clone(),
-                                            video_player_state: props.video_player_state,
-                                            video_frame: props.video_frame.clone(),
-                                            decoded_image: props.decoded_image.clone(),
-                                            audio: props.audio,
-                                            playback_speed: props.playback_speed,
-                                            listened: audio::played_label(
-                                                message.is_from_me,
-                                                message.status,
-                                            ),
-                                            is_downloading: props.is_downloading,
-                                            is_preparing: props.is_preparing,
-                                            saved_document_path: props.saved_document_path.clone(),
-                                            max_media_size: layout.max_media_size(),
-                                            sticker_size: layout.sticker_size(),
-                                        },
-                                        cx,
-                                    )
-                                })
+                                .when_some(
+                                    message
+                                        .media
+                                        .clone()
+                                        .filter(|_| !crate::labs::hidden_by_delete(&message)),
+                                    |el, media_content| {
+                                        render_media_content(
+                                            el,
+                                            media_content,
+                                            message_id.clone(),
+                                            is_playing,
+                                            entity.clone(),
+                                            MediaProps {
+                                                chat_jid: props.chat_jid.clone(),
+                                                video_player_state: props.video_player_state,
+                                                video_frame: props.video_frame.clone(),
+                                                decoded_image: props.decoded_image.clone(),
+                                                audio: props.audio,
+                                                playback_speed: props.playback_speed,
+                                                listened: audio::played_label(
+                                                    message.is_from_me,
+                                                    message.status,
+                                                ),
+                                                is_downloading: props.is_downloading,
+                                                is_preparing: props.is_preparing,
+                                                saved_document_path: props
+                                                    .saved_document_path
+                                                    .clone(),
+                                                max_media_size: layout.max_media_size(),
+                                                sticker_size: layout.sticker_size(),
+                                            },
+                                            cx,
+                                        )
+                                    },
+                                )
                                 // Text and its trailing meta share one line
                                 // box, so a short message is a short bubble.
                                 .child(

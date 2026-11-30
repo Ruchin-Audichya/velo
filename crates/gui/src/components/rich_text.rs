@@ -95,6 +95,13 @@ impl BubbleText {
 
     /// Parse every displayed text field once, when a timeline is rebuilt.
     pub fn of_message(message: &velo_core::ChatMessage) -> Self {
+        if message.revoked && !crate::labs::hidden_by_delete(message) {
+            return Self::of(&if message.content.is_empty() {
+                "⊘ Deleted".to_string()
+            } else {
+                format!("⊘ Deleted · {}", message.content)
+            });
+        }
         if message.revoked {
             return Self::of(if message.is_from_me {
                 crate::tr!(YouDeletedThisMessage)

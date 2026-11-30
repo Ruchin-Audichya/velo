@@ -41,6 +41,7 @@ pub enum Action {
     MarkAudioPlayed(velo_ipc::MarkAudioPlayed),
     MarkStatusWatched(velo_ipc::MarkStatusWatched),
     Typing(velo_ipc::Typing),
+    SetOnline(bool),
     Call(CallAction),
     LoadCallHistory {
         id: RequestId,

@@ -267,7 +267,9 @@ impl WhatsAppApp {
         }
 
         let feed = chat
-            .map(|chat| StatusFeed::from_chat_at(chat, now))
+            .map(|chat| {
+                StatusFeed::from_chat_keeping_deleted(chat, now, crate::labs::shows_deleted_now())
+            })
             .unwrap_or_default();
         *cache = Some((count, feed.clone()));
         feed

@@ -70,14 +70,18 @@ The state of every feature asked for in the 1.5 plan, as of **Velo 1.5.0**. Four
 | Master switch, per-feature switches, reset | ✅ | All off by default |
 | Ghost mode: no read receipts | ✅ | The unread count still clears on every device; reading on the phone still sends them |
 | Ghost mode: no typing indicator | ✅ | |
-| Freeze last seen, hide online | 🔒 | Last seen and online are account privacy settings; change them on the phone |
+| Freeze last seen, hide online | ✅ | From Velo: it never comes online, so it never moves last seen. The phone still shows you online when you use it |
+| Blue ticks once you reply | ✅ | |
+| View deleted messages and statuses | ✅ | Only deletions that arrive while it is on, for content Velo had received; your own deletions still wipe |
+| Allow chats through Focus | ✅ | |
+| Hide call buttons | ✅ | |
 | Focus mode, quiet hours | ✅ | Unit tested; badges still count |
 | Unlimited pins (local) | ✅ | Only this computer sees them |
 | Hidden chats | ✅ | Shown again from Labs |
-| PIN-locked chats | ⬜ | |
+| PIN for the hidden-chats list | ✅ | Salted hash; hiding is still not encryption |
 | Auto-reply | ⬜ | The `autoreply` example plugin does this today |
-| Anti-delete, anti-view-once, hide forwarded label | 🔒 | Not offered: they would override what the sender chose |
-| Theme engine (AMOLED, glass…) | ⬜ | 8 themes and custom accents exist today |
+| Anti-view-once, hide forwarded label | ⬜ | Not offered |
+| Theme gallery | ✅ | 24 themes, see Appearance |
 
 ## Platforms
 

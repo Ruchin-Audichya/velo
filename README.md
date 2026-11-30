@@ -48,7 +48,7 @@ Velo is a **real desktop app**. It links to your phone exactly like WhatsApp Web
 | Download | Microsoft Store only | **~35 MB, no admin needed** |
 | Linux | no app | **.deb, .rpm and portable** |
 | Hindi interface | yes | **yes** |
-| Ghost mode, focus, quiet hours | no | **yes, in Velo Labs** |
+| Ghost mode, hide online, view deleted messages | no | **yes, in Velo Labs** |
 | Schedule messages | no | **yes** |
 | Photo preview before downloading | no | **yes** |
 
@@ -189,7 +189,7 @@ End-to-end encrypted, exactly like WhatsApp Web. Your chats are stored only on y
 <img src="assets/readme/labs.svg" width="36" align="left" alt="">
 
 **Velo Labs**<br>
-Experiments you switch on yourself: **Ghost mode** (read without blue ticks, never show "typing…"), **Focus mode** and **quiet hours**, as many **pinned chats** as you like, and **hidden chats**. All off until you turn them on.
+Experiments you switch on yourself, one click away in the sidebar: **Ghost mode** (no blue ticks, no "typing…", **hide online**, **freeze last seen**), **view deleted messages and statuses**, **Focus mode** and **quiet hours** with exceptions, unlimited **pinned chats**, **hidden chats** behind a PIN, and **hide call buttons**. All off until you turn them on, and all marked experimental.
 
 </td>
 <td valign="top">
