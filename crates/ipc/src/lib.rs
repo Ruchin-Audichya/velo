@@ -19,7 +19,7 @@
 // Every client-side transport lives under `endpoint`, whatever it is made of:
 // a Unix socket, a Windows named pipe, or — where the front end is a page — a
 // WebSocket. That is the whole of the platform split on this side (see
-// /AGENTS.md); everything above it gets [`Link`] and never mentions any of
+// docs/engineering-rules.md); everything above it gets [`Link`] and never mentions any of
 // them.
 #[cfg(not(target_family = "wasm"))]
 pub mod client;

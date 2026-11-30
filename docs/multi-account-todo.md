@@ -375,5 +375,5 @@ confirmação antes de chamar `hang_up` e prosseguir.
       `Error` e ainda podem ser resetados/removidos pelo supervisor.
 - [ ] Web, chamadas, tray, storage usage, migrations e benchmarks passam os
       gates do plano.
-- [ ] `AGENTS.md`, `docs/architecture.md`, `docs/gotchas.md` e `docs/web.md`
+- [ ] `engineering-rules.md`, `docs/architecture.md`, `docs/gotchas.md` e `docs/web.md`
       descrevem o invariante final.

@@ -9,7 +9,7 @@
 //!
 //! # What is here and what is not
 //!
-//! The transport, and nothing else — which is what /AGENTS.md asks of this
+//! The transport, and nothing else — which is what docs/engineering-rules.md asks of this
 //! directory. This module accepts, admits and upgrades; [`http`] is the
 //! request head it reads and the responses it writes, including the two
 //! checks every caller passes before a route is chosen. The media sideband

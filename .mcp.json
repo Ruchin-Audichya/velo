@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "velo-inspector": {
-      "command": "python",
-      "args": ["tools/velo-inspector/velo_inspector.py"]
-    }
-  }
-}

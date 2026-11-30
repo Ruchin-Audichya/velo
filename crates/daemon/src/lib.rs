@@ -44,7 +44,7 @@ pub mod listener;
 /// A socket and a named pipe need an operating system, so none of the rest of
 /// `listener/` compiles here — but the tab that holds the account does serve
 /// front ends, and where it serves them from is the same directory as every
-/// other server-side transport. See /AGENTS.md on why there are exactly two
+/// other server-side transport. See docs/engineering-rules.md on why there are exactly two
 /// places for this.
 #[cfg(target_family = "wasm")]
 pub mod listener {

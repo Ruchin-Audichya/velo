@@ -13,7 +13,7 @@
 //! # Three files, and only one of them is the transport
 //!
 //! [`socket`] is it: the connection, its two queues and the [`crate::Link`]
-//! callers hold. That is what /AGENTS.md keeps in this directory.
+//! callers hold. That is what docs/engineering-rules.md keeps in this directory.
 //!
 //! [`media`] is the sideband beside it — the payload a frame names rather
 //! than carries, fetched, staged or discarded over HTTP because the two ends

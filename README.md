@@ -34,6 +34,51 @@
 
 ---
 
+## ✨ New in 1.5: the biggest Velo yet
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+<img src="assets/readme/labs.svg" width="36" align="left" alt="">
+
+**Velo Labs, one click from the sidebar**<br>
+A searchable dashboard of experiments you switch on yourself: **hide online**, **freeze last seen**, no blue ticks (or only once you reply), no "typing…", **read messages and view statuses others deleted**, Focus mode with exceptions, hidden chats behind a PIN, unlimited pins and more.
+
+</td>
+<td width="50%" valign="top">
+
+<img src="assets/readme/theme.svg" width="36" align="left" alt="">
+
+**24 themes and a command palette**<br>
+A live-preview gallery with Velo Original, AMOLED Black, Dracula, Catppuccin, Nord, Gruvbox, Rosé Pine, GitHub, Solarized and more, every one checked for readable contrast. **Ctrl+Shift+P** jumps to any chat, setting, theme or mode.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+<img src="assets/readme/mic.svg" width="36" align="left" alt="">
+
+**Voice notes, rebuilt**<br>
+Recording and playback now find a microphone and speakers that work. Add a **voice effect** (Robot, Deep, Chipmunk, Echo and more) and listen at up to **2.5×**, remembered.
+
+</td>
+<td valign="top">
+
+<img src="assets/readme/schedule.svg" width="36" align="left" alt="">
+
+**Get more done**<br>
+**Recurring** scheduled messages, **quick replies** (`/busy` + space), **Remind me** on any message, a **media hub** across every chat, and forwards that land instantly.
+
+</td>
+</tr>
+</table>
+
+Plus **हिन्दी**, a native **Mac app** for Apple Silicon, and phone numbers in contact info. The full list is in the [changelog](CHANGELOG.md).
+
+> **Velo Labs is experimental.** Its switches change how Velo behaves on WhatsApp's network and may stop working at any time. They only affect Velo, not your phone, and every one is off until you turn it on.
+
 ## Why Velo?
 
 **WhatsApp Web** lives in a browser tab, somewhere between tab #14 and tab #31, one accidental Ctrl+W away from vanishing. **WhatsApp Desktop** is that same web page in an app costume: slow to open, hungry for memory, and fond of logging you out.
@@ -48,7 +93,8 @@ Velo is a **real desktop app**. It links to your phone exactly like WhatsApp Web
 | Download | Microsoft Store only | **~35 MB, no admin needed** |
 | Linux | no app | **.deb, .rpm and portable** |
 | Hindi interface | yes | **yes** |
-| Ghost mode, hide online, view deleted messages | no | **yes, in Velo Labs** |
+| Hide online, freeze last seen, view deleted messages | no | **yes, in Velo Labs** |
+| 24 themes and a command palette | no | **yes** |
 | Schedule messages | no | **yes** |
 | Photo preview before downloading | no | **yes** |
 
@@ -153,7 +199,7 @@ Native notifications with the Velo logo (click one to open the chat), an unread 
 <img src="assets/readme/theme.svg" width="36" align="left" alt="">
 
 **Make it yours**<br>
-8 themes, your own accent colour, 16 chat wallpapers, adjustable text size, a compact or expanded sidebar (Ctrl+B), and animations from Off to Expressive.
+24 themes with live previews, your own accent colour, 16 chat wallpapers, adjustable text size, a compact or expanded sidebar (Ctrl+B), and animations from Off to Expressive.
 
 </td>
 <td valign="top">
@@ -171,7 +217,7 @@ When a new version is out, an **Update** button appears in the sidebar. Velo dow
 <img src="assets/readme/plugin.svg" width="36" align="left" alt="">
 
 **For power users**<br>
-Keyboard-first (Ctrl+N new chat, Alt+↑↓ between chats), a command-line client `velo-cli`, sandboxed WebAssembly plugins, and an MCP server so Claude can read and send for you ([setup](docs/cli.md)).
+Keyboard-first (Ctrl+Shift+P command palette, Ctrl+N new chat, Alt+↑↓ between chats), a command-line client `velo-cli`, sandboxed WebAssembly plugins, and an MCP server for AI assistants ([setup](docs/cli.md)).
 
 </td>
 <td valign="top">
@@ -215,7 +261,7 @@ Every photo, video and sticker from all your chats in one grid, newest first, se
 <img src="assets/readme/mic.svg" width="36" align="left" alt="">
 
 **Voice notes that just work**<br>
-Record and play on whatever microphone and speakers actually work, your choice in Settings first. Play at 1×, 1.5× or 2×.
+Record and play on whatever microphone and speakers actually work, your choice in Settings first. Eight voice effects, and speeds from 1× to 2.5×.
 
 </td>
 </tr>
@@ -327,7 +373,7 @@ The reasoning behind the less obvious decisions is in [docs/architecture.md](doc
 
 | Idea | Where to start |
 |-|-|
-| **Command palette** (Ctrl+Shift+P) for every action | `crates/gui/src/app/` |
+| **Pop-out chat windows** | `crates/gui/src/app/` |
 | **Split view**: two chats side by side | `crates/gui/src/views/` |
 | **Voice-note transcription**, on your computer | `crates/audio` |
 | **Animated GIFs and stickers** in the chat (they show their first frame today) | `crates/gui/src/components/message_bubble/` |

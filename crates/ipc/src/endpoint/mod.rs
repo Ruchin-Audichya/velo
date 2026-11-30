@@ -5,7 +5,7 @@
 //! what a page has instead of either, and lives in [`web`].
 //!
 //! This module and `daemon/listener/` are the whole of the platform split
-//! (see /AGENTS.md): a transport is added *here*, so that the framing, the
+//! (see docs/engineering-rules.md): a transport is added *here*, so that the framing, the
 //! requests and the protocol above them stay written once. What the three
 //! share on the way out is [`crate::Link`]; what they do not share is the way
 //! in, because a process parks a thread in a read and a page is handed a

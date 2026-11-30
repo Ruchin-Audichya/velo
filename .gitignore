@@ -10,10 +10,13 @@ target/
 # would point CI's driver at a binary that is not there.
 crates/daemon/webdriver.json
 
-# Agent worktrees created by Claude Code. Live `git worktree` checkouts of
-# this same repository, removed when the agent that owns one finishes; there
-# is nothing in here a commit should carry.
+# Personal editor and assistant configuration: each contributor's own.
 .claude/
+CLAUDE.md
+AGENTS.md
+.mcp.json
+tools/velo-inspector/
+IMPLEMENTATION_PLAN.md
 
 # Optional icon-generation tools.
 .venv-icons/

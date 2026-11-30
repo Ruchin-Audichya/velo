@@ -49,7 +49,7 @@ Then:
 
 ## How the code is laid out
 
-Start with [AGENTS.md](AGENTS.md). It is short and lists the decisions that aren't obvious from the code. Then read [docs/architecture.md](docs/architecture.md) and [docs/gotchas.md](docs/gotchas.md) for the area you're touching. The rules people trip over most:
+Start with [docs/engineering-rules.md](docs/engineering-rules.md). It is short and lists the decisions that aren't obvious from the code. Then read [docs/architecture.md](docs/architecture.md) and [docs/gotchas.md](docs/gotchas.md) for the area you're touching. The rules people trip over most:
 
 - **One WhatsApp session, in the daemon.** The window (`crates/gui`) never talks to WhatsApp directly. It asks the daemon over the IPC protocol in `crates/ipc`.
 - **Colours come from the theme** (`cx.theme()`), and **sizes come from the rem-based `Metrics`**, never hard-coded pixels.

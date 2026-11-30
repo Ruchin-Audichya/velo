@@ -3,7 +3,7 @@
 //! Same protocol, same state machine, no session. The tab that won the
 //! browser's lock is running `daemon::embedded` and serving front ends over
 //! `velo_ipc::tab`; this is one of those front ends, and it is a front
-//! end in exactly the sense /AGENTS.md means — it owns no session, no store
+//! end in exactly the sense docs/engineering-rules.md means — it owns no session, no store
 //! and no media, and it never learns that its daemon is a tab rather than a
 //! process.
 //!

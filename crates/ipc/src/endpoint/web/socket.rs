@@ -1,6 +1,6 @@
 //! The WebSocket itself: one task owns it, and callers get a channel.
 //!
-//! The transport half of this directory, and the only half of it /AGENTS.md
+//! The transport half of this directory, and the only half of it docs/engineering-rules.md
 //! is about. What it carries is the same newline-delimited JSON the socket
 //! and the pipe carry, one frame per message, and the framing above it is
 //! written once elsewhere.

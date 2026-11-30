@@ -9,7 +9,7 @@
 //! A third endpoint lives in [`web`]: a page can open neither of the above,
 //! so it gets a loopback TCP port speaking the same protocol over a
 //! WebSocket. It is here rather than beside the server for the same reason
-//! the other two are — /AGENTS.md keeps every server-side transport in this
+//! the other two are — docs/engineering-rules.md keeps every server-side transport in this
 //! directory, so the protocol above them is written once.
 //!
 //! The client half lives in `velo_ipc::endpoint`, where a front end can

@@ -543,7 +543,7 @@ impl AudioPlayer {
         // JS-owned rather than a slice: `copyToChannel` takes a
         // `Float32Array` that "must not be shared", and this module's heap is
         // shared, so `copy_to_channel` refuses every buffer it is given. The
-        // call's playout hit the same wall; see AGENTS.md.
+        // call's playout hit the same wall; see docs/engineering-rules.md.
         buffer
             .copy_to_channel_with_f32_array(&js_sys::Float32Array::from(samples), 0)
             .map_err(|e| PlayerError::DeviceError(format!("{e:?}")))?;

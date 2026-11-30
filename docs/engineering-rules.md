@@ -1,4 +1,4 @@
-# Velo
+# Velo engineering rules
 
 Unofficial WhatsApp client on top of [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust).
 GPUI front end. The same tree builds a desktop app and a web front end for
@@ -6,7 +6,7 @@ GPUI front end. The same tree builds a desktop app and a web front end for
 The shared-memory web build and browser tests use `nightly-2026-10-29`, because
 `build-std` and wasm_thread need unstable features. The standard library is
 rebuilt with atomics. See
-[docs/building.md](docs/building.md) before provisioning a toolchain.
+[docs/building.md](building.md) before provisioning a toolchain.
 
 **This file holds decisions, not inventories.** Anything countable — which
 crates exist, which dependency does a job, what a command's flags are, what the
@@ -92,7 +92,7 @@ daemon, and the window looks for the daemon beside itself; `cargo build
 --release` then run the front-end binary. `velo-cli` is a third binary, a
 front end onto the same daemon. The web build, plugin builds, the browser test
 runner and the profiling and source-map builds are in
-**[docs/building.md](docs/building.md)**.
+**[docs/building.md](building.md)**.
 
 ## Rules that are not obvious
 
@@ -170,18 +170,18 @@ Read the relevant document before changing the code it describes — most entrie
 exist because the obvious alternative was tried and failed silently. They carry
 the detail and the measurements this file deliberately does not.
 
-- **[docs/architecture.md](docs/architecture.md)** — the crate map in prose, the
+- **[docs/architecture.md](architecture.md)** — the crate map in prose, the
   theme, and how responsiveness derives from one number.
-- **[docs/gotchas.md](docs/gotchas.md)** — non-obvious behaviour and why: the
+- **[docs/gotchas.md](gotchas.md)** — non-obvious behaviour and why: the
   session/front-end split, calls, video, plugins, the store, the wire format.
-- **[docs/web.md](docs/web.md)** — the page: its own daemon, the tab claim, the
+- **[docs/web.md](web.md)** — the page: its own daemon, the tab claim, the
   relay, media, service-worker caching, and what a page cannot do.
-- **[docs/building.md](docs/building.md)** — every build beyond the ones above.
-- **[docs/ci.md](docs/ci.md)** — the library dependency, and why the Actions
+- **[docs/building.md](building.md)** — every build beyond the ones above.
+- **[docs/ci.md](ci.md)** — the library dependency, and why the Actions
   cache budget decides how long a pull request waits.
-- **[docs/plugin-abi.md](docs/plugin-abi.md)** — the contract for anyone not
+- **[docs/plugin-abi.md](plugin-abi.md)** — the contract for anyone not
   using the SDK. Load-bearing: a test loads the module it prints.
-- **[docs/roadmap.md](docs/roadmap.md)** — known gaps and their reasoning.
+- **[docs/roadmap.md](roadmap.md)** — known gaps and their reasoning.
 
 Numbers in those documents are measurements, each true of the commit that took
 it. Re-measure before relying on one; **a number is about the difference that

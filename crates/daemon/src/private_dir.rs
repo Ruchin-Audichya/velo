@@ -15,7 +15,7 @@
 //! what [`web_token`] is written through. The token lives here rather than
 //! beside the listener that checks it because it is a file in the per-user
 //! directory rather than anything about a transport — the bridge reads it and
-//! compares it, and creating it is this module's business. See /AGENTS.md on
+//! compares it, and creating it is this module's business. See docs/engineering-rules.md on
 //! why `listener/` holds transports and nothing else.
 
 use std::path::Path;

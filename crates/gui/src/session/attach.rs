@@ -14,7 +14,7 @@
 //!
 //! The desktop's reader is not in that last group and is not meant to be.
 //! A process parks a thread in a blocking read and a page is handed a
-//! callback, which is /AGENTS.md's point about the two halves of a transport:
+//! callback, which is docs/engineering-rules.md's point about the two halves of a transport:
 //! what they share on the way out is `Link`, and what they share on the way
 //! *in* is [`super::frames`] — not the loop around it.
 
