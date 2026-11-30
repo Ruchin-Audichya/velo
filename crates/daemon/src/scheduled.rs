@@ -22,7 +22,7 @@ const CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
 const MAX_WAITING: usize = 500;
 
 fn file(account: i32) -> Option<PathBuf> {
-    velo_ipc::state_dir().map(|dir| {
+    velo_ipc::data_dir().map(|dir| {
         dir.join("scheduled")
             .join(format!("account-{account}.json"))
     })
@@ -65,6 +65,7 @@ pub fn add(
     jid: String,
     text: String,
     at_ms: i64,
+    repeat: Option<velo_ipc::Repeat>,
 ) -> Result<Vec<ScheduledMessage>, String> {
     if text.trim().is_empty() {
         return Err("There's nothing to send.".into());
@@ -83,6 +84,7 @@ pub fn add(
         jid,
         text,
         at_ms,
+        repeat,
     });
     items.sort_by_key(|item| item.at_ms);
     save(account, &items)?;
@@ -99,6 +101,53 @@ pub fn cancel(account: i32, id: &str) -> Result<Vec<ScheduledMessage>, String> {
     items.retain(|item| item.id != id);
     save(account, &items)?;
     Ok(items)
+}
+
+/// The next time a repeating message goes, after `now`: the same clock
+/// time a day, a week or a month on. A month that has no such day (the 31st
+/// of a short month) uses its last day.
+#[must_use]
+pub fn next_time(at_ms: i64, repeat: velo_ipc::Repeat, now: i64) -> i64 {
+    use chrono::{Datelike as _, Local, TimeZone as _};
+    let Some(mut at) = Local.timestamp_millis_opt(at_ms).single() else {
+        return now + 86_400_000;
+    };
+    let original_day = at.day();
+    while at.timestamp_millis() <= now {
+        at = match repeat {
+            velo_ipc::Repeat::Daily => at + chrono::TimeDelta::days(1),
+            velo_ipc::Repeat::Weekly => at + chrono::TimeDelta::weeks(1),
+            velo_ipc::Repeat::Monthly => {
+                let (year, month) = if at.month() == 12 {
+                    (at.year() + 1, 1)
+                } else {
+                    (at.year(), at.month() + 1)
+                };
+                let last = (28..=31)
+                    .rev()
+                    .find(|day| chrono::NaiveDate::from_ymd_opt(year, month, *day).is_some())
+                    .unwrap_or(28);
+                let day = original_day.min(last);
+                chrono::NaiveDate::from_ymd_opt(year, month, day)
+                    .and_then(|date| {
+                        date.and_time(at.time())
+                            .and_local_timezone(Local)
+                            .earliest()
+                    })
+                    .unwrap_or(at + chrono::TimeDelta::days(30))
+            }
+        };
+    }
+    at.timestamp_millis()
+}
+
+fn reschedule(account: i32, id: &str, at_ms: i64) -> Result<(), String> {
+    let mut items = load(account);
+    for item in items.iter_mut().filter(|item| item.id == id) {
+        item.at_ms = at_ms;
+    }
+    items.sort_by_key(|item| item.at_ms);
+    save(account, &items)
 }
 
 /// Send what is due for this account, every [`CHECK_EVERY`], until the
@@ -139,7 +188,15 @@ pub fn start(hub: Arc<StateHub>, commands: Commands) {
                 match answer.await {
                     Ok(CommandOutcome::Accepted) => {
                         sent_any = true;
-                        if let Err(error) = cancel(account, &item.id) {
+                        // A repeating one comes round again; the rest leave
+                        // the list once sent, which is what stops a second
+                        // send of the same one.
+                        let next = item.repeat.map(|repeat| next_time(item.at_ms, repeat, now));
+                        let result = match next {
+                            Some(at_ms) => reschedule(account, &item.id, at_ms),
+                            None => cancel(account, &item.id).map(|_| ()),
+                        };
+                        if let Err(error) = result {
                             log::warn!("a sent scheduled message stayed listed: {error}");
                         }
                     }
@@ -166,4 +223,21 @@ pub fn start(hub: Arc<StateHub>, commands: Commands) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_repeating_message_moves_past_now_by_its_period() {
+        let day = 86_400_000;
+        let start = 1_800_000_000_000;
+        let next = next_time(start, velo_ipc::Repeat::Daily, start + 3 * day + 1);
+        assert_eq!(next, start + 4 * day);
+        let next = next_time(start, velo_ipc::Repeat::Weekly, start + 1);
+        assert_eq!(next, start + 7 * day);
+        let monthly = next_time(start, velo_ipc::Repeat::Monthly, start + 1);
+        assert!(monthly > start + 27 * day && monthly < start + 32 * day);
+    }
 }

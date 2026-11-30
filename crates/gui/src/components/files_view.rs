@@ -25,6 +25,16 @@ pub struct FilesView {
     visible: usize,
     loading: bool,
     error: Option<String>,
+    /// Showing the Media grid rather than files.
+    media: bool,
+    /// Small previews read from the media cache for tiles whose photo is not
+    /// downloaded, by message id; `None` once read and found missing.
+    previews: std::collections::HashMap<String, Option<std::sync::Arc<gpui::Image>>>,
+    reading_previews: bool,
+    /// Which kind the Media grid shows: None for all.
+    media_kind: Option<velo_core::MediaType>,
+    /// Thumbnail size: 0 small, 1 medium, 2 large.
+    tile_size: u8,
 }
 
 /// One document from the index, with the chat it was shared in.
@@ -62,6 +72,11 @@ impl FilesView {
             visible: 100,
             loading: false,
             error: None,
+            media: true,
+            previews: std::collections::HashMap::new(),
+            reading_previews: false,
+            media_kind: None,
+            tile_size: 1,
         };
         view.refresh(cx);
         view.search_shared(cx);
@@ -143,8 +158,11 @@ impl FilesView {
 }
 
 impl Render for FilesView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let metrics = cx.product().metrics;
+        if self.media {
+            return self.render_media(window, cx).into_any_element();
+        }
         let query = self.search.read(cx).value().to_lowercase();
         let mut entries: Vec<_> = self
             .entries
@@ -341,7 +359,7 @@ impl Render for FilesView {
             .bg(cx.theme().background).text_color(cx.theme().foreground)
             // The rail is the way back, as on every other screen.
             .child(div().h(metrics.sidebar_header_height()).flex_shrink_0().flex().items_center().justify_between()
-                .child(div().text_size(metrics.text_title()).font_weight(FontWeight::SEMIBOLD).child("Files"))
+                .child(self.mode_tabs(cx))
                 .child(div().flex().gap(metrics.space_xs())
                     .child(Button::new("files-folder").icon(IconName::FolderOpen).tooltip("Open the downloads folder").ghost().small()
                         .on_click(|_, _, cx| { if let Ok(path) = files::root() { cx.open_with_system(&path); } }))
@@ -368,5 +386,347 @@ impl Render for FilesView {
                 .children(list)
                 .when(count > self.visible, |list| list.child(Button::new("files-more").label("Show more").outline()
                     .on_click(cx.listener(|view, _, _, cx| { view.visible += 100; cx.notify(); })))))
+            .into_any_element()
+    }
+}
+
+impl FilesView {
+    /// Media | Files, where the title was: the two halves of this screen.
+    fn mode_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let metrics = cx.product().metrics;
+        let primary = cx.theme().primary;
+        let muted = cx.theme().muted_foreground;
+        let tab = |id: &'static str,
+                   label: &'static str,
+                   on: bool,
+                   media: bool,
+                   cx: &mut Context<Self>| {
+            div()
+                .id(id)
+                .cursor_pointer()
+                .pb(metrics.space_xs())
+                .border_b_2()
+                .border_color(if on {
+                    primary
+                } else {
+                    gpui::transparent_black()
+                })
+                .text_size(metrics.text_title())
+                .font_weight(if on {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::NORMAL
+                })
+                .text_color(if on { cx.theme().foreground } else { muted })
+                .child(label)
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.media = media;
+                    cx.notify();
+                }))
+        };
+        div()
+            .flex()
+            .gap(metrics.space_xl())
+            .child(tab("files-tab-media", "Media", self.media, true, cx))
+            .child(tab("files-tab-files", "Files", !self.media, false, cx))
+    }
+
+    /// Photos, videos and stickers from every chat, newest first, as a grid.
+    fn render_media(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let metrics = cx.product().metrics;
+        let query = self.search.read(cx).value().to_string();
+        let kind = self.media_kind.clone();
+        let tiles: Vec<crate::app::media_ctl::HubTile> = self
+            .owner
+            .upgrade()
+            .map(|app| app.read(cx).media_hub(&query, self.visible * 3, cx))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|tile| kind.as_ref().is_none_or(|kind| tile.kind == *kind))
+            .take(self.visible)
+            .collect();
+        self.read_missing_previews(&tiles, cx);
+        let empty = tiles.is_empty();
+        let more = tiles.len() >= self.visible;
+        let tile = metrics.avatar_row() * [2.6, 3.6, 4.8][usize::from(self.tile_size.min(2))];
+        let scrim = crate::components::parts::scrim(cx);
+        let on_scrim = crate::components::parts::on_scrim(cx);
+        let secondary = cx.theme().secondary;
+        let owner = self.owner.clone();
+        let more_button = more.then(|| {
+            div().pt(metrics.space_md()).child(
+                Button::new("hub-more")
+                    .label("Show more")
+                    .outline()
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.visible += 100;
+                        cx.notify();
+                    })),
+            )
+        });
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(metrics.space_md())
+            .px(metrics.space_xl())
+            .pb(metrics.space_lg())
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(
+                div()
+                    .h(metrics.sidebar_header_height())
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .child(self.mode_tabs(cx)),
+            )
+            .child(Input::new(&self.search))
+            .child({
+                let primary = cx.theme().primary;
+                let border = cx.theme().border;
+                let current = self.media_kind.clone();
+                let size = self.tile_size;
+                let chip = |id: String, label: &'static str, on: bool| {
+                    div()
+                        .id(SharedString::from(id))
+                        .px(metrics.space_lg())
+                        .py(metrics.space_xxs())
+                        .rounded_full()
+                        .cursor_pointer()
+                        .text_size(metrics.text_small())
+                        .border_1()
+                        .border_color(if on { primary } else { border })
+                        .when(on, |el| el.bg(primary.opacity(0.14)).text_color(primary))
+                        .child(label)
+                };
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap(metrics.space_md())
+                    .child(div().flex().gap(metrics.space_sm()).children(
+                        [
+                            (None, "All media"),
+                            (Some(velo_core::MediaType::Image), "Photos"),
+                            (Some(velo_core::MediaType::Video), "Videos"),
+                            (Some(velo_core::MediaType::Sticker), "Stickers"),
+                        ]
+                        .into_iter()
+                        .map(|(kind, label)| {
+                            let on = current == kind;
+                            chip(format!("hub-kind-{label}"), label, on).on_click(cx.listener(
+                                move |view, _, _, cx| {
+                                    view.media_kind = kind.clone();
+                                    cx.notify();
+                                },
+                            ))
+                        }),
+                    ))
+                    .child(div().flex().gap(metrics.space_sm()).children(
+                        [(0u8, "S"), (1, "M"), (2, "L")].into_iter().map(|(value, label)| {
+                            chip(format!("hub-size-{value}"), label, size == value).on_click(
+                                cx.listener(move |view, _, _, cx| {
+                                    view.tile_size = value;
+                                    cx.notify();
+                                }),
+                            )
+                        }),
+                    ))
+            })
+            .when(empty, |view| {
+                view.child(
+                    div()
+                        .px(metrics.space_lg())
+                        .text_color(cx.theme().muted_foreground)
+                        .child("No media in the chats loaded so far."),
+                )
+            })
+            .child(
+                div()
+                    .id("media-hub-grid")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .children({
+                        let now = wacore::time::now_utc();
+                        let mut sections: Vec<(String, Vec<(usize, crate::app::media_ctl::HubTile)>)> = Vec::new();
+                        for (index, item) in tiles.into_iter().enumerate() {
+                            let heading = crate::app::media_ctl::date_group(item.at, now);
+                            match sections.last_mut() {
+                                Some((last, items)) if *last == heading => items.push((index, item)),
+                                _ => sections.push((heading, vec![(index, item)])),
+                            }
+                        }
+                        let muted = cx.theme().muted_foreground;
+                        sections.into_iter().map(move |(heading, items)| {
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(metrics.space_sm())
+                                .pb(metrics.space_lg())
+                                .child(
+                                    div()
+                                        .pt(metrics.space_md())
+                                        .text_size(metrics.text_secondary())
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(muted)
+                                        .child(heading),
+                                )
+                                .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(metrics.space_sm())
+                            .children(items.into_iter().map(|(index, item)| {
+                                let owner = owner.clone();
+                                let id = item.message_id.clone();
+                                let jid = item.chat_jid.clone();
+                                let source = item.source.or_else(|| {
+                                    self.previews
+                                        .get(&item.message_id)
+                                        .cloned()
+                                        .flatten()
+                                        .map(ImageSource::Image)
+                                });
+                                let picture = match source {
+                                    Some(source) => img(source)
+                                        .size(tile)
+                                        .object_fit(ObjectFit::Cover)
+                                        .into_any_element(),
+                                    None => div()
+                                        .size(tile)
+                                        .bg(secondary)
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(
+                                            gpui_component::Icon::new(if item.video {
+                                                crate::components::ProductIcon::Video
+                                            } else {
+                                                crate::components::ProductIcon::Image
+                                            })
+                                            .size(metrics.icon_media())
+                                            .text_color(cx.theme().muted_foreground),
+                                        )
+                                        .into_any_element(),
+                                };
+                                div()
+                                    .id(SharedString::from(format!("hub-{}-{}", item.chat_jid, item.message_id)))
+                                    .relative()
+                                    .size(tile)
+                                    .rounded(metrics.radius_lg())
+                                    .overflow_hidden()
+                                    .cursor_pointer()
+                                    .hover(|tile| tile.opacity(0.88))
+                                    .child(picture)
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .bottom_0()
+                                            .left_0()
+                                            .right_0()
+                                            .px(metrics.space_sm())
+                                            .py(metrics.space_xxs())
+                                            .bg(scrim.opacity(0.55))
+                                            .text_size(metrics.text_small())
+                                            .text_color(on_scrim)
+                                            .truncate()
+                                            .child(item.chat_name.clone()),
+                                    )
+                                    .when(item.video, |tile| {
+                                        tile.child(
+                                            div()
+                                                .absolute()
+                                                .top(metrics.space_xs())
+                                                .right(metrics.space_xs())
+                                                .child(
+                                                    gpui_component::Icon::new(crate::components::ProductIcon::Play)
+                                                        .size(metrics.icon_small())
+                                                        .text_color(on_scrim),
+                                                ),
+                                        )
+                                    })
+                                    .on_click(move |_, window, cx| {
+                                        let (jid, id) = (jid.clone(), id.clone());
+                                        if let Some(app) = owner.upgrade() {
+                                            app.update(cx, |app, cx| {
+                                                app.open_search_hit(jid, id.clone(), window, cx);
+                                                app.open_media_viewer(&id, window, cx);
+                                            });
+                                        }
+                                    })
+                                    .with_animation(
+                                        SharedString::from(format!("hub-in-{index}")),
+                                        Animation::new(crate::motion::duration(std::time::Duration::from_millis(
+                                            160 + (index.min(24) as u64) * 12,
+                                        ))),
+                                        |el, t| el.opacity(t),
+                                    )
+                            })),
+                    )
+                                .into_any_element()
+                        })
+                    })
+                    .children(more_button),
+            )
+    }
+}
+
+impl FilesView {
+    /// Read, off the UI thread, the cached previews of tiles that have no
+    /// picture in hand yet, a batch at a time.
+    fn read_missing_previews(
+        &mut self,
+        tiles: &[crate::app::media_ctl::HubTile],
+        cx: &mut Context<Self>,
+    ) {
+        if self.reading_previews {
+            return;
+        }
+        let wanted: Vec<(String, String)> = tiles
+            .iter()
+            .filter(|tile| tile.source.is_none() && !self.previews.contains_key(&tile.message_id))
+            .filter_map(|tile| Some((tile.message_id.clone(), tile.preview_key.clone()?)))
+            .take(48)
+            .collect();
+        if wanted.is_empty() {
+            return;
+        }
+        let Some(cache) = self
+            .owner
+            .upgrade()
+            .and_then(|app| app.read(cx).media_cache())
+        else {
+            return;
+        };
+        self.reading_previews = true;
+        let task = cx.background_spawn(async move {
+            wanted
+                .into_iter()
+                .map(|(id, key)| {
+                    let image = cache.read(&key).ok().and_then(|bytes| {
+                        let format = match bytes.get(..4) {
+                            Some([0x89, b'P', b'N', b'G']) => ImageFormat::Png,
+                            Some([b'R', b'I', b'F', b'F']) => ImageFormat::Webp,
+                            _ => ImageFormat::Jpeg,
+                        };
+                        (!bytes.is_empty())
+                            .then(|| std::sync::Arc::new(Image::from_bytes(format, bytes.to_vec())))
+                    });
+                    (id, image)
+                })
+                .collect::<Vec<_>>()
+        });
+        cx.spawn(async move |view: WeakEntity<Self>, cx| {
+            let read = task.await;
+            let _ = view.update(cx, |view, cx| {
+                view.previews.extend(read);
+                view.reading_previews = false;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }

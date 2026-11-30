@@ -42,6 +42,8 @@ mod waveform;
 /// `web::AudioPlayer::set_speed`.
 #[cfg(not(target_family = "wasm"))]
 mod timescale;
+/// Time-stretch keeping pitch; used by voice effects as well as playback speed.
+pub use timescale::stretch;
 
 /// The cpal mic/speaker bridge for calls. The process that owns the session
 /// owns the audio device -- which on the web is the page itself when it holds

@@ -6,28 +6,30 @@
 
 <p align="center">
   <b>WhatsApp, at home on your desktop.</b><br>
-  A fast, native client for Windows and Linux, written in Rust and drawn on your GPU.<br>
+  A fast, native client for Windows, Linux and Mac, written in Rust and drawn on your GPU.<br>
   No browser inside. No gigabyte of RAM. Just your chats, instantly.
 </p>
 
 <p align="center">
   <a href="https://github.com/Ruchin-Audichya/velo/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Ruchin-Audichya/velo?label=release&color=25D366"></a>
   <a href="https://github.com/Ruchin-Audichya/velo/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/Ruchin-Audichya/velo/total?color=7C5CFF"></a>
-  <img alt="Windows and Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-3B82F6">
+  <img alt="Windows, Linux and macOS" src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-3B82F6">
   <img alt="Written in Rust" src="https://img.shields.io/badge/made%20with-Rust-DEA584">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-0EA5E9"></a>
   <a href="https://github.com/Ruchin-Audichya/velo/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/Ruchin-Audichya/velo?style=flat&color=F59E0B"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-Setup-1.4.0-x64.exe"><b>⬇ Windows</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-Setup-1.5.0-x64.exe"><b>⬇ Windows</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo_1.4.0_amd64.deb"><b>⬇ Ubuntu / Debian</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo_1.5.0_amd64.deb"><b>⬇ Ubuntu / Debian</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo-1.4.0-1.x86_64.rpm"><b>⬇ Fedora</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo-1.5.0-1.x86_64.rpm"><b>⬇ Fedora</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-1.5.0-macos-arm64.dmg"><b>⬇ Mac (Apple Silicon)</b></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/Ruchin-Audichya/velo/releases/latest">All downloads</a>
-  <br><sub>Free and open source · Windows 10 &amp; 11 · Ubuntu 22.04+, Debian 12+, Fedora · 64-bit</sub>
+  <br><sub>Free and open source · Windows 10 &amp; 11 · Ubuntu 22.04+, Debian 12+, Fedora · macOS 12+ on Apple Silicon</sub>
 </p>
 
 ---
@@ -45,6 +47,8 @@ Velo is a **real desktop app**. It links to your phone exactly like WhatsApp Web
 | Opens in | not measured | **~0.2 s** |
 | Download | Microsoft Store only | **~35 MB, no admin needed** |
 | Linux | no app | **.deb, .rpm and portable** |
+| Hindi interface | yes | **yes** |
+| Ghost mode, focus, quiet hours | no | **yes, in Velo Labs** |
 | Schedule messages | no | **yes** |
 | Photo preview before downloading | no | **yes** |
 
@@ -179,13 +183,49 @@ End-to-end encrypted, exactly like WhatsApp Web. Your chats are stored only on y
 
 </td>
 </tr>
+<tr>
+<td valign="top">
+
+<img src="assets/readme/labs.svg" width="36" align="left" alt="">
+
+**Velo Labs**<br>
+Experiments you switch on yourself: **Ghost mode** (read without blue ticks, never show "typing…"), **Focus mode** and **quiet hours**, as many **pinned chats** as you like, and **hidden chats**. All off until you turn them on.
+
+</td>
+<td valign="top">
+
+<img src="assets/readme/language.svg" width="36" align="left" alt="">
+
+**English, हिन्दी, Português**<br>
+Switch the whole interface in *Settings → Appearance*. Hinglish chats, Devanagari search and typing all just work. More languages are welcome ([how](docs/localization.md)).
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+<img src="assets/readme/photo.svg" width="36" align="left" alt="">
+
+**Media hub**<br>
+Every photo, video and sticker from all your chats in one grid, newest first, searchable by chat. Contact info shows each person's latest media and, where WhatsApp has shared it, their phone number.
+
+</td>
+<td valign="top">
+
+<img src="assets/readme/mic.svg" width="36" align="left" alt="">
+
+**Voice notes that just work**<br>
+Record and play on whatever microphone and speakers actually work, your choice in Settings first. Play at 1×, 1.5× or 2×.
+
+</td>
+</tr>
 </table>
 
 ## Install
 
 ### Windows
 
-1. Download **[Velo-Setup-1.4.0-x64.exe](https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-Setup-1.4.0-x64.exe)** and run it. It installs just for you, with no administrator prompt.
+1. Download **[Velo-Setup-1.5.0-x64.exe](https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-Setup-1.5.0-x64.exe)** and run it. It installs just for you, with no administrator prompt.
 2. Open Velo, then on your phone go to **WhatsApp → Settings → Linked devices → Link a device** and scan the QR code.
 
 That's it: your chats appear and you're in. Prefer no installer? Use the **portable zip** from the [release page](https://github.com/Ruchin-Audichya/velo/releases/latest) and run `velo.exe`.
@@ -198,16 +238,22 @@ Tested on **Ubuntu 22.04 and 24.04, Debian 12 and Fedora**, with every feature W
 
 ```bash
 # Ubuntu, Debian, Linux Mint, Pop!_OS
-wget https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo_1.4.0_amd64.deb
-sudo apt install ./velo_1.4.0_amd64.deb
+wget https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo_1.5.0_amd64.deb
+sudo apt install ./velo_1.5.0_amd64.deb
 ```
 
 ```bash
 # Fedora
-sudo dnf install https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo-1.4.0-1.x86_64.rpm
+sudo dnf install https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo-1.5.0-1.x86_64.rpm
 ```
 
-Then open **Velo** from your app menu and scan the QR code. On another distribution, extract `velo-1.4.0-linux-x86_64.tar.gz` and run `./velo` (`./install-desktop.sh` adds it to your menu).
+Then open **Velo** from your app menu and scan the QR code. On another distribution, extract `velo-1.5.0-linux-x86_64.tar.gz` and run `./velo` (`./install-desktop.sh` adds it to your menu).
+
+### Mac (Apple Silicon)
+
+Download **[Velo-1.5.0-macos-arm64.dmg](https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-1.5.0-macos-arm64.dmg)**, open it and drag **Velo** to Applications. It's built natively for M1 and later, with no Rosetta.
+
+> Velo isn't notarised by Apple yet, so the first time, **right-click Velo → Open** and confirm. After that it opens normally.
 
 ### Updating and removing
 
@@ -285,7 +331,7 @@ The reasoning behind the less obvious decisions is in [docs/architecture.md](doc
 | **Split view**: two chats side by side | `crates/gui/src/views/` |
 | **Voice-note transcription**, on your computer | `crates/audio` |
 | **Animated GIFs and stickers** in the chat (they show their first frame today) | `crates/gui/src/components/message_bubble/` |
-| **A Mac build** (the code compiles there; it needs packaging) | [docs/building.md](docs/building.md) |
+| **Mac notarisation and in-app updates on Mac** | [packaging/macos](packaging/macos) |
 | **More languages** | [docs/localization.md](docs/localization.md) |
 | **Plugins**: auto-replies, reminders, bots | [examples/template](examples/template), [docs/plugin-abi.md](docs/plugin-abi.md) |
 
@@ -311,7 +357,7 @@ No. Like WhatsApp Web, Velo keeps working when your phone is off, for up to abou
 Yes. Each computer is its own linked device, up to WhatsApp's limit of four.
 
 **What about Mac?**
-Not packaged yet. The code builds there, so if you have a Mac and some patience, [we'd love the help](#contribute-to-velo-).
+Yes, on Apple Silicon (M1 and later): see [Install → Mac](#mac-apple-silicon). It isn't notarised yet and doesn't update itself yet; [help is welcome](#contribute-to-velo-).
 
 **Why "Velo"?**
 It's short for *velocity*. Also, all the good names were taken by companies with lawyers.

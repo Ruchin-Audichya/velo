@@ -7,12 +7,14 @@ pub enum Language {
     #[default]
     English,
     Portuguese,
+    /// हिन्दी. Anything not yet translated shows in English.
+    Hindi,
 }
 
 static LANGUAGE: AtomicU8 = AtomicU8::new(Language::English as u8);
 
 impl Language {
-    pub const ALL: [Self; 2] = [Self::English, Self::Portuguese];
+    pub const ALL: [Self; 3] = [Self::English, Self::Hindi, Self::Portuguese];
     pub fn parse(code: &str) -> Self {
         match code
             .split(['-', '_'])
@@ -22,6 +24,7 @@ impl Language {
             .as_str()
         {
             "pt" => Self::Portuguese,
+            "hi" => Self::Hindi,
             _ => Self::English,
         }
     }
@@ -29,17 +32,20 @@ impl Language {
         match self {
             Self::English => "en",
             Self::Portuguese => "pt",
+            Self::Hindi => "hi",
         }
     }
     pub const fn name(self) -> &'static str {
         match self {
             Self::English => "English",
             Self::Portuguese => "Português",
+            Self::Hindi => "हिन्दी",
         }
     }
     pub fn current() -> Self {
         match LANGUAGE.load(Ordering::Relaxed) {
             1 => Self::Portuguese,
+            2 => Self::Hindi,
             _ => Self::English,
         }
     }
@@ -58,6 +64,10 @@ macro_rules! catalog {
                 match self {
                     Self::English => match message { $(TextKey::$key => $en,)* },
                     Self::Portuguese => match message { $(TextKey::$key => $pt,)* },
+                    Self::Hindi => match hindi(message) {
+                        Some(text) => text,
+                        None => match message { $(TextKey::$key => $en,)* },
+                    },
                 }
             }
         }
@@ -75,6 +85,22 @@ macro_rules! catalog {
 
 include!("catalog.rs");
 
+/// A partial table: what is listed is Hindi, everything else falls back to
+/// English. See `hindi.rs`.
+macro_rules! hindi_catalog {
+    ($($key:ident => $hi:literal;)*) => {
+        const fn hindi(message: TextKey) -> Option<&'static str> {
+            #[allow(unreachable_patterns, reason = "a complete table is allowed too")]
+            match message {
+                $(TextKey::$key => Some($hi),)*
+                _ => None,
+            }
+        }
+    }
+}
+
+include!("hindi.rs");
+
 macro_rules! formatted_catalog {
     ($($key:ident($($arg:ident),*) => ($en:literal, $pt:literal);)*) => {
         impl Language {
@@ -82,6 +108,8 @@ macro_rules! formatted_catalog {
                 match self {
                     Self::English => format!($en, $($arg = $arg),*),
                     Self::Portuguese => format!($pt, $($arg = $arg),*),
+                    // English until these are translated.
+                    Self::Hindi => format!($en, $($arg = $arg),*),
                 }
             })*
         }

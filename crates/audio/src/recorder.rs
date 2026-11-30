@@ -214,7 +214,7 @@ mod capture {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use cpal::traits::{DeviceTrait, StreamTrait};
     use cpal::{Device, FromSample, Sample as _, SampleFormat, SizedSample, Stream, StreamConfig};
     use log::{error, info, warn};
     use ringbuf::HeapRb;
@@ -316,17 +316,30 @@ mod capture {
         }
 
         pub fn init(&mut self) -> Result<(), RecorderError> {
-            let host = cpal::default_host();
+            let mut last = RecorderError::NoInputDevice;
+            for device in crate::devices::candidates(true) {
+                match self.configure(device) {
+                    Ok(()) => return Ok(()),
+                    Err(error) => last = error,
+                }
+            }
+            Err(last)
+        }
 
-            let device = host
-                .default_input_device()
-                .ok_or(RecorderError::NoInputDevice)?;
-
-            info!("Using default input device");
-
-            let supported = device
-                .supported_input_configs()
-                .map_err(|e| RecorderError::DeviceError(e.to_string()))?;
+        /// Settle on `device` and the best format it offers.
+        fn configure(&mut self, device: Device) -> Result<(), RecorderError> {
+            let name = crate::devices::name_of(&device);
+            // The device's own shared-mode format is what Windows mixes in
+            // anyway, and asking for it succeeds where listing every format
+            // does not on some drivers; listing is only for a better choice.
+            let listed: Vec<_> = match device.supported_input_configs() {
+                Ok(configs) => configs.collect(),
+                Err(error) => {
+                    warn!("{name}: its formats could not be listed ({error})");
+                    Vec::new()
+                }
+            };
+            let supported = listed.into_iter();
 
             // Prefer F32 (native to our buffer), but i16/u16-only mics still
             // record: the callback converts per sample. Format outranks 48kHz
@@ -342,10 +355,6 @@ mod capture {
                 }
                 let supports_rate = config.min_sample_rate() <= CAPTURE_SAMPLE_RATE
                     && config.max_sample_rate() >= CAPTURE_SAMPLE_RATE;
-                // Capture rate outranks sample format: every accepted format is
-                // converted to f32 anyway, so preferring an F32 config that cannot
-                // reach CAPTURE_SAMPLE_RATE would throw away voice bandwidth for
-                // nothing.
                 let score = u8::from(supports_rate) * 4
                     + u8::from(config.sample_format() == SampleFormat::F32) * 2
                     + u8::from(config.channels() == 1);
@@ -359,16 +368,25 @@ mod capture {
                 }
             }
 
-            let supported_config = best
-                .map(|(_, c)| c)
-                .ok_or(RecorderError::NoSupportedConfig)?;
+            let supported_config = match best.map(|(_, c)| c) {
+                Some(config) => config,
+                None => device
+                    .default_input_config()
+                    .map_err(|e| RecorderError::DeviceError(format!("{name}: {e}")))?,
+            };
+            if !matches!(
+                supported_config.sample_format(),
+                SampleFormat::F32 | SampleFormat::I16 | SampleFormat::U16
+            ) {
+                return Err(RecorderError::NoSupportedConfig);
+            }
 
             self.sample_format = supported_config.sample_format();
             let stream_config: StreamConfig = supported_config.into();
             self.sample_rate = stream_config.sample_rate;
 
             info!(
-                "Audio config: {} Hz, {} channel(s), {:?}",
+                "Recording from {name}: {} Hz, {} channel(s), {:?}",
                 stream_config.sample_rate, stream_config.channels, self.sample_format
             );
 
@@ -387,39 +405,38 @@ mod capture {
                 self.init()?;
             }
 
-            let device = self.device.as_ref().ok_or(RecorderError::NotInitialized)?;
-            let config = self.config.ok_or(RecorderError::NotInitialized)?;
-
             if let Ok(mut samples) = self.samples.lock() {
                 samples.clear();
             }
             self.level.store(0, Ordering::Relaxed);
 
-            // The callback writes into a lock-free ring and nothing else; a
-            // thread on this side is what turns that into the capture. See
-            // `spawn_drain`.
-            let (producer, consumer) = HeapRb::<f32>::new(ring_samples(self.sample_rate)).split();
-
-            let stream = match self.sample_format {
-                SampleFormat::F32 => build_input_stream::<f32, _>(device, config, producer),
-                SampleFormat::I16 => build_input_stream::<i16, _>(device, config, producer),
-                SampleFormat::U16 => build_input_stream::<u16, _>(device, config, producer),
-                other => Err(RecorderError::StreamError(format!(
-                    "unsupported input sample format {other:?}"
-                ))),
-            }?;
-            // After the device is running, not before: a `play` that fails —
-            // the microphone unplugged between opening it and starting it —
-            // returns from here, and a drain started above it would be a
-            // thread nobody ever asks to stop, holding its ring, with the
-            // next attempt overwriting the handle that could have joined it.
-            stream
-                .play()
-                .inspect_err(|_| {
-                    self.device = None;
-                    self.config = None;
-                })
-                .map_err(|e| RecorderError::StreamError(e.to_string()))?;
+            // The configured device first; when it will not start — a
+            // virtual microphone whose app is closed, a headset that just
+            // went — every other one in turn, best first.
+            let first = self.device.as_ref().and_then(crate::devices::id_of);
+            let mut others = crate::devices::candidates(true)
+                .into_iter()
+                .filter(|device| crate::devices::id_of(device) != first);
+            let (stream, consumer) = loop {
+                let attempt = self.try_start();
+                match attempt {
+                    Ok(started) => break started,
+                    Err(error) => {
+                        warn!("this microphone would not start: {error}");
+                        self.device = None;
+                        self.config = None;
+                        let Some(next) = others.next() else {
+                            return Err(error);
+                        };
+                        // A device that cannot even be configured is skipped
+                        // the same way.
+                        let _ = self.configure(next);
+                        if self.device.is_none() {
+                            continue;
+                        }
+                    }
+                }
+            };
 
             self.draining = Some(spawn_drain(
                 consumer,
@@ -440,6 +457,31 @@ mod capture {
 
             info!("Recording started");
             Ok(())
+        }
+
+        /// Build and start the stream on the configured device.
+        fn try_start(&mut self) -> Result<(Stream, ringbuf::HeapCons<f32>), RecorderError> {
+            let device = self.device.as_ref().ok_or(RecorderError::NotInitialized)?;
+            let config = self.config.ok_or(RecorderError::NotInitialized)?;
+            // The callback writes into a lock-free ring and nothing else; a
+            // thread on this side is what turns that into the capture. See
+            // `spawn_drain`.
+            let (producer, consumer) = HeapRb::<f32>::new(ring_samples(self.sample_rate)).split();
+            let stream = match self.sample_format {
+                SampleFormat::F32 => build_input_stream::<f32, _>(device, config, producer),
+                SampleFormat::I16 => build_input_stream::<i16, _>(device, config, producer),
+                SampleFormat::U16 => build_input_stream::<u16, _>(device, config, producer),
+                other => Err(RecorderError::StreamError(format!(
+                    "unsupported input sample format {other:?}"
+                ))),
+            }?;
+            // After the device is running, not before: a `play` that fails
+            // returns from here, and a drain started earlier would be a
+            // thread nobody ever asks to stop.
+            stream
+                .play()
+                .map_err(|e| RecorderError::StreamError(e.to_string()))?;
+            Ok((stream, consumer))
         }
 
         /// The input level right now, 0..=1, for a meter.

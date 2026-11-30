@@ -28,11 +28,14 @@ pub enum SettingsSection {
     AudioVideo,
     Privacy,
     Storage,
+    /// Experiments, with Plugins reached from inside.
+    Labs,
     Plugins,
     Advanced,
 }
 
 impl SettingsSection {
+    /// The sections the side nav lists. Plugins is reached from Velo Labs.
     pub const ALL: [Self; 8] = [
         Self::Account,
         Self::Appearance,
@@ -40,7 +43,7 @@ impl SettingsSection {
         Self::AudioVideo,
         Self::Privacy,
         Self::Storage,
-        Self::Plugins,
+        Self::Labs,
         Self::Advanced,
     ];
 
@@ -52,6 +55,7 @@ impl SettingsSection {
             Self::AudioVideo => crate::tr!(AudioVideo),
             Self::Privacy => crate::tr!(PrivacyKeys),
             Self::Storage => crate::tr!(StorageMedia),
+            Self::Labs => "Velo Labs",
             Self::Plugins => crate::tr!(PluginsText),
             Self::Advanced => crate::tr!(Advanced),
         }
@@ -65,6 +69,7 @@ impl SettingsSection {
             Self::AudioVideo => "audio-video",
             Self::Privacy => "privacy",
             Self::Storage => "storage",
+            Self::Labs => "labs",
             Self::Plugins => "plugins",
             Self::Advanced => "advanced",
         }

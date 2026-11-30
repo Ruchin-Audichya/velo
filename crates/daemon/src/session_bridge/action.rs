@@ -71,6 +71,12 @@ pub enum Action {
         jid: String,
         answer_to: Outbox,
     },
+    /// The phone number behind `jid`, answered on `answer_to`.
+    ResolvePhone {
+        id: RequestId,
+        jid: String,
+        answer_to: Outbox,
+    },
     /// A sent message's receipts, answered on `answer_to`.
     MessageInfo {
         id: RequestId,
@@ -304,6 +310,7 @@ impl Action {
                     | Self::ListContacts { .. }
                     | Self::MessageInfo { .. }
                     | Self::FindChat { .. }
+                    | Self::ResolvePhone { .. }
                     | Self::SearchFiles { .. }
                     | Self::LoadChats { .. }
                     | Self::RefreshAvatars

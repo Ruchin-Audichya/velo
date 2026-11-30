@@ -106,13 +106,23 @@ impl Recorder {
             warn!("this build cannot record a voice note");
             return Err(crate::tr!(VoiceMessagesCannotBeRecordedInThisBrowserNotice).to_string());
         }
+        // Every microphone was tried before either of these: what is left
+        // to say is where to look.
+        let help = if cfg!(windows) {
+            "Check that a microphone is connected and that Windows lets apps use it              (Settings → Privacy & security → Microphone), or choose one in              Velo's Settings → Audio & video."
+        } else {
+            "Check that a microphone is connected and not muted, or choose one in              Settings → Audio & video."
+        };
         if let Err(e) = self.device.init() {
             error!("Failed to initialize audio recorder: {}", e);
-            return Err(crate::tr!(TheMicrophoneCouldNotBeOpened).to_string());
+            return Err(format!(
+                "{} {help}",
+                crate::tr!(TheMicrophoneCouldNotBeOpened)
+            ));
         }
         if let Err(e) = self.device.start() {
             error!("Failed to start recording: {}", e);
-            return Err(crate::tr!(RecordingCouldNotBeStarted).to_string());
+            return Err(format!("{} {help}", crate::tr!(RecordingCouldNotBeStarted)));
         }
 
         self.state = RecordingState::Recording;
@@ -345,7 +355,30 @@ impl WhatsAppApp {
         // and cannot be stopped from outside, so the only way a teardown can
         // disown it is for it to ask on the way back whether the recording it
         // was started for is still the current one.
+        let effect = crate::labs::current().voice_effect;
         cx.spawn(async move |entity: WeakEntity<Self>, cx| {
+            // The effect chosen in the strip, applied before encoding, off
+            // the UI thread. Original leaves the recording as it was.
+            let recording = match recording {
+                velo_audio::Recording::Samples(mut audio)
+                    if effect != crate::components::voice_effects::VoiceEffect::Original =>
+                {
+                    let audio = cx
+                        .background_spawn(async move {
+                            audio.samples = crate::components::voice_effects::apply(
+                                effect,
+                                &audio.samples,
+                                audio.sample_rate,
+                            );
+                            audio.duration_secs =
+                                (audio.samples.len() as u32) / audio.sample_rate.max(1);
+                            audio
+                        })
+                        .await;
+                    velo_audio::Recording::Samples(audio)
+                }
+                other => other,
+            };
             let encoded = Self::finish(cx, recording).await;
             let _ = entity.update(cx, |app, cx| {
                 // A disconnect, a logout or a plain cancel while the encoder

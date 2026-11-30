@@ -33,7 +33,7 @@ pub struct Imported {
 /// Where imported packs are kept.
 #[must_use]
 pub fn packs_dir() -> Option<PathBuf> {
-    velo_ipc::state_dir().map(|dir| dir.join("sticker-packs"))
+    velo_ipc::data_dir().map(|dir| dir.join("sticker-packs"))
 }
 
 /// One entry of a zip archive, decompressed.

@@ -19,6 +19,7 @@ pub(super) struct SchedulePicker {
     text: String,
     date: Entity<InputState>,
     time: Entity<InputState>,
+    repeat: Option<velo_ipc::Repeat>,
 }
 
 /// The scheduled messages of the chat on screen, while their list is open.
@@ -56,7 +57,7 @@ fn presets(now: chrono::DateTime<Local>) -> Vec<(&'static str, chrono::DateTime<
 }
 
 /// "Tue 25 Nov, 9:00 AM": how a time is named back to the person.
-pub(super) fn when_label(at_ms: i64) -> String {
+pub(crate) fn when_label(at_ms: i64) -> String {
     Local
         .timestamp_millis_opt(at_ms)
         .single()
@@ -105,6 +106,7 @@ impl WhatsAppApp {
             text,
             date,
             time,
+            repeat: None,
         });
         cx.notify();
     }
@@ -131,7 +133,8 @@ impl WhatsAppApp {
             return;
         };
         let at_ms = at.timestamp_millis();
-        let answer = client.schedule_message(&picker.jid, picker.text.clone(), at_ms);
+        let answer =
+            client.schedule_message(&picker.jid, picker.text.clone(), at_ms, picker.repeat);
         // The text leaves the composer now: it is the daemon's to send.
         if let (Some(input), Some(window)) = (self.input_area.clone(), self.modal_window) {
             let _ = window.update(cx, |_, window, cx| {
@@ -194,7 +197,7 @@ impl WhatsAppApp {
         .detach();
     }
 
-    fn cancel_scheduled(&mut self, id: String, cx: &mut Context<Self>) {
+    pub(crate) fn cancel_scheduled(&mut self, id: String, cx: &mut Context<Self>) {
         let Some(client) = self.client.as_ref() else {
             return;
         };
@@ -211,6 +214,16 @@ impl WhatsAppApp {
     }
 
     /// The scheduled messages for the chat on screen.
+    /// Every scheduled message, soonest first.
+    pub(crate) fn all_scheduled(&self) -> &[velo_ipc::ScheduledMessage] {
+        &self.scheduled
+    }
+
+    /// How many messages are waiting, in every chat.
+    pub(crate) fn scheduled_count(&self) -> usize {
+        self.scheduled.len()
+    }
+
     pub(crate) fn scheduled_here(&self) -> Vec<velo_ipc::ScheduledMessage> {
         let Some(jid) = self.selected_chat.as_deref() else {
             return Vec::new();
@@ -346,6 +359,53 @@ pub(super) fn render_schedule_picker(
                                 })
                         }),
                 )
+                .child({
+                    let current = picker.repeat;
+                    let primary = cx.theme().primary;
+                    let border = cx.theme().border;
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(metrics.space_sm())
+                        .child(
+                            div()
+                                .text_size(metrics.text_small())
+                                .text_color(muted)
+                                .child("Repeat"),
+                        )
+                        .children(
+                            [
+                                (None, "Once"),
+                                (Some(velo_ipc::Repeat::Daily), "Daily"),
+                                (Some(velo_ipc::Repeat::Weekly), "Weekly"),
+                                (Some(velo_ipc::Repeat::Monthly), "Monthly"),
+                            ]
+                            .into_iter()
+                            .map(|(repeat, label)| {
+                                let app = app.clone();
+                                let on = current == repeat;
+                                div()
+                                    .id(gpui::SharedString::from(format!("repeat-{label}")))
+                                    .px(metrics.space_md())
+                                    .py(metrics.space_xxs())
+                                    .rounded_full()
+                                    .cursor_pointer()
+                                    .text_size(metrics.text_small())
+                                    .border_1()
+                                    .border_color(if on { primary } else { border })
+                                    .when(on, |el| el.bg(primary.opacity(0.14)).text_color(primary))
+                                    .child(label)
+                                    .on_click(move |_, _, cx| {
+                                        app.update(cx, |app, cx| {
+                                            if let Some(picker) = app.schedule_picker.as_mut() {
+                                                picker.repeat = repeat;
+                                            }
+                                            cx.notify();
+                                        });
+                                    })
+                            }),
+                        )
+                })
                 .child(
                     div()
                         .text_size(metrics.text_small())

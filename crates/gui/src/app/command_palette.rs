@@ -1,0 +1,368 @@
+//! The command palette (Ctrl+Shift+P, ⌘⇧P on a Mac): one search box for
+//! everything Velo can do. Chats, settings, themes, and the Labs switches
+//! people reach for in a hurry. Ctrl+K stays the chat search it always was.
+
+use super::*;
+use crate::theme::{Metrics, Preset};
+use gpui_component::ActiveTheme as _;
+use gpui_component::FocusTrapElement as _;
+use gpui_component::input::{Input, InputEvent, InputState};
+
+actions!(
+    velo,
+    [
+        /// Open the command palette.
+        OpenCommandPalette
+    ]
+);
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum PaletteCommand {
+    OpenChat(String),
+    Settings(SettingsSection),
+    Theme(Preset),
+    FocusMode(bool),
+    GhostForAnHour,
+    NewChat,
+    MediaHub,
+    ToggleSidebar,
+}
+
+pub(super) struct CommandPalette {
+    input: Entity<InputState>,
+    highlight: usize,
+    /// What the rows on screen run, in their order, for Enter.
+    shown: std::cell::RefCell<Vec<PaletteCommand>>,
+}
+
+/// Whether every character of `query` appears in `text`, in order: "vo"
+/// finds "Velo Original", "dkm" finds "Dark mode".
+fn fuzzy(text: &str, query: &str) -> bool {
+    let mut chars = text.chars().flat_map(char::to_lowercase);
+    query
+        .chars()
+        .flat_map(char::to_lowercase)
+        .filter(|c| !c.is_whitespace())
+        .all(|wanted| chars.any(|c| c == wanted))
+}
+
+impl WhatsAppApp {
+    pub(super) fn open_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Type a command, a chat or a theme…")
+        });
+        cx.subscribe_in(
+            &input,
+            window,
+            |app, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => {
+                    if let Some(palette) = app.command_palette.as_mut() {
+                        palette.highlight = 0;
+                    }
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. } => app.run_highlighted_command(window, cx),
+                _ => {}
+            },
+        )
+        .detach();
+        input.update(cx, |input, cx| input.focus(window, cx));
+        self.command_palette = Some(CommandPalette {
+            input,
+            highlight: 0,
+            shown: std::cell::RefCell::new(Vec::new()),
+        });
+        cx.notify();
+    }
+
+    pub(super) fn close_command_palette(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.command_palette.take().is_some() {
+            cx.notify();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(super) fn move_palette_highlight(&mut self, step: isize, cx: &mut Context<Self>) {
+        if let Some(palette) = self.command_palette.as_mut() {
+            let len = palette.shown.borrow().len().max(1) as isize;
+            palette.highlight = ((palette.highlight as isize + step).rem_euclid(len)) as usize;
+            cx.notify();
+        }
+    }
+
+    fn run_highlighted_command(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(command) = self
+            .command_palette
+            .as_ref()
+            .and_then(|palette| palette.shown.borrow().get(palette.highlight).cloned())
+        else {
+            return;
+        };
+        self.run_palette_command(command, window, cx);
+    }
+
+    pub(super) fn run_palette_command(
+        &mut self,
+        command: PaletteCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.command_palette = None;
+        match command {
+            PaletteCommand::OpenChat(jid) => {
+                self.message_person(jid, None, window, cx);
+            }
+            PaletteCommand::Settings(section) => {
+                self.open_settings(window, cx);
+                self.set_settings_section(section, cx);
+            }
+            PaletteCommand::Theme(preset) => {
+                self.set_theme_preset(preset, window, cx);
+                self.save_theme(cx);
+            }
+            PaletteCommand::FocusMode(on) => {
+                self.change_labs(
+                    move |labs| {
+                        labs.focus = on;
+                        if on {
+                            labs.enabled = true;
+                        }
+                    },
+                    cx,
+                );
+                self.notify_user(
+                    if on {
+                        "Focus mode is on."
+                    } else {
+                        "Focus mode is off."
+                    },
+                    notices::Tone::Info,
+                    cx,
+                );
+            }
+            PaletteCommand::GhostForAnHour => {
+                self.change_labs(
+                    |labs| {
+                        labs.enabled = true;
+                        labs.ghost_until_ms = Some(wacore::time::now_millis() + 3_600_000);
+                    },
+                    cx,
+                );
+                self.notify_user(
+                    "Ghost mode for an hour: no blue ticks, no typing.",
+                    notices::Tone::Info,
+                    cx,
+                );
+            }
+            PaletteCommand::NewChat => self.open_new_chat(window, cx),
+            PaletteCommand::MediaHub => {
+                self.calls_open = false;
+                self.files_open = true;
+                if let Some(view) = &self.files_view {
+                    view.update(cx, |view, cx| view.refresh(cx));
+                }
+            }
+            PaletteCommand::ToggleSidebar => window.dispatch_action(Box::new(ToggleRail), cx),
+        }
+        cx.notify();
+    }
+
+    /// Every command that matches `query`, best first, at most 40.
+    pub(super) fn palette_commands(
+        &self,
+        query: &str,
+    ) -> Vec<(String, &'static str, PaletteCommand)> {
+        let mut out: Vec<(String, &'static str, PaletteCommand)> = Vec::new();
+        let fixed: [(String, &'static str, PaletteCommand); 6] = [
+            ("New chat".into(), "Action", PaletteCommand::NewChat),
+            ("Media hub".into(), "Go to", PaletteCommand::MediaHub),
+            (
+                "Focus mode: on".into(),
+                "Velo Labs",
+                PaletteCommand::FocusMode(true),
+            ),
+            (
+                "Focus mode: off".into(),
+                "Velo Labs",
+                PaletteCommand::FocusMode(false),
+            ),
+            (
+                "Ghost mode for an hour".into(),
+                "Velo Labs",
+                PaletteCommand::GhostForAnHour,
+            ),
+            (
+                "Toggle sidebar labels".into(),
+                "View",
+                PaletteCommand::ToggleSidebar,
+            ),
+        ];
+        out.extend(fixed);
+        for section in SettingsSection::ALL {
+            out.push((
+                format!("Settings: {}", section.label()),
+                "Settings",
+                PaletteCommand::Settings(section),
+            ));
+        }
+        for preset in Preset::ALL {
+            out.push((
+                format!("Theme: {}", preset.label()),
+                "Theme",
+                PaletteCommand::Theme(preset),
+            ));
+        }
+        let query = query.trim();
+        let mut matched: Vec<_> = out
+            .into_iter()
+            .filter(|(text, _, _)| fuzzy(text, query))
+            .collect();
+        // Chats last, and only once something is typed: the list of every
+        // chat is what the chat list already is.
+        if !query.is_empty() {
+            matched.extend(
+                self.chats
+                    .iter()
+                    .filter(|chat| chat.jid != "status@broadcast")
+                    .filter(|chat| fuzzy(&chat.name, query))
+                    .take(15)
+                    .map(|chat| {
+                        (
+                            chat.name.clone(),
+                            if chat.is_group { "Group" } else { "Chat" },
+                            PaletteCommand::OpenChat(chat.jid.clone()),
+                        )
+                    }),
+            );
+        }
+        matched.truncate(40);
+        matched
+    }
+}
+
+pub(super) fn render_command_palette(
+    palette: &CommandPalette,
+    app: &WhatsAppApp,
+    entity: Entity<WhatsAppApp>,
+    focus: &FocusHandle,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let metrics: Metrics = cx.product().metrics;
+    let query = palette.input.read(cx).value().to_string();
+    let commands = app.palette_commands(&query);
+    *palette.shown.borrow_mut() = commands.iter().map(|(_, _, c)| c.clone()).collect();
+    let highlight = palette.highlight.min(commands.len().saturating_sub(1));
+    let hover = cx.theme().list_hover;
+    let active = cx.theme().list_active;
+    let muted = cx.theme().muted_foreground;
+    let close = entity.clone();
+    let up = entity.clone();
+    let down = entity.clone();
+    div()
+        .id("command-palette-modal")
+        .debug_selector(|| "command-palette".into())
+        .track_focus(focus)
+        .absolute()
+        .inset_0()
+        .flex()
+        .justify_center()
+        .pt(metrics.scaled(90.))
+        .bg(crate::components::parts::scrim(cx).opacity(0.55))
+        .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+            cx.stop_propagation();
+            close.update(cx, |app, cx| {
+                app.close_command_palette(cx);
+            });
+        })
+        .on_key_down(move |event, _, cx| match event.keystroke.key.as_str() {
+            "up" => up.update(cx, |app, cx| app.move_palette_highlight(-1, cx)),
+            "down" => down.update(cx, |app, cx| app.move_palette_highlight(1, cx)),
+            _ => {}
+        })
+        .child(crate::motion::rise_in(
+            div()
+                .id("command-palette-card")
+                .w(metrics.bubble_max_width())
+                .max_h(metrics.scaled(460.))
+                .flex()
+                .flex_col()
+                .rounded(metrics.radius_xl())
+                .bg(cx.theme().background)
+                .border_1()
+                .border_color(cx.theme().border)
+                .shadow_2xl()
+                .overflow_hidden()
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    div()
+                        .p(metrics.space_md())
+                        .child(Input::new(&palette.input)),
+                )
+                .child(
+                    div()
+                        .id("command-palette-list")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .pb(metrics.space_sm())
+                        .when(commands.is_empty(), |list| {
+                            list.child(
+                                div()
+                                    .px(metrics.space_xl())
+                                    .py(metrics.space_lg())
+                                    .text_color(muted)
+                                    .child("Nothing matches."),
+                            )
+                        })
+                        .children(commands.into_iter().enumerate().map(
+                            |(index, (text, kind, command))| {
+                                let run = entity.clone();
+                                div()
+                                    .id(("palette-row", index))
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .mx(metrics.space_sm())
+                                    .px(metrics.space_lg())
+                                    .py(metrics.space_sm())
+                                    .rounded(metrics.radius_md())
+                                    .cursor_pointer()
+                                    .when(index == highlight, |row| row.bg(active))
+                                    .hover(move |row| row.bg(hover))
+                                    .child(
+                                        div().text_size(metrics.text_body()).truncate().child(text),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .text_size(metrics.text_small())
+                                            .text_color(muted)
+                                            .child(kind),
+                                    )
+                                    .on_click(move |_, window, cx| {
+                                        let command = command.clone();
+                                        run.update(cx, |app, cx| {
+                                            app.run_palette_command(command, window, cx)
+                                        });
+                                    })
+                            },
+                        )),
+                ),
+            "command-palette-in",
+            metrics.space_md(),
+        ))
+        .focus_trap("command-palette-trap", focus)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn letters_in_order_find_a_command() {
+        assert!(super::fuzzy("Theme: Velo Original", "vo"));
+        assert!(super::fuzzy("Theme: Catppuccin Mocha", "cat moc"));
+        assert!(!super::fuzzy("Theme: Nord", "dron"));
+        assert!(super::fuzzy("anything", ""));
+    }
+}

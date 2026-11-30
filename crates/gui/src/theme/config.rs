@@ -449,9 +449,9 @@ mod tests {
 
     #[test]
     fn unknown_preset_falls_back_and_is_reported() {
-        let settings = resolve(r##"{ "extends": "dracula" }"##);
+        let settings = resolve(r##"{ "extends": "not-a-theme" }"##);
         assert_eq!(settings.preset, Preset::ClassicDark);
-        assert!(settings.problems[0].contains("dracula"));
+        assert!(settings.problems[0].contains("not-a-theme"));
     }
 
     #[test]

@@ -29,7 +29,7 @@ use velo_core::MediaContent;
 const BARS: usize = 48;
 
 /// Playback speeds, in the order the chip cycles through them.
-pub const SPEEDS: [f32; 3] = [1.0, 1.5, 2.0];
+pub const SPEEDS: [f32; 6] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AudioLoadState {
@@ -391,8 +391,10 @@ fn format_speed(speed: f32) -> String {
     // No trailing `.0`: `1×` reads as a speed, `1.0×` reads as a measurement.
     if (speed.fract()).abs() < f32::EPSILON {
         format!("{speed:.0}×")
-    } else {
+    } else if ((speed * 10.0).fract()).abs() < 0.01 {
         format!("{speed:.1}×")
+    } else {
+        format!("{speed:.2}×")
     }
 }
 
@@ -517,6 +519,8 @@ mod tests {
     fn speeds_read_as_speeds() {
         assert_eq!(format_speed(1.0), "1×");
         assert_eq!(format_speed(1.5), "1.5×");
+        assert_eq!(format_speed(1.25), "1.25×");
+        assert_eq!(format_speed(2.5), "2.5×");
         assert_eq!(format_speed(2.0), "2×");
     }
 

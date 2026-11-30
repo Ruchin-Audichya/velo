@@ -342,6 +342,80 @@ mod imp {
         choose_microphone(preferences.0.microphone.clone(), preferences.1, legacy)
     }
 
+    /// Every device worth trying, best first: the one chosen in Settings, the
+    /// system default, then every other one.
+    ///
+    /// A default that cannot be opened is common on Windows: a virtual
+    /// device (NVIDIA Broadcast, FxSound, a Bluetooth headset that just
+    /// disconnected) stays the default while its app or link is gone, and
+    /// activating it fails with "Failed to get audio client". Trying the
+    /// others turns that from a voice note that cannot be recorded into one
+    /// recorded on the laptop's own microphone.
+    pub(crate) fn candidates(input: bool) -> Vec<cpal::Device> {
+        let host = cpal::default_host();
+        let preferences = super::call_preferences();
+        let chosen = if input {
+            preferences.microphone
+        } else {
+            preferences.speaker
+        };
+        let mut out = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        let mut push = |device: cpal::Device| {
+            let id = device.id().ok().map(|id| id.to_string());
+            if let Some(id) = id {
+                if seen.contains(&id) {
+                    return;
+                }
+                seen.push(id);
+            }
+            out.push(device);
+        };
+        if let Some(id) = chosen.and_then(|id| id.parse::<cpal::DeviceId>().ok())
+            && let Some(device) = host.device_by_id(&id)
+        {
+            push(device);
+        }
+        let default = if input {
+            host.default_input_device()
+        } else {
+            host.default_output_device()
+        };
+        if let Some(device) = default {
+            push(device);
+        }
+        let all = if input {
+            host.input_devices()
+        } else {
+            host.output_devices()
+        };
+        if let Ok(all) = all {
+            for device in all {
+                push(device);
+            }
+        }
+        out
+    }
+
+    /// A device's id, as the rest of Velo writes it down.
+    pub(crate) fn id_of(device: &cpal::Device) -> Option<String> {
+        device.id().ok().map(|id| id.to_string())
+    }
+
+    /// A device's name, for the log and for messages.
+    pub(crate) fn name_of(device: &cpal::Device) -> String {
+        device
+            .description()
+            .map(|d| d.name().to_owned())
+            .unwrap_or_else(|_| "an audio device".to_owned())
+    }
+
+    /// The device with `id`, when it is still there.
+    pub(crate) fn by_id(id: &str) -> Option<cpal::Device> {
+        let id = id.parse::<cpal::DeviceId>().ok()?;
+        cpal::default_host().device_by_id(&id)
+    }
+
     /// Dropping this guard cancels startup as well as playback.
     pub struct RingtonePlayback(Arc<AtomicBool>);
     impl Drop for RingtonePlayback {
@@ -684,7 +758,9 @@ mod imp {
 }
 
 #[cfg(not(target_family = "wasm"))]
-pub(crate) use imp::{MicrophoneChoice, microphone_choice, select};
+pub(crate) use imp::{
+    MicrophoneChoice, by_id, candidates, id_of, microphone_choice, name_of, select,
+};
 
 #[cfg(test)]
 mod tests {

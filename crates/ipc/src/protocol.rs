@@ -915,6 +915,11 @@ pub struct MarkRead {
     /// The preview the requester holds for this chat, by id. See
     /// [`ClientRequest::MarkRead`], which is where the checking is explained.
     pub through_message_id: Option<String>,
+    /// Read without sending read receipts: the unread count clears here and
+    /// on this account's other devices, and the sender's ticks stay grey.
+    /// WhatsApp's own "Read receipts: off".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub silent: bool,
 }
 
 /// A successful audio playback observed by a front end. Routing and media
@@ -941,6 +946,18 @@ pub struct ScheduledMessage {
     pub text: String,
     /// When to send it, in Unix milliseconds.
     pub at_ms: i64,
+    /// Sent again every day, week or month; `None` sends it once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<Repeat>,
+}
+
+/// How often a scheduled message comes round again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Repeat {
+    Daily,
+    Weekly,
+    Monthly,
 }
 
 /// A contact card. See [`ClientRequest::SendContact`].
@@ -1257,12 +1274,21 @@ pub enum ClientRequest {
     SendPoll(SendPoll),
     /// Share someone's contact card in a chat.
     SendContact(SendContact),
+    /// The phone number behind a person's address, where this account knows
+    /// it: a privacy ID (`@lid`) maps to one once the person has messaged or
+    /// been messaged. Answered with [`DaemonMessage::ChatFound`], whose
+    /// `Some` is the number's digits.
+    ResolvePhone {
+        jid: String,
+    },
     /// Send `text` to `jid` at `at_ms`, by the daemon, window open or not.
     /// Answered with [`DaemonMessage::Scheduled`].
     ScheduleMessage {
         jid: String,
         text: String,
         at_ms: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<Repeat>,
     },
     /// Take a scheduled message off the list. Answered as above.
     CancelScheduled {
@@ -2036,6 +2062,7 @@ mod tests {
             request: ClientRequest::MarkRead(MarkRead {
                 jid: "1@s.whatsapp.net".into(),
                 through_message_id: Some("3EB0".into()),
+                silent: false,
             }),
         })
         .unwrap();
@@ -2283,6 +2310,7 @@ mod tests {
                 ClientRequest::MarkRead(MarkRead {
                     jid: "559900000001@s.whatsapp.net".into(),
                     through_message_id: Some("3EB0".into()),
+                    silent: false,
                 }),
                 r#"{"request":"mark_read","jid":"559900000001@s.whatsapp.net","through_message_id":"3EB0"}"#.to_string(),
             ),

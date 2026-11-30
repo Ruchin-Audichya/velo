@@ -1358,6 +1358,10 @@ impl SessionHandle {
     }
 
     fn typing(&self, jid: &str, composing: bool) {
+        // Ghost mode: nothing said, so nothing shows on the other side.
+        if crate::labs::current().hides_typing() {
+            return;
+        }
         self.tell(ClientRequest::Typing(Typing {
             jid: jid.to_string(),
             composing,
@@ -1417,6 +1421,7 @@ impl SessionHandle {
         self.tell(ClientRequest::MarkRead(MarkRead {
             jid: jid.to_string(),
             through_message_id,
+            silent: crate::labs::current().hides_read_receipts(),
         }));
     }
 
@@ -1859,6 +1864,13 @@ impl SessionHandle {
         rx
     }
 
+    /// The phone number behind `jid`, digits only, where this account knows it.
+    pub fn resolve_phone(&self, jid: String) -> oneshot::Receiver<Result<Option<String>, String>> {
+        let (tx, rx) = oneshot::channel();
+        self.ask(ClientRequest::ResolvePhone { jid }, Awaiting::ChatFound(tx));
+        rx
+    }
+
     /// Who a sent message was delivered to and read by, and when.
     pub fn message_info(
         &self,
@@ -1956,6 +1968,7 @@ impl SessionHandle {
         jid: &str,
         text: String,
         at_ms: i64,
+        repeat: Option<velo_ipc::Repeat>,
     ) -> oneshot::Receiver<Result<Vec<velo_ipc::ScheduledMessage>, String>> {
         let (tx, rx) = oneshot::channel();
         self.ask(
@@ -1963,6 +1976,7 @@ impl SessionHandle {
                 jid: jid.to_string(),
                 text,
                 at_ms,
+                repeat,
             },
             Awaiting::Scheduled(tx),
         );

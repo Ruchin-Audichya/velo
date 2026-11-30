@@ -1,0 +1,95 @@
+# macOS package: Velo.app in a .dmg and a .zip, built natively for Apple
+# Silicon (aarch64-apple-darwin), then opened to check it runs.
+#
+# Manual and read-only, like the Linux packages: it builds and tests, and
+# leaves the files as the run's artifacts. The app is signed ad hoc only;
+# a Developer ID signature and notarisation need an Apple account.
+name: macOS package
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to build
+        required: true
+        default: main
+        type: string
+      version:
+        description: Version for the file names, e.g. 1.5.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: "1.100.0"
+          targets: aarch64-apple-darwin
+
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: protoc
+
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        with:
+          key: macos-package
+          cache-targets: "false"
+
+      - name: Build
+        run: cargo build --release --locked --target aarch64-apple-darwin --bin velo --bin velod --bin velo-cli
+
+      - name: Package
+        env:
+          VERSION: ${{ inputs.version }}
+        run: bash packaging/macos/build-app.sh "$VERSION" target/aarch64-apple-darwin/release dist
+
+      - name: The binaries are native Apple Silicon
+        run: |
+          set -eu
+          unzip -q dist/Velo-*-macos-arm64.zip -d unpacked
+          for binary in velo velod velo-cli; do
+            lipo -archs "unpacked/Velo.app/Contents/MacOS/$binary" | tee /dev/stderr | grep -qx arm64
+          done
+          codesign --verify --deep --strict unpacked/Velo.app
+          unpacked/Velo.app/Contents/MacOS/velo-cli --help > /dev/null
+
+      - name: The app opens and stays up
+        run: |
+          set -u +e
+          export HOME=$(mktemp -d)
+          unpacked/Velo.app/Contents/MacOS/velo > velo.log 2>&1 &
+          pid=$!
+          sleep 20
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "the app ran for 20 seconds"
+            kill "$pid"
+            pkill -f velod || true
+          else
+            wait "$pid"
+            echo "velo exited on its own with status $?" >&2
+            tail -n 60 velo.log
+            exit 1
+          fi
+          tail -n 20 velo.log
+
+      - name: Checksums
+        run: cd dist && shasum -a 256 * | tee SHA256SUMS-macos.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: velo-macos
+          path: dist/*
+          if-no-files-found: error

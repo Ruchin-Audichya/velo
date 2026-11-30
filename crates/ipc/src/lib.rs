@@ -58,15 +58,16 @@ pub use protocol::{
     ClientScope, ConnectionState, ContactSummary, DaemonEvent, DaemonMessage, Download,
     EditMessage, EnsureAvatars, FileMatch, GroupMembers, InstallPlugin, LoadChats, LoadMessages,
     MarkAudioPlayed, MarkRead, MarkStatusWatched, MessageInfoRequest, MessagePreview, PageCursor,
-    PairingCode, ProtocolError, Request, RequestId, RevokeMessage, ScheduledMessage, SendAudio,
-    SendContact, SendMedia, SendPoll, SendReaction, SendText, StateSnapshot, StateVersion, Typing,
-    VotePoll,
+    PairingCode, ProtocolError, Repeat, Request, RequestId, RevokeMessage, ScheduledMessage,
+    SendAudio, SendContact, SendMedia, SendPoll, SendReaction, SendText, StateSnapshot,
+    StateVersion, Typing, VotePoll,
 };
 pub use transport::{
     ACCOUNT_STAGED_INFIX, DEFAULT_WEB_PORT, MAX_STAGED_BYTES, PROTOCOL_VERSION, STAGED_PREFIX,
-    WEB_MEDIA_PATH, WEB_SOCKET_PATH, account_id, account_prefix_of, account_sockets, endpoint_path,
-    endpoint_path_for_account, is_account_staged_key, is_global_staged_key, is_staged_key,
-    key_local_name, lock_path, media_dir, media_path, staged_key, state_dir, web_token_path,
+    WEB_MEDIA_PATH, WEB_SOCKET_PATH, account_id, account_prefix_of, account_sockets, data_dir,
+    endpoint_path, endpoint_path_for_account, is_account_staged_key, is_global_staged_key,
+    is_staged_key, key_local_name, lock_path, media_dir, media_path, staged_key, state_dir,
+    web_token_path,
 };
 pub use velo_wire as wire;
 // The `AccountId`-shaped helpers, gated with the domain crate they name.

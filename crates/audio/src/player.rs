@@ -15,7 +15,7 @@ mod cpal_output {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
-    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use cpal::traits::{DeviceTrait, StreamTrait};
     use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
     use log::{error, info, warn};
     use ogg::reading::PacketReader;
@@ -36,10 +36,14 @@ mod cpal_output {
         config: StreamConfig,
         sample_format: SampleFormat,
         time_scale: f32,
+        /// The speaker it was prepared for, so it plays there.
+        device: Option<String>,
     }
 
     /// Audio player for PTT voice messages.
     pub struct AudioPlayer {
+        /// The speaker the current audio was prepared for.
+        output: Option<String>,
         stream: Option<Stream>,
         started: Arc<PlaybackStart>,
         is_playing: Arc<AtomicBool>,
@@ -86,6 +90,7 @@ mod cpal_output {
     impl AudioPlayer {
         pub fn new() -> Self {
             Self {
+                output: None,
                 stream: None,
                 started: Arc::new(PlaybackStart::default()),
                 is_playing: Arc::new(AtomicBool::new(false)),
@@ -247,7 +252,7 @@ mod cpal_output {
             };
 
             info!("Decoded {} samples for playback", samples.len());
-            let (config, sample_format) = output_config()?;
+            let (config, sample_format, device) = output_choice()?;
             if !voice_note {
                 let output_samples = (samples.len() / channels) as f64
                     * f64::from(config.sample_rate)
@@ -257,14 +262,10 @@ mod cpal_output {
                     return Err(PlayerError::AudioTooLong);
                 }
             }
-            Ok(prepare_samples(
-                &samples,
-                rate,
-                channels,
-                speed,
-                config,
-                sample_format,
-            ))
+            let mut prepared =
+                prepare_samples(&samples, rate, channels, speed, config, sample_format);
+            prepared.device = device;
+            Ok(prepared)
         }
 
         /// Install samples prepared off the UI thread and start their stream.
@@ -274,9 +275,11 @@ mod cpal_output {
                 config,
                 sample_format,
                 time_scale,
+                device,
             } = prepared;
 
             self.replace_stream();
+            self.output = device;
             self.start_resampled(samples, config, sample_format, time_scale)
         }
 
@@ -318,7 +321,8 @@ mod cpal_output {
                 src_sample_rate
             );
 
-            let (config, sample_format) = output_config()?;
+            let (config, sample_format, device) = output_choice()?;
+            self.output = device;
             let prepared =
                 prepare_samples(samples, src_sample_rate, 1, speed, config, sample_format);
             self.start_resampled(
@@ -350,8 +354,13 @@ mod cpal_output {
             self.time_scale = time_scale;
             self.total_samples = resampled.len() as u64;
 
-            let device = cpal::default_host()
-                .default_output_device()
+            // The speaker the samples were prepared for; the default only
+            // when that one went away in between.
+            let device = self
+                .output
+                .as_deref()
+                .and_then(crate::devices::by_id)
+                .or_else(|| crate::devices::candidates(false).into_iter().next())
                 .ok_or(PlayerError::NoOutputDevice)?;
 
             info!(
@@ -714,6 +723,7 @@ mod cpal_output {
             config,
             sample_format,
             time_scale,
+            device: None,
         }
     }
 
@@ -722,25 +732,56 @@ mod cpal_output {
     /// The returned value is plain data and is safe to move through GPUI's
     /// background executor. The device is looked up again only when the
     /// prepared samples are installed, where CPAL needs its handle.
-    fn output_config() -> Result<(StreamConfig, SampleFormat), PlayerError> {
-        let host = cpal::default_host();
-        let device = host
-            .default_output_device()
-            .ok_or(PlayerError::NoOutputDevice)?;
+    /// The first speaker that will say what it can play, best first (see
+    /// `devices::candidates`), its format, and its id.
+    fn output_choice() -> Result<(StreamConfig, SampleFormat, Option<String>), PlayerError> {
+        let mut last = PlayerError::NoOutputDevice;
+        for device in crate::devices::candidates(false) {
+            match device_config(&device) {
+                Ok((config, format)) => {
+                    return Ok((config, format, crate::devices::id_of(&device)));
+                }
+                Err(error) => {
+                    warn!(
+                        "{} cannot play right now: {error}",
+                        crate::devices::name_of(&device)
+                    );
+                    last = error;
+                }
+            }
+        }
+        Err(last)
+    }
 
+    fn device_config(device: &cpal::Device) -> Result<(StreamConfig, SampleFormat), PlayerError> {
         // Prefer F32 (native to our samples), but i16/u16-only devices still
         // play: the callback converts per sample. Formats build_stream can't
         // dispatch (i32/f64/...) are filtered out up front.
-        let supported_configs: Vec<_> = device
-            .supported_output_configs()
-            .map_err(|e| PlayerError::DeviceError(e.to_string()))?
-            .filter(|c| {
-                matches!(
-                    c.sample_format(),
-                    SampleFormat::F32 | SampleFormat::I16 | SampleFormat::U16
-                )
-            })
-            .collect();
+        let supported_configs: Vec<_> = match device.supported_output_configs() {
+            Ok(configs) => configs
+                .filter(|c| {
+                    matches!(
+                        c.sample_format(),
+                        SampleFormat::F32 | SampleFormat::I16 | SampleFormat::U16
+                    )
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        if supported_configs.is_empty() {
+            // Listing formats fails on some drivers where the device's own
+            // shared-mode format is still there to be had.
+            let fallback = device
+                .default_output_config()
+                .map_err(|e| PlayerError::DeviceError(e.to_string()))?;
+            if !matches!(
+                fallback.sample_format(),
+                SampleFormat::F32 | SampleFormat::I16 | SampleFormat::U16
+            ) {
+                return Err(PlayerError::NoSupportedConfig);
+            }
+            return Ok((fallback.config(), fallback.sample_format()));
+        }
 
         let supports_48k = |c: &cpal::SupportedStreamConfigRange| {
             c.min_sample_rate() <= 48000 && c.max_sample_rate() >= 48000

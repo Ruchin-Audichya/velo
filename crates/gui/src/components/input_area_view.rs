@@ -183,6 +183,8 @@ pub struct InputAreaView {
     emoji_open: bool,
     /// Whether the attachment card is open.
     attach_open: bool,
+    /// Quick replies matching the `/word` being typed.
+    quick_matches: Vec<(String, String)>,
     emoji_search: Entity<InputState>,
     picker_tab: PickerTab,
     recent_media: Vec<PickerMedia>,
@@ -257,6 +259,7 @@ impl InputAreaView {
         Self {
             emoji_open: false,
             attach_open: false,
+            quick_matches: Vec::new(),
             emoji_search,
             picker_tab: PickerTab::default(),
             recent_media: Vec::new(),
@@ -297,9 +300,64 @@ impl InputAreaView {
             InputEvent::Change => {
                 // Handle typing indicator - minimal work, no notify
                 self.on_keystroke(cx);
+                self.follow_quick_replies(window, cx);
             }
             _ => {}
         }
+    }
+
+    /// Quick replies: `/shortcut` followed by a space becomes its text, and
+    /// while a `/word` is being typed the matching ones are offered above
+    /// the field.
+    fn follow_quick_replies(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).text().to_string();
+        if !text.starts_with('/') {
+            if !self.quick_matches.is_empty() {
+                self.quick_matches.clear();
+                cx.notify();
+            }
+            return;
+        }
+        let labs = crate::labs::current();
+        if let Some(shortcut) = text.strip_suffix(' ')
+            && !shortcut.contains(char::is_whitespace)
+            && let Some(expansion) = labs.quick_reply(shortcut)
+        {
+            let expansion = expansion.to_string();
+            self.input
+                .update(cx, |state, cx| state.set_value(&expansion, window, cx));
+            self.quick_matches.clear();
+            cx.notify();
+            return;
+        }
+        let typed = text.trim_start_matches('/').to_lowercase();
+        let matches: Vec<(String, String)> = if text.contains(char::is_whitespace) {
+            Vec::new()
+        } else {
+            labs.quick_replies
+                .iter()
+                .filter(|(name, _)| {
+                    name.trim_start_matches('/')
+                        .to_lowercase()
+                        .starts_with(&typed)
+                })
+                .take(5)
+                .cloned()
+                .collect()
+        };
+        if matches != self.quick_matches {
+            self.quick_matches = matches;
+            cx.notify();
+        }
+    }
+
+    /// Put a quick reply's text in the field.
+    fn use_quick_reply(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.input
+            .update(cx, |state, cx| state.set_value(&text, window, cx));
+        self.quick_matches.clear();
+        window.focus(&self.input.focus_handle(cx), cx);
+        cx.notify();
     }
 
     fn paste_image(&mut self, cx: &mut Context<Self>) {
@@ -404,10 +462,17 @@ impl InputAreaView {
         if self.edit_pending {
             return;
         }
-        let text = self.input.read(cx).text().to_string();
+        let mut text = self.input.read(cx).text().to_string();
         if text.trim().is_empty() {
             return;
         }
+        // A shortcut sent as it is goes out as its text.
+        if let Some(expansion) = crate::labs::current().quick_reply(text.trim())
+            && text.trim().starts_with('/')
+        {
+            text = expansion.to_string();
+        }
+        self.quick_matches.clear();
         self.input.update(cx, |state, cx| {
             state.set_value("", window, cx);
         });
@@ -559,6 +624,59 @@ impl Render for InputAreaView {
             .children(
                 (self.emoji_open && !is_recording).then(|| self.render_emoji_picker(metrics, cx)),
             )
+            .when(!self.quick_matches.is_empty() && !is_recording, |el| {
+                let hover = cx.theme().secondary;
+                let muted = cx.theme().muted_foreground;
+                let primary = cx.theme().primary;
+                el.child(
+                    div().flex().flex_col().pb(metrics.space_sm()).children(
+                        self.quick_matches
+                            .iter()
+                            .enumerate()
+                            .map(|(index, (name, text))| {
+                                let text_for_click = text.clone();
+                                crate::motion::stagger_in(
+                                    div()
+                                        .id(("quick-reply", index))
+                                        .flex()
+                                        .gap(metrics.space_md())
+                                        .px(metrics.space_md())
+                                        .py(metrics.space_xs())
+                                        .rounded(metrics.radius_md())
+                                        .cursor_pointer()
+                                        .hover(move |style| style.bg(hover))
+                                        .child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .text_color(primary)
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .child(format!(
+                                                    "/{}",
+                                                    name.trim_start_matches('/')
+                                                )),
+                                        )
+                                        .child(
+                                            div()
+                                                .min_w_0()
+                                                .truncate()
+                                                .text_color(muted)
+                                                .child(text.clone()),
+                                        )
+                                        .on_click(cx.listener(move |view, _, window, cx| {
+                                            view.use_quick_reply(
+                                                text_for_click.clone(),
+                                                window,
+                                                cx,
+                                            );
+                                        })),
+                                    gpui::ElementId::Name(format!("quick-reply-in-{index}").into()),
+                                    index,
+                                    metrics.space_xs(),
+                                )
+                            }),
+                    ),
+                )
+            })
             .child(if is_recording {
                 self.render_recording(control, metrics, cx)
                     .into_any_element()
@@ -1255,12 +1373,48 @@ impl InputAreaView {
                     ),
             )
             .child(render_level(self.level, metrics, cx))
-            .child(
+            .child({
+                // The voice effect, chosen here and shown here: a note is
+                // never changed without it being on screen.
+                let chosen = crate::labs::current().voice_effect;
+                let primary = cx.theme().primary;
+                let border = cx.theme().border;
                 div()
-                    .text_size(metrics.text_small())
-                    .text_color(parts::subtle(cx))
-                    .child(crate::tr!(Recording)),
-            )
+                    .id("voice-effects")
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .gap(metrics.space_xs())
+                    .overflow_x_scroll()
+                    .children(
+                        crate::components::voice_effects::VoiceEffect::ALL
+                            .into_iter()
+                            .map(move |effect| {
+                                let on = effect == chosen;
+                                div()
+                                    .id(gpui::SharedString::from(format!(
+                                        "effect-{}",
+                                        effect.label()
+                                    )))
+                                    .flex_shrink_0()
+                                    .px(metrics.space_md())
+                                    .py(metrics.space_xxs())
+                                    .rounded_full()
+                                    .cursor_pointer()
+                                    .text_size(metrics.text_small())
+                                    .border_1()
+                                    .border_color(if on { primary } else { border })
+                                    .when(on, |el| el.bg(primary.opacity(0.16)).text_color(primary))
+                                    .child(effect.label())
+                                    .on_click(move |_, _, cx| {
+                                        let _ = crate::labs::update(move |labs| {
+                                            labs.voice_effect = effect
+                                        });
+                                        cx.refresh_windows();
+                                    })
+                            }),
+                    )
+            })
             .child(
                 Button::new("send-recording")
                     .icon(IconName::ArrowRight)

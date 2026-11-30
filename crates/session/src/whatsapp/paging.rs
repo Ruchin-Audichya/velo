@@ -352,6 +352,35 @@ impl WhatsAppClient {
         })
     }
 
+    /// The phone number behind `jid`, digits only: its own user part for a
+    /// phone address, and for a privacy ID (`@lid`) the number WhatsApp
+    /// mapped it to, where this account has learned it. `None` where nothing
+    /// maps it: WhatsApp keeps that number from linked devices.
+    pub fn resolve_phone(&self, jid: String) -> Task<Result<Option<String>, String>> {
+        let session = self.session.clone();
+        self.exec.spawn(async move {
+            let jid = jid
+                .parse::<Jid>()
+                .map_err(|_| "invalid address".to_string())?;
+            if !jid.is_lid() {
+                return Ok(Some(jid.user.to_string())
+                    .filter(|user| !user.is_empty() && user.bytes().all(|b| b.is_ascii_digit())));
+            }
+            let Some(live) = session.lock().await.clone() else {
+                return Err("no session yet".to_string());
+            };
+            live.client
+                .get_lid_pn_entry(&jid)
+                .await
+                .map(|entry| {
+                    entry
+                        .map(|entry| entry.phone_number.to_string())
+                        .filter(|pn| !pn.is_empty() && pn.bytes().all(|b| b.is_ascii_digit()))
+                })
+                .map_err(|e| format!("the number could not be looked up: {e}"))
+        })
+    }
+
     /// Who a sent message was delivered to and read by, and when.
     ///
     /// From the receipts the store kept as they arrived, so it answers

@@ -468,6 +468,8 @@ impl WhatsAppApp {
             .position(|s| (s - self.playback_speed).abs() < f32::EPSILON)
             .map_or(0, |ix| (ix + 1) % SPEEDS.len());
         self.playback_speed = SPEEDS[next];
+        let speed = self.playback_speed;
+        let _ = crate::labs::update(move |labs| labs.voice_speed = speed);
 
         // A preparation has no loaded samples on the native player yet, so
         // `progress()` would report zero. Reuse the pending snapshot instead;
@@ -2571,5 +2573,115 @@ mod document_scope_tests {
                 Some(&std::path::PathBuf::from("document.pdf"))
             );
         });
+    }
+}
+
+/// One picture in the Media hub: a photo, video or sticker from any chat.
+pub(crate) struct HubTile {
+    pub chat_jid: String,
+    pub chat_name: String,
+    pub message_id: String,
+    pub source: Option<gpui::ImageSource>,
+    /// Where the small preview of a photo not yet downloaded is kept.
+    pub preview_key: Option<String>,
+    pub video: bool,
+    pub kind: velo_core::MediaType,
+    pub at: chrono::DateTime<chrono::Utc>,
+}
+
+/// The heading a picture from `at` is filed under, seen from `now`.
+pub(crate) fn date_group(
+    at: chrono::DateTime<chrono::Utc>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> String {
+    use chrono::Datelike as _;
+    let local = at.with_timezone(&chrono::Local).date_naive();
+    let today = now.with_timezone(&chrono::Local).date_naive();
+    let days = (today - local).num_days();
+    if days <= 0 {
+        "Today".into()
+    } else if days == 1 {
+        "Yesterday".into()
+    } else if days < 7 {
+        "This week".into()
+    } else if local.year() == today.year() && local.month() == today.month() {
+        "This month".into()
+    } else {
+        local.format("%B %Y").to_string()
+    }
+}
+
+impl WhatsAppApp {
+    /// The newest photos, videos and stickers across every chat, for the
+    /// Media hub, filtered by chat name. Only what is loaded and here is
+    /// drawn; a picture not yet downloaded shows as a tile to open.
+    pub(crate) fn media_hub(&self, query: &str, limit: usize, cx: &App) -> Vec<HubTile> {
+        let query = query.trim().to_lowercase();
+        let mut found: Vec<(
+            &chrono::DateTime<chrono::Utc>,
+            &Chat,
+            &velo_core::ChatMessage,
+        )> = self
+            .chats
+            .iter()
+            // Status updates are not a chat's media, and would bury it.
+            .filter(|chat| chat.jid != "status@broadcast")
+            .filter(|chat| query.is_empty() || chat.name.to_lowercase().contains(&query))
+            .flat_map(|chat| {
+                chat.messages
+                    .iter()
+                    .filter(|m| !m.revoked)
+                    .filter(|m| {
+                        m.media.as_ref().is_some_and(|media| {
+                            matches!(
+                                media.media_type,
+                                velo_core::MediaType::Image
+                                    | velo_core::MediaType::Video
+                                    | velo_core::MediaType::Sticker
+                            )
+                        })
+                    })
+                    .map(move |m| (&m.timestamp, chat.as_ref(), m))
+            })
+            .collect();
+        found.sort_by(|a, b| b.0.cmp(a.0));
+        found
+            .into_iter()
+            .take(limit)
+            .map(|(_, chat, message)| {
+                let media = message.media.as_ref();
+                let source = media
+                    .filter(|media| !media.data.is_empty())
+                    .and_then(|media| self.get_decoded_image(&message.id, media, cx))
+                    .map(|image| image.source(false));
+                HubTile {
+                    chat_jid: chat.jid.clone(),
+                    chat_name: crate::app::chat_row::display_name(
+                        &chat.name,
+                        self.is_own_number(&chat.jid),
+                    ),
+                    message_id: message.id.clone(),
+                    source,
+                    preview_key: media.and_then(|m| m.preview_cache_key.clone()),
+                    video: media.is_some_and(|m| m.media_type == velo_core::MediaType::Video),
+                    kind: media.map_or(velo_core::MediaType::Image, |m| m.media_type.clone()),
+                    at: message.timestamp,
+                }
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod hub_date_tests {
+    #[test]
+    fn pictures_are_filed_under_the_right_heading() {
+        let now = wacore::time::now_utc();
+        let day = chrono::TimeDelta::days(1);
+        assert_eq!(super::date_group(now, now), "Today");
+        assert_eq!(super::date_group(now - day, now), "Yesterday");
+        assert_eq!(super::date_group(now - day * 3, now), "This week");
+        let old = super::date_group(now - day * 400, now);
+        assert!(old.chars().any(|c| c.is_ascii_digit()), "{old}");
     }
 }

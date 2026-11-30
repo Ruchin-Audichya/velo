@@ -22,17 +22,26 @@ pub enum ChatFilter {
     #[default]
     All,
     Unread,
+    /// One-to-one chats only.
+    Personal,
     Groups,
     Archived,
 }
 
 impl ChatFilter {
-    pub const ALL: [Self; 4] = [Self::All, Self::Unread, Self::Groups, Self::Archived];
+    pub const ALL: [Self; 5] = [
+        Self::All,
+        Self::Unread,
+        Self::Personal,
+        Self::Groups,
+        Self::Archived,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
             Self::All => "all",
             Self::Unread => "unread",
+            Self::Personal => "personal",
             Self::Groups => "groups",
             Self::Archived => "archived",
         }
@@ -42,6 +51,7 @@ impl ChatFilter {
         match self {
             Self::All => crate::tr!(All),
             Self::Unread => crate::tr!(Unread),
+            Self::Personal => "Personal",
             Self::Groups => crate::tr!(Groups),
             Self::Archived => crate::tr!(Archived),
         }
@@ -52,6 +62,7 @@ impl ChatFilter {
         match self {
             Self::All => !chat.archived,
             Self::Unread => !chat.archived && (chat.unread_count > 0 || chat.manually_unread),
+            Self::Personal => !chat.archived && !chat.is_group,
             Self::Groups => !chat.archived && chat.is_group,
             Self::Archived => chat.archived,
         }
@@ -871,7 +882,7 @@ mod tests {
     #[test]
     fn filter_ids_are_stable_and_distinct() {
         let ids: Vec<&str> = ChatFilter::ALL.iter().map(|f| f.id()).collect();
-        assert_eq!(ids, vec!["all", "unread", "groups", "archived"]);
+        assert_eq!(ids, vec!["all", "unread", "personal", "groups", "archived"]);
     }
 
     fn tied_chat(jid: &str, pin_secs: Option<i64>, secs: Option<i64>) -> Chat {

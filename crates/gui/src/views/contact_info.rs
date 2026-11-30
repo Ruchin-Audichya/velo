@@ -94,6 +94,10 @@ pub fn render(
     member_picture: &dyn Fn(&str) -> Option<String>,
     is_own_number: bool,
     can_call: bool,
+    known_phone: Option<String>,
+    // The newest photos and videos that are here, for the strip under the
+    // counts: message id and its picture.
+    strip: Vec<(String, ImageSource)>,
     entity: Entity<WhatsAppApp>,
     media: Option<Arc<dyn crate::session::MediaCache>>,
     metrics: Metrics,
@@ -101,6 +105,9 @@ pub fn render(
 ) -> impl IntoElement + use<> {
     let name: SharedString = crate::app::chat_row::display_name(&chat.name, is_own_number).into();
     let (number, address_note) = describe_address(&chat.jid);
+    // A privacy ID whose number this account has learned shows the number,
+    // as WhatsApp's own apps do.
+    let number = number.or_else(|| known_phone.as_deref().map(format_number));
     let counts = counts(chat);
     let close = entity.clone();
     let files = entity.clone();
@@ -385,6 +392,43 @@ pub fn render(
                                 .text_color(cx.theme().muted_foreground),
                         ),
                 )
+                .when(!strip.is_empty(), |el| {
+                    let tile = metrics.avatar_row() * 1.6;
+                    el.child(
+                        div()
+                            .flex()
+                            .gap(metrics.space_sm())
+                            .pt(metrics.space_sm())
+                            .children(strip.into_iter().enumerate().map(
+                                |(index, (id, source))| {
+                                    let open = entity.clone();
+                                    crate::motion::stagger_in(
+                                        div()
+                                            .id(SharedString::from(format!("info-strip-{id}")))
+                                            .size(tile)
+                                            .flex_shrink_0()
+                                            .cursor_pointer()
+                                            .hover(|tile| tile.opacity(0.85))
+                                            .child(
+                                                img(source)
+                                                    .size(tile)
+                                                    .rounded(metrics.radius_lg())
+                                                    .object_fit(ObjectFit::Cover),
+                                            )
+                                            .on_click(move |_, window, cx| {
+                                                let id = id.clone();
+                                                open.update(cx, |app, cx| {
+                                                    app.open_media_viewer(&id, window, cx);
+                                                });
+                                            }),
+                                        SharedString::from(format!("info-strip-in-{index}")),
+                                        index,
+                                        metrics.space_sm(),
+                                    )
+                                },
+                            )),
+                    )
+                })
                 .child(
                     div()
                         .pt(metrics.space_xxs())

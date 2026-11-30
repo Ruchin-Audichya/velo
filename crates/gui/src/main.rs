@@ -20,6 +20,7 @@ mod app;
 mod assets;
 mod components;
 mod i18n;
+mod labs;
 mod motion;
 mod platform;
 mod responsive;

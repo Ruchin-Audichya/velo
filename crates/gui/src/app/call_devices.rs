@@ -296,11 +296,15 @@ impl WhatsAppApp {
                 let inventory_finished = matches!(&answer, Some(Ok(Ok(Reply::Settings { .. }))));
                 match answer {
                     Some(Ok(Ok(Reply::Preferences { preferences }))) => {
+                        // Voice notes record and play in this process, so it
+                        // has to know the chosen microphone and speaker too.
+                        velo_audio::devices::set_call_preferences(preferences.clone());
                         s.call_devices = preferences;
                         s.devices.preferences_ready = true;
                         s.devices.status.clear();
                     }
                     Some(Ok(Ok(Reply::Settings { settings }))) => {
+                        velo_audio::devices::set_call_preferences(settings.preferences.clone());
                         s.call_devices = settings.preferences;
                         s.devices.preferences_ready = true;
                         s.devices.status = settings.inventory.failures.join("\n");

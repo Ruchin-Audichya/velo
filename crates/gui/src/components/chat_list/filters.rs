@@ -23,7 +23,10 @@ pub fn render_filters(
     div()
         .flex_shrink_0()
         .flex()
-        .gap(metrics.space_sm())
+        // Five chips: on a narrow list they wrap to a second line rather
+        // than push Archived off the edge.
+        .flex_wrap()
+        .gap(metrics.space_xs())
         .px(metrics.space_lg())
         .pb(metrics.space_md())
         .children(ChatFilter::ALL.into_iter().map(|filter| {
@@ -53,7 +56,7 @@ fn render_chip(
         .ghost()
         .selected(is_selected)
         .h(metrics.filter_chip_height())
-        .px(metrics.space_lg())
+        .px(metrics.space_md())
         .rounded_full()
         .border_1()
         .flex()

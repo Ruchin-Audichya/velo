@@ -32,7 +32,7 @@ formatted_catalog! {
     plugin_remove_failed(id, e) => ("{id} could not be removed: {e}", "Não foi possível remover {id}: {e}");
     save_failed(err) => ("could not save: {err}", "não foi possível salvar: {err}");
     audio_start_failed(error) => ("Could not start that audio: {error}", "Não foi possível iniciar o áudio: {error}");
-    audio_prepare_failed(error) => ("Could not prepare that audio: {error}", "Não foi possível preparar o áudio: {error}");
+    audio_prepare_failed(error) => ("Couldn't play that audio: {error}. Check your speakers or headphones are connected, or choose them in Settings → Audio & video.", "Não foi possível reproduzir o áudio: {error}. Verifique se os alto-falantes ou fones estão conectados, ou escolha-os em Configurações → Áudio e vídeo.");
     unsupported_media(file_name) => ("{file_name} is not a supported photo or video; choose Document to send the original file.", "{file_name} não é uma foto ou vídeo compatível; escolha Documento para enviar o arquivo original.");
     unverified_media(file_name) => ("{file_name} could not be verified as a supported photo or video; choose Document to send the original file.", "Não foi possível verificar {file_name} como foto ou vídeo compatível; escolha Documento para enviar o arquivo original.");
     conversation(value) => ("Conversation: {value}", "Conversa: {value}");

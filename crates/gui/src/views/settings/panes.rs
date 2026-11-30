@@ -34,6 +34,7 @@ pub fn render(
         SettingsSection::Privacy => privacy(entity.clone(), metrics, cx),
         SettingsSection::Storage => storage(app, entity, metrics, cx),
         SettingsSection::Advanced => advanced(app, entity, metrics, cx),
+        SettingsSection::Labs => super::labs::render(app, entity, metrics, cx),
         SettingsSection::Plugins => plugins(app, entity, metrics, cx),
         // Rendered by its own module.
         SettingsSection::Appearance => div().into_any_element(),

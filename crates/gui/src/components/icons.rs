@@ -68,11 +68,12 @@ pub enum ProductIcon {
     Download,
     CalendarClock,
     Import,
+    Flask,
 }
 
 impl ProductIcon {
     /// Every icon, so a test can prove each one actually loads.
-    pub const ALL: [Self; 48] = [
+    pub const ALL: [Self; 49] = [
         Self::Phone,
         Self::PhoneOff,
         Self::Video,
@@ -121,6 +122,7 @@ impl ProductIcon {
         Self::Download,
         Self::CalendarClock,
         Self::Import,
+        Self::Flask,
     ];
 
     /// Path inside the embedded asset bundle.
@@ -174,6 +176,7 @@ impl ProductIcon {
             Self::Download => "icons/download.svg",
             Self::CalendarClock => "icons/calendar-clock.svg",
             Self::Import => "icons/import.svg",
+            Self::Flask => "icons/flask.svg",
         }
     }
 }

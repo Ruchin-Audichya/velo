@@ -345,6 +345,27 @@ impl WhatsAppApp {
         if section == SettingsSection::Plugins {
             self.refresh_installed_plugins(cx);
         }
+        if section == SettingsSection::Labs {
+            self.refresh_scheduled(cx);
+            if self.quick_reply_form.is_none()
+                && let Some(window) = self.modal_window
+            {
+                self.quick_reply_form = window
+                    .update(cx, |_, window, cx| {
+                        (
+                            cx.new(|cx| {
+                                gpui_component::input::InputState::new(window, cx)
+                                    .placeholder("/shortcut")
+                            }),
+                            cx.new(|cx| {
+                                gpui_component::input::InputState::new(window, cx)
+                                    .placeholder("The text it becomes")
+                            }),
+                        )
+                    })
+                    .ok();
+            }
+        }
         cx.notify();
     }
 
@@ -374,6 +395,7 @@ impl WhatsAppApp {
         }
         if self.cancel_message_delete(cx)
             || self.close_message_info(cx)
+            || self.close_command_palette(cx)
             || self.close_poll_composer(cx)
             || self.close_camera_capture(cx)
             || self.close_sticker_hub(cx)

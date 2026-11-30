@@ -209,6 +209,22 @@ pub fn render_chat_item(
                         unread: !menu_unread,
                     }),
                 )
+                .when(crate::labs::current().enabled, |menu| {
+                    let local = crate::labs::current().is_local_pin(&jid);
+                    menu.separator()
+                        .menu(
+                            if local {
+                                "Unpin in Velo"
+                            } else {
+                                "Pin in Velo"
+                            },
+                            Box::new(crate::app::chat_actions::LocalPinChat { jid: jid.clone() }),
+                        )
+                        .menu(
+                            "Hide chat",
+                            Box::new(crate::app::chat_actions::HideChat { jid: jid.clone() }),
+                        )
+                })
                 .separator()
                 .menu("Clear chat", Box::new(ClearChat { jid: jid.clone() }))
                 .menu("Delete chat", Box::new(DeleteChat { jid }))

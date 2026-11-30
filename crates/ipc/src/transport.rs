@@ -355,6 +355,33 @@ pub fn endpoint_path() -> Option<PathBuf> {
     }
 }
 
+/// Where Velo keeps what must outlive a session and a reboot: scheduled
+/// messages, imported sticker packs, Velo Labs settings.
+///
+/// Not [`state_dir`]: on Linux that is `XDG_RUNTIME_DIR`, which is cleared at
+/// logout. This is `%LOCALAPPDATA%elo` on Windows (the same folder) and
+/// `$XDG_DATA_HOME/velo` (`~/.local/share/velo`) elsewhere, beside the store.
+#[must_use]
+pub fn data_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        state_dir()
+    }
+
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("XDG_DATA_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .filter(|v| !v.is_empty())
+                    .map(|home| PathBuf::from(home).join(".local/share"))
+            })
+            .map(|root| root.join(DIR_NAME))
+    }
+}
+
 /// The directory holding everything the daemon keeps between frames: its
 /// startup lock and its media cache.
 ///

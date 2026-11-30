@@ -27,6 +27,7 @@ mod status;
 mod status_ticks;
 pub mod sticker_import;
 pub(crate) mod sticker_packs;
+pub mod voice_effects;
 #[cfg(not(target_family = "wasm"))]
 mod window_bar;
 

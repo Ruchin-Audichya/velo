@@ -155,6 +155,26 @@ impl Bridge {
                 });
                 None
             }
+            Action::ResolvePhone { id, jid, answer_to } => {
+                let Some(permit) = self.permit() else {
+                    let _ = reply.send(too_busy());
+                    return None;
+                };
+                let task = client.resolve_phone(jid);
+                velo_session::spawn(async move {
+                    let result = task
+                        .await
+                        .map_err(|error| error.to_string())
+                        .and_then(|result| result);
+                    answer_now(
+                        &answer_to,
+                        answered(id, Ok(DaemonMessage::ChatFound { id, result })),
+                    );
+                    let _ = reply.send(CommandOutcome::Accepted);
+                    drop(permit);
+                });
+                None
+            }
             Action::FindChat { id, jid, answer_to } => {
                 let Some(permit) = self.permit() else {
                     let _ = reply.send(too_busy());
@@ -1078,7 +1098,8 @@ impl Bridge {
             } => {
                 // Answered here, not from a task: the read is bounded and
                 // applied synchronously, and the receipts leave on their own.
-                let outcome = self.mark_read(client, &chat_jid, through_message_id.as_deref());
+                let outcome =
+                    self.mark_read(client, &chat_jid, through_message_id.as_deref(), false);
                 let result = match outcome {
                     CommandOutcome::Accepted => Ok(DaemonResponse::Ack),
                     CommandOutcome::NoSession(detail) => Err(ApiError::not_connected(detail)),
@@ -1907,7 +1928,8 @@ impl Bridge {
             Action::MarkRead(velo_ipc::MarkRead {
                 jid,
                 through_message_id,
-            }) => self.mark_read(client, &jid, through_message_id.as_deref()),
+                silent,
+            }) => self.mark_read(client, &jid, through_message_id.as_deref(), silent),
             // Answered from a task of its own. See `begin_slow`.
             Action::MarkAudioPlayed(_)
             | Action::MarkStatusWatched(_)
@@ -1919,6 +1941,7 @@ impl Bridge {
             | Action::ListContacts { .. }
             | Action::MessageInfo { .. }
             | Action::FindChat { .. }
+            | Action::ResolvePhone { .. }
             | Action::SaveContact { .. }
             | Action::SearchFiles { .. }
             | Action::LoadChats { .. }
@@ -2310,6 +2333,7 @@ impl Bridge {
         client: &WhatsAppClient,
         jid: &str,
         through_message_id: Option<&str>,
+        silent: bool,
     ) -> CommandOutcome {
         let (boundary, read) = match self.read_plan(jid, through_message_id) {
             Ok(plan) => plan,
@@ -2322,13 +2346,20 @@ impl Bridge {
         // Receipts turn the sender's ticks blue; the bounded chat action
         // persists the read across devices without swallowing anything newer.
         // Both are what the GUI does on opening a chat.
-        hold(
-            permit,
-            [
-                client.send_read_receipts(jid, self.reads().take_receipts(jid)),
-                client.mark_chat_read(jid, boundary),
-            ],
-        );
+        // Taken either way, so a silent read does not leave receipts queued
+        // for the next ordinary one to send late.
+        let receipts = self.reads().take_receipts(jid);
+        if silent {
+            hold(permit, [client.mark_chat_read(jid, boundary)]);
+        } else {
+            hold(
+                permit,
+                [
+                    client.send_read_receipts(jid, receipts),
+                    client.mark_chat_read(jid, boundary),
+                ],
+            );
+        }
 
         // Locally, now. The store's reloader debounces on a quiet window, so
         // waiting for it would leave the badge up for as long as the account

@@ -222,6 +222,8 @@ fn install_resolved(
     gpui_component::set_locale(match settings.language {
         crate::i18n::Language::English => "en",
         crate::i18n::Language::Portuguese => "pt-BR",
+        // The toolkit has no Hindi; its few strings stay English.
+        crate::i18n::Language::Hindi => "en",
     });
     let metrics = Metrics::new(settings.font_size * fit, settings.density);
     apply::apply(&settings, metrics.rem_size(), cx);

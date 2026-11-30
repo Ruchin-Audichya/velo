@@ -6,6 +6,7 @@
 
 mod appearance;
 mod devices;
+mod labs;
 mod panes;
 
 use gpui::{
@@ -442,6 +443,7 @@ fn summary_for(section: SettingsSection) -> &'static str {
         SettingsSection::AudioVideo => "Microphone, speakers, camera, ringtone",
         SettingsSection::Privacy => "Encryption keys and this device",
         SettingsSection::Storage => "Downloads, cache and disk use",
+        SettingsSection::Labs => "Ghost mode, focus, pins and experiments",
         SettingsSection::Plugins => "Add-ons and what they may do",
         SettingsSection::Advanced => "Diagnostics and keyboard shortcuts",
     }
@@ -455,6 +457,7 @@ fn icon_for(section: SettingsSection) -> Icon {
         SettingsSection::AudioVideo => Icon::new(ProductIcon::Volume),
         SettingsSection::Privacy => Icon::new(ProductIcon::Shield),
         SettingsSection::Storage => Icon::new(IconName::HardDrive),
+        SettingsSection::Labs => Icon::new(ProductIcon::Flask),
         SettingsSection::Plugins => Icon::new(IconName::LayoutDashboard),
         SettingsSection::Advanced => Icon::new(IconName::Settings2),
     }

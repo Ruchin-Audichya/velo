@@ -455,6 +455,25 @@ pub fn render_connected_view(
                         &|jid| app.find_chat(jid).and_then(|c| c.avatar_cache_key.clone()),
                         app.is_own_number(&chat.jid),
                         app.is_connected() && !chat.is_group,
+                        app.known_phone(&chat.jid),
+                        chat.messages
+                            .iter()
+                            .rev()
+                            .filter(|m| !m.revoked)
+                            .filter_map(|m| {
+                                let media = m.media.as_ref()?;
+                                if !matches!(
+                                    media.media_type,
+                                    velo_core::MediaType::Image | velo_core::MediaType::Video
+                                ) || media.data.is_empty()
+                                {
+                                    return None;
+                                }
+                                let image = app.get_decoded_image(&m.id, media, cx)?;
+                                Some((m.id.clone(), image.source(false)))
+                            })
+                            .take(4)
+                            .collect(),
                         entity.clone(),
                         media.clone(),
                         *layout.metrics(),

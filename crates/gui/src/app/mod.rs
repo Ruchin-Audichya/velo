@@ -20,11 +20,12 @@ mod events;
 pub(crate) mod forward;
 pub use editing::EditMessage;
 pub(crate) mod camera_capture;
+pub(crate) mod command_palette;
 #[cfg(test)]
 mod frame_cost;
 pub(crate) mod global_search;
 mod media;
-mod media_ctl;
+pub(crate) mod media_ctl;
 mod media_materialization;
 mod message_actions;
 pub(crate) mod message_info;
@@ -35,6 +36,7 @@ mod plugins_ctl;
 pub(crate) mod poll_composer;
 mod recording;
 mod recovery;
+pub(crate) mod reminders;
 pub(crate) mod scheduling;
 mod search;
 pub(crate) mod settings;
@@ -659,6 +661,7 @@ pub fn init_app_bindings(cx: &mut gpui::App) {
         // WhatsApp Desktop's own shortcut for a new chat.
         window_binding("secondary-n", forward::NewChat, cx),
         window_binding("secondary-b", ToggleRail, cx),
+        window_binding("secondary-shift-p", command_palette::OpenCommandPalette, cx),
         window_binding(
             crate::platform::keyboard::conversation_search_key(),
             ToggleConversationSearch,
@@ -735,6 +738,9 @@ pub struct WhatsAppApp {
     pub(crate) shared_files_open: bool,
     /// Contact info / Group info, opened from the chat header's name.
     pub(crate) contact_info_open: bool,
+    /// Phone numbers learned for privacy-ID chats, digits only; `None` once
+    /// asked and found unknown, so the panel asks only once.
+    pub(crate) phones: std::collections::HashMap<String, Option<String>>,
     pub(crate) sidebar_preference_rem: Option<f32>,
     /// The side rail shows labels as well as icons. Read from the theme
     /// file at start; Ctrl+B and the rail's own button change it.
@@ -1137,6 +1143,15 @@ pub struct WhatsAppApp {
     scheduled_list: Option<scheduling::ScheduledList>,
     /// Every scheduled message, as the daemon last said.
     scheduled: Vec<velo_ipc::ScheduledMessage>,
+    /// Whether the reminder clock is running.
+    reminder_clock: bool,
+    /// The command palette, while it is open.
+    command_palette: Option<command_palette::CommandPalette>,
+    /// The new-quick-reply form in Velo Labs: shortcut and text.
+    pub(crate) quick_reply_form: Option<(
+        Entity<gpui_component::input::InputState>,
+        Entity<gpui_component::input::InputState>,
+    )>,
     /// A chat clear or delete waiting on the user's word.
     chat_confirmation: Option<chat_actions::ChatConfirmation>,
     /// The forward picker, while one message waits for a destination.
@@ -1622,6 +1637,7 @@ impl WhatsAppApp {
             call_history_view: None,
             shared_files_open: false,
             contact_info_open: false,
+            phones: std::collections::HashMap::new(),
             sidebar_preference_rem: None,
             rail_expanded: crate::theme::config::load().rail_expanded,
             shared_files_filter: Default::default(),
@@ -1709,7 +1725,7 @@ impl WhatsAppApp {
             control_event_task: None,
             recorder: cx.new(|_| recording::Recorder::new()),
             audio_player: AudioPlayer::new(),
-            playback_speed: 1.0,
+            playback_speed: crate::labs::current().playback_speed(),
             playback_tick: None,
             audio: AudioHolder::None,
             active_media: ActiveMedia::None,
@@ -1769,6 +1785,9 @@ impl WhatsAppApp {
             schedule_picker: None,
             scheduled_list: None,
             scheduled: Vec::new(),
+            reminder_clock: false,
+            command_palette: None,
+            quick_reply_form: None,
             unfocused_at: None,
             update: crate::updates::UpdateState::default(),
             chat_confirmation: None,
@@ -1941,8 +1960,10 @@ impl WhatsAppApp {
         }
 
         let query = self.search.read(cx).list_query();
+        let labs = crate::labs::current();
         let filtered: Vec<&Chat> = self
             .conversations()
+            .filter(|chat| !labs.is_hidden(&chat.jid))
             .filter(|chat| {
                 self.destination.matches(chat)
                     && (if self.destination == Destination::Chats {
@@ -1974,6 +1995,21 @@ impl WhatsAppApp {
             rows.retain(|row| {
                 contains_ignore_case(&row.name, query) || contains_ignore_case(&row.jid, query)
             });
+            // Pinned in Velo: above everything else, newest pin first, and
+            // drawn with the pin. Stable, so the rest keep their order.
+            if labs.enabled && !labs.local_pins.is_empty() {
+                for row in rows.iter_mut() {
+                    if labs.is_local_pin(&row.jid) {
+                        row.pinned = true;
+                    }
+                }
+                rows.sort_by_key(|row| {
+                    labs.local_pins
+                        .iter()
+                        .position(|pinned| *pinned == row.jid)
+                        .unwrap_or(usize::MAX)
+                });
+            }
             rows
         };
         chat_row::disambiguate_names(&mut rows);
@@ -2129,8 +2165,39 @@ impl WhatsAppApp {
         if self.contact_info_open {
             self.shared_files_open = false;
             self.demand_member_avatars();
+            if let Some(jid) = self.selected_chat.clone() {
+                self.learn_phone(jid, cx);
+            }
         }
         cx.notify();
+    }
+
+    /// Ask once for the number behind a privacy-ID chat, for Contact info.
+    pub(crate) fn learn_phone(&mut self, jid: String, cx: &mut Context<Self>) {
+        if !jid.ends_with("@lid") || self.phones.contains_key(&jid) {
+            return;
+        }
+        let Some(client) = self.client.as_ref() else {
+            return;
+        };
+        let answer = client.resolve_phone(jid.clone());
+        cx.spawn(async move |entity: WeakEntity<Self>, cx| {
+            let phone = match answer.await {
+                Ok(Ok(phone)) => phone,
+                // Not learned this time: asked again next time it opens.
+                _ => return,
+            };
+            let _ = entity.update(cx, |app, cx| {
+                app.phones.insert(jid, phone);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The number learned for `jid`, digits only.
+    pub(crate) fn known_phone(&self, jid: &str) -> Option<String> {
+        self.phones.get(jid).cloned().flatten()
     }
 
     /// Ask for the pictures of a group's members, for Group info.
@@ -3792,6 +3859,7 @@ impl WhatsAppApp {
                         // new one. Nothing is sent if nobody chose.
                         app.resend_log_level(cx);
                         app.refresh_call_device_preferences(cx);
+                        app.ensure_reminder_clock(cx);
                     }
                     Err(e) if Session::is_settled(&e) => {
                         // A refusal, not a failure to reach anything: this
@@ -4378,6 +4446,10 @@ impl WhatsAppApp {
         self.notified_messages.insert(key, ());
         while self.notified_messages.len() > REMEMBERED_MESSAGES {
             self.notified_messages.shift_remove_index(0);
+        }
+        // Focus mode and quiet hours: counted as notified, and silent.
+        if crate::labs::current().silences_now() {
+            return;
         }
         let tag = notification_tag(chat_jid);
         let media_cache = self.media_cache();
@@ -5130,6 +5202,20 @@ impl Render for WhatsAppApp {
                 }),
             )
             .on_action(
+                cx.listener(|app, _: &command_palette::OpenCommandPalette, window, cx| {
+                    if app.command_palette.is_some() {
+                        app.close_command_palette(cx);
+                    } else {
+                        app.open_command_palette(window, cx);
+                    }
+                }),
+            )
+            .on_action(
+                cx.listener(|app, remind: &reminders::RemindMe, _window, cx| {
+                    app.remind_me(remind, cx);
+                }),
+            )
+            .on_action(
                 cx.listener(|app, show: &message_info::ShowMessageInfo, _window, cx| {
                     app.open_message_info(&show.jid, &show.id, cx);
                 }),
@@ -5199,6 +5285,18 @@ impl Render for WhatsAppApp {
                 self.message_info.as_ref().map(|panel| {
                     message_info::render_message_info(
                         panel,
+                        cx.entity().clone(),
+                        &self.message_delete_focus,
+                        cx,
+                    )
+                    .into_any_element()
+                })
+            })
+            .or_else(|| {
+                self.command_palette.as_ref().map(|palette| {
+                    command_palette::render_command_palette(
+                        palette,
+                        self,
                         cx.entity().clone(),
                         &self.message_delete_focus,
                         cx,

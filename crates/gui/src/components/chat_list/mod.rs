@@ -368,6 +368,7 @@ fn render_empty(
         EmptyState::new(match props.filter {
             ChatFilter::Unread => crate::tr!(NothingUnread),
             ChatFilter::Groups => crate::tr!(NoGroups),
+            ChatFilter::Personal => "No personal chats",
             ChatFilter::Archived => crate::tr!(NoArchivedChats),
             ChatFilter::All => crate::tr!(NoChats),
         })

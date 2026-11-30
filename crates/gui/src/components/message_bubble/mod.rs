@@ -527,7 +527,7 @@ pub fn render_message_bubble(
         })
         // Last in the chain: the wrapper is no longer a `Div`, so anything
         // styled after this would have nowhere to go.
-        .context_menu(move |menu, _window, _cx| {
+        .context_menu(move |menu, window, cx| {
             // The same emojis the hover button's strip offers, one item
             // each: a strip is a pointer surface, and this menu is the
             // route keyboard and assistive-technology users take to the
@@ -569,6 +569,30 @@ pub fn render_message_bubble(
             } else {
                 menu
             };
+            let menu = menu.submenu("Remind me", window, cx, {
+                let jid = menu_jid.clone();
+                let id: gpui::SharedString = menu_id.clone().into();
+                move |submenu, _, _| {
+                    use crate::app::reminders::{RemindMe, RemindWhen};
+                    [
+                        RemindWhen::InFifteenMinutes,
+                        RemindWhen::InAnHour,
+                        RemindWhen::TomorrowMorning,
+                        RemindWhen::TomorrowEvening,
+                    ]
+                    .into_iter()
+                    .fold(submenu, |submenu, when| {
+                        submenu.menu(
+                            when.label(),
+                            Box::new(RemindMe {
+                                jid: jid.clone(),
+                                id: id.clone(),
+                                when,
+                            }),
+                        )
+                    })
+                }
+            });
             let menu = if menu_info {
                 menu.menu(
                     crate::tr!(MessageInfoTitle),

@@ -244,11 +244,27 @@ pub enum Preset {
     TokyoNight,
     TokyoNightStorm,
     TokyoNightLight,
+    AmoledBlack,
+    AmoledCrimson,
+    OneDark,
+    Dracula,
+    CatppuccinMocha,
+    CatppuccinLatte,
+    Nord,
+    GruvboxDark,
+    RosePine,
+    GitHubDark,
+    GitHubLight,
+    Monokai,
+    SolarizedDark,
+    SolarizedLight,
+    MidnightBlue,
+    DiscordDark,
 }
 
 impl Preset {
     /// Every preset, in the order Settings offers them.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 24] = [
         Self::ClassicDark,
         Self::ClassicLight,
         Self::UltramarineDark,
@@ -257,6 +273,22 @@ impl Preset {
         Self::TokyoNight,
         Self::TokyoNightStorm,
         Self::TokyoNightLight,
+        Self::AmoledBlack,
+        Self::AmoledCrimson,
+        Self::OneDark,
+        Self::Dracula,
+        Self::CatppuccinMocha,
+        Self::CatppuccinLatte,
+        Self::Nord,
+        Self::GruvboxDark,
+        Self::RosePine,
+        Self::GitHubDark,
+        Self::GitHubLight,
+        Self::Monokai,
+        Self::SolarizedDark,
+        Self::SolarizedLight,
+        Self::MidnightBlue,
+        Self::DiscordDark,
     ];
 
     /// The value written to `extends`.
@@ -270,19 +302,51 @@ impl Preset {
             Self::TokyoNight => "tokyo-night",
             Self::TokyoNightStorm => "tokyo-night-storm",
             Self::TokyoNightLight => "tokyo-night-light",
+            Self::AmoledBlack => "amoled-black",
+            Self::AmoledCrimson => "amoled-crimson",
+            Self::OneDark => "one-dark",
+            Self::Dracula => "dracula",
+            Self::CatppuccinMocha => "catppuccin-mocha",
+            Self::CatppuccinLatte => "catppuccin-latte",
+            Self::Nord => "nord",
+            Self::GruvboxDark => "gruvbox-dark",
+            Self::RosePine => "rose-pine",
+            Self::GitHubDark => "github-dark",
+            Self::GitHubLight => "github-light",
+            Self::Monokai => "monokai",
+            Self::SolarizedDark => "solarized-dark",
+            Self::SolarizedLight => "solarized-light",
+            Self::MidnightBlue => "midnight-blue",
+            Self::DiscordDark => "discord",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::ClassicDark => "Classic Dark",
-            Self::ClassicLight => "Classic Light",
+            Self::ClassicDark => "Velo Original",
+            Self::ClassicLight => "Velo Light",
             Self::UltramarineDark => "Ultramarine Dark",
             Self::UltramarineLight => "Ultramarine Light",
             Self::Graphite => "Graphite & Sage",
             Self::TokyoNight => "Tokyo Night",
             Self::TokyoNightStorm => "Tokyo Night Storm",
             Self::TokyoNightLight => "Tokyo Night Light",
+            Self::AmoledBlack => "AMOLED Black",
+            Self::AmoledCrimson => "AMOLED Crimson",
+            Self::OneDark => "One Dark Pro",
+            Self::Dracula => "Dracula",
+            Self::CatppuccinMocha => "Catppuccin Mocha",
+            Self::CatppuccinLatte => "Catppuccin Latte",
+            Self::Nord => "Nord",
+            Self::GruvboxDark => "Gruvbox Dark",
+            Self::RosePine => "Rosé Pine",
+            Self::GitHubDark => "GitHub Dark",
+            Self::GitHubLight => "GitHub Light",
+            Self::Monokai => "Monokai",
+            Self::SolarizedDark => "Solarized Dark",
+            Self::SolarizedLight => "Solarized Light",
+            Self::MidnightBlue => "Midnight Blue",
+            Self::DiscordDark => "Discord-inspired",
         }
     }
 
@@ -290,7 +354,12 @@ impl Preset {
     pub fn is_dark(self) -> bool {
         !matches!(
             self,
-            Self::TokyoNightLight | Self::UltramarineLight | Self::ClassicLight
+            Self::TokyoNightLight
+                | Self::UltramarineLight
+                | Self::ClassicLight
+                | Self::CatppuccinLatte
+                | Self::GitHubLight
+                | Self::SolarizedLight
         )
     }
 
@@ -304,6 +373,22 @@ impl Preset {
             Self::TokyoNight => TOKYO_NIGHT,
             Self::TokyoNightStorm => TOKYO_NIGHT_STORM,
             Self::TokyoNightLight => TOKYO_NIGHT_LIGHT,
+            Self::AmoledBlack => AMOLEDBLACK,
+            Self::AmoledCrimson => AMOLEDCRIMSON,
+            Self::OneDark => ONEDARK,
+            Self::Dracula => DRACULA,
+            Self::CatppuccinMocha => CATPPUCCINMOCHA,
+            Self::CatppuccinLatte => CATPPUCCINLATTE,
+            Self::Nord => NORD,
+            Self::GruvboxDark => GRUVBOXDARK,
+            Self::RosePine => ROSEPINE,
+            Self::GitHubDark => GITHUBDARK,
+            Self::GitHubLight => GITHUBLIGHT,
+            Self::Monokai => MONOKAI,
+            Self::SolarizedDark => SOLARIZEDDARK,
+            Self::SolarizedLight => SOLARIZEDLIGHT,
+            Self::MidnightBlue => MIDNIGHTBLUE,
+            Self::DiscordDark => DISCORDDARK,
         }
     }
 }
@@ -625,6 +710,169 @@ pub const TOKYO_NIGHT_LIGHT: Palette = Palette {
     ],
 };
 
+/// A palette from the handful of colours a theme is known by; the rest are
+/// derived the same way for every theme, so none is left undefined.
+#[allow(clippy::too_many_arguments)]
+const fn themed(
+    dark: bool,
+    background: u32,
+    sidebar: u32,
+    secondary: u32,
+    elevated: u32,
+    foreground: u32,
+    muted: u32,
+    subtle: u32,
+    faint: u32,
+    border: u32,
+    primary: u32,
+    sent: u32,
+    received: u32,
+    danger: u32,
+    warning: u32,
+    info: u32,
+) -> Palette {
+    Palette {
+        background: rgb(background),
+        sidebar: rgb(sidebar),
+        secondary: rgb(secondary),
+        elevated: rgb(elevated),
+        foreground: rgb(foreground),
+        muted_foreground: rgb(muted),
+        subtle_foreground: rgb(subtle),
+        faint_foreground: rgb(faint),
+        border: rgb(border),
+        list_hover: rgb(secondary),
+        list_active: rgb(elevated),
+        primary: rgb(primary),
+        ring: rgb(primary),
+        danger: rgb(danger),
+        warning: rgb(warning),
+        success: rgb(primary),
+        info: rgb(info),
+        scrim: rgb(if dark { 0x000000 } else { 0x0b141a }),
+        on_scrim: rgb(0xf5f5f5),
+        message_sent: rgb(sent),
+        message_received: rgb(received),
+        speakers: if dark {
+            [
+                rgb(0x53bdeb),
+                rgb(0xff8aa8),
+                rgb(0x06cf9c),
+                rgb(0xffd279),
+                rgb(0xa5b3ff),
+                rgb(0xfc9775),
+                rgb(0xe88bd0),
+            ]
+        } else {
+            [
+                rgb(0x0270a3),
+                rgb(0xb3261e),
+                rgb(0x017561),
+                rgb(0x8a5a00),
+                rgb(0x6a3fc4),
+                rgb(0xa8481e),
+                rgb(0xa8326e),
+            ]
+        },
+    }
+}
+
+/// AMOLED Black: an independent adaptation of the palette's published colours.
+pub const AMOLEDBLACK: Palette = themed(
+    true, 0x000000, 0x000000, 0x121212, 0x1a1a1a, 0xf5f5f5, 0x9a9a9a, 0x848484, 0x676767, 0x1f1f1f,
+    0x25d366, 0x0b3d2a, 0x141414, 0xff6b7a, 0xffd166, 0x4fc3f7,
+);
+
+/// AMOLED Crimson: an independent adaptation of the palette's published colours.
+pub const AMOLEDCRIMSON: Palette = themed(
+    true, 0x000000, 0x000000, 0x140b0c, 0x1d1012, 0xf7eeee, 0x999494, 0x837e7e, 0x656262, 0x24151a,
+    0xff4d5e, 0x4a0e15, 0x141012, 0xff6b7a, 0xffd166, 0x4fc3f7,
+);
+
+/// One Dark Pro: an independent adaptation of the palette's published colours.
+pub const ONEDARK: Palette = themed(
+    true, 0x282c34, 0x21252b, 0x2c313a, 0x333842, 0xdcdfe4, 0xb8bbc1, 0x9fa2a8, 0x80848a, 0x3a3f4b,
+    0x61afef, 0x2f4a66, 0x2c313a, 0xe68991, 0xe5c07b, 0x56b6c2,
+);
+
+/// Dracula: an independent adaptation of the palette's published colours.
+pub const DRACULA: Palette = themed(
+    true, 0x282a36, 0x21222c, 0x343746, 0x44475a, 0xf8f8f2, 0xd3d3d0, 0xb8b8b8, 0x949598, 0x3b3e50,
+    0xcaa9fa, 0x4b3a75, 0x343746, 0xffa0a0, 0xf1fa8c, 0x8be9fd,
+);
+
+/// Catppuccin Mocha: an independent adaptation of the palette's published colours.
+pub const CATPPUCCINMOCHA: Palette = themed(
+    true, 0x1e1e2e, 0x191926, 0x2d2e40, 0x3d3f51, 0xe2e8f9, 0xc1c6d6, 0xa9adbe, 0x888b9c, 0x313244,
+    0xcba6f7, 0x4a3d66, 0x313244, 0xf390ab, 0xf9e2af, 0x89dceb,
+);
+
+/// Catppuccin Latte: an independent adaptation of the palette's published colours.
+pub const CATPPUCCINLATTE: Palette = themed(
+    false, 0xeff1f5, 0xe7eaf0, 0xe0e3eb, 0xfcfcfd, 0x3a3d51, 0x4e5163, 0x606373, 0x7d808e,
+    0xccd0da, 0x8036e1, 0xe8dcfc, 0xffffff, 0xc50e36, 0x8a5a00, 0x1a5ad8,
+);
+
+/// Nord: an independent adaptation of the palette's published colours.
+pub const NORD: Palette = themed(
+    true, 0x2e3440, 0x2b303b, 0x3b4252, 0x434c5e, 0xeceff4, 0xd5d9de, 0xb9bdc3, 0x969ba3, 0x3b4252,
+    0x94c6d5, 0x3b5566, 0x3b4252, 0xe0b3b7, 0xebcb8b, 0xacc1d6,
+);
+
+/// Gruvbox Dark: an independent adaptation of the palette's published colours.
+pub const GRUVBOXDARK: Palette = themed(
+    true, 0x282828, 0x1f2122, 0x383533, 0x48423f, 0xf3ead3, 0xd3cbb8, 0xb6b0a0, 0x948f83, 0x3c3836,
+    0xb8bb26, 0x4a4a1c, 0x3c3836, 0xfd9589, 0xfabd2f, 0x9cb7ad,
+);
+
+/// Rosé Pine: an independent adaptation of the palette's published colours.
+pub const ROSEPINE: Palette = themed(
+    true, 0x191724, 0x1f1d2e, 0x26233a, 0x2a273f, 0xe0def4, 0xaaa8bc, 0x9290a3, 0x757384, 0x2a273f,
+    0xebbcba, 0x4a3540, 0x26233a, 0xeb6f92, 0xf6c177, 0x9ccfd8,
+);
+
+/// GitHub Dark: an independent adaptation of the palette's published colours.
+pub const GITHUBDARK: Palette = themed(
+    true, 0x0d1117, 0x010409, 0x161b22, 0x21262d, 0xe6edf3, 0xa1a7ad, 0x898e94, 0x6c7278, 0x30363d,
+    0x448ef8, 0x1f3b63, 0x161b22, 0xf8544d, 0xd29922, 0x58a6ff,
+);
+
+/// GitHub Light: an independent adaptation of the palette's published colours.
+pub const GITHUBLIGHT: Palette = themed(
+    false, 0xffffff, 0xf6f8fa, 0xf6f8fa, 0xffffff, 0x1f2328, 0x5b5e62, 0x6d7073, 0x8b8d8f,
+    0xd0d7de, 0x0969da, 0xddf4ff, 0xf6f8fa, 0xcf222e, 0x976500, 0x0969da,
+);
+
+/// Monokai: an independent adaptation of the palette's published colours.
+pub const MONOKAI: Palette = themed(
+    true, 0x272822, 0x1e1f1c, 0x3e3d32, 0x49483e, 0xf8f8f2, 0xd2d3cd, 0xb7b8b2, 0x969690, 0x3e3d32,
+    0xa6e22e, 0x3f4a1e, 0x3e3d32, 0xfc9bbe, 0xe6db74, 0x66d9ef,
+);
+
+/// Solarized Dark: an independent adaptation of the palette's published colours.
+pub const SOLARIZEDDARK: Palette = themed(
+    true, 0x002b36, 0x00252e, 0x073642, 0x0d4351, 0xeee8d5, 0xc1c4b7, 0xa2aca2, 0x7c8d89, 0x0d4351,
+    0x5db8b1, 0x0f4d4d, 0x073642, 0xec908f, 0xc8a842, 0x70b2e1,
+);
+
+/// Solarized Light: an independent adaptation of the palette's published colours.
+pub const SOLARIZEDLIGHT: Palette = themed(
+    false, 0xfdf6e3, 0xeee8d5, 0xeee8d5, 0xfffbf0, 0x073642, 0x365a61, 0x4c6c6f, 0x6e8786,
+    0xe0dac6, 0x19736c, 0xd5ede6, 0xfffbf0, 0xc0261f, 0x7a5d00, 0x1e6ba7,
+);
+
+/// Midnight Blue: an independent adaptation of the palette's published colours.
+pub const MIDNIGHTBLUE: Palette = themed(
+    true, 0x0b1426, 0x08101f, 0x13213b, 0x1a2b4a, 0xe8eefc, 0xa3aaba, 0x8d95a4, 0x6e7686, 0x1a2b4a,
+    0x5392ff, 0x1d3a6e, 0x13213b, 0xff6b81, 0xffc857, 0x5ad1ff,
+);
+
+/// Discord-inspired: an independent adaptation of the palette's published colours.
+pub const DISCORDDARK: Palette = themed(
+    true, 0x313338, 0x2b2d31, 0x383a40, 0x404249, 0xf2f3f5, 0xc8c9cb, 0xaeb0b3, 0x8e8f93, 0x3f4147,
+    0xa5acf8, 0x3c4270, 0x383a40, 0xf89799, 0xf0b232, 0x38bbfd,
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -803,6 +1051,6 @@ mod tests {
 
     #[test]
     fn unknown_preset_is_rejected() {
-        assert!("dracula".parse::<Preset>().is_err());
+        assert!("not-a-theme".parse::<Preset>().is_err());
     }
 }

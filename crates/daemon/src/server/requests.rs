@@ -216,6 +216,23 @@ pub(super) async fn handle_request(
             )
             .await
         }
+        ClientRequest::ResolvePhone { jid } => {
+            let id = match addressed(id, "a phone lookup needs an id to answer under") {
+                Ok(id) => id,
+                Err(answer) => return answer,
+            };
+            out_of_band(
+                hub,
+                commands,
+                id,
+                Action::ResolvePhone {
+                    id,
+                    jid,
+                    answer_to: outbox.clone(),
+                },
+            )
+            .await
+        }
         ClientRequest::FindChat { jid } => {
             let id = match addressed(id, "finding a chat needs an id to answer under") {
                 Ok(id) => id,
@@ -449,9 +466,12 @@ pub(super) async fn handle_request(
             };
             let account = hub.account_id().get();
             let result = velo_session::unblock(move || match request {
-                ClientRequest::ScheduleMessage { jid, text, at_ms } => {
-                    crate::scheduled::add(account, jid, text, at_ms)
-                }
+                ClientRequest::ScheduleMessage {
+                    jid,
+                    text,
+                    at_ms,
+                    repeat,
+                } => crate::scheduled::add(account, jid, text, at_ms, repeat),
                 ClientRequest::CancelScheduled { scheduled_id } => {
                     crate::scheduled::cancel(account, &scheduled_id)
                 }

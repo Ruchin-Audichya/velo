@@ -900,6 +900,7 @@ async fn a_refusal_at_execution_time_reaches_the_client() {
     let request = bare(ClientRequest::MarkRead(velo_ipc::MarkRead {
         jid: "a@s.whatsapp.net".into(),
         through_message_id: None,
+        silent: false,
     }));
     let answer = handle_request(request, &hub, &no_plugins(), &commands, &outbox()).await;
     assert!(matches!(

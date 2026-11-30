@@ -15,6 +15,20 @@ use gpui_component::FocusTrapElement as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use velo_ipc::ChatAction;
 
+/// Velo Labs: pin a chat in Velo only, beyond WhatsApp's three.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = chat, no_json)]
+pub struct LocalPinChat {
+    pub jid: SharedString,
+}
+
+/// Velo Labs: keep a chat out of the list until shown again.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = chat, no_json)]
+pub struct HideChat {
+    pub jid: SharedString,
+}
+
 /// Pin or unpin a chat to the top of the list.
 #[derive(Clone, PartialEq, gpui::Action)]
 #[action(namespace = chat, no_json)]
@@ -85,7 +99,36 @@ impl WhatsAppApp {
         root: gpui::Div,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        root.on_action(cx.listener(|app, action: &PinChat, _window, cx| {
+        root.on_action(cx.listener(|app, action: &LocalPinChat, _window, cx| {
+            let jid = action.jid.to_string();
+            app.change_labs(
+                move |labs| {
+                    if let Some(at) = labs.local_pins.iter().position(|pinned| *pinned == jid) {
+                        labs.local_pins.remove(at);
+                    } else {
+                        labs.local_pins.insert(0, jid);
+                    }
+                },
+                cx,
+            );
+        }))
+        .on_action(cx.listener(|app, action: &HideChat, _window, cx| {
+            let jid = action.jid.to_string();
+            app.change_labs(
+                move |labs| {
+                    if !labs.hidden_chats.contains(&jid) {
+                        labs.hidden_chats.push(jid);
+                    }
+                },
+                cx,
+            );
+            app.notify_user(
+                "Chat hidden. Show it again from Settings → Velo Labs.",
+                notices::Tone::Info,
+                cx,
+            );
+        }))
+        .on_action(cx.listener(|app, action: &PinChat, _window, cx| {
             app.run_chat_action(action.jid.to_string(), ChatAction::Pin(action.pin), cx);
         }))
         .on_action(cx.listener(|app, action: &MuteChat, _window, cx| {
@@ -375,6 +418,58 @@ pub(super) fn render_chat_confirmation(
             "chat-confirm-card",
         ))
         .focus_trap("chat-confirm-trap", focus)
+}
+
+impl WhatsAppApp {
+    /// Save the quick reply typed into the Labs form.
+    pub(crate) fn add_quick_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((shortcut, text)) = self.quick_reply_form.clone() else {
+            return;
+        };
+        let name = shortcut
+            .read(cx)
+            .value()
+            .trim()
+            .trim_start_matches('/')
+            .to_string();
+        let body = text.read(cx).value().trim().to_string();
+        if name.is_empty() || body.is_empty() || name.contains(char::is_whitespace) {
+            self.notify_user(
+                "Give the quick reply a one-word shortcut and some text.",
+                notices::Tone::Problem,
+                cx,
+            );
+            return;
+        }
+        self.change_labs(
+            move |labs| {
+                labs.quick_replies.retain(|(existing, _)| {
+                    !existing.trim_start_matches('/').eq_ignore_ascii_case(&name)
+                });
+                labs.quick_replies.push((name, body));
+            },
+            cx,
+        );
+        shortcut.update(cx, |input, cx| input.set_value("", window, cx));
+        text.update(cx, |input, cx| input.set_value("", window, cx));
+    }
+
+    /// Change Velo Labs and redraw what depends on it.
+    pub(crate) fn change_labs(
+        &mut self,
+        change: impl FnOnce(&mut crate::labs::Labs),
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(error) = crate::labs::update(change) {
+            self.notify_user(
+                format!("Velo Labs couldn't save that: {error}"),
+                notices::Tone::Problem,
+                cx,
+            );
+        }
+        self.invalidate_chat_cache();
+        cx.notify();
+    }
 }
 
 #[cfg(test)]

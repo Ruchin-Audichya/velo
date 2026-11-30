@@ -1,0 +1,98 @@
+# What Velo can do, honestly
+
+The state of every feature asked for in the 1.5 plan, as of **Velo 1.5.0**. Four marks:
+
+- ✅ **Done and tested.** Automated tests cover it, or it was tried in the running app.
+- 🟡 **Done, needs a real-world check.** It's built and compiles cleanly, but it depends on hardware, an account or a platform that the tests can't reach.
+- 🔒 **Limited by WhatsApp.** The protocol doesn't allow it, or doesn't allow it from a linked device.
+- ⬜ **Not done yet.**
+
+## Contacts and devices
+
+| Feature | State | Notes |
+|-|-|-|
+| Names synced from the phone | ✅ | From history sync and push names |
+| Phone number for a privacy-ID (`@lid`) contact | 🟡 | Shown in Contact info once WhatsApp has shared the mapping with this account. Otherwise WhatsApp hides it from linked devices 🔒 |
+| Search contacts by name or number | ✅ | New chat / Share contact picker |
+| Message a number without saving it | ✅ | New chat → type the number |
+| Contact info: media strip, counts, docs | ✅ | Newest four photos and videos, open full screen |
+
+## Chat experience
+
+| Feature | State | Notes |
+|-|-|-|
+| Attach menu (Document, Photos & videos, Camera, Audio, Contact, Poll, New sticker) | ✅ | Tried in the app |
+| Photo editing: rotate, crop, Standard / HD | ✅ | Unit tested; HD keeps up to 4096 px |
+| Camera photo | 🟡 | Uses the Settings camera preview; needs a webcam to try |
+| Polls (create, vote) | 🟡 | Creating uses WhatsApp's own poll message; tried up to the composer |
+| Contact cards | 🟡 | vCard with `waid`; unit tested |
+| Scheduled messages | 🟡 | Sent by the background service; survives restarts; no duplicates (removed once accepted) |
+| Recurring scheduled messages | ⬜ | |
+| Personal / Unread / Groups / Archived filters | ✅ | Favourites (synced) not yet ⬜ |
+| Text selection inside a message | ✅ | Existing rich-text selection |
+| Message and reaction animations, motion levels | ✅ | Off / Minimal / Balanced / Expressive |
+| Full chat-bubble redesign | ⬜ | Polished in places; no full redesign in 1.5 |
+| Loading skeletons | ⬜ | |
+
+## Media
+
+| Feature | State | Notes |
+|-|-|-|
+| Media hub (all chats): photos, videos, stickers | ✅ | Files → Media; search by chat |
+| Documents across all chats, by name | ✅ | Files → Files, from the search index |
+| Fullscreen viewer, zoom, keyboard navigation | ✅ | Existing viewer |
+| Save to Downloads, Save as, open, show in folder | ✅ | |
+| Batch selection and download | ⬜ | |
+| Native previews for DOCX / XLSX / PPTX | ⬜ | Opens in the system app instead |
+
+## Voice
+
+| Feature | State | Notes |
+|-|-|-|
+| "Microphone could not be opened" / "Could not prepare that audio" | 🟡 | Fixed at the cause: a default device Windows won't activate. Velo now tries your chosen device, then the default, then every other one. Needs the failing setup to confirm |
+| Choose microphone and speakers | ✅ | Settings → Audio & video, now used for voice notes too |
+| Waveform, duration, 1× / 1.5× / 2× | ✅ | |
+| Pause and resume while recording | ⬜ | |
+| Voice-note transcription (Whisper, offline) | ⬜ | Needs an optional model download and a speech engine; not in 1.5 |
+
+## Language
+
+| Feature | State | Notes |
+|-|-|-|
+| Hindi interface | ✅ | Everyday strings translated; the rest fall back to English |
+| Devanagari rendering and input | 🟡 | Uses the system's Devanagari font |
+| Translating messages | ⬜ | |
+
+## Velo Labs
+
+| Feature | State | Notes |
+|-|-|-|
+| Master switch, per-feature switches, reset | ✅ | All off by default |
+| Ghost mode: no read receipts | ✅ | The unread count still clears on every device; reading on the phone still sends them |
+| Ghost mode: no typing indicator | ✅ | |
+| Freeze last seen, hide online | 🔒 | Last seen and online are account privacy settings; change them on the phone |
+| Focus mode, quiet hours | ✅ | Unit tested; badges still count |
+| Unlimited pins (local) | ✅ | Only this computer sees them |
+| Hidden chats | ✅ | Shown again from Labs |
+| PIN-locked chats | ⬜ | |
+| Auto-reply | ⬜ | The `autoreply` example plugin does this today |
+| Anti-delete, anti-view-once, hide forwarded label | 🔒 | Not offered: they would override what the sender chose |
+| Theme engine (AMOLED, glass…) | ⬜ | 8 themes and custom accents exist today |
+
+## Platforms
+
+| Feature | State | Notes |
+|-|-|-|
+| Windows installer, portable, in-app updates | ✅ | |
+| Linux .deb / .rpm / tarball, in-app updates | ✅ | Installed and started on Ubuntu 22.04 / 24.04, Debian 12, Fedora in CI |
+| macOS Apple Silicon .app / .dmg | 🟡 | Native arm64, ad-hoc signed, started in CI. Not notarised: right-click → Open the first time |
+| macOS in-app updates | ⬜ | |
+
+## Calls
+
+| Feature | State | Notes |
+|-|-|-|
+| Incoming / outgoing screens, round buttons | ✅ | |
+| Microphone, speaker, ringtone choice | ✅ | |
+| Ringtone stutter | ✅ | Fixed in 1.3 |
+| Group video | ⬜ | Drawn but not reachable |
