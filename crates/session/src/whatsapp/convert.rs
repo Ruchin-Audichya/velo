@@ -416,7 +416,10 @@ mod tests {
             stored_to_chat_message(stored.clone()).content,
             "Example Alpha\n+55 99 0000-0001"
         );
+        // The store wipes a tombstone's payload unless Velo Labs kept it.
         stored.revoked = true;
+        stored.text = None;
+        stored.message = None;
         assert_eq!(stored_to_chat_message(stored).content, "[Message deleted]");
     }
 
@@ -440,7 +443,10 @@ mod tests {
     #[test]
     fn a_revoked_poll_hydrates_without_poll_content() {
         let mut stored = stored_poll_creation();
+        // The store wipes a tombstone's payload unless Velo Labs kept it.
         stored.revoked = true;
+        stored.text = None;
+        stored.message = None;
         let message = stored_to_chat_message(stored);
         assert!(message.poll.is_none());
         assert_eq!(message.content, "[Message deleted]");
@@ -618,7 +624,10 @@ mod business_tests {
                 .as_deref()
                 .and_then(velo_chat_store::business_content)
         );
+        // The store wipes a tombstone's payload unless Velo Labs kept it.
         stored.revoked = true;
+        stored.text = None;
+        stored.message = None;
         let revoked = stored_to_chat_message(stored);
         assert!(revoked.business.is_none());
         assert!(revoked.media.is_none());

@@ -618,7 +618,7 @@ pub fn render(
         .children(
             app.labs_search
                 .as_ref()
-                .map(|input| gpui_component::input::Input::new(input)),
+                .map(gpui_component::input::Input::new),
         )
         .when(empty, |el| {
             el.child(div().text_color(muted).child("No experiment matches that."))
