@@ -5,7 +5,7 @@ use std::sync::{
 use velo_core::{AccountId, CallDevicePreferences};
 
 pub fn supported() -> bool {
-    cfg!(all(windows, not(test)))
+    cfg!(all(not(target_family = "wasm"), not(test)))
 }
 
 pub struct IncomingCallAlert {

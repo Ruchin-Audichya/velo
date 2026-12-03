@@ -20,13 +20,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-Setup-1.5.0-x64.exe"><b>⬇ Windows</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-Setup-1.5.1-x64.exe"><b>⬇ Windows</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo_1.5.0_amd64.deb"><b>⬇ Ubuntu / Debian</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo_1.5.1_amd64.deb"><b>⬇ Ubuntu / Debian</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo-1.5.0-1.x86_64.rpm"><b>⬇ Fedora</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo-1.5.1-1.x86_64.rpm"><b>⬇ Fedora</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-1.5.0-macos-arm64.dmg"><b>⬇ Mac (Apple Silicon)</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-1.5.1-macos-arm64.dmg"><b>⬇ Mac (Apple Silicon)</b></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/Ruchin-Audichya/velo/releases/latest">All downloads</a>
   <br><sub>Free and open source · Windows 10 &amp; 11 · Ubuntu 22.04+, Debian 12+, Fedora · macOS 12+ on Apple Silicon</sub>
@@ -271,7 +271,7 @@ Record and play on whatever microphone and speakers actually work, your choice i
 
 ### Windows
 
-1. Download **[Velo-Setup-1.5.0-x64.exe](https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-Setup-1.5.0-x64.exe)** and run it. It installs just for you, with no administrator prompt.
+1. Download **[Velo-Setup-1.5.1-x64.exe](https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-Setup-1.5.1-x64.exe)** and run it. It installs just for you, with no administrator prompt.
 2. Open Velo, then on your phone go to **WhatsApp → Settings → Linked devices → Link a device** and scan the QR code.
 
 That's it: your chats appear and you're in. Prefer no installer? Use the **portable zip** from the [release page](https://github.com/Ruchin-Audichya/velo/releases/latest) and run `velo.exe`.
@@ -280,24 +280,24 @@ That's it: your chats appear and you're in. Prefer no installer? Use the **porta
 
 ### Linux
 
-Tested on **Ubuntu 22.04 and 24.04, Debian 12 and Fedora**, with every feature Windows has, including in-app updates.
+Tested on **Ubuntu 22.04 and 24.04, Debian 12 and Fedora**, with in-app updates, notification sounds, ringing calls and start at sign-in. A few Windows-only extras (the notification self-check) are listed in [docs/capabilities.md](docs/capabilities.md).
 
 ```bash
 # Ubuntu, Debian, Linux Mint, Pop!_OS
-wget https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo_1.5.0_amd64.deb
-sudo apt install ./velo_1.5.0_amd64.deb
+wget https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo_1.5.1_amd64.deb
+sudo apt install ./velo_1.5.1_amd64.deb
 ```
 
 ```bash
 # Fedora
-sudo dnf install https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo-1.5.0-1.x86_64.rpm
+sudo dnf install https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo-1.5.1-1.x86_64.rpm
 ```
 
-Then open **Velo** from your app menu and scan the QR code. On another distribution, extract `velo-1.5.0-linux-x86_64.tar.gz` and run `./velo` (`./install-desktop.sh` adds it to your menu).
+Then open **Velo** from your app menu and scan the QR code. On another distribution, extract `velo-1.5.1-linux-x86_64.tar.gz` and run `./velo` (`./install-desktop.sh` adds it to your menu).
 
 ### Mac (Apple Silicon)
 
-Download **[Velo-1.5.0-macos-arm64.dmg](https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-1.5.0-macos-arm64.dmg)**, open it and drag **Velo** to Applications. It's built natively for M1 and later, with no Rosetta.
+Download **[Velo-1.5.1-macos-arm64.dmg](https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-1.5.1-macos-arm64.dmg)**, open it and drag **Velo** to Applications. It's built natively for M1 and later, with no Rosetta.
 
 > Velo isn't notarised by Apple yet, so the first time, **right-click Velo → Open** and confirm. After that it opens normally.
 

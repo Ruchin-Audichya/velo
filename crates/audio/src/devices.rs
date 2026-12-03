@@ -3,9 +3,78 @@ use anyhow::Result;
 use velo_core::{CallDevice, Ringtone};
 
 pub use imp::{
-    RingtonePlayback, enumerate_audio_devices, open_test_microphone, start_ringtone,
+    RingtonePlayback, enumerate_audio_devices, open_test_microphone, play_clip, start_ringtone,
     start_ringtone_cancellable,
 };
+
+/// The samples of a 16-bit PCM WAV, mixed down to mono, and its rate.
+///
+/// Walks the RIFF chunks for `fmt ` and `data` rather than assuming the
+/// canonical 44-byte header. `None` for anything that is not 16-bit PCM.
+pub fn wav_mono_i16(wav: &[u8]) -> Option<(Vec<i16>, u32)> {
+    if wav.len() < 12 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
+        return None;
+    }
+    let u16_at = |at: usize| u16::from_le_bytes([wav[at], wav[at + 1]]);
+    let u32_at = |at: usize| u32::from_le_bytes([wav[at], wav[at + 1], wav[at + 2], wav[at + 3]]);
+    let (mut channels, mut rate, mut bits) = (0u16, 0u32, 0u16);
+    let mut at = 12;
+    while at + 8 <= wav.len() {
+        let id = &wav[at..at + 4];
+        let len = u32_at(at + 4) as usize;
+        let body = at + 8;
+        let end = body.checked_add(len)?.min(wav.len());
+        if id == b"fmt " && end - body >= 16 {
+            if u16_at(body) != 1 {
+                return None;
+            }
+            channels = u16_at(body + 2);
+            rate = u32_at(body + 4);
+            bits = u16_at(body + 14);
+        } else if id == b"data" {
+            if bits != 16 || channels == 0 || rate == 0 {
+                return None;
+            }
+            let frame = 2 * channels as usize;
+            let samples = wav[body..end]
+                .chunks_exact(frame)
+                .map(|frame| {
+                    let sum: i32 = frame
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|s| i32::from(i16::from_le_bytes(*s)))
+                        .sum();
+                    (sum / i32::from(channels)) as i16
+                })
+                .collect();
+            return Some((samples, rate));
+        }
+        at = body + len + (len & 1);
+    }
+    None
+}
+
+/// `samples` at `from` Hz, resampled to `to` Hz by linear interpolation and
+/// scaled to `volume` percent. Good enough for a short chime; not for music.
+pub fn resample_scaled(samples: &[i16], from: u32, to: u32, volume: u32) -> Vec<i16> {
+    let gain = volume.min(100) as f64 / 100.0;
+    if samples.is_empty() || from == 0 || to == 0 {
+        return Vec::new();
+    }
+    let out_len = (samples.len() as u64 * u64::from(to) / u64::from(from)) as usize;
+    let step = f64::from(from) / f64::from(to);
+    (0..out_len)
+        .map(|i| {
+            let pos = i as f64 * step;
+            let index = pos as usize;
+            let frac = pos - index as f64;
+            let a = f64::from(samples[index.min(samples.len() - 1)]);
+            let b = f64::from(samples[(index + 1).min(samples.len() - 1)]);
+            ((a + (b - a) * frac) * gain).round() as i16
+        })
+        .collect()
+}
 
 static CALL_PREFERENCES: std::sync::RwLock<(velo_core::CallDevicePreferences, bool)> =
     std::sync::RwLock::new((
@@ -478,6 +547,57 @@ mod imp {
         start_ringtone_cancellable(output, tone, Arc::new(AtomicBool::new(false)))
     }
 
+    /// Play a short mono clip once, on its own thread, and return at once.
+    ///
+    /// For notification chimes: the whole clip is queued before the stream
+    /// starts, the thread sleeps for its length, then drops the stream. A
+    /// device that cannot be opened is a log line, never an error the
+    /// caller has to handle: a missing chime must not stop a notification.
+    pub fn play_clip(output: Option<String>, samples: Vec<i16>, rate: u32, volume: u32) {
+        if volume == 0 || samples.is_empty() {
+            return;
+        }
+        let spawned = std::thread::Builder::new()
+            .name("clip".into())
+            .spawn(move || {
+                let played = (|| -> Result<()> {
+                    let device =
+                        select(output.as_deref(), false).or_else(|_| select(None, false))?;
+                    let (config, format) = crate::call_device::default_config(&device, false)?;
+                    let clip = super::resample_scaled(&samples, rate, config.sample_rate, volume);
+                    let seconds = clip.len() as f64 / f64::from(config.sample_rate);
+                    let (mut producer, consumer) =
+                        ringbuf::HeapRb::<i16>::new(clip.len() + config.sample_rate as usize / 10)
+                            .split();
+                    producer.push_slice(&clip);
+                    let stream = crate::call_device::build_output_stream(
+                        &device,
+                        &config,
+                        format,
+                        config.channels as usize,
+                        consumer,
+                        crate::call_device::SpeakerCounters {
+                            pops: Arc::new(AtomicU64::new(0)),
+                            underruns: Arc::new(AtomicU64::new(0)),
+                        },
+                        Arc::new(|| {}),
+                    )?;
+                    stream.play()?;
+                    // Wall-clock wait on a thread of its own: the stream is
+                    // only kept alive for as long as the clip lasts.
+                    std::thread::sleep(Duration::from_secs_f64(seconds + 0.15));
+                    drop(stream);
+                    Ok(())
+                })();
+                if let Err(error) = played {
+                    log::debug!("a notification sound could not be played: {error:#}");
+                }
+            });
+        if let Err(error) = spawned {
+            log::debug!("no thread for a notification sound: {error}");
+        }
+    }
+
     pub fn start_ringtone_cancellable(
         output: Option<String>,
         tone: Ringtone,
@@ -748,6 +868,9 @@ mod imp {
         }
         start_ringtone(output, tone)
     }
+    /// A page has no output stream of its own to play a chime on.
+    pub fn play_clip(_output: Option<String>, _samples: Vec<i16>, _rate: u32, _volume: u32) {}
+
     pub fn start_ringtone(_output: Option<String>, tone: Ringtone) -> Result<RingtonePlayback> {
         if tone == Ringtone::Silent {
             Ok(RingtonePlayback)
@@ -881,5 +1004,55 @@ mod cancellation_tests {
     #[test]
     fn silent_ringtone_does_not_need_an_audio_device() {
         assert!(start_ringtone(Some("invalid-id".into()), Ringtone::Silent).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod clip_tests {
+    use super::{resample_scaled, wav_mono_i16};
+
+    const MESSAGE: &[u8] = include_bytes!("../../../packaging/windows/soft-chime.wav");
+    const GROUP: &[u8] = include_bytes!("../../../packaging/windows/group-chime.wav");
+
+    #[test]
+    fn both_chimes_read_as_audible_48k_mono() {
+        for wav in [MESSAGE, GROUP] {
+            let (samples, rate) = wav_mono_i16(wav).expect("a 16-bit PCM chime");
+            assert_eq!(rate, 48_000);
+            // Under a second, and not silence.
+            assert!(samples.len() > 10_000 && samples.len() < 48_000);
+            assert!(samples.iter().any(|s| s.unsigned_abs() > 1_000));
+        }
+    }
+
+    #[test]
+    fn anything_but_16_bit_pcm_is_refused() {
+        assert!(wav_mono_i16(b"not a wav at all").is_none());
+        let mut eight_bit = MESSAGE.to_vec();
+        // fmt chunk body starts at 20; bits-per-sample sits 14 bytes in.
+        eight_bit[34] = 8;
+        assert!(wav_mono_i16(&eight_bit).is_none());
+    }
+
+    #[test]
+    fn resampling_keeps_length_proportional_and_scales_volume() {
+        let one_second: Vec<i16> = (0..48_000).map(|i| ((i % 100) * 100) as i16).collect();
+        assert_eq!(
+            resample_scaled(&one_second, 48_000, 44_100, 100).len(),
+            44_100
+        );
+        assert_eq!(
+            resample_scaled(&one_second, 48_000, 96_000, 100).len(),
+            96_000
+        );
+        let full = resample_scaled(&one_second, 48_000, 48_000, 100);
+        let half = resample_scaled(&one_second, 48_000, 48_000, 50);
+        assert_eq!(full, one_second);
+        assert!(full.iter().zip(&half).all(|(f, h)| (f / 2 - h).abs() <= 1));
+        assert!(
+            resample_scaled(&one_second, 48_000, 48_000, 0)
+                .iter()
+                .all(|s| *s == 0)
+        );
     }
 }

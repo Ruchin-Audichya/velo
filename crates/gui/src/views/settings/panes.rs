@@ -577,14 +577,15 @@ fn notifications(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> Any
     let sound = entity.clone();
     let test = entity.clone();
 
-    let general = setting_card(
+    let general = options.startup.map(|startup_on| {
+        setting_card(
         vec![setting_row(
             "Start Velo when you sign in",
             Some(
                 "Runs quietly in the background so messages and calls arrive even with the window closed.",
             ),
             Switch::new("start-at-sign-in")
-                .checked(options.startup)
+                .checked(startup_on)
                 .cursor_pointer()
                 .on_click(move |checked, _, cx| {
                     let checked = *checked;
@@ -600,7 +601,8 @@ fn notifications(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> Any
         )],
         metrics,
         cx,
-    );
+    )
+    });
 
     let sounds = setting_card(
         vec![
@@ -655,34 +657,36 @@ fn notifications(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> Any
         cx,
     );
 
-    let check = setting_card(
-        vec![setting_row(
-            "Test notification",
-            Some("Shows a sample alert, and says what to change if Windows is blocking it."),
-            Button::new("test-message-alert")
-                .outline()
-                .small()
-                .label("Send test")
-                .accessibility_id("test-message-alert")
-                .on_click(move |_, _, cx| {
-                    if let Err(error) = notifications::test_message_alert() {
-                        test.update(cx, |app, cx| app.report_desktop_setting_error(error, cx));
-                    }
-                }),
+    let check = options.can_test.then(|| {
+        setting_card(
+            vec![setting_row(
+                "Test notification",
+                Some("Shows a sample alert, and says what to change if Windows is blocking it."),
+                Button::new("test-message-alert")
+                    .outline()
+                    .small()
+                    .label("Send test")
+                    .accessibility_id("test-message-alert")
+                    .on_click(move |_, _, cx| {
+                        if let Err(error) = notifications::test_message_alert() {
+                            test.update(cx, |app, cx| app.report_desktop_setting_error(error, cx));
+                        }
+                    }),
+                metrics,
+                cx,
+            )],
             metrics,
             cx,
-        )],
-        metrics,
-        cx,
-    );
+        )
+    });
 
     div()
         .flex()
         .flex_col()
         .gap(metrics.space_xxl())
-        .child(group(label("General", metrics, cx), general, metrics))
+        .children(general.map(|general| group(label("General", metrics, cx), general, metrics)))
         .child(group(label("Sounds", metrics, cx), sounds, metrics))
-        .child(group(label("Check", metrics, cx), check, metrics))
+        .children(check.map(|check| group(label("Check", metrics, cx), check, metrics)))
         .into_any_element()
 }
 

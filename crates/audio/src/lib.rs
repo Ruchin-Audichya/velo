@@ -24,7 +24,10 @@
 /// ends, so it is stated and tested off the browser.
 pub mod call_ending;
 pub mod devices;
-pub use devices::{RingtonePlayback, start_ringtone, start_ringtone_cancellable};
+pub use devices::{
+    RingtonePlayback, play_clip, resample_scaled, start_ringtone, start_ringtone_cancellable,
+    wav_mono_i16,
+};
 mod encoder;
 #[cfg(not(target_family = "wasm"))]
 mod file_decode;

@@ -1,6 +1,6 @@
 # What Velo can do, honestly
 
-The state of every feature asked for in the 1.5 plan, as of **Velo 1.5.0**. Four marks:
+The state of every feature asked for in the 1.5 plan, as of **Velo 1.5.1**. Four marks:
 
 - ✅ **Done and tested.** Automated tests cover it, or it was tried in the running app.
 - 🟡 **Done, needs a real-world check.** It's built and compiles cleanly, but it depends on hardware, an account or a platform that the tests can't reach.
@@ -27,7 +27,10 @@ The state of every feature asked for in the 1.5 plan, as of **Velo 1.5.0**. Four
 | Polls (create, vote) | 🟡 | Creating uses WhatsApp's own poll message; tried up to the composer |
 | Contact cards | 🟡 | vCard with `waid`; unit tested |
 | Scheduled messages | 🟡 | Sent by the background service; survives restarts; no duplicates (removed once accepted) |
-| Recurring scheduled messages | ⬜ | |
+| Recurring scheduled messages | ✅ | Daily, weekly, monthly; unit tested |
+| Message sounds on Linux and macOS | 🟡 | 1.5.1: Velo's own chime, volume and on/off in Settings; respects GNOME Do Not Disturb and the per-app Sound switch. Needs a check on real hardware |
+| Incoming calls ring on Linux and macOS | 🟡 | 1.5.1: same ringtone path as Windows. Needs a check on real hardware |
+| Start at sign-in on Linux | 🟡 | 1.5.1: an autostart entry for the background service. macOS ⬜ |
 | Personal / Unread / Groups / Archived filters | ✅ | Favourites (synced) not yet ⬜ |
 | Text selection inside a message | ✅ | Existing rich-text selection |
 | Message and reaction animations, motion levels | ✅ | Off / Minimal / Balanced / Expressive |

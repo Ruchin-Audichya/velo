@@ -3,6 +3,13 @@
 Every release, newest first. The full notes, with downloads, are on the
 [releases page](https://github.com/Ruchin-Audichya/velo/releases).
 
+## 1.5.1
+
+**Fixed**
+- **Linux and Mac: notifications now make a sound** ([#4](https://github.com/Ruchin-Audichya/velo/issues/4)). The banner always showed, but the chime was Windows-only. Velo now plays its own message and group chimes on every desktop, follows GNOME's Do Not Disturb and per-app Sound switch, and stays quiet in Focus mode and quiet hours.
+- **Linux and Mac: incoming calls ring** when the window is closed.
+- **Linux and Mac: Settings → Notifications** now has Message sounds, Volume and Preview; Linux also gets **Start Velo when you sign in**.
+
 ## 1.5.0
 
 **Fixed**
