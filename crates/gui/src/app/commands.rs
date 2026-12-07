@@ -397,7 +397,9 @@ impl WhatsAppApp {
     /// Escape: dismiss the topmost surface, one layer per press.
     ///
     /// Ordered from the top down. A call card is above Settings, and a reply
-    /// being composed is below both because it lives inside the composer.
+    /// being composed is below both because it lives inside the composer. The
+    /// conversation itself is the last layer: one more press leaves the chat
+    /// rather than the application.
     pub fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The waiting strip is the topmost thing on screen when it is up, so
         // Escape refuses that caller and leaves the call underneath alone.
@@ -449,11 +451,105 @@ impl WhatsAppApp {
             cx.notify();
             return;
         }
-        // Nothing was open. On mobile the way "out" of a conversation is back
-        // to the list, which is the same gesture.
+        // Nothing above the conversation was open. On mobile the way "out" of
+        // the panel is also the way out of a status reader, which is the same
+        // gesture; and on every layout the conversation is the last layer, so
+        // Escape leaves it rather than the application.
         if self.mobile_panel.is_chat() {
             self.navigate_back(cx);
         }
+        self.close_chat(window, cx);
+    }
+
+    /// Leave the conversation the window is showing.
+    ///
+    /// The counterpart of [`Self::select_chat`], and the last layer of Escape:
+    /// once every surface above the conversation has been dismissed, the
+    /// reader pressed it to leave the chat, not to quit the application. On a
+    /// phone this is the same move Back makes; on a desktop the conversation
+    /// pane is left showing its empty state.
+    ///
+    /// Whatever belonged to the conversation goes with it. Its draft goes back
+    /// in the map first, because the composer is one shared field and the text
+    /// in it belongs to the chat being left; then the typing indicator is
+    /// released and the surfaces opened over the chat are closed. The chat
+    /// list keeps its place, so the next conversation can be picked up where
+    /// the reader left the list.
+    ///
+    /// Returns whether there was a conversation to close, which is what tells
+    /// Escape whether it has run out of layers.
+    pub fn close_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // The drawn conversation, not merely a remembered one: a selection is
+        // kept while the window shows Status or Settings, and Escape there is
+        // closing something else. This is also the same filter the pane draws
+        // by, so Escape can never close a chat that is not on screen.
+        let Some(jid) = self.selected_destination_jid() else {
+            return false;
+        };
+        // Before the composer is touched: leaving an edit restores the text
+        // the edit replaced, and that text is this chat's draft.
+        self.leave_message_edit(window, cx);
+        self.cancel_message_delete(cx);
+        self.cancel_reply(cx);
+        self.close_media_viewer(cx);
+        self.close_conversation_search(cx);
+        self.contact_info_open = false;
+        self.shared_files_open = false;
+        // The composer is shared by every conversation, so closing without
+        // stashing its text would silently discard a half-written message that
+        // reopening the chat could no longer find.
+        if let Some(input) = self.input_area.clone() {
+            let text = input.update(cx, |view, cx| view.swap_text("", window, cx));
+            if !text.trim().is_empty() {
+                self.drafts.insert(jid.clone(), text);
+                // The list draws a "Draft" preview off this map.
+                self.invalidate_chat_cache();
+            }
+            input.update(cx, |view, _| view.reset_typing());
+        }
+        // Presence is about this conversation too: leaving silently would let
+        // the other side read "typing…" until the session timed it out.
+        if self.composing_chat.as_deref() == Some(jid.as_str()) {
+            self.composing_chat = None;
+            if let Some(client) = &self.client {
+                client.send_paused(&jid);
+            }
+        }
+        // A placeholder chat — "New chat" to someone, nothing written yet — was
+        // somewhere to type, not a conversation, and leaving it through Escape
+        // is the same leaving as clicking another chat. One holding a draft
+        // stays, because the draft has to live in the list it appears in.
+        if self.unwritten_chat.as_deref() == Some(jid.as_str()) {
+            self.unwritten_chat = None;
+            if !self.drafts.contains_key(&jid)
+                && self
+                    .find_chat(&jid)
+                    .is_some_and(|chat| chat.messages.is_empty())
+            {
+                self.chats.retain(|chat| chat.jid != jid);
+                self.invalidate_chat_cache();
+            }
+        }
+        // A selection made with the mouse belongs to this conversation too.
+        clear_window_message_selection(window, cx);
+        // A hidden conversation is not one still waiting to play: an answer to
+        // a download can arrive after the pane is gone.
+        self.cancel_hidden_media_autoplay();
+        self.selected_chat = None;
+        // A destination switch restores the remembered selection, so a chat
+        // closed here must not come back by way of another tab and back.
+        if self.destination.has_conversations() {
+            self.destination_selections
+                .insert(self.destination.id(), None);
+        }
+        self.mobile_panel = MobilePanel::ChatList;
+        // The composer this chat owned is no longer drawn, so the keyboard
+        // goes back to the window. The next frame's sync hands it to the chat
+        // list, which is the resting owner of a window with no chat open.
+        self.keyboard_owner = None;
+        window.focus(&self.root_focus, cx);
+        cx.notify();
+        true
     }
 
     /// Switch preset, taking its palette wholesale.

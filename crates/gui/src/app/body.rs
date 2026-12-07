@@ -432,6 +432,94 @@ pub(super) mod tests {
         .unwrap();
     }
 
+    /// Escape dismisses one layer per press. The first leaves the composer;
+    /// the second leaves the conversation, which must clear the selection and
+    /// leave the window running rather than close the application.
+    #[test]
+    fn escape_closes_the_conversation_after_leaving_the_composer() {
+        let (mut cx, window, app) = setup();
+        window
+            .update(&mut cx, |_, window, cx| {
+                window.activate_window();
+                app.update(cx, |app, cx| {
+                    app.app_state = AppState::Connected;
+                    app.destination = Destination::Chats;
+                    app.select_chat(
+                        "peer@example.invalid".into(),
+                        ChatOpen::ToCompose,
+                        window,
+                        cx,
+                    );
+                    app.contact_info_open = true;
+                    app.shared_files_open = true;
+                    app.close_overlay(window, cx);
+                    assert_eq!(
+                        app.selected_chat_jid().as_deref(),
+                        Some("peer@example.invalid"),
+                        "the first Escape only leaves the composer"
+                    );
+                    app.close_overlay(window, cx);
+                    assert_eq!(app.selected_chat_jid(), None);
+                    assert!(app.mobile_panel.is_chat_list());
+                    assert!(!app.contact_info_open && !app.shared_files_open);
+                });
+            })
+            .unwrap();
+    }
+
+    /// The composer is one field shared by every conversation, so the text in
+    /// it is the closing chat's draft. Escape must put it back in the map
+    /// rather than hand it to the next chat or drop it.
+    #[test]
+    fn closing_a_conversation_keeps_its_draft() {
+        let (mut cx, window, app) = setup();
+        window
+            .update(&mut cx, |_, window, cx| {
+                window.activate_window();
+                app.update(cx, |app, cx| {
+                    app.app_state = AppState::Connected;
+                    app.destination = Destination::Chats;
+                    app.select_chat(
+                        "peer@example.invalid".into(),
+                        ChatOpen::ToCompose,
+                        window,
+                        cx,
+                    );
+                    let input = app.input_area.clone().expect("the composer exists");
+                    input.update(cx, |view, cx| {
+                        view.swap_text("half written", window, cx);
+                    });
+                    app.close_overlay(window, cx);
+                    app.close_overlay(window, cx);
+                    assert_eq!(app.selected_chat_jid(), None);
+                    assert_eq!(
+                        app.drafts.get("peer@example.invalid").map(String::as_str),
+                        Some("half written")
+                    );
+                });
+            })
+            .unwrap();
+    }
+
+    /// With no conversation open there is nothing below the composer to
+    /// dismiss, and Escape must not manufacture one to close.
+    #[test]
+    fn escape_on_the_chat_list_closes_nothing() {
+        let (mut cx, window, app) = setup();
+        window
+            .update(&mut cx, |_, window, cx| {
+                window.activate_window();
+                app.update(cx, |app, cx| {
+                    app.app_state = AppState::Connected;
+                    app.destination = Destination::Chats;
+                    assert!(app.selected_chat_jid().is_none());
+                    app.close_overlay(window, cx);
+                    assert!(app.selected_chat_jid().is_none());
+                });
+            })
+            .unwrap();
+    }
+
     fn one_pixel_png() -> Vec<u8> {
         vec![
             137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
