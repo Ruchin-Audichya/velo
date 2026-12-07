@@ -18,6 +18,8 @@
 
 pub mod account;
 pub mod avatar;
+#[cfg(target_os = "linux")]
+mod background_notice;
 mod claim;
 pub mod embedded;
 pub mod media;

@@ -148,6 +148,9 @@ tokio = { workspace = true, features = ["test-util"] }
 # the tree. Other platforms get their own impl behind `tray::Tray`.
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = "0.3.7"
+notify-rust = "4.18.2"
+serde = { workspace = true }
+chrono = { workspace = true, features = ["clock"] }
 
 # The Unix syscalls the daemon makes directly: flock for the startup lock and
 # getuid for the state directory's ownership check. Safe wrappers, so neither
