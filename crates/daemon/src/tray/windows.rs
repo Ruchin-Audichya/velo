@@ -210,22 +210,6 @@ fn apply(tray: &TrayIcon, state: &TrayState) {
 }
 
 fn icon_for(state: &TrayState) -> tray_icon::Icon {
-    const SIDE: usize = 32;
-    let mut rgba = include_bytes!("../../../../packaging/windows/velo-tray.rgba").to_vec();
-    if state.unread > 0 {
-        for y in 0..12 {
-            for x in 20..SIDE {
-                let distance = (x as i32 - 25).pow(2) + (y as i32 - 6).pow(2);
-                let pixel = (y * SIDE + x) * 4;
-                if distance <= 36 {
-                    rgba[pixel..pixel + 4].copy_from_slice(&[18, 18, 18, 255]);
-                }
-                if distance <= 16 {
-                    rgba[pixel..pixel + 4].copy_from_slice(&[255, 111, 145, 255]);
-                }
-            }
-        }
-    }
-    tray_icon::Icon::from_rgba(rgba, SIDE as u32, SIDE as u32)
-        .expect("the tray icon's bytes match its dimensions")
+    let rgba = super::brand_rgba(state.unread > 0);
+    tray_icon::Icon::from_rgba(rgba, 32, 32).expect("the tray icon's bytes match its dimensions")
 }

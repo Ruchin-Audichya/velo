@@ -107,3 +107,25 @@ async fn platform_tray(_hub: Arc<TrayHub>) -> Result<Box<dyn Tray>> {
 async fn platform_tray(_hub: Arc<TrayHub>) -> Result<Box<dyn Tray>> {
     anyhow::bail!("no tray implementation for this platform yet")
 }
+
+/// Official tray artwork with the unread indicator shared by both desktop hosts.
+#[cfg(any(windows, target_os = "linux"))]
+fn brand_rgba(unread: bool) -> Vec<u8> {
+    const SIDE: usize = 32;
+    let mut rgba = include_bytes!("../../../../packaging/windows/velo-tray.rgba").to_vec();
+    if unread {
+        for y in 0..12 {
+            for x in 20..SIDE {
+                let distance = (x as i32 - 25).pow(2) + (y as i32 - 6).pow(2);
+                let pixel = (y * SIDE + x) * 4;
+                if distance <= 36 {
+                    rgba[pixel..pixel + 4].copy_from_slice(&[18, 18, 18, 255]);
+                }
+                if distance <= 16 {
+                    rgba[pixel..pixel + 4].copy_from_slice(&[255, 111, 145, 255]);
+                }
+            }
+        }
+    }
+    rgba
+}
