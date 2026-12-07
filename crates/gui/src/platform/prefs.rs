@@ -126,6 +126,10 @@ mod imp {
                 "no config directory: set $XDG_CONFIG_HOME or $HOME".to_string()
             }
         })?;
+        replace_document(&path, document)
+    }
+
+    pub(crate) fn replace_document(path: &std::path::Path, document: &str) -> Result<(), String> {
         let parent = path
             .parent()
             .ok_or_else(|| "the theme path has no directory".to_string())?;
@@ -142,7 +146,7 @@ mod imp {
             let _ = std::fs::remove_file(&temp);
             format!("could not write {}: {e}", temp.display())
         })?;
-        std::fs::rename(&temp, &path).map_err(|e| {
+        std::fs::rename(&temp, path).map_err(|e| {
             let _ = std::fs::remove_file(&temp);
             format!("could not replace {}: {e}", path.display())
         })?;
@@ -339,3 +343,6 @@ mod imp {
         });
     }
 }
+
+#[cfg(not(target_family = "wasm"))]
+pub(crate) use imp::replace_document;

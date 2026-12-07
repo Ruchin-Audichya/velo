@@ -55,6 +55,25 @@ impl WindowState {
         believable(bounds).map(|bounds| Self { bounds, maximized })
     }
 
+    /// Keep the restore rectangle reachable when a monitor or its scaling changes.
+    pub fn fit(mut self, area: Bounds<Pixels>) -> Self {
+        self.bounds.size.width = self.bounds.size.width.min(area.size.width);
+        self.bounds.size.height = self.bounds.size.height.min(area.size.height);
+        self.bounds.origin.x = self
+            .bounds
+            .origin
+            .x
+            .max(area.origin.x)
+            .min(area.right() - self.bounds.size.width);
+        self.bounds.origin.y = self
+            .bounds
+            .origin
+            .y
+            .max(area.origin.y)
+            .min(area.bottom() - self.bounds.size.height);
+        self
+    }
+
     /// How GPUI should open the window at this place.
     pub fn opening_bounds(self) -> WindowBounds {
         if self.maximized {
@@ -170,18 +189,8 @@ mod imp {
         let Ok(document) = serde_json::to_string(&Stored::from(state)) else {
             return;
         };
-        if let Some(parent) = path.parent()
-            && let Err(error) = std::fs::create_dir_all(parent)
-        {
-            log::warn!("could not create {}: {error}", parent.display());
-            return;
-        }
-        // Written in place, unlike `theme.json`: a half-written window place
-        // costs someone the size they had, and the next close writes it again.
-        // Nothing a person chose is lost, so the rename dance that protects
-        // the theme would only buy a flush on every close.
-        if let Err(error) = std::fs::write(&path, document) {
-            log::warn!("could not write {}: {error}", path.display());
+        if let Err(error) = crate::platform::prefs::replace_document(&path, &document) {
+            log::warn!("could not save window placement: {error}");
         }
     }
 }
@@ -243,6 +252,15 @@ mod tests {
         };
         let bounds = huge.into_state().expect("still a place").bounds;
         assert_eq!(bounds.size, MAX_SIZE);
+    }
+
+    #[test]
+    fn a_removed_monitor_and_oversized_window_fit_the_current_work_area() {
+        let saved = state(-2000., -1000., 3000., 1600., true);
+        let area = state(0., 24., 1200., 700., false).bounds;
+        let fit = saved.fit(area);
+        assert_eq!(fit.bounds, area);
+        assert!(fit.maximized);
     }
 
     #[test]

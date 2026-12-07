@@ -81,7 +81,14 @@ fn open_the_window() {
         // Where the window was last time, if it knows. A place that no longer
         // suits this screen is corrected by `window_placement` once the window
         // exists; this only chooses where the first frame appears.
-        let remembered = crate::platform::window_state::load();
+        let remembered = crate::platform::window_state::load().and_then(|saved| {
+            let display = cx
+                .displays()
+                .into_iter()
+                .find(|display| display.visible_bounds().contains(&saved.bounds.origin))
+                .or_else(|| cx.primary_display())?;
+            Some(saved.fit(display.visible_bounds()))
+        });
         let window_bounds = remembered.map_or_else(
             || WindowBounds::Windowed(Bounds::centered(None, opening_size(cx), cx)),
             crate::platform::window_state::WindowState::opening_bounds,
