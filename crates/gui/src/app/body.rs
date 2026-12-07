@@ -450,8 +450,6 @@ pub(super) mod tests {
                         window,
                         cx,
                     );
-                    app.contact_info_open = true;
-                    app.shared_files_open = true;
                     app.close_overlay(window, cx);
                     assert_eq!(
                         app.selected_chat_jid().as_deref(),
@@ -461,7 +459,50 @@ pub(super) mod tests {
                     app.close_overlay(window, cx);
                     assert_eq!(app.selected_chat_jid(), None);
                     assert!(app.mobile_panel.is_chat_list());
-                    assert!(!app.contact_info_open && !app.shared_files_open);
+                });
+            })
+            .unwrap();
+    }
+
+    /// The details pane is drawn inside the conversation, so Escape closes it
+    /// before it reaches the conversation itself. A press on it that appeared
+    /// to do nothing is what made it look like the pane needed two.
+    #[test]
+    fn escape_closes_the_details_pane_before_the_conversation() {
+        let (mut cx, window, app) = setup();
+        window
+            .update(&mut cx, |_, window, cx| {
+                window.activate_window();
+                app.update(cx, |app, cx| {
+                    app.app_state = AppState::Connected;
+                    app.destination = Destination::Chats;
+                    app.select_chat(
+                        "peer@example.invalid".into(),
+                        ChatOpen::ToCompose,
+                        window,
+                        cx,
+                    );
+                    app.contact_info_open = true;
+                    // The pane is above the composer, and opening it leaves
+                    // the keyboard where it was, so the very first press is
+                    // the one that closes it.
+                    app.close_overlay(window, cx);
+                    assert!(!app.contact_info_open, "the first Escape closes the pane");
+                    assert_eq!(
+                        app.selected_chat_jid().as_deref(),
+                        Some("peer@example.invalid"),
+                        "closing the pane must leave the conversation open"
+                    );
+                    // The keyboard is still in the composer underneath: the
+                    // next press leaves it, and the one after leaves the chat.
+                    app.close_overlay(window, cx);
+                    assert_eq!(
+                        app.selected_chat_jid().as_deref(),
+                        Some("peer@example.invalid"),
+                        "the composer is the layer under the pane"
+                    );
+                    app.close_overlay(window, cx);
+                    assert_eq!(app.selected_chat_jid(), None);
                 });
             })
             .unwrap();

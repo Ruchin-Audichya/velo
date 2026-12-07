@@ -398,8 +398,9 @@ impl WhatsAppApp {
     ///
     /// Ordered from the top down. A call card is above Settings, and a reply
     /// being composed is below both because it lives inside the composer. The
-    /// conversation itself is the last layer: one more press leaves the chat
-    /// rather than the application.
+    /// details panes are above the composer but inside the conversation, and
+    /// the conversation itself is the last layer: one more press leaves the
+    /// chat rather than the application.
     pub fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The waiting strip is the topmost thing on screen when it is up, so
         // Escape refuses that caller and leaves the call underneath alone.
@@ -438,6 +439,22 @@ impl WhatsAppApp {
             return;
         }
         if self.cancel_message_edit(window, cx) {
+            return;
+        }
+        // The details panes are drawn beside the conversation but above the
+        // composer, and opening one does not move the keyboard off the text
+        // box. Checked before the composer for that reason: the reader who
+        // opens contact info and presses Escape is closing the panel, and a
+        // press that only moved focus back looked like nothing happened.
+        // They are mutually exclusive, so one press closes whichever is up.
+        // Only counts while the conversation is on screen: a flag left over
+        // from a wider window would otherwise spend a press on nothing.
+        if self.responsive_layout(window, cx).show_chat_area()
+            && (self.contact_info_open || self.shared_files_open)
+        {
+            self.contact_info_open = false;
+            self.shared_files_open = false;
+            cx.notify();
             return;
         }
         let composer_focused = self
