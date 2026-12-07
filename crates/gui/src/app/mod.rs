@@ -2772,15 +2772,23 @@ impl WhatsAppApp {
     /// The place it opened at is recorded first, so a window that is never
     /// moved is still remembered. From then on every move and resize reports
     /// itself, and the quit handler writes the last answer once.
+    ///
+    /// A report that names no place is dropped rather than recorded: the last
+    /// bounds change of a launch can arrive after the window is destroyed, and
+    /// the reading then is not a place at all.
     pub fn remember_window_place(
         &mut self,
         shared: window_state::Shared,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        shared.set(Some(WindowState::of(window)));
+        if let Some(place) = WindowState::of(window) {
+            shared.set(Some(place));
+        }
         self.window_place_observer = Some(cx.observe_window_bounds(window, move |_, window, _| {
-            shared.set(Some(WindowState::of(window)));
+            if let Some(place) = WindowState::of(window) {
+                shared.set(Some(place));
+            }
         }));
     }
 

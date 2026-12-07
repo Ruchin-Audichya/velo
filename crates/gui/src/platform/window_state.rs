@@ -36,22 +36,23 @@ pub struct WindowState {
 }
 
 impl WindowState {
-    /// Read the place out of a live window.
+    /// Read the place out of a live window, if it still names one.
     ///
     /// Fullscreen is recorded as windowed: restoring it would open a window
     /// with no title bar to leave it by on a layout that does not bind a key
     /// for that. The bounds are still the ones it would return to.
-    pub fn of(window: &Window) -> Self {
-        match window.window_bounds() {
-            WindowBounds::Maximized(bounds) => Self {
-                bounds,
-                maximized: true,
-            },
-            WindowBounds::Windowed(bounds) | WindowBounds::Fullscreen(bounds) => Self {
-                bounds,
-                maximized: false,
-            },
-        }
+    ///
+    /// `None` is the answer after the window has been destroyed but a change
+    /// still arrives: `GetWindowPlacement` against a dead handle fails, the
+    /// platform reads zeros out of it, and a window with a negative size is
+    /// not a place. Recording that would overwrite the last real one at the
+    /// end of the launch that should have remembered it.
+    pub fn of(window: &Window) -> Option<Self> {
+        let (bounds, maximized) = match window.window_bounds() {
+            WindowBounds::Maximized(bounds) => (bounds, true),
+            WindowBounds::Windowed(bounds) | WindowBounds::Fullscreen(bounds) => (bounds, false),
+        };
+        believable(bounds).map(|bounds| Self { bounds, maximized })
     }
 
     /// How GPUI should open the window at this place.
@@ -219,6 +220,16 @@ mod tests {
     #[test]
     fn a_window_smaller_than_the_minimum_is_not_a_place() {
         assert_eq!(Stored::default().into_state(), None);
+    }
+
+    /// The last bounds change of a launch can arrive after the window is gone:
+    /// the platform reads zeros, or worse, out of a destroyed handle. That
+    /// reading must not replace the place the launch is supposed to remember.
+    #[test]
+    fn a_destroyed_window_is_not_a_place() {
+        let gone = state(7.2, 3.2, -14.4, -7.2, false);
+        assert_eq!(believable(gone.bounds), None);
+        assert_eq!(Stored::from(gone).into_state(), None);
     }
 
     #[test]
