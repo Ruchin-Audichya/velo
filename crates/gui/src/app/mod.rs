@@ -1585,6 +1585,31 @@ impl WhatsAppApp {
                         });
                         Ok(())
                     }
+                    FromDaemon::Navigate(destination) => {
+                        cx.update(|cx| {
+                            let target = entity
+                                .update(cx, |app, _| app.notification_window)
+                                .ok()
+                                .flatten();
+                            if let Some(target) = target {
+                                let _ = target.update(cx, |_, window, cx| {
+                                    window.activate_window();
+                                    let _ = entity.update(cx, |app, cx| match destination {
+                                        velo_ipc::TrayDestination::Calls => {
+                                            app.open_call_history(cx)
+                                        }
+                                        velo_ipc::TrayDestination::Chats => {
+                                            app.set_destination(Destination::Chats, window, cx)
+                                        }
+                                        velo_ipc::TrayDestination::Status => {
+                                            app.set_destination(Destination::Status, window, cx)
+                                        }
+                                    });
+                                });
+                            }
+                        });
+                        Ok(())
+                    }
                     FromDaemon::ShowWindow => {
                         cx.update(|cx| {
                             // Every window on its own: one that closed

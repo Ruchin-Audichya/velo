@@ -17,6 +17,12 @@ use anyhow::Result;
 
 use crate::state::TrayState;
 mod accounts;
+
+const DESTINATIONS: [(&str, velo_ipc::TrayDestination); 3] = [
+    ("Chats", velo_ipc::TrayDestination::Chats),
+    ("Calls", velo_ipc::TrayDestination::Calls),
+    ("Status", velo_ipc::TrayDestination::Status),
+];
 pub use accounts::TrayHub;
 
 /// The dot the icon-less platforms paint. Shared rather than once per tray,
