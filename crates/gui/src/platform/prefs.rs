@@ -27,6 +27,15 @@ pub fn location() -> Option<String> {
     imp::location()
 }
 
+/// The directory the desktop keeps its per-user documents in.
+///
+/// `None` on the web, where those documents live in browser storage and there
+/// is no directory to name.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn config_dir() -> Option<std::path::PathBuf> {
+    imp::config_dir()
+}
+
 /// The document, or `None` where there is none yet.
 ///
 /// # Errors
@@ -66,7 +75,11 @@ mod imp {
     /// a hidden directory of a convention that platform does not have, and
     /// the message Settings shows told the reader to set `$XDG_CONFIG_HOME`
     /// or `$HOME`, neither of which exists there.
-    fn path() -> Option<PathBuf> {
+    /// The per-user directory Velo keeps its documents in.
+    ///
+    /// Named here because the theme was the first document in it; a second
+    /// file belongs beside the theme rather than in a convention of its own.
+    pub(super) fn config_dir() -> Option<PathBuf> {
         let not_empty =
             |value: std::ffi::OsString| (!value.is_empty()).then(|| PathBuf::from(value));
         let dir = if cfg!(windows) {
@@ -80,7 +93,11 @@ mod imp {
                         .map(|home| home.join(".config"))
                 })?
         };
-        Some(dir.join("velo").join("theme.json"))
+        Some(dir.join("velo"))
+    }
+
+    fn path() -> Option<PathBuf> {
+        Some(config_dir()?.join("theme.json"))
     }
 
     /// The path, in words: it is a file a person opens in an editor, so the
