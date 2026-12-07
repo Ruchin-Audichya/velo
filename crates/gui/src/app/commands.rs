@@ -472,10 +472,9 @@ impl WhatsAppApp {
         // the panel is also the way out of a status reader, which is the same
         // gesture; and on every layout the conversation is the last layer, so
         // Escape leaves it rather than the application.
-        if self.mobile_panel.is_chat() {
+        if !self.close_chat(window, cx) && self.mobile_panel.is_chat() {
             self.navigate_back(cx);
         }
-        self.close_chat(window, cx);
     }
 
     /// Leave the conversation the window is showing.
@@ -517,7 +516,11 @@ impl WhatsAppApp {
         // reopening the chat could no longer find.
         if let Some(input) = self.input_area.clone() {
             let text = input.update(cx, |view, cx| view.swap_text("", window, cx));
-            if !text.trim().is_empty() {
+            if text.trim().is_empty() {
+                if self.drafts.remove(&jid).is_some() {
+                    self.invalidate_chat_cache();
+                }
+            } else {
                 self.drafts.insert(jid.clone(), text);
                 // The list draws a "Draft" preview off this map.
                 self.invalidate_chat_cache();
@@ -551,7 +554,7 @@ impl WhatsAppApp {
         clear_window_message_selection(window, cx);
         // A hidden conversation is not one still waiting to play: an answer to
         // a download can arrive after the pane is gone.
-        self.cancel_hidden_media_autoplay();
+        self.stop_user_media();
         self.selected_chat = None;
         // A destination switch restores the remembered selection, so a chat
         // closed here must not come back by way of another tab and back.

@@ -542,6 +542,28 @@ pub(super) mod tests {
             .unwrap();
     }
 
+    #[test]
+    fn closing_after_erasing_a_draft_clears_cached_text_and_playback() {
+        let (mut cx, window, app) = setup();
+        window
+            .update(&mut cx, |_, window, cx| {
+                app.update(cx, |app, cx| {
+                    let jid = "peer@example.invalid";
+                    app.destination = Destination::Chats;
+                    app.select_chat(jid.into(), ChatOpen::ToCompose, window, cx);
+                    app.drafts.insert(jid.into(), "old draft".into());
+                    app.active_media = ActiveMedia::Audio {
+                        message_id: "voice-note".into(),
+                    };
+                    assert!(app.close_chat(window, cx));
+                    assert!(!app.drafts.contains_key(jid));
+                    assert!(matches!(app.active_media, ActiveMedia::None));
+                    assert!(app.selected_destination_jid().is_none());
+                });
+            })
+            .unwrap();
+    }
+
     /// With no conversation open there is nothing below the composer to
     /// dismiss, and Escape must not manufacture one to close.
     #[test]
