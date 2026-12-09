@@ -126,6 +126,102 @@ impl WhatsAppClient {
         })
     }
 
+    pub fn set_message_pin(
+        &self,
+        jid: String,
+        id: String,
+        period: Option<velo_core::MessagePinPeriod>,
+    ) -> Task<Result<(), String>> {
+        let session = self.session.clone();
+        self.exec.spawn(async move {
+            let chat: Jid = jid
+                .parse()
+                .map_err(|_| "Invalid conversation".to_string())?;
+            if !(chat.is_pn() || chat.is_lid() || chat.is_group()) {
+                return Err("This conversation does not support message pins.".into());
+            }
+            let live = session
+                .lock()
+                .await
+                .clone()
+                .ok_or("The session is disconnected.")?;
+            let row = live
+                .chat_store
+                .message(&chat, &id)
+                .await
+                .map_err(|e| e.to_string())?
+                .ok_or("This message is unavailable.")?;
+            if row.revoked || matches!(row.status, MessageStatus::Pending | MessageStatus::Error) {
+                return Err("This message is unavailable.".into());
+            }
+            let participant = (chat.is_group() && !row.from_me).then_some(&row.sender_jid);
+            let target = whatsapp_rust::MessageRef::new(
+                &chat,
+                whatsapp_rust::MessageId::new(&id).map_err(|e| e.to_string())?,
+                participant,
+                row.from_me,
+            )
+            .map_err(|e| e.to_string())?;
+            use velo_core::MessagePinPeriod as Period;
+            use whatsapp_rust::send::PinDuration;
+            // Install the bounded subscription before sending. An ACK may
+            // arrive before the send future returns the new stanza id.
+            use wacore::types::events::{Event, EventKind};
+            let (handler, acknowledgements, _) =
+                super::interested_channel(&[EventKind::ServerAck], 64);
+            let _subscription = live.client.subscribe_handler(handler);
+            let sent = match period {
+                Some(p) => {
+                    live.client
+                        .pin_message(
+                            &target,
+                            match p {
+                                Period::Hours24 => PinDuration::Hours24,
+                                Period::Days7 => PinDuration::Days7,
+                                Period::Days30 => PinDuration::Days30,
+                            },
+                        )
+                        .await
+                }
+                None => live.client.unpin_message(&target).await,
+            }
+            .map_err(|e| e.to_string())?;
+            live.chat_store
+                .record_operation(&chat, sent.message_id.as_str())
+                .map_err(|e| e.to_string())?;
+            let accepted = crate::exec::with_timeout(
+                async {
+                    while let Ok(event) = acknowledgements.recv().await {
+                        if let Event::ServerAck(ack) = &*event
+                            && ack.class.as_deref() == Some("message")
+                            && ack.id == sent.message_id.as_str()
+                        {
+                            return Some(ack.error.is_none());
+                        }
+                    }
+                    None
+                },
+                std::time::Duration::from_secs(12),
+            )
+            .await
+            .flatten();
+            match accepted {
+                Some(true) => {}
+                Some(false) => {
+                    return Err(
+                        "WhatsApp rejected the pin change. Check the conversation permissions."
+                            .into(),
+                    );
+                }
+                None => return Err("WhatsApp did not confirm the pin change.".into()),
+            }
+            live.chat_store
+                .record_message_pin(chat, (*sent.message).clone(), String::new())
+                .map_err(|e| e.to_string())?;
+            live.chat_store.flush().await.map_err(|e| e.to_string())
+        })
+    }
+
     /// Edit one of our own recent text messages.
     pub fn edit_message(
         &self,

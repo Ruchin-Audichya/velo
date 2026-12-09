@@ -90,10 +90,23 @@ pub enum Action {
         full_name: String,
         answer_to: Outbox,
     },
+    LoadPinnedMessage {
+        id: RequestId,
+        jid: String,
+        message_id: String,
+        answer_to: Outbox,
+    },
     SearchFiles {
         id: RequestId,
         query: String,
         limit: u32,
+        answer_to: Outbox,
+    },
+    SetMessagePin {
+        id: RequestId,
+        jid: String,
+        message_id: String,
+        period: Option<velo_core::MessagePinPeriod>,
         answer_to: Outbox,
     },
     ForwardMessage {
@@ -312,6 +325,7 @@ impl Action {
                     | Self::MessageInfo { .. }
                     | Self::FindChat { .. }
                     | Self::ResolvePhone { .. }
+                    | Self::LoadPinnedMessage { .. }
                     | Self::SearchFiles { .. }
                     | Self::LoadChats { .. }
                     | Self::RefreshAvatars

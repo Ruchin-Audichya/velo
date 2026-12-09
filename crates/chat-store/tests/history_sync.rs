@@ -626,3 +626,109 @@ async fn history_without_name_does_not_erase_existing_name() {
         Some("Trip planning v2")
     );
 }
+
+#[tokio::test]
+async fn linked_pin_redelivery_expiry_and_unpin_use_the_stored_target() {
+    use wa::message::pin_in_chat_message::Type;
+    let (_store, chat_store) = test_store().await;
+    let update = |id: &str, kind: Type, timestamp: i64| {
+        let mut operation = wa::Message::default();
+        let pin = operation.pin_in_chat_message.get_or_insert_default();
+        pin.r#type = Some(kind);
+        pin.key.get_or_insert_default().id = Some("TARGET".into());
+        pin.key.get_or_insert_default().from_me = Some(true);
+        pin.sender_timestamp_ms = Some(timestamp);
+        operation
+            .message_context_info
+            .get_or_insert_default()
+            .message_add_on_duration_in_secs = Some(86_400);
+        message_event(operation, incoming_info(PEER, PEER, id, timestamp / 1000))
+    };
+    let pinned_at = 1_700_000_010_000;
+    let expires = pinned_at + 86_400_000;
+    feed(&chat_store, [update("PIN", Type::PinForAll, pinned_at)]).await;
+    assert!(
+        chat_store
+            .active_message_pins(pinned_at)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    feed(
+        &chat_store,
+        [
+            message_event(
+                wa::Message::text("Pinned text"),
+                incoming_info(PEER, PEER, "TARGET", 1_700_000_000),
+            ),
+            update("PIN-REPLAY", Type::PinForAll, pinned_at),
+        ],
+    )
+    .await;
+    assert_eq!(
+        chat_store.active_message_pins(pinned_at).await.unwrap(),
+        [(PEER.into(), "TARGET".into(), "Pinned text".into(), expires)]
+    );
+    assert!(
+        chat_store
+            .active_message_pins(expires)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    feed(
+        &chat_store,
+        [
+            update("UNPIN", Type::UnpinForAll, pinned_at + 1_000),
+            update("STALE-PIN", Type::PinForAll, pinned_at),
+        ],
+    )
+    .await;
+    assert!(
+        chat_store
+            .active_message_pins(pinned_at + 1_000)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn history_pin_metadata_restores_an_existing_pin() {
+    let (_storage, chat_store) = test_store().await;
+    let sent_at = 1_700_000_000_i64;
+    let pinned_at = sent_at * 1000 + 4_000;
+    let mut history_row = wa::WebMessageInfo::default();
+    let key = history_row.key.get_or_insert_default();
+    key.id = Some("HISTORICAL-TARGET".into());
+    key.remote_jid = Some(PEER.into());
+    key.from_me = Some(false);
+    history_row.message_timestamp = Some(sent_at as u64);
+    history_row.message = waproto::buffa::MessageField::some(wa::Message::text("Old pin"));
+    let pin = history_row.pin_in_chat.get_or_insert_default();
+    pin.r#type = Some(wa::pin_in_chat::Type::PinForAll);
+    pin.key = history_row.key.clone();
+    pin.sender_timestamp_ms = Some(pinned_at);
+    pin.message_add_on_context_info
+        .get_or_insert_default()
+        .message_add_on_duration_in_secs = Some(86_400);
+    let mut entry = wa::HistorySyncMsg::default();
+    entry.message = waproto::buffa::MessageField::some(history_row);
+    let mut conversation = wa::Conversation::default();
+    conversation.id = PEER.into();
+    conversation.messages.push(entry);
+    let mut history = wa::HistorySync::default();
+    history.sync_type = wa::history_sync::HistorySyncType::RECENT;
+    history.conversations.push(conversation);
+    feed(&chat_store, [history_sync_event(history)]).await;
+    let pins = chat_store.active_message_pins(pinned_at).await.unwrap();
+    assert_eq!(
+        pins,
+        [(
+            PEER.into(),
+            "HISTORICAL-TARGET".into(),
+            "Old pin".into(),
+            pinned_at + 86_400_000
+        )]
+    );
+}
