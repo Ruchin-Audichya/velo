@@ -65,3 +65,4 @@ pub use notifications::{
 pub use plugins::Home as PluginHome;
 pub use startup::{application, clocks, logging};
 pub(crate) mod window_placement;
+pub(crate) mod window_state;
