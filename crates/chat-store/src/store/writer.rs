@@ -655,6 +655,17 @@ fn apply_writer_msg(
             }
             Ok(())
         }
+        WriterMsg::MessagePin {
+            chat,
+            message,
+            sender,
+        } => {
+            let chat = route_chat(conn, device_id, chat.to_string(), cs)?;
+            if super::pins::apply(conn, device_id, &chat, message, sender, true, 0)? {
+                cs.message_chats.insert(chat);
+            }
+            Ok(())
+        }
         WriterMsg::Avatar {
             jid,
             picture_id,

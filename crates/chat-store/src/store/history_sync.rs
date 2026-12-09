@@ -349,6 +349,31 @@ pub(super) fn apply_history_message(
         .map(crate::types::wire_secs_to_ms)
         .unwrap_or(0);
 
+    if !shared && let Some(pin) = wmi.pin_in_chat.as_option() {
+        use wa::{message::pin_in_chat_message, pin_in_chat};
+        let operation = match pin.r#type {
+            Some(pin_in_chat::Type::PinForAll) => Some(pin_in_chat_message::Type::PinForAll),
+            Some(pin_in_chat::Type::UnpinForAll) => Some(pin_in_chat_message::Type::UnpinForAll),
+            _ => None,
+        };
+        if let Some(operation) = operation {
+            let mut msg = wa::Message::default();
+            let wire = msg.pin_in_chat_message.get_or_insert_default();
+            wire.key = pin.key.clone();
+            wire.r#type = Some(operation);
+            wire.sender_timestamp_ms = pin.sender_timestamp_ms.or(pin.server_timestamp_ms);
+            msg.message_context_info
+                .get_or_insert_default()
+                .message_add_on_duration_in_secs = pin
+                .message_add_on_context_info
+                .as_option()
+                .and_then(|c| c.message_add_on_duration_in_secs);
+            super::pins::apply(conn, device_id, chat, &msg, "", true, ts_ms)?;
+        }
+    }
+    if !shared && let Some(content) = wmi.message.as_option() {
+        super::pins::apply(conn, device_id, chat, content, sender, from_me, ts_ms)?;
+    }
     if let Some(name) = wmi.push_name.as_deref()
         && !name.is_empty()
         && !from_me

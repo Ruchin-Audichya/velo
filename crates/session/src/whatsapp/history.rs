@@ -548,6 +548,13 @@ impl WhatsAppClient {
                     .collect(),
             )
             .await?;
+        let mut pins = std::collections::HashMap::<String, Vec<_>>::new();
+        for (jid, id, preview, expiry) in chat_store
+            .active_message_pins(wacore::time::now_millis())
+            .await?
+        {
+            pins.entry(jid).or_default().push((id, preview, expiry));
+        }
         let mut chats: Vec<velo_core::Chat> = Vec::with_capacity(entries.len());
         // Updates whose stored ack says they were watched here. Gathered from
         // the rows as they are read and applied once at the end; see the call
@@ -605,6 +612,9 @@ impl WhatsAppClient {
                 // A page is assigned rather than added a row at a time, so
                 // the naming `add_message` does per row has to be run over it.
                 existing.name_quoted_authors();
+                existing
+                    .pinned_messages
+                    .extend(pins.remove(&entry.jid.to_string()).unwrap_or_default());
                 existing.manually_unread |= entry.unread_count < 0;
                 // One conversation, two stored rows: pinned on either half
                 // pins the chat, and the later pin time is the one the list
@@ -628,6 +638,7 @@ impl WhatsAppClient {
             // later complete load no longer returns it.
             let mut chat = velo_core::Chat::from_store(jid_str.clone(), name, name_priority);
             chat.pinned_at = entry.pinned_at;
+            chat.pinned_messages = pins.remove(&entry.jid.to_string()).unwrap_or_default();
             chat.muted_until = entry.muted_until;
             chat.archived = entry.archived;
             chat.group_hierarchy = entry.group_hierarchy.clone();
