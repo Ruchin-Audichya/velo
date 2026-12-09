@@ -4,7 +4,7 @@
 # Manual and read-only, like the Linux packages: it builds and tests, and
 # leaves the files as the run's artifacts. The app is signed ad hoc only;
 # a Developer ID signature and notarisation need an Apple account.
-name: macOS package
+name: Desktop installer packages
 
 on:
   workflow_dispatch:
@@ -26,6 +26,67 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  windows:
+    name: Windows installer and portable package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: "1.100.0"
+
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: protoc
+
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        with:
+          key: windows-installer
+          cache-targets: "false"
+
+      # Reuse the production packager, including the embedded payload and
+      # license files. File names and embedded versions come from Cargo.toml;
+      # the requested label identifies QA artifacts without relabeling code.
+      - name: Build Windows packages
+        shell: pwsh
+        run: ./packaging/windows/build-release.ps1
+
+      - name: Verify the packaged CLI and record build provenance
+        shell: pwsh
+        env:
+          PACKAGE_LABEL: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Get-ChildItem dist/Velo-*-x64-portable.zip
+          if (@($archive).Count -ne 1) { throw 'Expected one portable package' }
+          Expand-Archive $archive.FullName -DestinationPath unpacked
+          foreach ($name in 'velo.exe', 'velod.exe', 'velo-cli.exe', 'LICENSE.txt', 'THIRD-PARTY-NOTICES.txt') {
+            if (!(Test-Path "unpacked/$name")) { throw "Missing packaged file: $name" }
+          }
+          & ./unpacked/velo-cli.exe --help
+          if ($LASTEXITCODE -ne 0) { throw 'The packaged CLI did not run' }
+          foreach ($line in Get-Content dist/SHA256SUMS.txt) {
+            $hash, $name = $line -split '  ', 2
+            if ((Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash) {
+              throw "Checksum mismatch: $name"
+            }
+          }
+          @{
+            commit = (git rev-parse HEAD)
+            packageLabel = $env:PACKAGE_LABEL
+            signed = $false
+          } | ConvertTo-Json | Set-Content -Encoding utf8 dist/BUILD-INFO-windows.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: velo-windows
+          path: dist/*
+          if-no-files-found: error
+
   build:
     runs-on: macos-15
     steps:
