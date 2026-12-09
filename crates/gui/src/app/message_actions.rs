@@ -233,10 +233,11 @@ impl WhatsAppApp {
             warn!("Cannot star: this window is offline");
             return;
         }
-        let Some(message) = self
-            .find_chat_mut(jid)
-            .and_then(|chat| chat.messages.iter_mut().find(|message| message.id == message_id))
-        else {
+        let Some(message) = self.find_chat_mut(jid).and_then(|chat| {
+            chat.messages
+                .iter_mut()
+                .find(|message| message.id == message_id)
+        }) else {
             return;
         };
         message.starred = !message.starred;
@@ -415,12 +416,7 @@ impl WhatsAppApp {
     /// Enter select mode with one message chosen, or toggle one message
     /// in and out of the selection already open. A selection from another
     /// chat is replaced rather than mixed: its rows are not on screen.
-    pub(super) fn toggle_selection(
-        &mut self,
-        jid: &str,
-        message_id: &str,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn toggle_selection(&mut self, jid: &str, message_id: &str, cx: &mut Context<Self>) {
         let key = (jid.to_owned(), message_id.to_owned());
         if self
             .message_selection
@@ -528,10 +524,10 @@ impl WhatsAppApp {
                     .iter()
                     .filter(|message| selected.contains(&message.id))
                     .map(|message| {
-                        message.business.as_ref().map_or_else(
-                            || message.content.clone(),
-                            |business| business.summary(),
-                        )
+                        message
+                            .business
+                            .as_ref()
+                            .map_or_else(|| message.content.clone(), |business| business.summary())
                     })
                     .filter(|text| !text.is_empty())
                     .collect()

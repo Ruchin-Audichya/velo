@@ -1412,11 +1412,13 @@ impl SessionHandle {
     /// Star or unstar a message. Fire-and-forget like a reaction: the
     /// window paints its own star and the store's echo confirms it.
     pub fn star_message(&self, chat_jid: &str, message_id: &str, starred: bool) {
-        self.tell(ClientRequest::StarMessage(Box::new(velo_ipc::StarMessage {
-            chat_jid: chat_jid.to_string(),
-            message_id: message_id.to_string(),
-            starred,
-        })));
+        self.tell(ClientRequest::StarMessage(Box::new(
+            velo_ipc::StarMessage {
+                chat_jid: chat_jid.to_string(),
+                message_id: message_id.to_string(),
+                starred,
+            },
+        )));
     }
 
     /// Pin or unpin a message in its chat. Fire-and-forget like a star:

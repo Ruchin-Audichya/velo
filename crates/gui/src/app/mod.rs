@@ -5341,9 +5341,11 @@ impl Render for WhatsAppApp {
             .on_action(cx.listener(|app, pin: &TogglePinnedMessage, _window, cx| {
                 app.toggle_pinned(&pin.jid, &pin.id, cx);
             }))
-            .on_action(cx.listener(|app, star: &ToggleStarredMessage, _window, cx| {
-                app.toggle_starred(&star.jid, &star.id, cx);
-            }))
+            .on_action(
+                cx.listener(|app, star: &ToggleStarredMessage, _window, cx| {
+                    app.toggle_starred(&star.jid, &star.id, cx);
+                }),
+            )
             .on_action(cx.listener(|app, download: &DownloadMessage, _window, cx| {
                 app.download_media(&download.id, cx);
             }))

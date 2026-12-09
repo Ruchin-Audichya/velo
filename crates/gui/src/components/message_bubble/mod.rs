@@ -332,9 +332,7 @@ pub fn render_message_bubble(
                             }
                         })
                         .bg(bubble_bg)
-                        .when(props.selected, |el| {
-                            el.bg(cx.theme().primary.opacity(0.18))
-                        })
+                        .when(props.selected, |el| el.bg(cx.theme().primary.opacity(0.18)))
                         .when(failed, |el| el.border_1().border_color(cx.theme().danger))
                         .child(
                             v_flex()
