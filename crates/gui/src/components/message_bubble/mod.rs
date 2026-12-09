@@ -40,7 +40,8 @@ use reactions::{
 
 use crate::app::{
     BubbleIds, CopyMessage, DeleteMessage, DownloadMessage, EditMessage, OpenMessageLink,
-    ReplyToMessage, RetryMessage, ToggleStarredMessage, WhatsAppApp, can_delete_sent,
+    ReplyToMessage, RetryMessage, SelectMessage, TogglePinnedMessage, ToggleStarredMessage,
+    WhatsAppApp, can_delete_sent,
 };
 use crate::components::parts;
 use crate::components::{BubbleText, ProductIcon, bubble_status_ticks, render_rich_text};
@@ -103,6 +104,13 @@ pub struct BubbleProps {
     pub reaction_picker_full: bool,
     pub reaction_picker_query: String,
     pub reaction_picker_search: Option<Entity<gpui_component::input::InputState>>,
+    /// Whether this window has pinned this message. Session memory, for
+    /// the reason its home gives: the store has no pin column yet.
+    pub pinned: bool,
+    /// Whether select mode is open in this chat, and whether this message
+    /// is one of the chosen. The check and the tint both read from here.
+    pub selecting: bool,
+    pub selected: bool,
     /// Whether its downloaded audio is being decoded or retimed for playback.
     pub is_preparing: bool,
 }
@@ -219,6 +227,7 @@ pub fn render_message_bubble(
     // Download is offered only while there is a file to fetch: a text
     // message has none, and one already saved has nothing left to fetch.
     let menu_download = menu_has_media && props.saved_document_path.is_none();
+    let menu_pinned = props.pinned;
     let menu_entity = entity.clone();
     let menu_metrics = metrics;
 
@@ -263,6 +272,39 @@ pub fn render_message_bubble(
                     )),
             )
         })
+        .when(props.selecting, |el| {
+            let toggle = menu_entity.clone();
+            let toggle_id = message_id.clone();
+            let toggle_jid = props.chat_jid.clone();
+            el.child(
+                div()
+                    .id(SharedString::from(format!("select-check-{message_id}")))
+                    .flex_shrink_0()
+                    .size(metrics.touch_target())
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .map(|el| {
+                        if props.selected {
+                            el.bg(cx.theme().primary).child(
+                                Icon::new(IconName::Check)
+                                    .size(metrics.icon_small())
+                                    .text_color(cx.theme().background),
+                            )
+                        } else {
+                            el.border_1().border_color(cx.theme().border)
+                        }
+                    })
+                    .cursor_pointer()
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        toggle.update(cx, |app, cx| {
+                            app.toggle_selection(&toggle_jid, &toggle_id, cx)
+                        });
+                    }),
+            )
+        })
         .child(
             v_flex()
                 .min_w_0()
@@ -290,6 +332,9 @@ pub fn render_message_bubble(
                             }
                         })
                         .bg(bubble_bg)
+                        .when(props.selected, |el| {
+                            el.bg(cx.theme().primary.opacity(0.18))
+                        })
                         .when(failed, |el| el.border_1().border_color(cx.theme().danger))
                         .child(
                             v_flex()
@@ -564,6 +609,16 @@ pub fn render_message_bubble(
                     )),
             )
         })
+        .when(props.selecting, |el| {
+            let toggle = menu_entity.clone();
+            let toggle_id = message_id.clone();
+            let toggle_jid = props.chat_jid.clone();
+            el.cursor_pointer().on_click(move |_, _, cx| {
+                toggle.update(cx, |app, cx| {
+                    app.toggle_selection(&toggle_jid, &toggle_id, cx)
+                });
+            })
+        })
         // Last in the chain: the wrapper is no longer a `Div`, so anything
         // styled after this would have nowhere to go.
         .context_menu(move |menu, window, cx| {
@@ -641,6 +696,20 @@ pub fn render_message_bubble(
                     }),
                 );
             }
+            if menu_forwardable && !menu_jid.ends_with("@newsletter") {
+                menu = menu.menu_with_icon(
+                    if menu_pinned {
+                        crate::tr!(Unpin)
+                    } else {
+                        crate::tr!(Pin)
+                    },
+                    Icon::from(ProductIcon::Pin),
+                    Box::new(TogglePinnedMessage {
+                        jid: menu_jid.clone(),
+                        id: menu_id.clone().into(),
+                    }),
+                );
+            }
             if menu_forwardable {
                 menu = menu.menu_with_icon(
                     if menu_message.starred {
@@ -650,6 +719,16 @@ pub fn render_message_bubble(
                     },
                     Icon::new(IconName::Star),
                     Box::new(ToggleStarredMessage {
+                        jid: menu_jid.clone(),
+                        id: menu_id.clone().into(),
+                    }),
+                );
+            }
+            if !menu_message.revoked && menu_message.system.is_none() {
+                menu = menu.menu_with_icon(
+                    crate::tr!(Select),
+                    Icon::new(IconName::CircleCheck),
+                    Box::new(SelectMessage {
                         jid: menu_jid.clone(),
                         id: menu_id.clone().into(),
                     }),

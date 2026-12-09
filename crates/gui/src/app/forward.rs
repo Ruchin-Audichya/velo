@@ -31,7 +31,7 @@ pub struct NewChat;
 pub(super) enum Purpose {
     Forward {
         source_jid: String,
-        message_id: String,
+        message_ids: Vec<String>,
     },
     NewChat,
     /// Send the chosen person's contact card to `to`.
@@ -138,7 +138,7 @@ impl WhatsAppApp {
         self.open_picker(
             Purpose::Forward {
                 source_jid: jid.to_owned(),
-                message_id: id.to_owned(),
+                message_ids: vec![id.to_owned()],
             },
             preview,
             "Search chats",
@@ -380,7 +380,7 @@ impl WhatsAppApp {
         cx.notify();
     }
 
-    fn open_picker(
+    pub(super) fn open_picker(
         &mut self,
         purpose: Purpose,
         preview: String,
@@ -563,7 +563,7 @@ impl WhatsAppApp {
             purpose:
                 Purpose::Forward {
                     source_jid,
-                    message_id,
+                    message_ids,
                 },
             ..
         }) = self.forward_picker.take()
@@ -571,6 +571,7 @@ impl WhatsAppApp {
             return;
         };
         cx.notify();
+        self.message_selection.clear();
         let Some(client) = self.client.as_ref() else {
             self.notify_user(
                 "Velo is not connected yet. Try again in a moment.",
@@ -584,23 +585,45 @@ impl WhatsAppApp {
             .map(|chat| chat.name.clone())
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| target_jid.clone());
-        let answer = client.forward_message(source_jid, message_id, target_jid);
+        let count = message_ids.len();
+        let mut answers = Vec::with_capacity(count);
+        for message_id in message_ids {
+            answers.push(client.forward_message(
+                source_jid.clone(),
+                message_id,
+                target_jid.clone(),
+            ));
+        }
         cx.spawn(async move |entity: WeakEntity<Self>, cx| {
-            let result = answer.await;
-            let _ = entity.update(cx, |app, cx| match result {
-                Ok(Ok(())) => {
-                    app.notify_user(format!("Forwarded to {name}"), notices::Tone::Info, cx)
+            let mut failure = None;
+            for answer in answers {
+                match answer.await {
+                    Ok(Ok(())) => {}
+                    Ok(Err(failure_text)) => failure = Some(failure_text),
+                    Err(_) => {
+                        failure = Some(
+                            "Velo lost its connection before the message was forwarded."
+                                .to_string(),
+                        )
+                    }
                 }
-                Ok(Err(failure)) => app.notify_user(
-                    format!("Couldn't forward that message. {failure}"),
-                    notices::Tone::Problem,
-                    cx,
-                ),
-                Err(_) => app.notify_user(
-                    "Velo lost its connection before the message was forwarded.",
-                    notices::Tone::Problem,
-                    cx,
-                ),
+            }
+            let _ = entity.update(cx, |app, cx| {
+                if let Some(failure) = failure {
+                    app.notify_user(
+                        format!("Couldn't forward that message. {failure}"),
+                        notices::Tone::Problem,
+                        cx,
+                    );
+                } else if count == 1 {
+                    app.notify_user(format!("Forwarded to {name}"), notices::Tone::Info, cx);
+                } else {
+                    app.notify_user(
+                        format!("Forwarded {count} messages to {name}"),
+                        notices::Tone::Info,
+                        cx,
+                    );
+                }
             });
         })
         .detach();

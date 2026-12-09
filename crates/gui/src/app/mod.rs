@@ -435,6 +435,22 @@ pub struct ReactToMessage {
     pub emoji: gpui::SharedString,
 }
 
+/// Enter select mode with this message already chosen.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = message, no_json)]
+pub struct SelectMessage {
+    pub jid: gpui::SharedString,
+    pub id: gpui::SharedString,
+}
+
+/// Pin or unpin one message in its chat.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = message, no_json)]
+pub struct TogglePinnedMessage {
+    pub jid: gpui::SharedString,
+    pub id: gpui::SharedString,
+}
+
 /// Star or unstar one message, on every linked device.
 #[derive(Clone, PartialEq, gpui::Action)]
 #[action(namespace = message, no_json)]
@@ -1158,6 +1174,14 @@ pub struct WhatsAppApp {
     reaction_picker_full: bool,
     reaction_picker_query: String,
     reaction_picker_search: Option<Entity<gpui_component::input::InputState>>,
+    /// Messages this window has pinned. The store has no column for a
+    /// message pin yet, so this is session memory: it seeds empty, and a
+    /// pin made on the phone is not known here until that lands.
+    pinned_messages: HashSet<(String, String)>,
+    /// Messages chosen for a bulk action, in the chat they were chosen in.
+    /// Non-empty is select mode: bubbles show a check and a click toggles
+    /// instead of opening anything.
+    message_selection: Vec<(String, String)>,
     delete_confirmation: Option<message_actions::DeleteConfirmation>,
     /// Whether a newer Velo is out, and where installing it got to.
     pub(crate) update: crate::updates::UpdateState,
@@ -1820,6 +1844,8 @@ impl WhatsAppApp {
             reaction_picker_full: false,
             reaction_picker_query: String::new(),
             reaction_picker_search: None,
+            pinned_messages: HashSet::new(),
+            message_selection: Vec::new(),
             delete_confirmation: None,
             message_info: None,
             poll_composer: None,
@@ -3231,6 +3257,15 @@ impl WhatsAppApp {
 
     pub fn reaction_picker_search(&self) -> Option<Entity<gpui_component::input::InputState>> {
         self.reaction_picker_search.clone()
+    }
+
+    pub fn message_selection(&self) -> &[(String, String)] {
+        &self.message_selection
+    }
+
+    pub fn is_message_pinned(&self, jid: &str, message_id: &str) -> bool {
+        self.pinned_messages
+            .contains(&(jid.to_owned(), message_id.to_owned()))
     }
 
     /// Get the currently selected chat data
@@ -5300,6 +5335,12 @@ impl Render for WhatsAppApp {
             .on_action(cx.listener(|app, copy: &CopyMessage, _window, cx| {
                 app.copy_message(&copy.jid, &copy.id, cx);
             }))
+            .on_action(cx.listener(|app, select: &SelectMessage, _window, cx| {
+                app.begin_selection(&select.jid, &select.id, cx);
+            }))
+            .on_action(cx.listener(|app, pin: &TogglePinnedMessage, _window, cx| {
+                app.toggle_pinned(&pin.jid, &pin.id, cx);
+            }))
             .on_action(cx.listener(|app, star: &ToggleStarredMessage, _window, cx| {
                 app.toggle_starred(&star.jid, &star.id, cx);
             }))
@@ -5450,6 +5491,16 @@ impl Render for WhatsAppApp {
                 })
             });
 
+        let selection_bar =
+            (message_delete.is_none() && !self.message_selection.is_empty()).then(|| {
+                message_actions::render_selection_bar(
+                    cx.entity().clone(),
+                    self.message_selection.len(),
+                    cx,
+                )
+                .into_any_element()
+            });
+
         // Outside the Settings-versus-conversation branch on purpose. The
         // card and the focus it takes were built by the conversation view
         // alone, so a call arriving while Settings was open rang at the far
@@ -5512,6 +5563,16 @@ impl Render for WhatsAppApp {
         .children(paste_preview)
         .children(message_delete.map(|modal| {
             crate::motion::fade_in(div().absolute().inset_0().child(modal), "modal-in")
+        }))
+        .children(selection_bar.map(|bar| {
+            div()
+                .absolute()
+                .inset_x_0()
+                .top_0()
+                .flex()
+                .justify_center()
+                .p(cx.product().metrics.space_sm())
+                .child(bar)
         }))
         .children(call_overlay.map(|card| {
             // A fade, not a rise: the wrapper is absolutely placed over the

@@ -1836,6 +1836,23 @@ impl Bridge {
                 );
                 CommandOutcome::Accepted
             }
+            Action::PinMessage(velo_ipc::PinMessage {
+                chat_jid,
+                message_id,
+                pinned,
+            }) => {
+                let Some(permit) = self.permit() else {
+                    return too_busy();
+                };
+                let task = client.pin_message(chat_jid, message_id, pinned);
+                hold(
+                    permit,
+                    [velo_session::spawn(async move {
+                        let _ = task.await;
+                    })],
+                );
+                CommandOutcome::Accepted
+            }
             Action::SendAudio(velo_ipc::SendAudio {
                 jid,
                 upload,

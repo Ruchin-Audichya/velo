@@ -406,6 +406,7 @@ impl WhatsAppApp {
             return;
         }
         if self.cancel_message_delete(cx)
+            || self.cancel_selection(cx)
             || self.close_message_info(cx)
             || self.close_command_palette(cx)
             || self.close_poll_composer(cx)

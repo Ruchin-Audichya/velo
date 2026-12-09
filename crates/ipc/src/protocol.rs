@@ -880,6 +880,14 @@ pub struct StarMessage {
     pub starred: bool,
 }
 
+/// Pin or unpin one message in its chat. See [`ClientRequest::PinMessage`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PinMessage {
+    pub chat_jid: String,
+    pub message_id: String,
+    pub pinned: bool,
+}
+
 /// Put a `.wasm` in the daemon's plugin folder. See
 /// [`ClientRequest::InstallPlugin`].
 ///
@@ -1176,6 +1184,8 @@ pub enum ClientRequest {
     SendReaction(Box<SendReaction>),
     /// Star or unstar one message, for every linked device.
     StarMessage(Box<StarMessage>),
+    /// Pin or unpin one message in its chat.
+    PinMessage(Box<PinMessage>),
     EditMessage(EditMessage),
     /// Tell the peer whether we are typing. One request rather than two,
     /// because it is one piece of state with two values.

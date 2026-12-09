@@ -10,6 +10,9 @@ use gpui_component::button::{Button, ButtonVariants as _};
 pub(super) struct DeleteConfirmation {
     pub jid: String,
     pub message_id: String,
+    /// Every message this confirmation deletes: one from the menu, or the
+    /// whole selection from select mode.
+    pub message_ids: Vec<String>,
     pub for_everyone: bool,
     /// Whether "for everyone" is still on offer for this message, so the
     /// confirmation can ask instead of assuming the scope it was opened
@@ -245,6 +248,28 @@ impl WhatsAppApp {
         cx.notify();
     }
 
+    /// Pin or unpin one message. Remembered here rather than in the
+    /// store, which has no pin column of its own yet: the set is what the
+    /// menu reads to know whether to offer Pin or Unpin.
+    pub(super) fn toggle_pinned(&mut self, jid: &str, message_id: &str, cx: &mut Context<Self>) {
+        if !self.can_send() {
+            warn!("Cannot pin: this window is offline");
+            return;
+        }
+        let key = (jid.to_owned(), message_id.to_owned());
+        let pinned = if self.pinned_messages.contains(&key) {
+            self.pinned_messages.remove(&key);
+            false
+        } else {
+            self.pinned_messages.insert(key);
+            true
+        };
+        if let Some(client) = &self.client {
+            client.pin_message(jid, message_id, pinned);
+        }
+        cx.notify();
+    }
+
     pub(super) fn begin_message_delete(
         &mut self,
         jid: &str,
@@ -315,6 +340,7 @@ impl WhatsAppApp {
         self.delete_confirmation = Some(DeleteConfirmation {
             jid: jid.to_owned(),
             message_id: message_id.to_owned(),
+            message_ids: vec![message_id.to_owned()],
             for_everyone,
             can_everyone: can_delete_sent(message, true, wacore::time::now_millis()),
             chat_name: if chat.name.trim().is_empty() {
@@ -349,17 +375,235 @@ impl WhatsAppApp {
     /// Confirm with the scope chosen in the dialog, which may differ from
     /// the one the confirmation was opened with.
     pub(super) fn confirm_message_delete_as(&mut self, for_everyone: bool, cx: &mut Context<Self>) {
-        let Some(mut confirmation) = self.delete_confirmation.take() else {
+        let Some(confirmation) = self.delete_confirmation.take() else {
             return;
         };
-        confirmation.for_everyone = for_everyone;
         cx.notify();
-        self.delete_sent_message(
-            &confirmation.jid,
-            &confirmation.message_id,
-            confirmation.for_everyone,
+        // A selection is spent once its deletion is confirmed, whichever
+        // scope was chosen.
+        self.message_selection.clear();
+        let ids: Vec<String> = if confirmation.message_ids.len() > 1 {
+            // Each message keeps its own eligibility: a selection can hold
+            // our recent messages beside other people's, and only the
+            // first kind can go for everyone.
+            let now_ms = wacore::time::now_millis();
+            self.find_chat(&confirmation.jid)
+                .map(|chat| {
+                    confirmation
+                        .message_ids
+                        .iter()
+                        .filter(|id| {
+                            chat.messages
+                                .iter()
+                                .find(|message| &message.id == *id)
+                                .is_some_and(|message| {
+                                    can_delete_sent(message, for_everyone, now_ms)
+                                })
+                        })
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            confirmation.message_ids.clone()
+        };
+        for id in &ids {
+            self.delete_sent_message(&confirmation.jid, id, for_everyone, cx);
+        }
+    }
+
+    /// Enter select mode with one message chosen, or toggle one message
+    /// in and out of the selection already open. A selection from another
+    /// chat is replaced rather than mixed: its rows are not on screen.
+    pub(super) fn toggle_selection(
+        &mut self,
+        jid: &str,
+        message_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let key = (jid.to_owned(), message_id.to_owned());
+        if self
+            .message_selection
+            .first()
+            .is_some_and(|(chat, _)| chat != jid)
+        {
+            self.message_selection.clear();
+        }
+        if let Some(position) = self.message_selection.iter().position(|pair| pair == &key) {
+            self.message_selection.remove(position);
+        } else {
+            self.message_selection.push(key);
+        }
+        if let Some(jid) = self.selected_chat_jid() {
+            self.invalidate_message_cache(&jid, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn begin_selection(&mut self, jid: &str, message_id: &str, cx: &mut Context<Self>) {
+        if self.message_selection.is_empty() {
+            self.message_selection
+                .push((jid.to_owned(), message_id.to_owned()));
+            if let Some(jid) = self.selected_chat_jid() {
+                self.invalidate_message_cache(&jid, cx);
+            }
+            cx.notify();
+        } else {
+            self.toggle_selection(jid, message_id, cx);
+        }
+    }
+
+    pub(super) fn cancel_selection(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.message_selection.is_empty() {
+            return false;
+        }
+        self.message_selection.clear();
+        if let Some(jid) = self.selected_chat_jid() {
+            self.invalidate_message_cache(&jid, cx);
+        }
+        cx.notify();
+        true
+    }
+
+    /// Forward everything selected: the picker takes the whole set and
+    /// sends each one to the chat chosen there.
+    pub(super) fn forward_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.forward_picker.is_some()
+            || self.delete_confirmation.is_some()
+            || self.chat_confirmation.is_some()
+            || self.message_selection.is_empty()
+        {
+            return;
+        }
+        let (jid, first) = self.message_selection[0].clone();
+        let Some(message) = self
+            .find_chat(&jid)
+            .and_then(|chat| chat.messages.iter().find(|m| m.id == first))
+        else {
+            return;
+        };
+        let preview: String = message.preview_text().chars().take(90).collect();
+        let message_ids: Vec<String> = self
+            .message_selection
+            .iter()
+            .filter(|(chat, _)| chat == &jid)
+            .map(|(_, id)| id.clone())
+            .collect();
+        self.open_picker(
+            super::forward::Purpose::Forward {
+                source_jid: jid,
+                message_ids,
+            },
+            preview,
+            "Search chats",
+            window,
             cx,
         );
+    }
+
+    /// Copy everything selected: a lone message keeps the media-aware
+    /// rule, a set joins its texts the way a paste of them would read.
+    pub(super) fn copy_selected(&mut self, cx: &mut Context<Self>) {
+        if self.message_selection.is_empty() {
+            return;
+        }
+        if self.message_selection.len() == 1 {
+            let (jid, id) = self.message_selection[0].clone();
+            self.copy_message(&jid, &id, cx);
+            self.message_selection.clear();
+            cx.notify();
+            return;
+        }
+        let (jid, _) = self.message_selection[0].clone();
+        let selected: Vec<String> = self
+            .message_selection
+            .iter()
+            .filter(|(chat, _)| chat == &jid)
+            .map(|(_, id)| id.clone())
+            .collect();
+        let texts: Vec<String> = self
+            .find_chat(&jid)
+            .map(|chat| {
+                chat.messages
+                    .iter()
+                    .filter(|message| selected.contains(&message.id))
+                    .map(|message| {
+                        message.business.as_ref().map_or_else(
+                            || message.content.clone(),
+                            |business| business.summary(),
+                        )
+                    })
+                    .filter(|text| !text.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !texts.is_empty() {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(texts.join("\n\n")));
+        }
+        self.message_selection.clear();
+        if let Some(jid) = self.selected_chat_jid() {
+            self.invalidate_message_cache(&jid, cx);
+        }
+        cx.notify();
+    }
+
+    /// Delete everything selected, behind the same confirmation the menu's
+    /// Delete opens. Scope is still the dialog's question.
+    pub(super) fn begin_selected_delete(&mut self, cx: &mut Context<Self>) {
+        if self.delete_confirmation.is_some()
+            || self.edit_draft.is_some()
+            || self.paste_preview.is_some()
+            || self.message_selection.is_empty()
+        {
+            return;
+        }
+        let (jid, first) = self.message_selection[0].clone();
+        let Some(chat) = self
+            .find_chat(&jid)
+            .filter(|_| self.selected_chat.as_deref() == Some(jid.as_str()))
+        else {
+            return;
+        };
+        let Some(message) = chat.messages.iter().find(|message| message.id == first) else {
+            return;
+        };
+        if !self.can_send() {
+            self.notify_user(
+                "This message can no longer be deleted.",
+                notices::Tone::Problem,
+                cx,
+            );
+            return;
+        }
+        let now_ms = wacore::time::now_millis();
+        let can_everyone = self.message_selection.iter().any(|(_, id)| {
+            chat.messages
+                .iter()
+                .find(|message| &message.id == id)
+                .is_some_and(|message| can_delete_sent(message, true, now_ms))
+        });
+        let preview = message.preview_text();
+        let message_preview: String = preview.chars().take(120).collect();
+        self.delete_confirmation = Some(DeleteConfirmation {
+            jid: jid.clone(),
+            message_id: first,
+            message_ids: self
+                .message_selection
+                .iter()
+                .filter(|(chat, _)| chat == &jid)
+                .map(|(_, id)| id.clone())
+                .collect(),
+            for_everyone: false,
+            can_everyone,
+            chat_name: if chat.name.trim().is_empty() {
+                jid.to_owned()
+            } else {
+                chat.name.clone()
+            },
+            message_preview,
+            message_time: crate::utils::format_time_local(&message.timestamp),
+        });
+        cx.notify();
     }
 }
 
@@ -418,6 +662,17 @@ pub(super) fn render_message_delete(
                         .debug_selector(|| "message-delete-chat".into())
                         .child(crate::tr!(conversation, chat_name)),
                 )
+                .when(confirmation.message_ids.len() > 1, |el| {
+                    el.child(
+                        div()
+                            .id("message-delete-count")
+                            .debug_selector(|| "message-delete-count".into())
+                            .child(format!(
+                                "{} messages selected",
+                                confirmation.message_ids.len()
+                            )),
+                    )
+                })
                 .child(
                     div()
                         .id("message-delete-preview")
@@ -501,6 +756,67 @@ pub(super) fn render_message_delete(
                 ),
         )
         .focus_trap("message-delete-trap", focus)
+}
+
+/// The bar select mode puts over the conversation: how many are chosen,
+/// and what can be done with all of them at once.
+pub(super) fn render_selection_bar(
+    app: Entity<WhatsAppApp>,
+    count: usize,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let metrics = cx.product().metrics;
+    let forward = app.clone();
+    let copy = app.clone();
+    let delete = app.clone();
+    let cancel = app.clone();
+    div()
+        .flex()
+        .items_center()
+        .gap(metrics.space_md())
+        .px(metrics.space_lg())
+        .py(metrics.space_sm())
+        .rounded_full()
+        .bg(cx.theme().popover)
+        .border_1()
+        .border_color(cx.theme().border)
+        .shadow_md()
+        .child(div().child(format!("{count} selected")))
+        .child(
+            Button::new("selection-forward")
+                .label(crate::tr!(Forward))
+                .ghost()
+                .on_click(move |_, window, cx| {
+                    forward.update(cx, |app, cx| app.forward_selected(window, cx));
+                }),
+        )
+        .child(
+            Button::new("selection-copy")
+                .label(crate::tr!(Copy))
+                .ghost()
+                .on_click(move |_, _, cx| {
+                    copy.update(cx, |app, cx| app.copy_selected(cx));
+                }),
+        )
+        .child(
+            Button::new("selection-delete")
+                .label(crate::tr!(Delete))
+                .ghost()
+                .danger()
+                .on_click(move |_, _, cx| {
+                    delete.update(cx, |app, cx| app.begin_selected_delete(cx));
+                }),
+        )
+        .child(
+            Button::new("selection-cancel")
+                .label(crate::tr!(Cancel))
+                .ghost()
+                .on_click(move |_, _, cx| {
+                    cancel.update(cx, |app, cx| {
+                        app.cancel_selection(cx);
+                    });
+                }),
+        )
 }
 
 #[cfg(test)]

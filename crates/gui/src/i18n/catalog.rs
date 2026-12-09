@@ -174,6 +174,9 @@ catalog! {
     Delete => ("Delete", "Excluir");
     Star => ("Star", "Favoritar");
     Unstar => ("Unstar", "Desfavoritar");
+    Pin => ("Pin", "Fixar");
+    Unpin => ("Unpin", "Desafixar");
+    Select => ("Select", "Selecionar");
     ConfirmDeletionOfThisMessage => ("Confirm deletion of this message?", "Confirmar exclusão desta mensagem?");
     SendAgain => ("Send again", "Enviar novamente");
     Message => ("Message", "Mensagem");

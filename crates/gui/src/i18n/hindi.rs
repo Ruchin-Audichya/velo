@@ -149,6 +149,9 @@ hindi_catalog! {
     Delete => "हटाएँ";
     Star => "स्टार करें";
     Unstar => "स्टार हटाएँ";
+    Pin => "पिन करें";
+    Unpin => "पिन हटाएँ";
+    Select => "चुनें";
     ConfirmDeletionOfThisMessage => "यह संदेश हटाएँ?";
     SendAgain => "फिर से भेजें";
     Message => "संदेश";

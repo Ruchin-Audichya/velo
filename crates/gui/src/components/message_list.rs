@@ -338,6 +338,15 @@ fn render_row(
                 reaction_picker_full: app.reaction_picker_full(),
                 reaction_picker_query: app.reaction_picker_query().to_string(),
                 reaction_picker_search: app.reaction_picker_search(),
+                pinned: app.is_message_pinned(chat_jid, message_id),
+                selecting: app
+                    .message_selection()
+                    .first()
+                    .is_some_and(|(chat, _)| chat == chat_jid),
+                selected: app
+                    .message_selection()
+                    .iter()
+                    .any(|(_, id)| id == message_id),
                 is_preparing: app.is_audio_preparing(message_id),
             };
 

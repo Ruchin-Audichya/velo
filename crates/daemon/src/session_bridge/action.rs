@@ -38,6 +38,7 @@ pub enum Action {
     SendMedia(velo_ipc::SendMedia),
     SendReaction(velo_ipc::SendReaction),
     StarMessage(velo_ipc::StarMessage),
+    PinMessage(velo_ipc::PinMessage),
     MarkRead(velo_ipc::MarkRead),
     MarkAudioPlayed(velo_ipc::MarkAudioPlayed),
     MarkStatusWatched(velo_ipc::MarkStatusWatched),
@@ -410,6 +411,7 @@ fn wire_needs_network(request: &velo_wire::request::ClientRequest) -> bool {
         | R::SendAudio { .. }
         | R::SendReaction { .. }
         | R::StarMessage { .. }
+        | R::PinMessage { .. }
         | R::SendPoll { .. }
         | R::VotePoll { .. }
         | R::SendLocation { .. }

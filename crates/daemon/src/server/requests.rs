@@ -149,6 +149,9 @@ pub(super) async fn handle_request(
         ClientRequest::StarMessage(request) => {
             acted(dispatch(hub, commands, Action::StarMessage(*request)).await)
         }
+        ClientRequest::PinMessage(request) => {
+            acted(dispatch(hub, commands, Action::PinMessage(*request)).await)
+        }
         ClientRequest::Typing(request) => {
             acted(dispatch(hub, commands, Action::Typing(request)).await)
         }

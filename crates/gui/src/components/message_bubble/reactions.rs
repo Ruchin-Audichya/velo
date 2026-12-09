@@ -193,73 +193,69 @@ pub fn render_menu_reaction_strip(
     let plus_id = message_id.to_string();
     // WhatsApp draws this row as its own pill, floating above the menu
     // rather than in it. The menu around it stays a plain list.
-    div()
-        .mb(metrics.space_xs())
-        .child(
-            div()
-                .flex()
-                .gap(metrics.space_xxs())
-                .items_center()
-                .px(metrics.space_xs())
-                .py(metrics.space_xxs())
+    div().mb(metrics.space_xs()).child(
+        div()
+            .flex()
+            .gap(metrics.space_xxs())
+            .items_center()
+            .px(metrics.space_xs())
+            .py(metrics.space_xxs())
+            .rounded_full()
+            .bg(cx.theme().popover)
+            .border_1()
+            .border_color(cx.theme().border)
+            .shadow_md()
+            .children(WhatsAppApp::QUICK_REACTIONS.into_iter().map(|emoji| {
+                let strip_entity = entity.clone();
+                let strip_id = message_id.to_string();
+                let strip_emoji = emoji.to_string();
+                gpui_component::button::Button::new(SharedString::from(format!(
+                    "menu-react-{message_id}-{emoji}"
+                )))
+                .ghost()
                 .rounded_full()
-                .bg(cx.theme().popover)
-                .border_1()
-                .border_color(cx.theme().border)
-                .shadow_md()
-                .children(WhatsAppApp::QUICK_REACTIONS.into_iter().map(|emoji| {
-                    let strip_entity = entity.clone();
-                    let strip_id = message_id.to_string();
-                    let strip_emoji = emoji.to_string();
-                    gpui_component::button::Button::new(SharedString::from(format!(
-                        "menu-react-{message_id}-{emoji}"
-                    )))
-                    .ghost()
-                    .rounded_full()
-                    .size(cell)
-                    .p_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        div()
-                            .text_size(metrics.text_title())
-                            .line_height(gpui::relative(1.0))
-                            .child(emoji),
-                    )
-                    .tooltip(crate::tr!(react_emoji, emoji))
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        strip_entity.update(cx, |app, cx| {
-                            app.toggle_reaction(&strip_id, &strip_emoji, window, cx)
-                        });
-                        window
-                            .dispatch_action(Box::new(gpui_base::actions::Cancel), cx);
-                    })
-                }))
+                .size(cell)
+                .p_0()
+                .flex()
+                .items_center()
+                .justify_center()
                 .child(
-                    gpui_component::button::Button::new(SharedString::from(format!(
-                        "menu-react-more-{message_id}"
-                    )))
-                    .ghost()
-                    .rounded_full()
-                    .size(cell)
-                    .p_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(Icon::new(IconName::Plus).small())
-                    .tooltip(crate::tr!(More))
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        plus_entity.update(cx, |app, cx| {
-                            app.open_full_reaction_picker(&plus_id, window, cx)
-                        });
-                        window
-                            .dispatch_action(Box::new(gpui_base::actions::Cancel), cx);
-                    }),
-                ),
-        )
+                    div()
+                        .text_size(metrics.text_title())
+                        .line_height(gpui::relative(1.0))
+                        .child(emoji),
+                )
+                .tooltip(crate::tr!(react_emoji, emoji))
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    strip_entity.update(cx, |app, cx| {
+                        app.toggle_reaction(&strip_id, &strip_emoji, window, cx)
+                    });
+                    window.dispatch_action(Box::new(gpui_base::actions::Cancel), cx);
+                })
+            }))
+            .child(
+                gpui_component::button::Button::new(SharedString::from(format!(
+                    "menu-react-more-{message_id}"
+                )))
+                .ghost()
+                .rounded_full()
+                .size(cell)
+                .p_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(Icon::new(IconName::Plus).small())
+                .tooltip(crate::tr!(More))
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    plus_entity.update(cx, |app, cx| {
+                        app.open_full_reaction_picker(&plus_id, window, cx)
+                    });
+                    window.dispatch_action(Box::new(gpui_base::actions::Cancel), cx);
+                }),
+            ),
+    )
 }
 
 /// The full emoji grid behind the pill's "+": the bundled Unicode table
@@ -306,10 +302,11 @@ pub fn render_full_reaction_picker(
         .border_color(cx.theme().border)
         .shadow_md()
         .children(search.map(|search| {
-            div()
-                .flex()
-                .items_center()
-                .child(div().flex_1().child(gpui_component::input::Input::new(&search)))
+            div().flex().items_center().child(
+                div()
+                    .flex_1()
+                    .child(gpui_component::input::Input::new(&search)),
+            )
         }))
         .child(
             div()

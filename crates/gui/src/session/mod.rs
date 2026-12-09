@@ -1419,6 +1419,16 @@ impl SessionHandle {
         })));
     }
 
+    /// Pin or unpin a message in its chat. Fire-and-forget like a star:
+    /// the window remembers its own pin and paints it.
+    pub fn pin_message(&self, chat_jid: &str, message_id: &str, pinned: bool) {
+        self.tell(ClientRequest::PinMessage(Box::new(velo_ipc::PinMessage {
+            chat_jid: chat_jid.to_string(),
+            message_id: message_id.to_string(),
+            pinned,
+        })));
+    }
+
     /// Report playback after the audio sink advances.
     pub fn mark_audio_played(&self, jid: String, message_id: String) {
         self.tell(ClientRequest::MarkAudioPlayed(velo_ipc::MarkAudioPlayed {

@@ -173,6 +173,50 @@ impl WhatsAppClient {
         })
     }
 
+    /// Pin or unpin one stored message in its chat, for thirty days: the
+    /// longest span WhatsApp offers a pin, and the one a plain Pin/Unpin
+    /// toggle asks for rather than a duration choice.
+    pub fn pin_message(
+        &self,
+        chat_jid: String,
+        message_id: String,
+        pinned: bool,
+    ) -> Task<Result<SendId, String>> {
+        let session = self.session.clone();
+        self.exec.spawn(async move {
+            let chat: Jid = chat_jid
+                .parse()
+                .map_err(|_| "not a chat address".to_string())?;
+            let Some(live) = session.lock().await.clone() else {
+                return Err("no session yet".to_string());
+            };
+            let stored = live
+                .chat_store
+                .message(&chat, &message_id)
+                .await
+                .map_err(|e| format!("database query failed: {e}"))?
+                .ok_or_else(|| "message not found".to_string())?;
+            let participant = (!stored.from_me && super::participant_keyed_chat(&chat))
+                .then_some(stored.sender_jid.clone());
+            let target = whatsapp_rust::MessageRef::new(
+                &chat,
+                whatsapp_rust::MessageId::new(&message_id).map_err(|e| e.to_string())?,
+                participant.as_ref(),
+                stored.from_me,
+            )
+            .map_err(|e| e.to_string())?;
+            let result = if pinned {
+                live.client
+                    .pin_message(&target, whatsapp_rust::PinDuration::Days30)
+                    .await
+            } else {
+                live.client.unpin_message(&target).await
+            }
+            .map_err(|e| e.to_string())?;
+            Ok(result.message_id.into_string())
+        })
+    }
+
     /// Edit one of our own recent text messages.
     pub fn edit_message(
         &self,
