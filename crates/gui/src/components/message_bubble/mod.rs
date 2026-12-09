@@ -204,16 +204,12 @@ pub fn render_message_bubble(
     // saved path both travelled with the row: a picture already in hand, a
     // file already downloaded, or text. A preview thumbnail is neither —
     // copying it would hand over a smaller file than the sender sent.
-    let menu_has_media =
-        message.media.is_some() && !crate::labs::hidden_by_delete(&message);
+    let menu_has_media = message.media.is_some() && !crate::labs::hidden_by_delete(&message);
     let menu_media_in_hand = message.media.as_ref().is_some_and(|media| {
-        !crate::labs::hidden_by_delete(&message)
-            && !media.data_is_preview
-            && !media.data.is_empty()
+        !crate::labs::hidden_by_delete(&message) && !media.data_is_preview && !media.data.is_empty()
     });
-    let menu_can_copy = !menu_text.is_empty()
-        || menu_media_in_hand
-        || props.saved_document_path.is_some();
+    let menu_can_copy =
+        !menu_text.is_empty() || menu_media_in_hand || props.saved_document_path.is_some();
     let menu_entity = entity.clone();
     let menu_metrics = metrics;
 

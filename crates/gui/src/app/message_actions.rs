@@ -138,13 +138,13 @@ impl WhatsAppApp {
             .as_ref()
             .map_or_else(|| message.content.clone(), |business| business.summary());
         if let Some(path) = self.saved_document_path(id).filter(|path| path.is_file()) {
-            let mut entries = vec![gpui::ClipboardEntry::ExternalPaths(
-                gpui::ExternalPaths(vec![path].into_iter().collect()),
-            )];
+            let mut entries = vec![gpui::ClipboardEntry::ExternalPaths(gpui::ExternalPaths(
+                vec![path].into_iter().collect(),
+            ))];
             if !text.is_empty() {
-                entries.push(gpui::ClipboardEntry::String(
-                    gpui::ClipboardString::new(text),
-                ));
+                entries.push(gpui::ClipboardEntry::String(gpui::ClipboardString::new(
+                    text,
+                )));
             }
             cx.write_to_clipboard(gpui::ClipboardItem { entries });
             return;
@@ -161,9 +161,9 @@ impl WhatsAppApp {
                     id: 0,
                 })];
                 if !text.is_empty() {
-                    entries.push(gpui::ClipboardEntry::String(
-                        gpui::ClipboardString::new(text),
-                    ));
+                    entries.push(gpui::ClipboardEntry::String(gpui::ClipboardString::new(
+                        text,
+                    )));
                 }
                 cx.write_to_clipboard(gpui::ClipboardItem { entries });
                 return;
@@ -199,8 +199,9 @@ impl WhatsAppApp {
                             }
                             cx.write_to_clipboard(gpui::ClipboardItem { entries });
                         }
-                        Ok(crate::platform::download::DownloadOutcome::
-                            BrowserDownloadRequested(_)) => {}
+                        Ok(
+                            crate::platform::download::DownloadOutcome::BrowserDownloadRequested(_),
+                        ) => {}
                         Err(error) => app.notify_user(
                             crate::tr!(could_not_save_file, error),
                             notices::Tone::Problem,
