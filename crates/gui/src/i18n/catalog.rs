@@ -165,7 +165,10 @@ catalog! {
     NotSentRetry => ("Not sent · retry", "Não enviada · tentar novamente");
     SendThisMessageAgain => ("Send this message again", "Enviar esta mensagem novamente");
     Edit => ("Edit", "Editar");
+    Copy => ("Copy", "Copiar");
     CopyText => ("Copy text", "Copiar texto");
+    Forward => ("Forward", "Encaminhar");
+    RemindMe => ("Remind me", "Lembrar-me");
     DeleteForEveryone => ("Delete for everyone", "Apagar para todos");
     DeleteForMe => ("Delete for me", "Apagar para mim");
     ConfirmDeletionOfThisMessage => ("Confirm deletion of this message?", "Confirmar exclusão desta mensagem?");

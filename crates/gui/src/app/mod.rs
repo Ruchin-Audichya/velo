@@ -389,11 +389,18 @@ pub struct ReplyToMessage {
     pub id: gpui::SharedString,
 }
 
-/// Put one message's text on the clipboard.
+/// Put one message on the clipboard: its text, its picture, or its file.
+///
+/// Carries its subject like [`ReplyToMessage`], because what goes on the
+/// clipboard is resolved from the message itself: a picture is copied as
+/// picture bytes, a downloaded file as a file path, and anything else as
+/// text. `no_json` for the same reason — there is no message id to write
+/// into a keymap.
 #[derive(Clone, PartialEq, gpui::Action)]
 #[action(namespace = message, no_json)]
 pub struct CopyMessage {
-    pub text: gpui::SharedString,
+    pub jid: gpui::SharedString,
+    pub id: gpui::SharedString,
 }
 
 /// Open one of a message's links.
@@ -5245,9 +5252,9 @@ impl Render for WhatsAppApp {
             .on_action(cx.listener(|app, delete: &DeleteSentMessage, _window, cx| {
                 app.begin_message_delete(&delete.jid, &delete.id, delete.for_everyone, cx);
             }))
-            .on_action(|copy: &CopyMessage, _window, cx| {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.text.to_string()));
-            })
+            .on_action(cx.listener(|app, copy: &CopyMessage, _window, cx| {
+                app.copy_message(&copy.jid, &copy.id, cx);
+            }))
             .on_action(|link: &OpenMessageLink, _window, cx| {
                 cx.open_url(&link.url);
             });

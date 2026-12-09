@@ -140,7 +140,10 @@ hindi_catalog! {
     NotSentRetry => "नहीं भेजा गया · फिर कोशिश करें";
     SendThisMessageAgain => "यह संदेश फिर से भेजें";
     Edit => "बदलें";
+    Copy => "कॉपी करें";
     CopyText => "टेक्स्ट कॉपी करें";
+    Forward => "फ़ॉरवर्ड करें";
+    RemindMe => "याद दिलाएँ";
     DeleteForEveryone => "सबके लिए हटाएँ";
     DeleteForMe => "मेरे लिए हटाएँ";
     ConfirmDeletionOfThisMessage => "यह संदेश हटाएँ?";

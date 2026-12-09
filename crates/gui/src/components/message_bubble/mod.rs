@@ -23,8 +23,8 @@ use gpui::{
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::ContextMenuExt as _;
-use gpui_component::{Sizable as _, h_flex, v_flex};
+use gpui_component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui_component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
 pub use audio::SPEEDS;
 pub use system::render_encryption_notice;
@@ -33,14 +33,16 @@ use media::{MediaProps, render_media_content};
 pub(crate) use media::{decode_sticker, sticker_payload_is_valid};
 use poll::render_poll;
 use quote::render_quote;
-use reactions::{render_hover_actions, render_reaction_picker, render_reactions};
+use reactions::{
+    render_hover_actions, render_menu_reaction_strip, render_reaction_picker, render_reactions,
+};
 
 use crate::app::{
     BubbleIds, CopyMessage, DeleteSentMessage, EditMessage, OpenMessageLink, ReactToMessage,
     ReplyToMessage, RetryMessage, WhatsAppApp, can_delete_sent,
 };
 use crate::components::parts;
-use crate::components::{BubbleText, bubble_status_ticks, render_rich_text};
+use crate::components::{BubbleText, ProductIcon, bubble_status_ticks, render_rich_text};
 use crate::responsive::ResponsiveLayout;
 use crate::theme::{ActiveProductTheme as _, Metrics};
 use crate::utils::format_time_local;
@@ -198,6 +200,22 @@ pub fn render_message_bubble(
     // below: the inline ranges answer only the pointer and the menu opens on
     // right-click alone, so keyboard users tab to these instead.
     let link_buttons = menu_links.clone();
+    // What Copy has to work with, decided here because the bytes and the
+    // saved path both travelled with the row: a picture already in hand, a
+    // file already downloaded, or text. A preview thumbnail is neither —
+    // copying it would hand over a smaller file than the sender sent.
+    let menu_has_media =
+        message.media.is_some() && !crate::labs::hidden_by_delete(&message);
+    let menu_media_in_hand = message.media.as_ref().is_some_and(|media| {
+        !crate::labs::hidden_by_delete(&message)
+            && !media.data_is_preview
+            && !media.data.is_empty()
+    });
+    let menu_can_copy = !menu_text.is_empty()
+        || menu_media_in_hand
+        || props.saved_document_path.is_some();
+    let menu_entity = entity.clone();
+    let menu_metrics = metrics;
 
     div()
         .id(ids.row.clone())
@@ -536,114 +554,155 @@ pub fn render_message_bubble(
         // Last in the chain: the wrapper is no longer a `Div`, so anything
         // styled after this would have nowhere to go.
         .context_menu(move |menu, window, cx| {
-            // The same emojis the hover button's strip offers, one item
-            // each: a strip is a pointer surface, and this menu is the
-            // route keyboard and assistive-technology users take to the
-            // same command. Tapping ours again takes it back, exactly as
-            // the strip does.
             // Never taller than the window: a message near the foot of a
             // chat opened a menu whose lower half, Forward and Delete among
             // it, was cut off below the window with no way to reach it.
             let mut menu = menu
                 .scrollable(true)
                 .max_h(window.viewport_size().height * 0.9);
+            // The reactions first, where WhatsApp puts them: the same six
+            // emojis the hover button's strip offers, as one row at the top
+            // of the menu. The row is added disabled, so the menu owns no
+            // click of its own here; each emoji is a button that reacts and
+            // dismisses the menu. Tapping ours again takes it back, exactly
+            // as the strip does.
+            menu = menu.item(
+                PopupMenuItem::element({
+                    let entity = menu_entity.clone();
+                    let id = menu_id.clone();
+                    move |_window, _cx| {
+                        render_menu_reaction_strip(&id, entity.clone(), menu_metrics)
+                    }
+                })
+                .disabled(true),
+            );
+            menu = menu.separator();
+            // The keyboard route to the same reactions: the strip answers
+            // only the pointer, and a menu item is activatable once the menu
+            // is open, which the strip's buttons never are.
+            menu = menu.submenu_with_icon(
+                Some(Icon::from(ProductIcon::Smile)),
+                crate::tr!(React),
+                window,
+                cx,
+                {
+                    let id: gpui::SharedString = menu_id.clone().into();
+                    move |submenu, _, _| {
+                        WhatsAppApp::QUICK_REACTIONS
+                            .into_iter()
+                            .fold(submenu, |submenu, emoji| {
+                                submenu.menu(
+                                    crate::tr!(react_emoji, emoji),
+                                    Box::new(ReactToMessage {
+                                        id: id.clone(),
+                                        emoji: SharedString::from(emoji),
+                                    }),
+                                )
+                            })
+                    }
+                },
+            );
+            if menu_info {
+                menu = menu.menu_with_icon(
+                    crate::tr!(MessageInfoTitle),
+                    Icon::new(IconName::Info),
+                    Box::new(crate::app::message_info::ShowMessageInfo {
+                        jid: menu_jid.clone(),
+                        id: menu_id.clone().into(),
+                    }),
+                );
+            }
+            menu = menu.menu_with_icon(
+                crate::tr!(Reply),
+                Icon::from(ProductIcon::Reply),
+                Box::new(ReplyToMessage {
+                    id: menu_id.clone().into(),
+                }),
+            );
+            // Copy covers the picture and the file as well as the words,
+            // and says which it is offering. With nothing in hand to copy
+            // the entry stays, greyed, the way WhatsApp leaves it.
+            menu = menu.menu_with_icon_and_disabled(
+                if menu_has_media {
+                    crate::tr!(Copy)
+                } else {
+                    crate::tr!(CopyText)
+                },
+                Icon::new(IconName::Copy),
+                Box::new(CopyMessage {
+                    jid: menu_jid.clone(),
+                    id: menu_id.clone().into(),
+                }),
+                !menu_can_copy,
+            );
             if crate::app::editing::can_edit_text(&menu_message, wacore::time::now_millis()) {
-                menu = menu.menu(
+                menu = menu.menu_with_icon(
                     crate::tr!(Edit),
+                    Icon::new(IconName::Pencil),
                     Box::new(EditMessage {
                         id: menu_id.clone().into(),
                     }),
                 );
             }
-            let menu = menu.menu(
-                crate::tr!(Reply),
-                Box::new(ReplyToMessage {
-                    id: menu_id.clone().into(),
-                }),
-            );
-            let menu = if menu_forwardable {
-                menu.menu(
-                    "Forward",
+            if menu_forwardable {
+                menu = menu.menu_with_icon(
+                    crate::tr!(Forward),
+                    Icon::new(IconName::Forward),
                     Box::new(crate::app::forward::ForwardMessage {
                         jid: menu_jid.clone(),
                         id: menu_id.clone().into(),
                     }),
-                )
-            } else {
-                menu
-            };
-            let menu = menu.submenu("Remind me", window, cx, {
-                let jid = menu_jid.clone();
-                let id: gpui::SharedString = menu_id.clone().into();
-                move |submenu, _, _| {
-                    use crate::app::reminders::{RemindMe, RemindWhen};
-                    [
-                        RemindWhen::InFifteenMinutes,
-                        RemindWhen::InAnHour,
-                        RemindWhen::TomorrowMorning,
-                        RemindWhen::TomorrowEvening,
-                    ]
-                    .into_iter()
-                    .fold(submenu, |submenu, when| {
-                        submenu.menu(
-                            when.label(),
-                            Box::new(RemindMe {
-                                jid: jid.clone(),
-                                id: id.clone(),
-                                when,
-                            }),
-                        )
-                    })
-                }
-            });
-            let menu = if menu_info {
-                menu.menu(
-                    crate::tr!(MessageInfoTitle),
-                    Box::new(crate::app::message_info::ShowMessageInfo {
-                        jid: menu_jid.clone(),
-                        id: menu_id.clone().into(),
-                    }),
-                )
-            } else {
-                menu
-            };
-            let menu = if menu_text.is_empty() {
-                menu
-            } else {
-                menu.menu(
-                    crate::tr!(CopyText),
-                    Box::new(CopyMessage {
-                        text: menu_text.clone().into(),
-                    }),
-                )
-            };
+                );
+            }
+            menu = menu.submenu_with_icon(
+                Some(Icon::new(IconName::Bell)),
+                crate::tr!(RemindMe),
+                window,
+                cx,
+                {
+                    let jid = menu_jid.clone();
+                    let id: gpui::SharedString = menu_id.clone().into();
+                    move |submenu, _, _| {
+                        use crate::app::reminders::{RemindMe, RemindWhen};
+                        [
+                            RemindWhen::InFifteenMinutes,
+                            RemindWhen::InAnHour,
+                            RemindWhen::TomorrowMorning,
+                            RemindWhen::TomorrowEvening,
+                        ]
+                        .into_iter()
+                        .fold(submenu, |submenu, when| {
+                            submenu.menu(
+                                when.label(),
+                                Box::new(RemindMe {
+                                    jid: jid.clone(),
+                                    id: id.clone(),
+                                    when,
+                                }),
+                            )
+                        })
+                    }
+                },
+            );
             // One command per address, naming what it opens: the inline
             // ranges answer only the pointer, and a menu item is activatable
             // once the menu is open, which those ranges never are.
-            let mut menu = menu;
-            // Reactions after the everyday commands, so Reply, Forward and
-            // Copy are at the top where the pointer already is.
-            for emoji in WhatsAppApp::QUICK_REACTIONS {
-                let react_id = menu_id.clone();
-                menu = menu.menu(
-                    crate::tr!(react_emoji, emoji),
-                    Box::new(ReactToMessage {
-                        id: react_id.into(),
-                        emoji: SharedString::from(emoji),
-                    }),
-                );
-            }
             for target in menu_links.iter() {
-                menu = menu.menu(
+                menu = menu.menu_with_icon(
                     crate::tr!(open_target, target),
+                    Icon::new(IconName::ExternalLink),
                     Box::new(OpenMessageLink {
                         url: target.clone(),
                     }),
                 );
             }
+            if menu_delete_for_everyone || menu_delete_for_me {
+                menu = menu.separator();
+            }
             if menu_delete_for_everyone {
-                menu = menu.separator().menu(
+                menu = menu.menu_with_icon(
                     crate::tr!(DeleteForEveryone),
+                    Icon::from(ProductIcon::Trash),
                     Box::new(DeleteSentMessage {
                         jid: menu_jid.clone(),
                         id: menu_id.clone().into(),
@@ -652,8 +711,9 @@ pub fn render_message_bubble(
                 );
             }
             if menu_delete_for_me {
-                menu = menu.menu(
+                menu = menu.menu_with_icon(
                     crate::tr!(DeleteForMe),
+                    Icon::from(ProductIcon::Trash),
                     Box::new(DeleteSentMessage {
                         jid: menu_jid.clone(),
                         id: menu_id.clone().into(),
@@ -662,8 +722,9 @@ pub fn render_message_bubble(
                 );
             }
             if menu_failed {
-                menu.separator().menu(
+                menu.separator().menu_with_icon(
                     crate::tr!(SendAgain),
+                    Icon::from(ProductIcon::RotateCw),
                     Box::new(RetryMessage {
                         id: menu_id.clone().into(),
                     }),

@@ -175,6 +175,55 @@ fn spring(t: f32) -> f32 {
     1.0 + C3 * u * u * u + C1 * u * u
 }
 
+/// The quick reactions as the top row of a message's context menu: WhatsApp
+/// puts the strip where the pointer already is, and the menu is the route
+/// keyboard users take instead of hunting for the hover button.
+///
+/// The row itself asks for nothing from the menu around it. It is added
+/// disabled, so the menu owns no click of its own here, and each emoji is a
+/// `Button` that reacts and then dismisses the menu by name.
+pub fn render_menu_reaction_strip(
+    message_id: &str,
+    entity: Entity<WhatsAppApp>,
+    metrics: Metrics,
+) -> impl IntoElement + use<> {
+    let cell = metrics.text_title() * 1.9;
+    div()
+        .flex()
+        .gap(metrics.space_xxs())
+        .items_center()
+        .py(metrics.space_xxs())
+        .children(WhatsAppApp::QUICK_REACTIONS.into_iter().map(|emoji| {
+            let strip_entity = entity.clone();
+            let strip_id = message_id.to_string();
+            let strip_emoji = emoji.to_string();
+            gpui_component::button::Button::new(SharedString::from(format!(
+                "menu-react-{message_id}-{emoji}"
+            )))
+            .ghost()
+            .rounded_full()
+            .size(cell)
+            .p_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .text_size(metrics.text_title())
+                    .line_height(gpui::relative(1.0))
+                    .child(emoji),
+            )
+            .tooltip(crate::tr!(react_emoji, emoji))
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                strip_entity.update(cx, |app, cx| {
+                    app.toggle_reaction(&strip_id, &strip_emoji, window, cx)
+                });
+                window.dispatch_action(Box::new(gpui_base::actions::Cancel), cx);
+            })
+        }))
+}
+
 /// React, reply and copy, revealed on hover.
 ///
 /// Hover-only is acceptable here because none of the three is the only route
