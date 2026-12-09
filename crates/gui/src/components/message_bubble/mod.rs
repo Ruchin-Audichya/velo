@@ -95,6 +95,7 @@ pub struct BubbleProps {
     /// with the row for the reason the ids do: reading the app here would
     /// re-enter the entity the virtual list already leased to build it.
     pub reaction_picker_open: bool,
+    pub message_pinned: bool,
     /// Whether its downloaded audio is being decoded or retimed for playback.
     pub is_preparing: bool,
 }
@@ -420,6 +421,15 @@ pub fn render_message_bubble(
                                                     )),
                                             )
                                         })
+                                        .when(props.message_pinned, |el| {
+                                            el.child(
+                                                gpui_component::Icon::new(
+                                                    crate::components::ProductIcon::Pin,
+                                                )
+                                                .size(metrics.icon_small())
+                                                .text_color(parts::subtle(cx)),
+                                            )
+                                        })
                                         .child(render_meta(
                                             time,
                                             status,
@@ -569,6 +579,46 @@ pub fn render_message_bubble(
                         id: menu_id.clone().into(),
                     }),
                 )
+            } else {
+                menu
+            };
+            let menu = if menu_forwardable
+                && !menu_jid.ends_with("@newsletter")
+                && !menu_jid.ends_with("@broadcast")
+            {
+                use crate::app::message_pins::SetPin;
+                if props.message_pinned {
+                    menu.menu(
+                        "Unpin message",
+                        Box::new(SetPin {
+                            jid: menu_jid.clone(),
+                            id: menu_id.clone().into(),
+                            period: None,
+                        }),
+                    )
+                } else {
+                    let jid = menu_jid.clone();
+                    let id: SharedString = menu_id.clone().into();
+                    menu.submenu("Pin message", window, cx, move |submenu, _, _| {
+                        use velo_core::MessagePinPeriod::*;
+                        [
+                            ("24 hours", Hours24),
+                            ("7 days", Days7),
+                            ("30 days", Days30),
+                        ]
+                        .into_iter()
+                        .fold(submenu, |menu, (label, period)| {
+                            menu.menu(
+                                label,
+                                Box::new(SetPin {
+                                    jid: jid.clone(),
+                                    id: id.clone(),
+                                    period: Some(period),
+                                }),
+                            )
+                        })
+                    })
+                }
             } else {
                 menu
             };

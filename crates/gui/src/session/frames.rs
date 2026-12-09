@@ -180,6 +180,11 @@ impl<'a> Frames<'a> {
                     let _ = tx.send(result);
                 }
             }
+            DaemonMessage::PinnedMessageContext { id, result } => {
+                if let Some(Awaiting::PinnedMessageContext(tx)) = take_pending(self.pending, id) {
+                    let _ = tx.send(result);
+                }
+            }
             DaemonMessage::FileMatches { id, result } => {
                 if let Some(Awaiting::FileMatches(tx)) = take_pending(self.pending, id) {
                     let _ = tx.send(result);
@@ -858,6 +863,7 @@ fn placeholder_chat(summary: &ChatSummary) -> Chat {
     );
     chat.unread_count = summary.unread;
     chat.manually_unread = summary.manually_unread;
+    chat.pinned_messages.clone_from(&summary.pinned_messages);
     chat.pinned_at = summary
         .pinned_at_ms
         .and_then(DateTime::from_timestamp_millis);
@@ -1930,6 +1936,7 @@ mod tests {
             unread,
             manually_unread: false,
             pinned_at_ms: None,
+            pinned_messages: Vec::new(),
             muted_until_ms: None,
             group_hierarchy: None,
             last_message: Some(velo_ipc::MessagePreview {

@@ -53,6 +53,15 @@ pub use avatar::cache_key as avatar_cache_key;
 pub use call::{CallId, IncomingCall, OutgoingCall, OutgoingCallState};
 pub use call_devices::*;
 pub use calls::{ActiveCall, Admission, CallState, Ending, Stage, WaitingCall};
+/// Pin periods accepted by WhatsApp for a message in a conversation.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MessagePinPeriod {
+    Hours24,
+    Days7,
+    Days30,
+}
+
 pub use chat::DELETED_PLACEHOLDER;
 pub use chat::STATUS_BROADCAST_JID;
 pub use chat::{

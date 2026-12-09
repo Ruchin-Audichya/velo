@@ -352,6 +352,7 @@ mod tests {
                 manually_unread: false,
                 last_message: None,
                 pinned_at_ms: None,
+                pinned_messages: Vec::new(),
                 muted_until_ms: None,
                 group_hierarchy: None,
             })),

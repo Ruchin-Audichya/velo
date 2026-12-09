@@ -29,6 +29,7 @@ pub(crate) mod media_ctl;
 mod media_materialization;
 mod message_actions;
 pub(crate) mod message_info;
+pub(crate) mod message_pins;
 mod messages;
 pub mod notices;
 mod paging;
@@ -5256,6 +5257,9 @@ impl Render for WhatsAppApp {
             // raised them: a popup menu dispatches from its own focus, which
             // is inside the menu and not inside the row, and the root is the
             // one ancestor both paths share.
+            .on_action(cx.listener(|app, action: &message_pins::SetPin, _, cx| {
+                app.set_message_pin(action, cx);
+            }))
             .on_action(cx.listener(|app, edit: &EditMessage, window, cx| {
                 app.begin_message_edit(&edit.id, window, cx);
             }))

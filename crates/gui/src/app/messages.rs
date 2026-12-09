@@ -301,6 +301,7 @@ mod tests {
                 .flex_col()
                 .children(self.rows.iter().cloned().map(|(jid, is_group, message)| {
                     let props = BubbleProps {
+                        message_pinned: false,
                         chat_jid: jid.into(),
                         ids: BubbleIds::of(&message),
                         selection_order: 0,

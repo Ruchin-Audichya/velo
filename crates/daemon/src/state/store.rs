@@ -770,6 +770,7 @@ mod tests {
             manually_unread: false,
             last_message: None,
             pinned_at_ms: None,
+            pinned_messages: Vec::new(),
             muted_until_ms: None,
             group_hierarchy: None,
         }))
@@ -782,6 +783,7 @@ mod tests {
             unread: 0,
             manually_unread: false,
             pinned_at_ms: Some(pinned_at_ms),
+            pinned_messages: Vec::new(),
             muted_until_ms: None,
             group_hierarchy: None,
             last_message: Some(velo_ipc::MessagePreview {
@@ -800,6 +802,7 @@ mod tests {
             unread: 0,
             manually_unread: false,
             pinned_at_ms: None,
+            pinned_messages: Vec::new(),
             muted_until_ms: None,
             group_hierarchy: None,
             last_message: Some(velo_ipc::MessagePreview {
@@ -827,6 +830,7 @@ mod tests {
                 manually_unread: false,
                 last_message: None,
                 pinned_at_ms: None,
+                pinned_messages: Vec::new(),
                 muted_until_ms: None,
                 group_hierarchy: Some(hierarchy.clone()),
             })),
@@ -850,6 +854,7 @@ mod tests {
                 manually_unread: false,
                 last_message: None,
                 pinned_at_ms: None,
+                pinned_messages: Vec::new(),
                 muted_until_ms: None,
                 group_hierarchy: Some(explicit.clone()),
             })),

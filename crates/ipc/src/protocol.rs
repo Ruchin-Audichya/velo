@@ -157,6 +157,8 @@ pub struct ChatSummary {
     /// about every chat — skipped when absent so those frames stay small.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_at_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned_messages: Vec<(String, String, i64)>,
     /// Server-reported community relationship, omitted until known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group_hierarchy: Option<GroupHierarchy>,
@@ -450,6 +452,11 @@ pub enum DaemonMessage {
     Contacts {
         id: RequestId,
         result: Result<Vec<ContactSummary>, String>,
+    },
+    /// The timeline surrounding a pinned message.
+    PinnedMessageContext {
+        id: RequestId,
+        result: Result<Vec<velo_core::ChatMessage>, String>,
     },
     /// The answer to [`ClientRequest::SearchFiles`].
     FileMatches {
@@ -1241,11 +1248,22 @@ pub enum ClientRequest {
         jid: String,
         full_name: String,
     },
+    /// Fetch the original pinned message and its nearby rows.
+    LoadPinnedMessage {
+        jid: String,
+        message_id: String,
+    },
     /// Shared documents whose file name contains `query`, newest first,
     /// from the trigram index. Answered with [`DaemonMessage::FileMatches`].
     SearchFiles {
         query: String,
         limit: u32,
+    },
+    /// Pin a stored message for the selected period, or unpin when omitted.
+    SetMessagePin {
+        jid: String,
+        message_id: String,
+        period: Option<velo_core::MessagePinPeriod>,
     },
     /// Forward one stored message to another chat. Answered with
     /// [`DaemonMessage::ChatActed`].
@@ -1833,6 +1851,7 @@ mod tests {
             manually_unread: false,
             last_message: None,
             pinned_at_ms: None,
+            pinned_messages: Vec::new(),
             muted_until_ms: None,
             group_hierarchy: None,
         };
@@ -1895,6 +1914,7 @@ mod tests {
                 manually_unread: false,
                 last_message: None,
                 pinned_at_ms: None,
+                pinned_messages: Vec::new(),
                 muted_until_ms: None,
                 group_hierarchy: None,
             }),
@@ -2019,6 +2039,7 @@ mod tests {
             manually_unread: false,
             last_message: None,
             pinned_at_ms: None,
+            pinned_messages: Vec::new(),
             muted_until_ms: None,
             group_hierarchy: None,
         };
@@ -2045,6 +2066,7 @@ mod tests {
             manually_unread: true,
             last_message: None,
             pinned_at_ms: None,
+            pinned_messages: Vec::new(),
             muted_until_ms: None,
             group_hierarchy: None,
         };
@@ -2171,6 +2193,7 @@ mod tests {
             manually_unread: false,
             last_message: None,
             pinned_at_ms: None,
+            pinned_messages: Vec::new(),
             muted_until_ms: None,
             group_hierarchy: Some(hierarchy.clone()),
         };
@@ -2199,6 +2222,7 @@ mod tests {
                 unread: 2,
                 manually_unread: false,
                 pinned_at_ms: None,
+                pinned_messages: Vec::new(),
                 muted_until_ms: None,
                 group_hierarchy: None,
                 last_message: Some(MessagePreview {
@@ -2700,6 +2724,7 @@ mod audio_played_tests {
                 manually_unread: true,
                 last_message: None,
                 pinned_at_ms: None,
+                pinned_messages: Vec::new(),
                 group_hierarchy: None,
                 muted_until_ms: Some(2000),
             };

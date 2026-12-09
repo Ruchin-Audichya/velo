@@ -1920,6 +1920,41 @@ impl ChatStore {
             .unwrap_or_default())
     }
 
+    /// Active pins for the account. The partial expiry index excludes tombstones;
+    /// joining the exact message owner drops missing and revoked targets.
+    pub async fn active_message_pins(
+        &self,
+        now: i64,
+    ) -> Result<Vec<(String, String, String, i64)>> {
+        use diesel::sql_types::{BigInt, Integer, Text};
+        #[derive(QueryableByName)]
+        struct Row {
+            #[diesel(sql_type=Text)]
+            chat_jid: String,
+            #[diesel(sql_type=Text)]
+            msg_id: String,
+            #[diesel(sql_type=Text)]
+            preview: String,
+            #[diesel(sql_type=BigInt)]
+            expires_ms: i64,
+        }
+        let device = self.device_id();
+        let rows = self.db().read(move |conn| {
+            diesel::sql_query("SELECT p.chat_jid, p.msg_id, substr(coalesce(nullif(m.text_content,''),m.kind),1,100) AS preview, p.expires_ms
+             FROM message_pins p JOIN messages m ON m.device_id=p.device_id AND m.chat_jid=p.chat_jid
+               AND m.msg_id=p.msg_id AND (
+                   m.sender_jid=p.sender_jid OR
+                   (p.sender_jid=p.chat_jid AND NOT m.from_me AND p.chat_jid NOT LIKE '%@g.us')
+               )
+             WHERE p.device_id=? AND p.expires_ms>0 AND p.expires_ms>? AND m.revoked=0 ORDER BY p.updated_ms DESC")
+              .bind::<Integer,_>(device).bind::<BigInt,_>(now).load::<Row>(conn).map_err(db_err)
+        }).await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| (r.chat_jid, r.msg_id, r.preview, r.expires_ms))
+            .collect())
+    }
+
     /// Every reaction on a page of messages, keyed by message id.
     ///
     /// One query for the page rather than one per message. The per-message
