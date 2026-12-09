@@ -1409,6 +1409,16 @@ impl SessionHandle {
         })));
     }
 
+    /// Star or unstar a message. Fire-and-forget like a reaction: the
+    /// window paints its own star and the store's echo confirms it.
+    pub fn star_message(&self, chat_jid: &str, message_id: &str, starred: bool) {
+        self.tell(ClientRequest::StarMessage(Box::new(velo_ipc::StarMessage {
+            chat_jid: chat_jid.to_string(),
+            message_id: message_id.to_string(),
+            starred,
+        })));
+    }
+
     /// Report playback after the audio sink advances.
     pub fn mark_audio_played(&self, jid: String, message_id: String) {
         self.tell(ClientRequest::MarkAudioPlayed(velo_ipc::MarkAudioPlayed {

@@ -58,6 +58,10 @@ pub struct ChatMessage {
     /// The store has accepted at least one edit to this message.
     #[serde(default, skip_serializing_if = "is_false")]
     pub edited: bool,
+    /// Whether this message is starred, as the store's `starred` column
+    /// has it: a bookmark that syncs across linked devices.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub starred: bool,
     /// Set when nobody typed this: a call record, a group change. Such a row
     /// has no author and no ticks, and renders centred rather than as a bubble.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -161,6 +165,7 @@ impl ChatMessage {
             quoted: None,
             revoked: false,
             edited: false,
+            starred: false,
             system: None,
             poll: None,
             business: None,
@@ -194,6 +199,7 @@ impl ChatMessage {
             quoted: None,
             revoked: false,
             edited: false,
+            starred: false,
             system: None,
             poll: None,
             business: None,

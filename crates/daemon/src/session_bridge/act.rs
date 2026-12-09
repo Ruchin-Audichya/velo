@@ -1816,6 +1816,26 @@ impl Bridge {
                 );
                 CommandOutcome::Accepted
             }
+            Action::StarMessage(velo_ipc::StarMessage {
+                chat_jid,
+                message_id,
+                starred,
+            }) => {
+                let Some(permit) = self.permit() else {
+                    return too_busy();
+                };
+                // Fire-and-forget like a reaction: the window paints its
+                // own star optimistically and the store's StarUpdate echo
+                // confirms it.
+                let task = client.star_message(chat_jid, message_id, starred);
+                hold(
+                    permit,
+                    [velo_session::spawn(async move {
+                        let _ = task.await;
+                    })],
+                );
+                CommandOutcome::Accepted
+            }
             Action::SendAudio(velo_ipc::SendAudio {
                 jid,
                 upload,

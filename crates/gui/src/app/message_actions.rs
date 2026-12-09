@@ -222,6 +222,29 @@ impl WhatsAppApp {
         }
     }
 
+    /// Star or unstar one message, painted at once: the daemon's store
+    /// records the change when WhatsApp echoes it, and the next history
+    /// load draws whatever the store then holds.
+    pub(super) fn toggle_starred(&mut self, jid: &str, message_id: &str, cx: &mut Context<Self>) {
+        if !self.can_send() {
+            warn!("Cannot star: this window is offline");
+            return;
+        }
+        let Some(message) = self
+            .find_chat_mut(jid)
+            .and_then(|chat| chat.messages.iter_mut().find(|message| message.id == message_id))
+        else {
+            return;
+        };
+        message.starred = !message.starred;
+        let starred = message.starred;
+        if let Some(client) = &self.client {
+            client.star_message(jid, message_id, starred);
+        }
+        self.invalidate_message_cache(jid, cx);
+        cx.notify();
+    }
+
     pub(super) fn begin_message_delete(
         &mut self,
         jid: &str,

@@ -40,7 +40,7 @@ use reactions::{
 
 use crate::app::{
     BubbleIds, CopyMessage, DeleteMessage, DownloadMessage, EditMessage, OpenMessageLink,
-    ReplyToMessage, RetryMessage, WhatsAppApp, can_delete_sent,
+    ReplyToMessage, RetryMessage, ToggleStarredMessage, WhatsAppApp, can_delete_sent,
 };
 use crate::components::parts;
 use crate::components::{BubbleText, ProductIcon, bubble_status_ticks, render_rich_text};
@@ -636,6 +636,20 @@ pub fn render_message_bubble(
                     crate::tr!(Forward),
                     Icon::from(ProductIcon::Forward),
                     Box::new(crate::app::forward::ForwardMessage {
+                        jid: menu_jid.clone(),
+                        id: menu_id.clone().into(),
+                    }),
+                );
+            }
+            if menu_forwardable {
+                menu = menu.menu_with_icon(
+                    if menu_message.starred {
+                        crate::tr!(Unstar)
+                    } else {
+                        crate::tr!(Star)
+                    },
+                    Icon::new(IconName::Star),
+                    Box::new(ToggleStarredMessage {
                         jid: menu_jid.clone(),
                         id: menu_id.clone().into(),
                     }),

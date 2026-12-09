@@ -172,6 +172,8 @@ catalog! {
     DeleteForEveryone => ("Delete for everyone", "Apagar para todos");
     DeleteForMe => ("Delete for me", "Apagar para mim");
     Delete => ("Delete", "Excluir");
+    Star => ("Star", "Favoritar");
+    Unstar => ("Unstar", "Desfavoritar");
     ConfirmDeletionOfThisMessage => ("Confirm deletion of this message?", "Confirmar exclusão desta mensagem?");
     SendAgain => ("Send again", "Enviar novamente");
     Message => ("Message", "Mensagem");

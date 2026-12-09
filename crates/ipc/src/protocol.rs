@@ -872,6 +872,14 @@ pub struct SendReaction {
     pub emoji: String,
 }
 
+/// Star or unstar one message. See [`ClientRequest::StarMessage`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StarMessage {
+    pub chat_jid: String,
+    pub message_id: String,
+    pub starred: bool,
+}
+
 /// Put a `.wasm` in the daemon's plugin folder. See
 /// [`ClientRequest::InstallPlugin`].
 ///
@@ -1166,6 +1174,8 @@ pub enum ClientRequest {
     /// is unchanged — `Box` is transparent to serde — and the round-trip
     /// test pins the bytes.
     SendReaction(Box<SendReaction>),
+    /// Star or unstar one message, for every linked device.
+    StarMessage(Box<StarMessage>),
     EditMessage(EditMessage),
     /// Tell the peer whether we are typing. One request rather than two,
     /// because it is one piece of state with two values.

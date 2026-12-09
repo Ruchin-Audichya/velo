@@ -147,6 +147,8 @@ hindi_catalog! {
     DeleteForEveryone => "सबके लिए हटाएँ";
     DeleteForMe => "मेरे लिए हटाएँ";
     Delete => "हटाएँ";
+    Star => "स्टार करें";
+    Unstar => "स्टार हटाएँ";
     ConfirmDeletionOfThisMessage => "यह संदेश हटाएँ?";
     SendAgain => "फिर से भेजें";
     Message => "संदेश";

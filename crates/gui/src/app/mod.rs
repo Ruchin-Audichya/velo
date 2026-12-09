@@ -435,6 +435,14 @@ pub struct ReactToMessage {
     pub emoji: gpui::SharedString,
 }
 
+/// Star or unstar one message, on every linked device.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = message, no_json)]
+pub struct ToggleStarredMessage {
+    pub jid: gpui::SharedString,
+    pub id: gpui::SharedString,
+}
+
 /// Download one message's file into the download cache.
 #[derive(Clone, PartialEq, gpui::Action)]
 #[action(namespace = message, no_json)]
@@ -5291,6 +5299,9 @@ impl Render for WhatsAppApp {
             }))
             .on_action(cx.listener(|app, copy: &CopyMessage, _window, cx| {
                 app.copy_message(&copy.jid, &copy.id, cx);
+            }))
+            .on_action(cx.listener(|app, star: &ToggleStarredMessage, _window, cx| {
+                app.toggle_starred(&star.jid, &star.id, cx);
             }))
             .on_action(cx.listener(|app, download: &DownloadMessage, _window, cx| {
                 app.download_media(&download.id, cx);
