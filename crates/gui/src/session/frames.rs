@@ -393,6 +393,9 @@ impl<'a> Frames<'a> {
                 return ControlFlow::Break(());
             }
             DaemonMessage::ShowWindow => self.publish(FromDaemon::ShowWindow)?,
+            DaemonMessage::Navigate { destination } => {
+                self.publish(FromDaemon::Navigate(destination))?
+            }
             DaemonMessage::OpenChat { jid } => self.publish(FromDaemon::OpenChat(jid))?,
             DaemonMessage::HideWindow => self.publish(FromDaemon::HideWindow)?,
             // The id the module claimed, which is the daemon's answer and not

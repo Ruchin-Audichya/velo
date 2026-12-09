@@ -31,6 +31,35 @@ use crate::state::StateHub;
 
 pub use platform::show;
 
+// The next GUI may attach to any account while starting.
+static PENDING_DESTINATION: std::sync::Mutex<Option<velo_ipc::TrayDestination>> =
+    std::sync::Mutex::new(None);
+
+pub(crate) fn take_destination() -> Option<velo_ipc::TrayDestination> {
+    PENDING_DESTINATION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+}
+
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn navigate(
+    hubs: Vec<std::sync::Arc<StateHub>>,
+    destination: velo_ipc::TrayDestination,
+) {
+    let mut pending = PENDING_DESTINATION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(hub) = hubs.iter().find(|hub| hub.windows_attached()) {
+        *pending = None;
+        hub.signal(&DaemonMessage::Navigate { destination });
+    } else {
+        *pending = Some(destination);
+        drop(pending);
+        show_every(hubs);
+    }
+}
+
 /// Ask every account's front ends to raise a window, launching one if none of
 /// them has one attached.
 ///
@@ -149,6 +178,23 @@ mod tests {
         signals: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<str>>,
     ) -> DaemonMessage {
         serde_json::from_str(&signals.try_recv().expect("a signal was published")).unwrap()
+    }
+
+    #[tokio::test]
+    async fn repeated_tray_navigation_reaches_the_attached_window() {
+        let hub = StateHub::new();
+        let mut signals = hub.subscribe_signals();
+        let _window = hub.attach_window();
+        for destination in [
+            velo_ipc::TrayDestination::Calls,
+            velo_ipc::TrayDestination::Status,
+        ] {
+            navigate(vec![hub.clone()], destination);
+            assert_eq!(
+                next_signal(&mut signals),
+                DaemonMessage::Navigate { destination }
+            );
+        }
     }
 
     /// Hiding is a message, however many windows there are. There is no

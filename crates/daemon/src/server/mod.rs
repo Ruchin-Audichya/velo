@@ -358,6 +358,12 @@ pub(crate) async fn serve_client_with_registry(
                 .context("serializing a chat to open")?;
             write_line(&mut writer, &open).await?;
         }
+        if attached.owns_window
+            && let Some(destination) = crate::window::take_destination()
+        {
+            let frame = serde_json::to_string(&DaemonMessage::Navigate { destination })?;
+            write_line(&mut writer, &frame).await?;
+        }
     }
 
     if attached.session_events {
