@@ -11,6 +11,10 @@ pub(super) struct DeleteConfirmation {
     pub jid: String,
     pub message_id: String,
     pub for_everyone: bool,
+    /// Whether "for everyone" is still on offer for this message, so the
+    /// confirmation can ask instead of assuming the scope it was opened
+    /// with.
+    pub can_everyone: bool,
     pub chat_name: String,
     pub message_preview: String,
     pub message_time: String,
@@ -225,6 +229,29 @@ impl WhatsAppApp {
         for_everyone: bool,
         cx: &mut Context<Self>,
     ) {
+        self.begin_message_delete_inner(jid, message_id, Some(for_everyone), cx);
+    }
+
+    /// Open the confirmation without a scope: "for everyone" is offered in
+    /// the dialog itself when it still applies, which is most of the time
+    /// never the menu's question to settle.
+    pub(super) fn begin_message_delete_choice(
+        &mut self,
+        jid: &str,
+        message_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.begin_message_delete_inner(jid, message_id, None, cx);
+    }
+
+    fn begin_message_delete_inner(
+        &mut self,
+        jid: &str,
+        message_id: &str,
+        preset: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
+        let for_everyone = preset.unwrap_or(false);
         if self.delete_confirmation.is_some()
             || self.edit_draft.is_some()
             || self.paste_preview.is_some()
@@ -266,6 +293,7 @@ impl WhatsAppApp {
             jid: jid.to_owned(),
             message_id: message_id.to_owned(),
             for_everyone,
+            can_everyone: can_delete_sent(message, true, wacore::time::now_millis()),
             chat_name: if chat.name.trim().is_empty() {
                 jid.to_owned()
             } else {
@@ -287,9 +315,21 @@ impl WhatsAppApp {
     }
 
     pub(super) fn confirm_message_delete(&mut self, cx: &mut Context<Self>) {
-        let Some(confirmation) = self.delete_confirmation.take() else {
+        let scope = self
+            .delete_confirmation
+            .as_ref()
+            .map(|confirmation| confirmation.for_everyone)
+            .unwrap_or(false);
+        self.confirm_message_delete_as(scope, cx);
+    }
+
+    /// Confirm with the scope chosen in the dialog, which may differ from
+    /// the one the confirmation was opened with.
+    pub(super) fn confirm_message_delete_as(&mut self, for_everyone: bool, cx: &mut Context<Self>) {
+        let Some(mut confirmation) = self.delete_confirmation.take() else {
             return;
         };
+        confirmation.for_everyone = for_everyone;
         cx.notify();
         self.delete_sent_message(
             &confirmation.jid,
@@ -307,11 +347,15 @@ pub(super) fn render_message_delete(
     cx: &App,
 ) -> impl IntoElement + use<> {
     let metrics = cx.product().metrics;
-    let scope = if confirmation.for_everyone {
+    let scope = if confirmation.can_everyone {
+        crate::tr!(Delete)
+    } else if confirmation.for_everyone {
         crate::tr!(DeleteForEveryone)
     } else {
         crate::tr!(DeleteForMe)
     };
+    let delete_for_me = app.clone();
+    let delete_for_everyone = app.clone();
     let chat_name = &confirmation.chat_name;
     let preview = &confirmation.message_preview;
     let message_time = &confirmation.message_time;
@@ -383,21 +427,54 @@ pub(super) fn render_message_delete(
                                         }),
                                 ),
                         )
-                        .child(
-                            div()
-                                .id("message-delete-confirm")
-                                .debug_selector(|| "message-delete-confirm".into())
-                                .child(
-                                    Button::new("message-delete-confirm-button")
-                                        .label(scope)
-                                        .danger()
-                                        .on_click(move |_, _, cx| {
-                                            app.update(cx, |app, cx| {
-                                                app.confirm_message_delete(cx)
-                                            });
-                                        }),
-                                ),
-                        ),
+                        .when(confirmation.can_everyone, |el| {
+                            el.child(
+                                div()
+                                    .id("message-delete-for-me")
+                                    .debug_selector(|| "message-delete-for-me".into())
+                                    .child(
+                                        Button::new("message-delete-for-me-button")
+                                            .label(crate::tr!(DeleteForMe))
+                                            .on_click(move |_, _, cx| {
+                                                delete_for_me.update(cx, |app, cx| {
+                                                    app.confirm_message_delete_as(false, cx)
+                                                });
+                                            }),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("message-delete-for-everyone")
+                                    .debug_selector(|| "message-delete-for-everyone".into())
+                                    .child(
+                                        Button::new("message-delete-for-everyone-button")
+                                            .label(crate::tr!(DeleteForEveryone))
+                                            .danger()
+                                            .on_click(move |_, _, cx| {
+                                                delete_for_everyone.update(cx, |app, cx| {
+                                                    app.confirm_message_delete_as(true, cx)
+                                                });
+                                            }),
+                                    ),
+                            )
+                        })
+                        .when(!confirmation.can_everyone, |el| {
+                            el.child(
+                                div()
+                                    .id("message-delete-confirm")
+                                    .debug_selector(|| "message-delete-confirm".into())
+                                    .child(
+                                        Button::new("message-delete-confirm-button")
+                                            .label(scope)
+                                            .danger()
+                                            .on_click(move |_, _, cx| {
+                                                app.update(cx, |app, cx| {
+                                                    app.confirm_message_delete(cx)
+                                                });
+                                            }),
+                                    ),
+                            )
+                        }),
                 ),
         )
         .focus_trap("message-delete-trap", focus)

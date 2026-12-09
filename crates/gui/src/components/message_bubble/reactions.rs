@@ -8,7 +8,7 @@ use gpui::{
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::ButtonVariants as _;
-use gpui_component::{Icon, Sizable as _};
+use gpui_component::{Icon, IconName, Sizable as _};
 
 use crate::app::{BubbleIds, WhatsAppApp};
 use crate::components::{ProductIcon, parts};
@@ -186,42 +186,168 @@ pub fn render_menu_reaction_strip(
     message_id: &str,
     entity: Entity<WhatsAppApp>,
     metrics: Metrics,
+    cx: &App,
 ) -> impl IntoElement + use<> {
     let cell = metrics.text_title() * 1.9;
+    let plus_entity = entity.clone();
+    let plus_id = message_id.to_string();
+    // WhatsApp draws this row as its own pill, floating above the menu
+    // rather than in it. The menu around it stays a plain list.
+    div()
+        .mb(metrics.space_xs())
+        .child(
+            div()
+                .flex()
+                .gap(metrics.space_xxs())
+                .items_center()
+                .px(metrics.space_xs())
+                .py(metrics.space_xxs())
+                .rounded_full()
+                .bg(cx.theme().popover)
+                .border_1()
+                .border_color(cx.theme().border)
+                .shadow_md()
+                .children(WhatsAppApp::QUICK_REACTIONS.into_iter().map(|emoji| {
+                    let strip_entity = entity.clone();
+                    let strip_id = message_id.to_string();
+                    let strip_emoji = emoji.to_string();
+                    gpui_component::button::Button::new(SharedString::from(format!(
+                        "menu-react-{message_id}-{emoji}"
+                    )))
+                    .ghost()
+                    .rounded_full()
+                    .size(cell)
+                    .p_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .text_size(metrics.text_title())
+                            .line_height(gpui::relative(1.0))
+                            .child(emoji),
+                    )
+                    .tooltip(crate::tr!(react_emoji, emoji))
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        strip_entity.update(cx, |app, cx| {
+                            app.toggle_reaction(&strip_id, &strip_emoji, window, cx)
+                        });
+                        window
+                            .dispatch_action(Box::new(gpui_base::actions::Cancel), cx);
+                    })
+                }))
+                .child(
+                    gpui_component::button::Button::new(SharedString::from(format!(
+                        "menu-react-more-{message_id}"
+                    )))
+                    .ghost()
+                    .rounded_full()
+                    .size(cell)
+                    .p_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(Icon::new(IconName::Plus).small())
+                    .tooltip(crate::tr!(More))
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        plus_entity.update(cx, |app, cx| {
+                            app.open_full_reaction_picker(&plus_id, window, cx)
+                        });
+                        window
+                            .dispatch_action(Box::new(gpui_base::actions::Cancel), cx);
+                    }),
+                ),
+        )
+}
+
+/// The full emoji grid behind the pill's "+": the bundled Unicode table
+/// the composer's picker searches, drawn under the bubble the way the
+/// six-emoji strip is. One tap reacts and closes it, like the strip.
+pub fn render_full_reaction_picker(
+    message_id: &str,
+    query: &str,
+    search: Option<Entity<gpui_component::input::InputState>>,
+    entity: Entity<WhatsAppApp>,
+    metrics: Metrics,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    #[derive(serde::Deserialize)]
+    struct Emoji {
+        emoji: String,
+        name: String,
+    }
+    static EMOJI: std::sync::OnceLock<Vec<Emoji>> = std::sync::OnceLock::new();
+    let entries = EMOJI.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../assets/emoji.json"))
+            .expect("bundled Unicode emoji data")
+    });
+    let query = query.to_lowercase();
+    let matches: Vec<_> = entries
+        .iter()
+        .filter(|item| {
+            query.is_empty()
+                || item.name.to_lowercase().contains(&query)
+                || item.emoji.contains(&query)
+        })
+        .take(240)
+        .collect();
     div()
         .flex()
-        .gap(metrics.space_xxs())
-        .items_center()
-        .py(metrics.space_xxs())
-        .children(WhatsAppApp::QUICK_REACTIONS.into_iter().map(|emoji| {
-            let strip_entity = entity.clone();
-            let strip_id = message_id.to_string();
-            let strip_emoji = emoji.to_string();
-            gpui_component::button::Button::new(SharedString::from(format!(
-                "menu-react-{message_id}-{emoji}"
-            )))
-            .ghost()
-            .rounded_full()
-            .size(cell)
-            .p_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                div()
-                    .text_size(metrics.text_title())
-                    .line_height(gpui::relative(1.0))
-                    .child(emoji),
-            )
-            .tooltip(crate::tr!(react_emoji, emoji))
-            .on_click(move |_, window, cx| {
-                cx.stop_propagation();
-                strip_entity.update(cx, |app, cx| {
-                    app.toggle_reaction(&strip_id, &strip_emoji, window, cx)
-                });
-                window.dispatch_action(Box::new(gpui_base::actions::Cancel), cx);
-            })
+        .flex_col()
+        .gap(metrics.space_sm())
+        .w(metrics.touch_target() * 9.0)
+        .mt(metrics.space_xs())
+        .p(metrics.space_md())
+        .rounded_lg()
+        .bg(cx.theme().popover)
+        .border_1()
+        .border_color(cx.theme().border)
+        .shadow_md()
+        .children(search.map(|search| {
+            div()
+                .flex()
+                .items_center()
+                .child(div().flex_1().child(gpui_component::input::Input::new(&search)))
         }))
+        .child(
+            div()
+                .id("reaction-emoji-grid")
+                .h(metrics.touch_target() * 5.0)
+                .overflow_y_scroll()
+                .flex()
+                .flex_wrap()
+                .gap(metrics.space_xs())
+                .children(matches.into_iter().enumerate().map(|(index, item)| {
+                    let picker_entity = entity.clone();
+                    let picker_id = message_id.to_string();
+                    let picker_emoji = item.emoji.clone();
+                    gpui_component::button::Button::new(SharedString::from(format!(
+                        "full-react-{message_id}-{index}"
+                    )))
+                    .ghost()
+                    .rounded_full()
+                    .size(metrics.touch_target() * 1.3)
+                    .p_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .text_size(metrics.touch_target() * 0.62)
+                            .line_height(metrics.touch_target())
+                            .child(item.emoji.clone()),
+                    )
+                    .tooltip(item.name.clone())
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        picker_entity.update(cx, |app, cx| {
+                            app.toggle_reaction(&picker_id, &picker_emoji, window, cx)
+                        });
+                    })
+                })),
+        )
 }
 
 /// React, reply and copy, revealed on hover.

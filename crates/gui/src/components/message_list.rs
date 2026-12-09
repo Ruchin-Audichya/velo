@@ -335,6 +335,9 @@ fn render_row(
                     || app.is_document_downloading(message_id),
                 saved_document_path: app.saved_document_path(message_id),
                 reaction_picker_open: app.reaction_picker_for() == Some(message_id.as_str()),
+                reaction_picker_full: app.reaction_picker_full(),
+                reaction_picker_query: app.reaction_picker_query().to_string(),
+                reaction_picker_search: app.reaction_picker_search(),
                 is_preparing: app.is_audio_preparing(message_id),
             };
 

@@ -235,6 +235,7 @@ impl WhatsAppApp {
     pub fn toggle_reaction_picker(&mut self, message_id: &str, cx: &mut Context<Self>) {
         let open = self.reaction_picker_for.as_deref() == Some(message_id);
         self.reaction_picker_for = (!open).then(|| message_id.to_string());
+        self.reaction_picker_full = false;
         // The strip moves every row below it, so the cached measurements the
         // list laid out against are laid out against a timeline without it.
         if let Some(jid) = self.selected_chat_jid() {
@@ -307,6 +308,46 @@ impl WhatsAppApp {
             self.invalidate_message_cache(&chat_jid, cx);
         }
         self.reaction_picker_for = None;
+        self.reaction_picker_full = false;
+        cx.notify();
+    }
+
+    /// Open the full emoji grid under one message: the "+" at the end of
+    /// the context menu's reaction pill. The menu is dismissed by the pill
+    /// itself, so the grid opens where the inline strip always has.
+    pub fn open_full_reaction_picker(
+        &mut self,
+        message_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.reaction_picker_search.is_none() {
+            let search = cx.new(|cx| {
+                gpui_component::input::InputState::new(window, cx).placeholder("Search emoji…")
+            });
+            cx.subscribe(
+                &search,
+                |app, input, event, cx| {
+                    if matches!(event, gpui_component::input::InputEvent::Change) {
+                        app.reaction_picker_query =
+                            input.read(cx).value().to_lowercase();
+                        cx.notify();
+                    }
+                },
+            );
+            self.reaction_picker_search = Some(search);
+        }
+        if let Some(search) = &self.reaction_picker_search {
+            search.update(cx, |state, cx| state.set_value("", window, cx));
+        }
+        self.reaction_picker_query.clear();
+        self.reaction_picker_for = Some(message_id.to_string());
+        self.reaction_picker_full = true;
+        // The grid moves every row below it, for the same reason the strip
+        // does: the cached measurements were laid out without it.
+        if let Some(jid) = self.selected_chat_jid() {
+            self.invalidate_message_cache(&jid, cx);
+        }
         cx.notify();
     }
 

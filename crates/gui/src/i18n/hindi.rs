@@ -146,6 +146,7 @@ hindi_catalog! {
     RemindMe => "याद दिलाएँ";
     DeleteForEveryone => "सबके लिए हटाएँ";
     DeleteForMe => "मेरे लिए हटाएँ";
+    Delete => "हटाएँ";
     ConfirmDeletionOfThisMessage => "यह संदेश हटाएँ?";
     SendAgain => "फिर से भेजें";
     Message => "संदेश";

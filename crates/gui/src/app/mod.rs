@@ -435,6 +435,22 @@ pub struct ReactToMessage {
     pub emoji: gpui::SharedString,
 }
 
+/// Download one message's file into the download cache.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = message, no_json)]
+pub struct DownloadMessage {
+    pub id: gpui::SharedString,
+}
+
+/// Delete one message, scope still to choose: the confirmation asks
+/// "for me" or "for everyone" only where the latter is still possible.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = message, no_json)]
+pub struct DeleteMessage {
+    pub jid: gpui::SharedString,
+    pub id: gpui::SharedString,
+}
+
 #[derive(Clone, PartialEq, gpui::Action)]
 #[action(namespace = message, no_json)]
 pub struct DeleteSentMessage {
@@ -1129,6 +1145,11 @@ pub struct WhatsAppApp {
     /// the strip is drawn inline under its bubble, and two open strips would
     /// each move the timeline the other measured against.
     reaction_picker_for: Option<String>,
+    /// Whether the open picker is the full grid behind the menu's "+"
+    /// rather than the six-emoji strip under the bubble.
+    reaction_picker_full: bool,
+    reaction_picker_query: String,
+    reaction_picker_search: Option<Entity<gpui_component::input::InputState>>,
     delete_confirmation: Option<message_actions::DeleteConfirmation>,
     /// Whether a newer Velo is out, and where installing it got to.
     pub(crate) update: crate::updates::UpdateState,
@@ -1788,6 +1809,9 @@ impl WhatsAppApp {
             edit_generation: 0,
             pending_edits: std::collections::HashSet::new(),
             reaction_picker_for: None,
+            reaction_picker_full: false,
+            reaction_picker_query: String::new(),
+            reaction_picker_search: None,
             delete_confirmation: None,
             message_info: None,
             poll_composer: None,
@@ -3186,6 +3210,19 @@ impl WhatsAppApp {
     /// The message whose quick-react strip is open, if any.
     pub fn reaction_picker_for(&self) -> Option<&str> {
         self.reaction_picker_for.as_deref()
+    }
+
+    /// Whether the open picker is the full grid rather than the strip.
+    pub fn reaction_picker_full(&self) -> bool {
+        self.reaction_picker_full
+    }
+
+    pub fn reaction_picker_query(&self) -> &str {
+        &self.reaction_picker_query
+    }
+
+    pub fn reaction_picker_search(&self) -> Option<Entity<gpui_component::input::InputState>> {
+        self.reaction_picker_search.clone()
     }
 
     /// Get the currently selected chat data
@@ -5254,6 +5291,12 @@ impl Render for WhatsAppApp {
             }))
             .on_action(cx.listener(|app, copy: &CopyMessage, _window, cx| {
                 app.copy_message(&copy.jid, &copy.id, cx);
+            }))
+            .on_action(cx.listener(|app, download: &DownloadMessage, _window, cx| {
+                app.download_media(&download.id, cx);
+            }))
+            .on_action(cx.listener(|app, delete: &DeleteMessage, _window, cx| {
+                app.begin_message_delete_choice(&delete.jid, &delete.id, cx);
             }))
             .on_action(|link: &OpenMessageLink, _window, cx| {
                 cx.open_url(&link.url);

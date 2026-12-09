@@ -34,11 +34,12 @@ pub(crate) use media::{decode_sticker, sticker_payload_is_valid};
 use poll::render_poll;
 use quote::render_quote;
 use reactions::{
-    render_hover_actions, render_menu_reaction_strip, render_reaction_picker, render_reactions,
+    render_full_reaction_picker, render_hover_actions, render_menu_reaction_strip,
+    render_reaction_picker, render_reactions,
 };
 
 use crate::app::{
-    BubbleIds, CopyMessage, DeleteSentMessage, EditMessage, OpenMessageLink, ReactToMessage,
+    BubbleIds, CopyMessage, DeleteMessage, DownloadMessage, EditMessage, OpenMessageLink,
     ReplyToMessage, RetryMessage, WhatsAppApp, can_delete_sent,
 };
 use crate::components::parts;
@@ -97,6 +98,11 @@ pub struct BubbleProps {
     /// with the row for the reason the ids do: reading the app here would
     /// re-enter the entity the virtual list already leased to build it.
     pub reaction_picker_open: bool,
+    /// Whether that open picker is the full grid behind the menu pill's
+    /// "+", with the search text and box it filters by.
+    pub reaction_picker_full: bool,
+    pub reaction_picker_query: String,
+    pub reaction_picker_search: Option<Entity<gpui_component::input::InputState>>,
     /// Whether its downloaded audio is being decoded or retimed for playback.
     pub is_preparing: bool,
 }
@@ -210,6 +216,9 @@ pub fn render_message_bubble(
     });
     let menu_can_copy =
         !menu_text.is_empty() || menu_media_in_hand || props.saved_document_path.is_some();
+    // Download is offered only while there is a file to fetch: a text
+    // message has none, and one already saved has nothing left to fetch.
+    let menu_download = menu_has_media && props.saved_document_path.is_none();
     let menu_entity = entity.clone();
     let menu_metrics = metrics;
 
@@ -513,12 +522,20 @@ pub fn render_message_bubble(
                 })
                 .when(props.reaction_picker_open, |el| {
                     el.child(crate::motion::pop_in(
-                        div().child(render_reaction_picker(
-                            &message_id,
-                            entity.clone(),
-                            metrics,
-                            cx,
-                        )),
+                        div().child(if props.reaction_picker_full {
+                            render_full_reaction_picker(
+                                &message_id,
+                                &props.reaction_picker_query,
+                                props.reaction_picker_search.clone(),
+                                entity.clone(),
+                                metrics,
+                                cx,
+                            )
+                            .into_any_element()
+                        } else {
+                            render_reaction_picker(&message_id, entity.clone(), metrics, cx)
+                                .into_any_element()
+                        }),
                         SharedString::from(format!("reaction-picker-in-{message_id}")),
                     ))
                 })
@@ -566,37 +583,11 @@ pub fn render_message_bubble(
                 PopupMenuItem::element({
                     let entity = menu_entity.clone();
                     let id = menu_id.clone();
-                    move |_window, _cx| {
-                        render_menu_reaction_strip(&id, entity.clone(), menu_metrics)
+                    move |_window, cx| {
+                        render_menu_reaction_strip(&id, entity.clone(), menu_metrics, cx)
                     }
                 })
                 .disabled(true),
-            );
-            menu = menu.separator();
-            // The keyboard route to the same reactions: the strip answers
-            // only the pointer, and a menu item is activatable once the menu
-            // is open, which the strip's buttons never are.
-            menu = menu.submenu_with_icon(
-                Some(Icon::from(ProductIcon::Smile)),
-                crate::tr!(React),
-                window,
-                cx,
-                {
-                    let id: gpui::SharedString = menu_id.clone().into();
-                    move |submenu, _, _| {
-                        WhatsAppApp::QUICK_REACTIONS
-                            .into_iter()
-                            .fold(submenu, |submenu, emoji| {
-                                submenu.menu(
-                                    crate::tr!(react_emoji, emoji),
-                                    Box::new(ReactToMessage {
-                                        id: id.clone(),
-                                        emoji: SharedString::from(emoji),
-                                    }),
-                                )
-                            })
-                    }
-                },
             );
             if menu_info {
                 menu = menu.menu_with_icon(
@@ -650,6 +641,15 @@ pub fn render_message_bubble(
                     }),
                 );
             }
+            if menu_download {
+                menu = menu.menu_with_icon(
+                    crate::tr!(Download),
+                    Icon::from(ProductIcon::Download),
+                    Box::new(DownloadMessage {
+                        id: menu_id.clone().into(),
+                    }),
+                );
+            }
             menu = menu.submenu_with_icon(
                 Some(Icon::new(IconName::Bell)),
                 crate::tr!(RemindMe),
@@ -692,28 +692,15 @@ pub fn render_message_bubble(
                     }),
                 );
             }
-            if menu_delete_for_everyone || menu_delete_for_me {
-                menu = menu.separator();
-            }
-            if menu_delete_for_everyone {
-                menu = menu.menu_with_icon(
-                    crate::tr!(DeleteForEveryone),
+            // One Delete line: whether "for everyone" is on offer is the
+            // confirmation's question, answered there from the same rules.
+            if menu_delete_for_me || menu_delete_for_everyone {
+                menu = menu.separator().menu_with_icon(
+                    crate::tr!(Delete),
                     Icon::from(ProductIcon::Trash),
-                    Box::new(DeleteSentMessage {
+                    Box::new(DeleteMessage {
                         jid: menu_jid.clone(),
                         id: menu_id.clone().into(),
-                        for_everyone: true,
-                    }),
-                );
-            }
-            if menu_delete_for_me {
-                menu = menu.menu_with_icon(
-                    crate::tr!(DeleteForMe),
-                    Icon::from(ProductIcon::Trash),
-                    Box::new(DeleteSentMessage {
-                        jid: menu_jid.clone(),
-                        id: menu_id.clone().into(),
-                        for_everyone: false,
                     }),
                 );
             }
