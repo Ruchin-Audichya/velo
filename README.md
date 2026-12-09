@@ -387,6 +387,11 @@ The full guide, with the house rules that keep the code tidy, is in **[CONTRIBUT
 
 ### Contributors
 
+![Thanks for building Velo with us](assets/readme/contributors.svg)
+
+- **Yug Dabgar** contributed Escape-key conversation navigation and window size, position, and maximized-state persistence. [@yugdabgar21](https://github.com/yugdabgar21) · [PR #10](https://github.com/Ruchin-Audichya/velo/pull/10) · [PR #11](https://github.com/Ruchin-Audichya/velo/pull/11)
+- **@onecboyina** reported Ubuntu notification and tray issues and suggested message pinning and tray shortcuts. [GitHub profile](https://github.com/onecboyina)
+
 <a href="https://github.com/Ruchin-Audichya/velo/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=Ruchin-Audichya/velo" alt="Everyone who has contributed to Velo">
 </a>
