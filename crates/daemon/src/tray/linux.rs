@@ -52,7 +52,7 @@ impl KsniTray for Item {
 
     fn icon_pixmap(&self) -> Vec<Icon> {
         let mut data = super::brand_rgba(self.unread() > 0);
-        for pixel in data.chunks_exact_mut(4) {
+        for pixel in data.as_chunks_mut::<4>().0 {
             pixel.rotate_right(1); // RGBA to the network-order ARGB required by SNI.
         }
         vec![Icon {
