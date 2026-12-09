@@ -634,7 +634,7 @@ pub fn render_message_bubble(
             if crate::app::editing::can_edit_text(&menu_message, wacore::time::now_millis()) {
                 menu = menu.menu_with_icon(
                     crate::tr!(Edit),
-                    Icon::new(IconName::Pencil),
+                    Icon::from(ProductIcon::Pencil),
                     Box::new(EditMessage {
                         id: menu_id.clone().into(),
                     }),
@@ -643,7 +643,7 @@ pub fn render_message_bubble(
             if menu_forwardable {
                 menu = menu.menu_with_icon(
                     crate::tr!(Forward),
-                    Icon::new(IconName::Forward),
+                    Icon::from(ProductIcon::Forward),
                     Box::new(crate::app::forward::ForwardMessage {
                         jid: menu_jid.clone(),
                         id: menu_id.clone().into(),

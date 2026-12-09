@@ -69,11 +69,15 @@ pub enum ProductIcon {
     CalendarClock,
     Import,
     Flask,
+    /// Editing one of your own messages, in its context menu.
+    Pencil,
+    /// Handing a message on to another conversation.
+    Forward,
 }
 
 impl ProductIcon {
     /// Every icon, so a test can prove each one actually loads.
-    pub const ALL: [Self; 49] = [
+    pub const ALL: [Self; 51] = [
         Self::Phone,
         Self::PhoneOff,
         Self::Video,
@@ -123,6 +127,8 @@ impl ProductIcon {
         Self::CalendarClock,
         Self::Import,
         Self::Flask,
+        Self::Pencil,
+        Self::Forward,
     ];
 
     /// Path inside the embedded asset bundle.
@@ -177,6 +183,8 @@ impl ProductIcon {
             Self::CalendarClock => "icons/calendar-clock.svg",
             Self::Import => "icons/import.svg",
             Self::Flask => "icons/flask.svg",
+            Self::Pencil => "icons/pencil.svg",
+            Self::Forward => "icons/forward.svg",
         }
     }
 }
