@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use gpui::{
     Animation, AnimationExt as _, App, Entity, InteractiveElement as _, IntoElement, ParentElement,
-    SharedString, Styled, div, prelude::FluentBuilder as _,
+    SharedString, StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::ButtonVariants as _;

@@ -5569,7 +5569,8 @@ impl Render for WhatsAppApp {
         .children(selection_bar.map(|bar| {
             div()
                 .absolute()
-                .inset_x_0()
+                .left_0()
+                .right_0()
                 .top_0()
                 .flex()
                 .justify_center()

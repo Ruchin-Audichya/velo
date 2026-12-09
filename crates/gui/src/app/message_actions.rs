@@ -416,7 +416,7 @@ impl WhatsAppApp {
     /// Enter select mode with one message chosen, or toggle one message
     /// in and out of the selection already open. A selection from another
     /// chat is replaced rather than mixed: its rows are not on screen.
-    pub(super) fn toggle_selection(&mut self, jid: &str, message_id: &str, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_selection(&mut self, jid: &str, message_id: &str, cx: &mut Context<Self>) {
         let key = (jid.to_owned(), message_id.to_owned());
         if self
             .message_selection
