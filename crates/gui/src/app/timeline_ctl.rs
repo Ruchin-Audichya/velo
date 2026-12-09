@@ -325,12 +325,15 @@ impl WhatsAppApp {
             let search = cx.new(|cx| {
                 gpui_component::input::InputState::new(window, cx).placeholder("Search emoji…")
             });
-            cx.subscribe(&search, |app, input, event, cx| {
-                if matches!(event, gpui_component::input::InputEvent::Change) {
-                    app.reaction_picker_query = input.read(cx).value().to_lowercase();
-                    cx.notify();
-                }
-            });
+            self.reaction_picker_subscription = Some(cx.subscribe(
+                &search,
+                |app, input, event, cx| {
+                    if matches!(event, gpui_component::input::InputEvent::Change) {
+                        app.reaction_picker_query = input.read(cx).value().to_lowercase();
+                        cx.notify();
+                    }
+                },
+            ));
             self.reaction_picker_search = Some(search);
         }
         if let Some(search) = &self.reaction_picker_search {

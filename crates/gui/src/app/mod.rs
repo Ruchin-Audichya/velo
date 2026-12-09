@@ -1174,6 +1174,7 @@ pub struct WhatsAppApp {
     reaction_picker_full: bool,
     reaction_picker_query: String,
     reaction_picker_search: Option<Entity<gpui_component::input::InputState>>,
+    reaction_picker_subscription: Option<gpui::Subscription>,
     /// Messages this window has pinned. The store has no column for a
     /// message pin yet, so this is session memory: it seeds empty, and a
     /// pin made on the phone is not known here until that lands.
@@ -1844,6 +1845,7 @@ impl WhatsAppApp {
             reaction_picker_full: false,
             reaction_picker_query: String::new(),
             reaction_picker_search: None,
+            reaction_picker_subscription: None,
             pinned_messages: HashSet::new(),
             message_selection: Vec::new(),
             delete_confirmation: None,

@@ -1055,6 +1055,30 @@ impl Bridge {
                     }
                 });
             }
+            WireRequest::StarMessage {
+                chat_jid,
+                message_id,
+                starred,
+            } => {
+                let task = client.star_message(chat_jid, message_id, starred);
+                run_wire(answer_to.clone(), id, reply, permit, task, |()| {
+                    DaemonResponse::Ack
+                });
+            }
+            WireRequest::PinMessage {
+                chat_jid,
+                message_id,
+                pinned,
+            } => {
+                let task = client.pin_message(chat_jid, message_id, pinned);
+                run_wire(answer_to.clone(), id, reply, permit, task, |sent_id| {
+                    DaemonResponse::MessageSent {
+                        id: sent_id,
+                        timestamp_ms: wacore::time::now_millis(),
+                        enqueued: false,
+                    }
+                });
+            }
             WireRequest::SendMedia {
                 to,
                 file_path,
