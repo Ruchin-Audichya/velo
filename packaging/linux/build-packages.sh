@@ -126,6 +126,7 @@ echo "built $rpm_file"
 tar_name="velo-${version}-linux-$(uname -m)"
 mkdir -p "$work/$tar_name"
 cp "$bin_dir/velo" "$bin_dir/velod" "$bin_dir/velo-cli" "$here/install-desktop.sh" "$here/$app_id.png" "$work/$tar_name/"
+cp "$repo/LICENSE" "$repo/THIRD-PARTY-NOTICES.txt" "$work/$tar_name/"
 chmod +x "$work/$tar_name/"{velo,velod,velo-cli,install-desktop.sh}
 tar -C "$work" -czf "$out_dir/$tar_name.tar.gz" "$tar_name"
 echo "built $out_dir/$tar_name.tar.gz"

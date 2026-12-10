@@ -52,6 +52,10 @@ def check(path, version, platform):
     binaries = [f'{root}/{name}' + ('.exe' if windows else '')
                 for name in ('velo', 'velod', 'velo-cli')]
     expected = set(binaries)
+    for notice in ('LICENSE', 'THIRD-PARTY-NOTICES.txt'):
+        name = f'{root}/{notice}'
+        expected.add(name)
+        assert files.get(name, (b'', 0))[0].strip(), f'missing or empty {notice}'
     if platform.startswith('linux-'):
         expected.update(f'{root}/{name}' for name in ('install-desktop.sh', 'io.github.RuchinAudichya.Velo.png'))
         assert files[f'{root}/install-desktop.sh'][1] & 0o111, 'installer not executable'

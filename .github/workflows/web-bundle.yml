@@ -185,6 +185,7 @@ jobs:
           # unpacking one in a downloads folder should leave one thing behind
           # rather than twenty hashed files.
           out="velo-$VERSION-web"
+          cp LICENSE THIRD-PARTY-NOTICES.txt web/dist/
           mv web/dist "$out"
           zip -qr "$out.zip" "$out"
           echo "ASSET=$out.zip" >> "$GITHUB_ENV"
