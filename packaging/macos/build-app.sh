@@ -36,6 +36,8 @@ for binary in velo velod velo-cli; do
     cp "$bin_dir/$binary" "$app/Contents/MacOS/$binary"
 done
 
+cp "$repo/LICENSE" "$repo/THIRD-PARTY-NOTICES.txt" "$app/Contents/Resources/"
+
 # The icon, from the logo, at every size macOS asks for.
 iconset="$work/Velo.iconset"
 mkdir -p "$iconset"

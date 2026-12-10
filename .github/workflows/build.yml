@@ -220,6 +220,7 @@ jobs:
           # would survive into the release.
           out="velo-$VERSION-$PLATFORM"
           mkdir -p "$out"
+          cp LICENSE THIRD-PARTY-NOTICES.txt "$out/"
           if [ "${{ runner.os }}" = "Windows" ]; then
             mv "target/$TARGET/release/velo.exe" "$out/"
             mv "target/$TARGET/release/velod.exe" "$out/"

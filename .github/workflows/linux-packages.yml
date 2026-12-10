@@ -66,6 +66,15 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: bash packaging/linux/build-packages.sh "$VERSION" target/release dist
 
+      - name: Verify portable archive notices
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          root="velo-${VERSION#v}-linux-$(uname -m)"
+          for notice in LICENSE THIRD-PARTY-NOTICES.txt; do
+            tar -xOzf "dist/$root.tar.gz" "$root/$notice" | cmp "$notice" -
+          done
+
       - name: Checksums
         run: cd dist && sha256sum * | tee SHA256SUMS-linux.txt
 

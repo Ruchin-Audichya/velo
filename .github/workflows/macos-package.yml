@@ -132,6 +132,9 @@ jobs:
           for binary in velo velod velo-cli; do
             lipo -archs "unpacked/Velo.app/Contents/MacOS/$binary" | tee /dev/stderr | grep -qx arm64
           done
+          for notice in LICENSE THIRD-PARTY-NOTICES.txt; do
+            cmp "$notice" "unpacked/Velo.app/Contents/Resources/$notice"
+          done
           codesign --verify --deep --strict unpacked/Velo.app
           unpacked/Velo.app/Contents/MacOS/velo-cli --help > /dev/null
 
