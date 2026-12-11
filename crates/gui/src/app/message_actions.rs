@@ -975,7 +975,12 @@ mod tests {
             });
             cx.run_until_parked();
             cx.update(|window, cx| window.draw(cx).clear(cx));
-            let confirm = cx.debug_bounds("message-delete-confirm").unwrap();
+            let selector = if for_everyone {
+                "message-delete-for-everyone"
+            } else {
+                "message-delete-confirm"
+            };
+            let confirm = cx.debug_bounds(selector).unwrap();
             cx.simulate_click(confirm.center(), gpui::Modifiers::default());
             cx.run_until_parked();
             cx.simulate_click(confirm.center(), gpui::Modifiers::default());
