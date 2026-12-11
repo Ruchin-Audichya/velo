@@ -1010,8 +1010,8 @@ mod tests {
                 // A second action cannot replace the first modal's target.
                 app.begin_message_delete("peer@example.invalid", "SENT-2", false, cx);
                 assert_eq!(
-                    app.delete_confirmation.as_ref().unwrap().message_id,
-                    "SENT-1"
+                    app.delete_confirmation.as_ref().unwrap().message_ids,
+                    vec!["SENT-1".to_string()]
                 );
                 app.pending_message_actions
                     .insert(("peer@example.invalid".into(), "SENT-1".into()));
