@@ -123,11 +123,12 @@ impl WhatsAppApp {
     }
 }
 
-/// Draw the card pair: the pill, a gap, then the command list.
+/// Draw the card pair: the pill, a gap, then the command list, the narrower
+/// card centered under the wider one so the pair reads as a T.
 ///
 /// Anchored to the press in window coordinates and deferred, so it paints
 /// above the timeline rather than inside the row that raised it. The anchor
-/// is the list's top-left, lifted by the pill's own height so the pill floats
+/// is the block's top-left, lifted by the pill's own height so the pill floats
 /// just above the pointer, and the whole block snaps to the window as one.
 pub(super) fn render(
     menu: &MessageMenu,
@@ -152,7 +153,7 @@ pub(super) fn render(
                 div()
                     .flex()
                     .flex_col()
-                    .items_start()
+                    .items_center()
                     .gap(metrics.space_sm())
                     .child(pill)
                     .child(menu.menu.clone()),
