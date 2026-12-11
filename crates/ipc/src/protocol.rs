@@ -376,6 +376,15 @@ pub enum ClientScope {
     Account { account: AccountId },
 }
 
+/// Main views available from the native tray.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrayDestination {
+    Chats,
+    Calls,
+    Status,
+}
+
 /// A daemon-to-client frame.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -397,7 +406,9 @@ pub enum DaemonMessage {
     /// map as `type`, while a named field nests it under `snapshot`. The
     /// latter is what a reader keying off `snapshot` expects and what the
     /// round-trip test pins.
-    AccountsChanged { snapshot: AccountsSnapshot },
+    AccountsChanged {
+        snapshot: AccountsSnapshot,
+    },
     /// A point-in-time account listing, answering [`ClientRequest::ListAccounts`].
     Accounts {
         id: RequestId,
@@ -501,7 +512,9 @@ pub enum DaemonMessage {
     /// a newtype variant is flattened into the same map as `type` — which
     /// happens to round-trip today and would stop the day an event named a
     /// field `type`. Nesting it under a key of its own cannot collide.
-    Session { event: Box<UiEvent> },
+    Session {
+        event: Box<UiEvent>,
+    },
     /// One page of a chat's messages, answering
     /// [`ClientRequest::LoadMessages`].
     ///
@@ -533,7 +546,10 @@ pub enum DaemonMessage {
     /// has open, and a second window looking somewhere else has no use for
     /// it. It is not state either — nothing here changes when it arrives, and
     /// a front end that never asks is never sent one.
-    GroupMembers { id: RequestId, roster: GroupRoster },
+    GroupMembers {
+        id: RequestId,
+        roster: GroupRoster,
+    },
     /// The answer to [`ClientRequest::FindChat`]: the address the
     /// conversation is stored under, or `None` when there is none yet.
     ChatFound {
@@ -557,7 +573,10 @@ pub enum DaemonMessage {
     /// folder is the registry, so the daemon is the side that decides what
     /// name a file may be a plugin under, and a client that printed its own
     /// guess would be printing a second answer to that question.
-    PluginInstalled { id: RequestId, plugin: String },
+    PluginInstalled {
+        id: RequestId,
+        plugin: String,
+    },
     /// Every plugin id in the daemon's folder, answering
     /// [`ClientRequest::ListInstalledPlugins`].
     ///
@@ -580,7 +599,10 @@ pub enum DaemonMessage {
     /// as a frame: the client reads the file at [`crate::media_path`]. A
     /// download that failed comes back as [`DaemonMessage::Error`] under the
     /// same id, like every other request.
-    Downloaded { id: RequestId, key: String },
+    Downloaded {
+        id: RequestId,
+        key: String,
+    },
     /// A command reached the session. Carries no result beyond that: what the
     /// network makes of it arrives as [`DaemonMessage::Update`], or as
     /// [`DaemonMessage::SendFailed`] when it makes nothing of it at all.
@@ -611,7 +633,12 @@ pub enum DaemonMessage {
     /// A notification for this conversation was clicked: bring the window
     /// forward with it open. Versionless like [`DaemonMessage::ShowWindow`],
     /// and ignored the same way by a client with no window.
-    OpenChat { jid: String },
+    OpenChat {
+        jid: String,
+    },
+    Navigate {
+        destination: TrayDestination,
+    },
     /// A message the daemon accepted could not be delivered.
     ///
     /// Also versionless, and for the same reason: nothing about the daemon's
@@ -619,11 +646,20 @@ pub enum DaemonMessage {
     /// the request that caused it — the protocol has no request ids — so a
     /// front end reports it against the chat, which is where a user is
     /// looking when they wonder whether their message went out.
-    SendFailed { jid: String, reason: String },
+    SendFailed {
+        jid: String,
+        reason: String,
+    },
     /// A profile picture was fetched into the daemon media cache.
-    AvatarReady { jid: String, key: String },
+    AvatarReady {
+        jid: String,
+        key: String,
+    },
     /// An avatar resolution, download, or materialization failed.
-    AvatarFailed { jid: String, retryable: bool },
+    AvatarFailed {
+        jid: String,
+        retryable: bool,
+    },
     /// One encoded frame of a live call's video.
     ///
     /// The third kind of frame, beside state and news, and it obeys neither's

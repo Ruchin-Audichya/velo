@@ -147,11 +147,17 @@ pub enum FromDaemon {
     /// Who this device is linked as, at the moment this client attached.
     Account(Option<velo_ipc::AccountIdentity>),
     /// A profile picture is ready in the daemon media cache.
-    Avatar { jid: String, key: String },
+    Avatar {
+        jid: String,
+        key: String,
+    },
     /// A local cache read completed. It cannot change the selected picture.
     AvatarLoaded,
     /// An avatar resolution, download, or materialization failed.
-    AvatarFailed { jid: String, retryable: bool },
+    AvatarFailed {
+        jid: String,
+        retryable: bool,
+    },
     /// Every plugin the daemon has loaded, and what each wants drawn.
     ///
     /// State, and whole every time: a plugin published its interface when it
@@ -163,6 +169,7 @@ pub enum FromDaemon {
     ShowWindow,
     /// A notification for this chat was clicked.
     OpenChat(String),
+    Navigate(velo_ipc::TrayDestination),
     /// Somebody asked for the front end to go away — the tray's Hide, or
     /// its icon clicked while this window is up.
     HideWindow,
@@ -196,7 +203,9 @@ pub enum FromDaemon {
     /// window that keeps the request in flight forever is one that never asks
     /// again, and the line under the name is worth another attempt the next
     /// time the conversation is opened.
-    MembersLost { jid: String },
+    MembersLost {
+        jid: String,
+    },
     /// A page that never arrived, so whoever is waiting can stop waiting.
     ///
     /// Named by what was asked for rather than carrying an error: a timeline

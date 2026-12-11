@@ -110,7 +110,12 @@ fn build(initial: &TrayState) -> Result<TrayIcon, String> {
     // menu item on its own: a slice of mixed item types needs a shared type
     // annotation to say the same thing.
     menu.append(&open)
-        .and_then(|_| menu.append(&hide))
+        .map_err(|e| format!("building the tray menu: {e}"))?;
+    for (label, _) in super::DESTINATIONS {
+        menu.append(&MenuItem::with_id(label, label, true, None))
+            .map_err(|e| format!("building the tray menu: {e}"))?;
+    }
+    menu.append(&hide)
         .and_then(|_| menu.append(&PredefinedMenuItem::separator()))
         .and_then(|_| menu.append(&quit))
         .map_err(|e| format!("building the tray menu: {e}"))?;
@@ -170,7 +175,13 @@ fn pump(hub: Arc<TrayHub>, tray: TrayIcon, states: Receiver<TrayState>) {
                 OPEN_ID => hub.show(),
                 HIDE_ID => hub.hide(),
                 QUIT_ID => crate::shutdown::request("tray menu"),
-                _ => {}
+                label => {
+                    if let Some((_, destination)) =
+                        super::DESTINATIONS.iter().find(|(name, _)| *name == label)
+                    {
+                        crate::window::navigate(hub.hubs(), *destination);
+                    }
+                }
             }
         }
     }
@@ -210,22 +221,6 @@ fn apply(tray: &TrayIcon, state: &TrayState) {
 }
 
 fn icon_for(state: &TrayState) -> tray_icon::Icon {
-    const SIDE: usize = 32;
-    let mut rgba = include_bytes!("../../../../packaging/windows/velo-tray.rgba").to_vec();
-    if state.unread > 0 {
-        for y in 0..12 {
-            for x in 20..SIDE {
-                let distance = (x as i32 - 25).pow(2) + (y as i32 - 6).pow(2);
-                let pixel = (y * SIDE + x) * 4;
-                if distance <= 36 {
-                    rgba[pixel..pixel + 4].copy_from_slice(&[18, 18, 18, 255]);
-                }
-                if distance <= 16 {
-                    rgba[pixel..pixel + 4].copy_from_slice(&[255, 111, 145, 255]);
-                }
-            }
-        }
-    }
-    tray_icon::Icon::from_rgba(rgba, SIDE as u32, SIDE as u32)
-        .expect("the tray icon's bytes match its dimensions")
+    let rgba = super::brand_rgba(state.unread > 0);
+    tray_icon::Icon::from_rgba(rgba, 32, 32).expect("the tray icon's bytes match its dimensions")
 }
