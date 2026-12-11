@@ -248,31 +248,6 @@ impl WhatsAppApp {
         cx.notify();
     }
 
-    /// Pin or unpin one message. Remembered here rather than in the
-    /// store, which has no pin column of its own yet: the set is what the
-    /// menu reads to know whether to offer Pin or Unpin.
-    pub(super) fn toggle_pinned(&mut self, jid: &str, message_id: &str, cx: &mut Context<Self>) {
-        if !self.can_send() {
-            warn!("Cannot pin: this window is offline");
-            return;
-        }
-        let key = (jid.to_owned(), message_id.to_owned());
-        let pinned = if self.pinned_messages.contains(&key) {
-            self.pinned_messages.remove(&key);
-            false
-        } else {
-            self.pinned_messages.insert(key);
-            true
-        };
-        if let Some(client) = &self.client {
-            client.pin_message(jid, message_id, pinned);
-        }
-        // The row is cached with the pin state the menu reads, so it has to
-        // be rebuilt or the next open still offers the old label.
-        self.invalidate_message_cache(jid, cx);
-        cx.notify();
-    }
-
     pub(super) fn begin_message_delete(
         &mut self,
         jid: &str,

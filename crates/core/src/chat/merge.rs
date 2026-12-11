@@ -131,6 +131,7 @@ impl Chat {
             self.pinned_at = hydrated.pinned_at;
         }
         if hydrated.from_store {
+            self.pinned_messages = hydrated.pinned_messages;
             self.muted_until = hydrated.muted_until;
             self.archived = hydrated.archived;
         }

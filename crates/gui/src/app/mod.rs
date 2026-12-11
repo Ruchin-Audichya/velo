@@ -30,6 +30,7 @@ mod media_materialization;
 mod message_actions;
 pub(crate) mod message_info;
 pub(crate) mod message_menu;
+pub(crate) mod message_pins;
 mod messages;
 pub mod notices;
 mod paging;
@@ -440,14 +441,6 @@ pub struct ReactToMessage {
 #[derive(Clone, PartialEq, gpui::Action)]
 #[action(namespace = message, no_json)]
 pub struct SelectMessage {
-    pub jid: gpui::SharedString,
-    pub id: gpui::SharedString,
-}
-
-/// Pin or unpin one message in its chat.
-#[derive(Clone, PartialEq, gpui::Action)]
-#[action(namespace = message, no_json)]
-pub struct TogglePinnedMessage {
     pub jid: gpui::SharedString,
     pub id: gpui::SharedString,
 }
@@ -1181,10 +1174,6 @@ pub struct WhatsAppApp {
     reaction_picker_query: String,
     reaction_picker_search: Option<Entity<gpui_component::input::InputState>>,
     reaction_picker_subscription: Option<gpui::Subscription>,
-    /// Messages this window has pinned. The store has no column for a
-    /// message pin yet, so this is session memory: it seeds empty, and a
-    /// pin made on the phone is not known here until that lands.
-    pinned_messages: HashSet<(String, String)>,
     /// Messages chosen for a bulk action, in the chat they were chosen in.
     /// Non-empty is select mode: bubbles show a check and a click toggles
     /// instead of opening anything.
@@ -1857,7 +1846,6 @@ impl WhatsAppApp {
             reaction_picker_query: String::new(),
             reaction_picker_search: None,
             reaction_picker_subscription: None,
-            pinned_messages: HashSet::new(),
             message_selection: Vec::new(),
             delete_confirmation: None,
             message_menu: None,
@@ -3300,11 +3288,6 @@ impl WhatsAppApp {
 
     pub fn message_selection(&self) -> &[(String, String)] {
         &self.message_selection
-    }
-
-    pub fn is_message_pinned(&self, jid: &str, message_id: &str) -> bool {
-        self.pinned_messages
-            .contains(&(jid.to_owned(), message_id.to_owned()))
     }
 
     /// Get the currently selected chat data
@@ -5335,6 +5318,9 @@ impl Render for WhatsAppApp {
             // raised them: a popup menu dispatches from its own focus, which
             // is inside the menu and not inside the row, and the root is the
             // one ancestor both paths share.
+            .on_action(cx.listener(|app, action: &message_pins::SetPin, _, cx| {
+                app.set_message_pin(action, cx);
+            }))
             .on_action(cx.listener(|app, edit: &EditMessage, window, cx| {
                 app.begin_message_edit(&edit.id, window, cx);
             }))
@@ -5385,9 +5371,6 @@ impl Render for WhatsAppApp {
             }))
             .on_action(cx.listener(|app, select: &SelectMessage, _window, cx| {
                 app.begin_selection(&select.jid, &select.id, cx);
-            }))
-            .on_action(cx.listener(|app, pin: &TogglePinnedMessage, _window, cx| {
-                app.toggle_pinned(&pin.jid, &pin.id, cx);
             }))
             .on_action(
                 cx.listener(|app, star: &ToggleStarredMessage, _window, cx| {

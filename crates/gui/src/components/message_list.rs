@@ -312,6 +312,11 @@ fn render_row(
                 total_secs: app.audio_total_secs(),
             });
             let props = BubbleProps {
+                pinned: app.selected_chat_data().is_some_and(|chat| {
+                    chat.pinned_messages.iter().any(|(id, _, expires)| {
+                        id == message_id && *expires > wacore::time::now_millis()
+                    })
+                }),
                 ids: ids.clone(),
                 text: text.clone(),
                 message: Arc::clone(msg),
@@ -338,7 +343,6 @@ fn render_row(
                 reaction_picker_full: app.reaction_picker_full(),
                 reaction_picker_query: app.reaction_picker_query().to_string(),
                 reaction_picker_search: app.reaction_picker_search(),
-                pinned: app.is_message_pinned(chat_jid, message_id),
                 selecting: app
                     .message_selection()
                     .first()

@@ -38,7 +38,6 @@ pub enum Action {
     SendMedia(velo_ipc::SendMedia),
     SendReaction(velo_ipc::SendReaction),
     StarMessage(velo_ipc::StarMessage),
-    PinMessage(velo_ipc::PinMessage),
     MarkRead(velo_ipc::MarkRead),
     MarkAudioPlayed(velo_ipc::MarkAudioPlayed),
     MarkStatusWatched(velo_ipc::MarkStatusWatched),
@@ -92,10 +91,23 @@ pub enum Action {
         full_name: String,
         answer_to: Outbox,
     },
+    LoadPinnedMessage {
+        id: RequestId,
+        jid: String,
+        message_id: String,
+        answer_to: Outbox,
+    },
     SearchFiles {
         id: RequestId,
         query: String,
         limit: u32,
+        answer_to: Outbox,
+    },
+    SetMessagePin {
+        id: RequestId,
+        jid: String,
+        message_id: String,
+        period: Option<velo_core::MessagePinPeriod>,
         answer_to: Outbox,
     },
     ForwardMessage {
@@ -314,6 +326,7 @@ impl Action {
                     | Self::MessageInfo { .. }
                     | Self::FindChat { .. }
                     | Self::ResolvePhone { .. }
+                    | Self::LoadPinnedMessage { .. }
                     | Self::SearchFiles { .. }
                     | Self::LoadChats { .. }
                     | Self::RefreshAvatars
@@ -411,7 +424,6 @@ fn wire_needs_network(request: &velo_wire::request::ClientRequest) -> bool {
         | R::SendAudio { .. }
         | R::SendReaction { .. }
         | R::StarMessage { .. }
-        | R::PinMessage { .. }
         | R::SendPoll { .. }
         | R::VotePoll { .. }
         | R::SendLocation { .. }

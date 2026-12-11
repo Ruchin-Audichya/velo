@@ -40,8 +40,8 @@ use reactions::{
 
 use crate::app::{
     BubbleIds, CopyMessage, DeleteMessage, DownloadMessage, EditMessage, OpenMessageLink,
-    ReplyToMessage, RetryMessage, SelectMessage, TogglePinnedMessage, ToggleStarredMessage,
-    WhatsAppApp, can_delete_sent,
+    ReplyToMessage, RetryMessage, SelectMessage, ToggleStarredMessage, WhatsAppApp,
+    can_delete_sent,
 };
 use crate::components::parts;
 use crate::components::{BubbleText, ProductIcon, bubble_status_ticks, render_rich_text};
@@ -297,7 +297,7 @@ pub fn render_message_bubble(
                     }),
                 );
             }
-            if menu_forwardable && !jid.ends_with("@newsletter") {
+            if menu_forwardable && !jid.ends_with("@newsletter") && !jid.ends_with("@broadcast") {
                 menu = menu.menu_with_icon(
                     if menu_pinned {
                         crate::tr!(Unpin)
@@ -305,9 +305,10 @@ pub fn render_message_bubble(
                         crate::tr!(Pin)
                     },
                     Icon::from(ProductIcon::Pin),
-                    Box::new(TogglePinnedMessage {
+                    Box::new(crate::app::message_pins::SetPin {
                         jid: jid.clone(),
                         id: id.clone().into(),
+                        period: (!menu_pinned).then_some(velo_core::MessagePinPeriod::Days30),
                     }),
                 );
             }
@@ -665,6 +666,15 @@ pub fn render_message_bubble(
                                                             .saturating_add(1),
                                                         cx,
                                                     )),
+                                            )
+                                        })
+                                        .when(props.pinned, |el| {
+                                            el.child(
+                                                gpui_component::Icon::new(
+                                                    crate::components::ProductIcon::Pin,
+                                                )
+                                                .size(metrics.icon_small())
+                                                .text_color(parts::subtle(cx)),
                                             )
                                         })
                                         .child(render_meta(

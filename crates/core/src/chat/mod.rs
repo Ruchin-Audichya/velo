@@ -113,6 +113,9 @@ pub struct Chat {
     /// of the list; the store owns the timestamp and hydration restores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pinned_at: Option<DateTime<Utc>>,
+    /// Message id, preview and expiry for protocol-confirmed pins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned_messages: Vec<(String, String, i64)>,
     /// Until when desktop alerts for this conversation are muted.
     /// `DateTime::MAX_UTC` represents a mute without expiry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -231,6 +234,7 @@ impl Chat {
             unread_count: 0,
             manually_unread: false,
             pinned_at: None,
+            pinned_messages: Vec::new(),
             muted_until: None,
             archived: false,
             is_group,

@@ -23,6 +23,7 @@ mod inbound;
 pub(crate) mod message_identity;
 mod message_rows;
 mod offline_receipts;
+pub(crate) mod pins;
 mod reaction;
 pub(crate) mod read_state;
 mod receipt;
@@ -128,6 +129,11 @@ impl WriterSender {
 }
 
 pub(crate) enum WriterMsg {
+    MessagePin {
+        chat: Jid,
+        message: Box<wa::Message>,
+        sender: String,
+    },
     Event(Arc<Event>),
     Operation {
         chat: Jid,
@@ -1031,6 +1037,22 @@ impl ChatStore {
                 timestamp_ms: timestamp.timestamp_millis(),
             })
             .map_err(|error| ChatStoreError::Store(StoreError::Validation(error.to_string())))
+    }
+
+    /// Persist the protocol envelope returned by a successful pin or unpin.
+    pub fn record_message_pin(
+        &self,
+        chat: Jid,
+        message: wa::Message,
+        sender: String,
+    ) -> Result<()> {
+        self.tx
+            .send(WriterMsg::MessagePin {
+                chat,
+                message: Box::new(message),
+                sender,
+            })
+            .map_err(|e| ChatStoreError::Store(StoreError::Validation(e.to_string())))
     }
 
     /// Reconcile proven duplicate authors in a chat and, for a 1:1 peer,

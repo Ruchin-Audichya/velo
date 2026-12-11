@@ -279,6 +279,31 @@ impl Bridge {
                 });
                 None
             }
+            Action::LoadPinnedMessage {
+                id,
+                jid,
+                message_id,
+                answer_to,
+            } => {
+                let Some(permit) = self.permit() else {
+                    let _ = reply.send(too_busy());
+                    return None;
+                };
+                let task = client.get_message_context(jid, message_id, 12);
+                velo_session::spawn(async move {
+                    let result = task
+                        .await
+                        .map_err(|error| error.to_string())
+                        .and_then(|result| result);
+                    answer_now(
+                        &answer_to,
+                        answered(id, Ok(DaemonMessage::PinnedMessageContext { id, result })),
+                    );
+                    let _ = reply.send(CommandOutcome::Accepted);
+                    drop(permit);
+                });
+                None
+            }
             Action::SearchFiles {
                 id,
                 query,
@@ -311,6 +336,32 @@ impl Bridge {
                     answer_now(
                         &answer_to,
                         answered(id, Ok(DaemonMessage::FileMatches { id, result })),
+                    );
+                    let _ = reply.send(CommandOutcome::Accepted);
+                    drop(permit);
+                });
+                None
+            }
+            Action::SetMessagePin {
+                id,
+                jid,
+                message_id,
+                period,
+                answer_to,
+            } => {
+                let Some(permit) = self.permit() else {
+                    let _ = reply.send(too_busy());
+                    return None;
+                };
+                let task = client.set_message_pin(jid, message_id, period);
+                velo_session::spawn(async move {
+                    let result = task
+                        .await
+                        .map_err(|error| error.to_string())
+                        .and_then(|result| result.map(|_| ()));
+                    answer_now(
+                        &answer_to,
+                        answered(id, Ok(DaemonMessage::ChatActed { id, result })),
                     );
                     let _ = reply.send(CommandOutcome::Accepted);
                     drop(permit);
@@ -1063,20 +1114,6 @@ impl Bridge {
                 let task = client.star_message(chat_jid, message_id, starred);
                 run_wire(answer_to.clone(), id, reply, permit, task, |()| {
                     DaemonResponse::Ack
-                });
-            }
-            WireRequest::PinMessage {
-                chat_jid,
-                message_id,
-                pinned,
-            } => {
-                let task = client.pin_message(chat_jid, message_id, pinned);
-                run_wire(answer_to.clone(), id, reply, permit, task, |sent_id| {
-                    DaemonResponse::MessageSent {
-                        id: sent_id,
-                        timestamp_ms: wacore::time::now_millis(),
-                        enqueued: false,
-                    }
                 });
             }
             WireRequest::SendMedia {
@@ -1860,23 +1897,6 @@ impl Bridge {
                 );
                 CommandOutcome::Accepted
             }
-            Action::PinMessage(velo_ipc::PinMessage {
-                chat_jid,
-                message_id,
-                pinned,
-            }) => {
-                let Some(permit) = self.permit() else {
-                    return too_busy();
-                };
-                let task = client.pin_message(chat_jid, message_id, pinned);
-                hold(
-                    permit,
-                    [velo_session::spawn(async move {
-                        let _ = task.await;
-                    })],
-                );
-                CommandOutcome::Accepted
-            }
             Action::SendAudio(velo_ipc::SendAudio {
                 jid,
                 upload,
@@ -1998,12 +2018,14 @@ impl Bridge {
             | Action::LoadCallHistory { .. }
             | Action::SearchEverywhere { .. }
             | Action::ChatAction { .. }
+            | Action::SetMessagePin { .. }
             | Action::ForwardMessage { .. }
             | Action::ListContacts { .. }
             | Action::MessageInfo { .. }
             | Action::FindChat { .. }
             | Action::ResolvePhone { .. }
             | Action::SaveContact { .. }
+            | Action::LoadPinnedMessage { .. }
             | Action::SearchFiles { .. }
             | Action::LoadChats { .. }
             | Action::GroupMembers { .. } => {

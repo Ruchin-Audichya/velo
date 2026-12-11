@@ -125,11 +125,6 @@ pub enum ClientRequest {
         message_id: String,
         starred: bool,
     },
-    PinMessage {
-        chat_jid: String,
-        message_id: String,
-        pinned: bool,
-    },
     SendPoll {
         to: String,
         question: String,
@@ -443,7 +438,6 @@ impl ClientRequest {
             | Self::SendAudio { .. }
             | Self::SendReaction { .. }
             | Self::StarMessage { .. }
-            | Self::PinMessage { .. }
             | Self::SendPoll { .. }
             | Self::VotePoll { .. }
             | Self::SendLocation { .. }
