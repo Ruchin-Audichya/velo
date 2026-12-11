@@ -4,11 +4,11 @@ use std::collections::HashMap;
 
 use gpui::{
     Animation, AnimationExt as _, App, Entity, InteractiveElement as _, IntoElement, ParentElement,
-    SharedString, Styled, div, prelude::FluentBuilder as _,
+    SharedString, StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::ButtonVariants as _;
-use gpui_component::{Icon, Sizable as _};
+use gpui_component::{Icon, IconName, Sizable as _};
 
 use crate::app::{BubbleIds, WhatsAppApp};
 use crate::components::{ProductIcon, parts};
@@ -173,6 +173,239 @@ fn spring(t: f32) -> f32 {
     const C3: f32 = C1 + 1.0;
     let u = t - 1.0;
     1.0 + C3 * u * u * u + C1 * u * u
+}
+
+/// How tall the floating reaction pill is, borders and padding included, so
+/// the menu can be placed a gap below it.
+pub fn reaction_pill_height(metrics: Metrics) -> gpui::Pixels {
+    reaction_pill_cell(metrics) + metrics.space_xxs() * 2.0 + gpui::px(2.0)
+}
+
+fn reaction_pill_cell(metrics: Metrics) -> gpui::Pixels {
+    metrics.text_title() * 1.9
+}
+
+/// The six quick reactions and the "+" as a card of their own, floating above
+/// the message menu the way WhatsApp draws them.
+///
+/// A press reacts on the way down, in the capture phase. The menu below
+/// dismisses itself on any press outside its own bounds, so waiting for the
+/// release would take this card away before a click could land on it. Each
+/// button keeps its click handler, which is how the keyboard reaches the
+/// same reaction.
+pub fn render_reaction_pill(
+    message_id: &str,
+    entity: Entity<WhatsAppApp>,
+    metrics: Metrics,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let cell = reaction_pill_cell(metrics);
+    div()
+        .id("message-reaction-pill")
+        .flex()
+        .gap(metrics.space_xxs())
+        .items_center()
+        .px(metrics.space_xs())
+        .py(metrics.space_xxs())
+        .rounded_full()
+        .bg(cx.theme().popover)
+        .border_1()
+        .border_color(cx.theme().border)
+        .shadow_md()
+        .children(WhatsAppApp::QUICK_REACTIONS.into_iter().map(|emoji| {
+            let press_entity = entity.clone();
+            let press_id = message_id.to_string();
+            let press_emoji = emoji.to_string();
+            let click_entity = entity.clone();
+            let click_id = message_id.to_string();
+            let click_emoji = emoji.to_string();
+            div()
+                .id(SharedString::from(format!(
+                    "pill-press-{message_id}-{emoji}"
+                )))
+                .capture_any_mouse_down(move |event, window, cx| {
+                    if event.button != gpui::MouseButton::Left {
+                        return;
+                    }
+                    cx.stop_propagation();
+                    press_entity.update(cx, |app, cx| {
+                        app.react_from_message_menu(&press_id, &press_emoji, window, cx)
+                    });
+                })
+                .child(
+                    gpui_component::button::Button::new(SharedString::from(format!(
+                        "menu-react-{message_id}-{emoji}"
+                    )))
+                    .ghost()
+                    .rounded_full()
+                    .size(cell)
+                    .p_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .text_size(metrics.text_title())
+                            .line_height(gpui::relative(1.0))
+                            .child(emoji),
+                    )
+                    .tooltip(crate::tr!(react_emoji, emoji))
+                    .on_click(move |_, window, cx| {
+                        click_entity.update(cx, |app, cx| {
+                            app.react_from_message_menu(&click_id, &click_emoji, window, cx)
+                        });
+                    }),
+                )
+        }))
+        .child({
+            let press_entity = entity.clone();
+            let press_id = message_id.to_string();
+            let click_entity = entity.clone();
+            let click_id = message_id.to_string();
+            div()
+                .id(SharedString::from(format!("pill-more-press-{message_id}")))
+                .capture_any_mouse_down(move |event, window, cx| {
+                    if event.button != gpui::MouseButton::Left {
+                        return;
+                    }
+                    cx.stop_propagation();
+                    press_entity.update(cx, |app, cx| {
+                        app.open_reaction_grid_from_menu(&press_id, window, cx)
+                    });
+                })
+                .child(
+                    gpui_component::button::Button::new(SharedString::from(format!(
+                        "menu-react-more-{message_id}"
+                    )))
+                    .ghost()
+                    .rounded_full()
+                    .size(cell)
+                    .p_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(Icon::new(IconName::Plus).small())
+                    .tooltip(crate::tr!(More))
+                    .on_click(move |_, window, cx| {
+                        click_entity.update(cx, |app, cx| {
+                            app.open_reaction_grid_from_menu(&click_id, window, cx)
+                        });
+                    }),
+                )
+        })
+}
+
+/// The full emoji grid behind the pill's "+": the bundled Unicode table
+/// the composer's picker searches, drawn under the bubble the way the
+/// six-emoji strip is. One tap reacts and closes it, like the strip.
+pub fn render_full_reaction_picker(
+    message_id: &str,
+    query: &str,
+    search: Option<Entity<gpui_component::input::InputState>>,
+    entity: Entity<WhatsAppApp>,
+    metrics: Metrics,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    #[derive(serde::Deserialize)]
+    struct Emoji {
+        emoji: String,
+        name: String,
+    }
+    static EMOJI: std::sync::OnceLock<Vec<Emoji>> = std::sync::OnceLock::new();
+    let entries = EMOJI.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../assets/emoji.json"))
+            .expect("bundled Unicode emoji data")
+    });
+    let query = query.to_lowercase();
+    let matches: Vec<_> = entries
+        .iter()
+        .filter(|item| {
+            query.is_empty()
+                || item.name.to_lowercase().contains(&query)
+                || item.emoji.contains(&query)
+        })
+        .take(240)
+        .collect();
+    let no_matches = matches.is_empty();
+    let close_entity = entity.clone();
+    div()
+        .id("reaction-emoji-picker")
+        .flex()
+        .flex_col()
+        .gap(metrics.space_sm())
+        .w(metrics.touch_target() * 9.0)
+        .mt(metrics.space_xs())
+        .p(metrics.space_md())
+        .rounded_lg()
+        .bg(cx.theme().popover)
+        .border_1()
+        .border_color(cx.theme().border)
+        .shadow_md()
+        // The wheel belongs to the grid inside: without this it travelled on
+        // to the timeline's virtual list, which scrolled the chat out from
+        // under the card while the card itself stayed put.
+        .on_scroll(|_, _, cx| cx.stop_propagation())
+        // A press anywhere else puts the card away, the same way the menu it
+        // was opened from goes. The press itself is not consumed, so the
+        // message or control under it still answers.
+        .on_mouse_down_out(move |_, window, cx| {
+            close_entity.update(cx, |app, cx| {
+                app.close_reaction_picker(window, cx);
+            });
+        })
+        .children(search.map(|search| {
+            div().flex().items_center().child(
+                div()
+                    .flex_1()
+                    .child(gpui_component::input::Input::new(&search)),
+            )
+        }))
+        .child(
+            div()
+                .id("reaction-emoji-grid")
+                .h(metrics.touch_target() * 5.0)
+                .overflow_y_scroll()
+                .flex()
+                .flex_wrap()
+                .gap(metrics.space_xs())
+                .children(matches.into_iter().enumerate().map(|(index, item)| {
+                    let picker_entity = entity.clone();
+                    let picker_id = message_id.to_string();
+                    let picker_emoji = item.emoji.clone();
+                    gpui_component::button::Button::new(SharedString::from(format!(
+                        "full-react-{message_id}-{index}"
+                    )))
+                    .ghost()
+                    .rounded_full()
+                    .size(metrics.touch_target() * 1.3)
+                    .p_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .text_size(metrics.touch_target() * 0.62)
+                            .line_height(metrics.touch_target())
+                            .child(item.emoji.clone()),
+                    )
+                    .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
+                        picker_entity.update(cx, |app, cx| {
+                            app.toggle_reaction(&picker_id, &picker_emoji, window, cx)
+                        });
+                    })
+                })),
+        )
+        .when(no_matches, |el| {
+            el.child(
+                div()
+                    .w_full()
+                    .p(metrics.space_md())
+                    .text_size(metrics.text_small())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(crate::tr!(NoMatches)),
+            )
+        })
 }
 
 /// React, reply and copy, revealed on hover.

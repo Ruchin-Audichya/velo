@@ -146,6 +146,9 @@ pub(super) async fn handle_request(
         ClientRequest::SendReaction(request) => {
             acted(dispatch(hub, commands, Action::SendReaction(*request)).await)
         }
+        ClientRequest::StarMessage(request) => {
+            acted(dispatch(hub, commands, Action::StarMessage(*request)).await)
+        }
         ClientRequest::Typing(request) => {
             acted(dispatch(hub, commands, Action::Typing(request)).await)
         }
@@ -173,6 +176,29 @@ pub(super) async fn handle_request(
                 Action::LoadCallHistory {
                     id,
                     refresh,
+                    answer_to: outbox.clone(),
+                },
+            )
+            .await
+        }
+        ClientRequest::SetMessagePin {
+            jid,
+            message_id,
+            period,
+        } => {
+            let id = match addressed(id, "a message pin needs an id") {
+                Ok(id) => id,
+                Err(answer) => return answer,
+            };
+            out_of_band(
+                hub,
+                commands,
+                id,
+                Action::SetMessagePin {
+                    id,
+                    jid,
+                    message_id,
+                    period,
                     answer_to: outbox.clone(),
                 },
             )
@@ -283,6 +309,24 @@ pub(super) async fn handle_request(
                     id,
                     jid,
                     full_name,
+                    answer_to: outbox.clone(),
+                },
+            )
+            .await
+        }
+        ClientRequest::LoadPinnedMessage { jid, message_id } => {
+            let id = match addressed(id, "a pinned message lookup needs an id") {
+                Ok(id) => id,
+                Err(answer) => return answer,
+            };
+            out_of_band(
+                hub,
+                commands,
+                id,
+                Action::LoadPinnedMessage {
+                    id,
+                    jid,
+                    message_id,
                     answer_to: outbox.clone(),
                 },
             )
@@ -1105,6 +1149,7 @@ pub(super) async fn handle_wire_request(
         | WireRequest::SendMedia { .. }
         | WireRequest::SendAudio { .. }
         | WireRequest::SendReaction { .. }
+        | WireRequest::StarMessage { .. }
         | WireRequest::EditMessage { .. }
         | WireRequest::RevokeMessage { .. }
         | WireRequest::ForwardMessage { .. }

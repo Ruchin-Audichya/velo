@@ -130,6 +130,7 @@ pub(super) fn stored_to_chat_message(stored: velo_chat_store::StoredMessage) -> 
         quoted,
         revoked: stored.revoked,
         edited: stored.edited_at.is_some(),
+        starred: stored.starred,
         system,
         poll,
         business,

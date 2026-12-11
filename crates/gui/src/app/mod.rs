@@ -29,6 +29,8 @@ pub(crate) mod media_ctl;
 mod media_materialization;
 mod message_actions;
 pub(crate) mod message_info;
+pub(crate) mod message_menu;
+pub(crate) mod message_pins;
 mod messages;
 pub mod notices;
 mod paging;
@@ -389,11 +391,18 @@ pub struct ReplyToMessage {
     pub id: gpui::SharedString,
 }
 
-/// Put one message's text on the clipboard.
+/// Put one message on the clipboard: its text, its picture, or its file.
+///
+/// Carries its subject like [`ReplyToMessage`], because what goes on the
+/// clipboard is resolved from the message itself: a picture is copied as
+/// picture bytes, a downloaded file as a file path, and anything else as
+/// text. `no_json` for the same reason — there is no message id to write
+/// into a keymap.
 #[derive(Clone, PartialEq, gpui::Action)]
 #[action(namespace = message, no_json)]
 pub struct CopyMessage {
-    pub text: gpui::SharedString,
+    pub jid: gpui::SharedString,
+    pub id: gpui::SharedString,
 }
 
 /// Open one of a message's links.
@@ -426,6 +435,38 @@ pub struct RetryMessage {
 pub struct ReactToMessage {
     pub id: gpui::SharedString,
     pub emoji: gpui::SharedString,
+}
+
+/// Enter select mode with this message already chosen.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = message, no_json)]
+pub struct SelectMessage {
+    pub jid: gpui::SharedString,
+    pub id: gpui::SharedString,
+}
+
+/// Star or unstar one message, on every linked device.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = message, no_json)]
+pub struct ToggleStarredMessage {
+    pub jid: gpui::SharedString,
+    pub id: gpui::SharedString,
+}
+
+/// Download one message's file into the download cache.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = message, no_json)]
+pub struct DownloadMessage {
+    pub id: gpui::SharedString,
+}
+
+/// Delete one message, scope still to choose: the confirmation asks
+/// "for me" or "for everyone" only where the latter is still possible.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = message, no_json)]
+pub struct DeleteMessage {
+    pub jid: gpui::SharedString,
+    pub id: gpui::SharedString,
 }
 
 #[derive(Clone, PartialEq, gpui::Action)]
@@ -1127,7 +1168,21 @@ pub struct WhatsAppApp {
     /// the strip is drawn inline under its bubble, and two open strips would
     /// each move the timeline the other measured against.
     reaction_picker_for: Option<String>,
+    /// Whether the open picker is the full grid behind the menu's "+"
+    /// rather than the six-emoji strip under the bubble.
+    reaction_picker_full: bool,
+    reaction_picker_query: String,
+    reaction_picker_search: Option<Entity<gpui_component::input::InputState>>,
+    reaction_picker_subscription: Option<gpui::Subscription>,
+    /// Messages chosen for a bulk action, in the chat they were chosen in.
+    /// Non-empty is select mode: bubbles show a check and a click toggles
+    /// instead of opening anything.
+    message_selection: Vec<(String, String)>,
     delete_confirmation: Option<message_actions::DeleteConfirmation>,
+    /// The open message menu: its command card, plus the reaction pill the
+    /// renderer floats above it. Drawn at window level so it is never clipped
+    /// by the timeline's virtual list.
+    message_menu: Option<message_menu::MessageMenu>,
     /// Whether a newer Velo is out, and where installing it got to.
     pub(crate) update: crate::updates::UpdateState,
     /// When this window last lost focus, for the refresh on coming back.
@@ -1787,7 +1842,13 @@ impl WhatsAppApp {
             edit_generation: 0,
             pending_edits: std::collections::HashSet::new(),
             reaction_picker_for: None,
+            reaction_picker_full: false,
+            reaction_picker_query: String::new(),
+            reaction_picker_search: None,
+            reaction_picker_subscription: None,
+            message_selection: Vec::new(),
             delete_confirmation: None,
+            message_menu: None,
             message_info: None,
             poll_composer: None,
             photo_quality: Default::default(),
@@ -3212,6 +3273,23 @@ impl WhatsAppApp {
         self.reaction_picker_for.as_deref()
     }
 
+    /// Whether the open picker is the full grid rather than the strip.
+    pub fn reaction_picker_full(&self) -> bool {
+        self.reaction_picker_full
+    }
+
+    pub fn reaction_picker_query(&self) -> &str {
+        &self.reaction_picker_query
+    }
+
+    pub fn reaction_picker_search(&self) -> Option<Entity<gpui_component::input::InputState>> {
+        self.reaction_picker_search.clone()
+    }
+
+    pub fn message_selection(&self) -> &[(String, String)] {
+        &self.message_selection
+    }
+
     /// Get the currently selected chat data
     /// One chat by address, for a frame that named it rather than holding it.
     pub fn chat_named(&self, jid: &str) -> Option<&Chat> {
@@ -3625,6 +3703,15 @@ impl WhatsAppApp {
         }
         if self.selected_chat.as_deref() != Some(jid.as_str()) {
             self.cancel_message_delete(cx);
+            // A selection and an open reaction picker both belong to the
+            // conversation being left: their rows are not on screen here, so
+            // the bar and the strip would be pointing at nothing.
+            self.message_selection.clear();
+            self.reaction_picker_for = None;
+            self.reaction_picker_full = false;
+            // The menu was raised over this conversation's rows, so it goes
+            // with them.
+            self.dismiss_message_menu(window, cx);
             // Message-text selection belongs to the conversation being left,
             // not to the next list reusing the window selection layer.
             clear_window_message_selection(window, cx);
@@ -5231,6 +5318,9 @@ impl Render for WhatsAppApp {
             // raised them: a popup menu dispatches from its own focus, which
             // is inside the menu and not inside the row, and the root is the
             // one ancestor both paths share.
+            .on_action(cx.listener(|app, action: &message_pins::SetPin, _, cx| {
+                app.set_message_pin(action, cx);
+            }))
             .on_action(cx.listener(|app, edit: &EditMessage, window, cx| {
                 app.begin_message_edit(&edit.id, window, cx);
             }))
@@ -5276,9 +5366,23 @@ impl Render for WhatsAppApp {
             .on_action(cx.listener(|app, delete: &DeleteSentMessage, _window, cx| {
                 app.begin_message_delete(&delete.jid, &delete.id, delete.for_everyone, cx);
             }))
-            .on_action(|copy: &CopyMessage, _window, cx| {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.text.to_string()));
-            })
+            .on_action(cx.listener(|app, copy: &CopyMessage, _window, cx| {
+                app.copy_message(&copy.jid, &copy.id, cx);
+            }))
+            .on_action(cx.listener(|app, select: &SelectMessage, _window, cx| {
+                app.begin_selection(&select.jid, &select.id, cx);
+            }))
+            .on_action(
+                cx.listener(|app, star: &ToggleStarredMessage, _window, cx| {
+                    app.toggle_starred(&star.jid, &star.id, cx);
+                }),
+            )
+            .on_action(cx.listener(|app, download: &DownloadMessage, _window, cx| {
+                app.download_media(&download.id, cx);
+            }))
+            .on_action(cx.listener(|app, delete: &DeleteMessage, _window, cx| {
+                app.begin_message_delete_choice(&delete.jid, &delete.id, cx);
+            }))
             .on_action(|link: &OpenMessageLink, _window, cx| {
                 cx.open_url(&link.url);
             });
@@ -5420,6 +5524,25 @@ impl Render for WhatsAppApp {
                 })
             });
 
+        let selection_bar =
+            (message_delete.is_none() && !self.message_selection.is_empty()).then(|| {
+                message_actions::render_selection_bar(
+                    cx.entity().clone(),
+                    self.message_selection.len(),
+                    cx,
+                )
+                .into_any_element()
+            });
+
+        // Above the conversation and below the modals: the menu and its pill
+        // are drawn at window level by `message_menu::render`.
+        let show_message_menu = connected && !self.showing_settings(cx);
+        let message_menu = self
+            .message_menu
+            .as_ref()
+            .filter(|_| show_message_menu)
+            .map(|menu| message_menu::render(menu, entity.clone(), cx.product().metrics, cx));
+
         // Outside the Settings-versus-conversation branch on purpose. The
         // card and the focus it takes were built by the conversation view
         // alone, so a call arriving while Settings was open rang at the far
@@ -5483,6 +5606,18 @@ impl Render for WhatsAppApp {
         .children(message_delete.map(|modal| {
             crate::motion::fade_in(div().absolute().inset_0().child(modal), "modal-in")
         }))
+        .children(selection_bar.map(|bar| {
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top_0()
+                .flex()
+                .justify_center()
+                .p(cx.product().metrics.space_sm())
+                .child(bar)
+        }))
+        .children(message_menu)
         .children(call_overlay.map(|card| {
             // A fade, not a rise: the wrapper is absolutely placed over the
             // window, and the rise works by making its element relative.

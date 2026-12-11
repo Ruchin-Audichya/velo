@@ -43,6 +43,17 @@ pub(super) fn apply_inbound(
         cs.contacts |= upsert_contact_business_name(conn, device_id, &sender, name)?;
     }
 
+    if super::pins::apply(
+        conn,
+        device_id,
+        &chat,
+        &inbound.message,
+        &sender,
+        info.source.is_from_me,
+        ts_ms,
+    )? {
+        cs.message_chats.insert(chat.clone());
+    }
     match classify(&inbound.message) {
         MessageOp::Store { kind, text } => {
             if kind == "history_notice"

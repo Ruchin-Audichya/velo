@@ -566,6 +566,7 @@ pub(crate) fn merge_split_chat(
     .bind::<Integer, _>(device_id)
     .bind::<Text, _>(src)
     .execute(conn)?;
+    crate::store::pins::merge_direct_chat(conn, device_id, src, dest)?;
     // Satellites: the newest reaction per (msg, sender) and the highest
     // receipt per (msg, user) win across the pair, matching their live-path
     // monotonic rules — drop the losing destination rows, then move.

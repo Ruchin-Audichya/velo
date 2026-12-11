@@ -316,6 +316,7 @@ enum Awaiting {
     Contacts(oneshot::Sender<Result<Vec<velo_ipc::ContactSummary>, String>>),
     MessageInfo(oneshot::Sender<Result<velo_core::MessageInfo, String>>),
     ChatFound(oneshot::Sender<Result<Option<String>, String>>),
+    PinnedMessageContext(oneshot::Sender<Result<Vec<velo_core::ChatMessage>, String>>),
     FileMatches(oneshot::Sender<Result<Vec<velo_ipc::FileMatch>, String>>),
     /// The scheduled messages, after an add, a cancel or a listing.
     Scheduled(oneshot::Sender<Result<Vec<velo_ipc::ScheduledMessage>, String>>),
@@ -399,6 +400,7 @@ impl Awaiting {
             Self::Contacts(tx) => tx.is_closed(),
             Self::MessageInfo(tx) => tx.is_closed(),
             Self::ChatFound(tx) => tx.is_closed(),
+            Self::PinnedMessageContext(tx) => tx.is_closed(),
             Self::FileMatches(tx) => tx.is_closed(),
             Self::Scheduled(tx) => tx.is_closed(),
             Self::Acted(tx) => tx.is_closed(),
@@ -453,6 +455,9 @@ impl Awaiting {
                 let _ = tx.send(Err(detail.to_string()));
             }
             Self::ChatFound(tx) => {
+                let _ = tx.send(Err(detail.to_string()));
+            }
+            Self::PinnedMessageContext(tx) => {
                 let _ = tx.send(Err(detail.to_string()));
             }
             Self::FileMatches(tx) => {
@@ -1409,6 +1414,18 @@ impl SessionHandle {
         })));
     }
 
+    /// Star or unstar a message. Fire-and-forget like a reaction: the
+    /// window paints its own star and the store's echo confirms it.
+    pub fn star_message(&self, chat_jid: &str, message_id: &str, starred: bool) {
+        self.tell(ClientRequest::StarMessage(Box::new(
+            velo_ipc::StarMessage {
+                chat_jid: chat_jid.to_string(),
+                message_id: message_id.to_string(),
+                starred,
+            },
+        )));
+    }
+
     /// Report playback after the audio sink advances.
     pub fn mark_audio_played(&self, jid: String, message_id: String) {
         self.tell(ClientRequest::MarkAudioPlayed(velo_ipc::MarkAudioPlayed {
@@ -1919,6 +1936,20 @@ impl SessionHandle {
         rx
     }
 
+    /// Load the original and nearby rows for a pin outside the current page.
+    pub fn load_pinned_message(
+        &self,
+        jid: String,
+        message_id: String,
+    ) -> oneshot::Receiver<Result<Vec<velo_core::ChatMessage>, String>> {
+        let (tx, rx) = oneshot::channel();
+        self.ask(
+            ClientRequest::LoadPinnedMessage { jid, message_id },
+            Awaiting::PinnedMessageContext(tx),
+        );
+        rx
+    }
+
     /// Shared documents whose file name contains `query`.
     pub fn search_files(
         &self,
@@ -1929,6 +1960,25 @@ impl SessionHandle {
         self.ask(
             ClientRequest::SearchFiles { query, limit },
             Awaiting::FileMatches(tx),
+        );
+        rx
+    }
+
+    /// Ask WhatsApp to pin or unpin a stored message.
+    pub fn set_message_pin(
+        &self,
+        jid: String,
+        message_id: String,
+        period: Option<velo_core::MessagePinPeriod>,
+    ) -> oneshot::Receiver<Result<(), String>> {
+        let (tx, rx) = oneshot::channel();
+        self.ask(
+            ClientRequest::SetMessagePin {
+                jid,
+                message_id,
+                period,
+            },
+            Awaiting::ChatActed(tx),
         );
         rx
     }

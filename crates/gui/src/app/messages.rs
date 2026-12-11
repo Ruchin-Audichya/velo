@@ -321,6 +321,12 @@ mod tests {
                         is_preparing: false,
                         saved_document_path: None,
                         reaction_picker_open: false,
+                        reaction_picker_full: false,
+                        reaction_picker_query: String::new(),
+                        reaction_picker_search: None,
+                        pinned: false,
+                        selecting: false,
+                        selected: false,
                     };
                     render_message_bubble(props, self.app.clone(), layout, cx)
                 }))
