@@ -93,7 +93,24 @@ jobs:
             libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libfontconfig1-dev libfreetype6-dev
 
+      # install-action unpacks protoc with `unzip`, which the current Windows
+      # runner image no longer puts on the Git Bash PATH, so the Windows leg
+      # takes protoc from the release zip with Expand-Archive instead.
+      - name: Install protoc (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = "36.2"
+          $zip = Join-Path $env:RUNNER_TEMP "protoc-$version-win64.zip"
+          Invoke-WebRequest -Uri "https://github.com/protocolbuffers/protobuf/releases/download/v$version/protoc-$version-win64.zip" -OutFile $zip
+          $dir = Join-Path $env:RUNNER_TEMP "protoc"
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          $bin = Join-Path $dir "bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+          & (Join-Path $bin "protoc.exe") --version
+
       - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        if: runner.os != 'Windows'
         with:
           tool: protoc
 
