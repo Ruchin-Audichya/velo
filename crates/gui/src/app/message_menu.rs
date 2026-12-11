@@ -49,9 +49,13 @@ impl WhatsAppApp {
             builder(menu, window, cx)
         });
         menu.focus_handle(cx).focus(window, cx);
-        let subscription = cx.subscribe(&menu, |app, _, _: &DismissEvent, window, cx| {
-            app.dismiss_message_menu(window, cx);
-        });
+        let subscription = cx.subscribe_in(
+            &menu,
+            window,
+            |app, _, _: &DismissEvent, window, cx| {
+                app.dismiss_message_menu(window, cx);
+            },
+        );
         self.message_menu = Some(MessageMenu {
             message_id: message_id.to_string(),
             position,
