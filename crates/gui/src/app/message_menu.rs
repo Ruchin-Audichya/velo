@@ -74,10 +74,10 @@ impl WhatsAppApp {
             .read(cx)
             .focus_handle(cx)
             .contains_focused(window, cx);
-        if menu_focused || window.focused(cx).is_none() {
-            if let Some(focus) = menu.previous_focus {
-                window.focus(&focus, cx);
-            }
+        if (menu_focused || window.focused(cx).is_none())
+            && let Some(focus) = menu.previous_focus
+        {
+            window.focus(&focus, cx);
         }
         cx.notify();
     }
