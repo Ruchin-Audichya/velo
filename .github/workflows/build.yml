@@ -103,6 +103,11 @@ jobs:
           $version = "36.2"
           $zip = Join-Path $env:RUNNER_TEMP "protoc-$version-win64.zip"
           Invoke-WebRequest -Uri "https://github.com/protocolbuffers/protobuf/releases/download/v$version/protoc-$version-win64.zip" -OutFile $zip
+          # Match the SHA-256 digest published for the pinned release asset.
+          $expectedHash = "f0c128dc0d8492eceece83bb459a4c0e316764b929ffbf1aa416357fd644edd3"
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expectedHash) {
+            throw "SHA-256 mismatch for protoc $version"
+          }
           $dir = Join-Path $env:RUNNER_TEMP "protoc"
           Expand-Archive -Path $zip -DestinationPath $dir -Force
           $bin = Join-Path $dir "bin"
