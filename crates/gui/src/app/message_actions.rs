@@ -9,7 +9,6 @@ use gpui_component::button::{Button, ButtonVariants as _};
 /// not made until the user confirms this exact target and scope.
 pub(super) struct DeleteConfirmation {
     pub jid: String,
-    pub message_id: String,
     /// Every message this confirmation deletes: one from the menu, or the
     /// whole selection from select mode.
     pub message_ids: Vec<String>,
@@ -340,7 +339,6 @@ impl WhatsAppApp {
         let message_preview: String = preview.chars().take(120).collect();
         self.delete_confirmation = Some(DeleteConfirmation {
             jid: jid.to_owned(),
-            message_id: message_id.to_owned(),
             message_ids: vec![message_id.to_owned()],
             for_everyone,
             can_everyone: can_delete_sent(message, true, wacore::time::now_millis()),
@@ -582,7 +580,6 @@ impl WhatsAppApp {
         let message_preview: String = preview.chars().take(120).collect();
         self.delete_confirmation = Some(DeleteConfirmation {
             jid: jid.clone(),
-            message_id: first,
             message_ids: self
                 .message_selection
                 .iter()
@@ -905,7 +902,7 @@ mod tests {
             let app = app.read(cx);
             let confirmation = app.delete_confirmation.as_ref().unwrap();
             assert_eq!(confirmation.jid, "peer@example.invalid");
-            assert_eq!(confirmation.message_id, "SENT-2");
+            assert_eq!(confirmation.message_ids, vec!["SENT-2".to_string()]);
             assert!(confirmation.for_everyone);
             assert_eq!(confirmation.chat_name, "Test chat");
             assert_eq!(confirmation.message_preview, "second message");
