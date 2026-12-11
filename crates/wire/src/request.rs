@@ -120,6 +120,11 @@ pub enum ClientRequest {
         message_id: String,
         emoji: String,
     },
+    StarMessage {
+        chat_jid: String,
+        message_id: String,
+        starred: bool,
+    },
     SendPoll {
         to: String,
         question: String,
@@ -432,6 +437,7 @@ impl ClientRequest {
             | Self::SendMedia { .. }
             | Self::SendAudio { .. }
             | Self::SendReaction { .. }
+            | Self::StarMessage { .. }
             | Self::SendPoll { .. }
             | Self::VotePoll { .. }
             | Self::SendLocation { .. }

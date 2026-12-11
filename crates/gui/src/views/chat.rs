@@ -3,8 +3,8 @@
 use gpui::AnimationExt as _;
 use gpui::{
     AnyElement, App, AppContext, Axis, Context, DragMoveEvent, Entity, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, Styled, Window, div,
-    prelude::FluentBuilder as _,
+    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled,
+    Window, div, prelude::FluentBuilder as _,
 };
 use gpui_base::{HandleEdge, InteractiveElementExt as _, resize_handle};
 use gpui_component::ActiveTheme as _;
@@ -704,6 +704,44 @@ fn render_chat_area(
                     media,
                     cx,
                 ))
+                .when(
+                    chat.pinned_messages
+                        .iter()
+                        .any(|(_, _, expiry)| *expiry > wacore::time::now_millis()),
+                    |el| {
+                        let now = wacore::time::now_millis();
+                        el.child(
+                            div()
+                                .id("pinned-messages")
+                                .w_full()
+                                .flex_shrink_0()
+                                .flex()
+                                .flex_col()
+                                .max_h(metrics.space_xxxl() * 4.0)
+                                .overflow_y_scroll()
+                                .children(
+                                    chat.pinned_messages
+                                        .iter()
+                                        .filter(|(_, _, expiry)| *expiry > now)
+                                        .map(|(id, preview, _)| {
+                                            let entity = entity.clone();
+                                            let jid = chat.jid.clone();
+                                            let id = id.clone();
+                                            Button::new(SharedString::from(format!("pinned-{id}")))
+                                                .ghost()
+                                                .w_full()
+                                                .icon(Icon::new(ProductIcon::Pin))
+                                                .label(format!("Pinned · {preview}"))
+                                                .on_click(move |_, _, cx| {
+                                                    entity.update(cx, |app, cx| {
+                                                        app.reveal_pinned_message(&jid, &id, cx)
+                                                    });
+                                                })
+                                        }),
+                                ),
+                        )
+                    },
+                )
                 .children(search_bar)
                 .children(banner.map(|(name, elapsed)| {
                     render_return_banner(name, elapsed, entity.clone(), metrics, cx)

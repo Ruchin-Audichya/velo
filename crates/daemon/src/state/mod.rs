@@ -404,6 +404,7 @@ mod tests {
             unread,
             manually_unread: false,
             pinned_at_ms: None,
+            pinned_messages: Vec::new(),
             muted_until_ms: None,
             group_hierarchy: None,
             last_message: Some(MessagePreview {
