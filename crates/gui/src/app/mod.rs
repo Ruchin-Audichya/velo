@@ -492,6 +492,7 @@ use crate::retained_image::RetainedImage;
 use log::{debug, error, info, warn};
 use wacore_binary::jid::{Jid, JidExt, observe_str};
 
+use crate::platform::window_state::{self, WindowState};
 use crate::responsive::{MobilePanel, ResponsiveLayout};
 use crate::session::{Failure, FromDaemon, Session};
 use crate::theme::ActiveProductTheme as _;
@@ -884,6 +885,10 @@ pub struct WhatsAppApp {
     keyboard_owner: Option<KeyboardOwner>,
     window_focused: bool,
     window_activation: Option<gpui::Subscription>,
+    /// Keeps [`window_state::Shared`] current while the window moves. Held
+    /// because dropping a subscription cancels it; `None` until the window
+    /// opens, and in tests, which never place one.
+    window_place_observer: Option<gpui::Subscription>,
     /// Incoming messages this process has already surfaced to the operating
     /// system. The session may redeliver an event while reconnecting, and a
     /// notification is a user-visible side effect rather than an idempotent
@@ -1742,6 +1747,7 @@ impl WhatsAppApp {
             keyboard_owner: None,
             window_focused: false,
             window_activation: None,
+            window_place_observer: None,
             notified_messages: IndexMap::new(),
             notification_window: None,
             account_window: None,
@@ -2831,6 +2837,31 @@ impl WhatsAppApp {
                 app.unfocused_at = Some(wacore::time::Instant::now());
             }
             cx.notify();
+        }));
+    }
+
+    /// Keep `shared` up to date with where the window is, for the next launch.
+    ///
+    /// The place it opened at is recorded first, so a window that is never
+    /// moved is still remembered. From then on every move and resize reports
+    /// itself, and the quit handler writes the last answer once.
+    ///
+    /// A report that names no place is dropped rather than recorded: the last
+    /// bounds change of a launch can arrive after the window is destroyed, and
+    /// the reading then is not a place at all.
+    pub fn remember_window_place(
+        &mut self,
+        shared: window_state::Shared,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(place) = WindowState::of(window) {
+            shared.set(Some(place));
+        }
+        self.window_place_observer = Some(cx.observe_window_bounds(window, move |_, window, _| {
+            if let Some(place) = WindowState::of(window) {
+                shared.set(Some(place));
+            }
         }));
     }
 

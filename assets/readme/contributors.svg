@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="132" viewBox="0 0 720 132" role="img" aria-labelledby="title">
+  <title id="title">Thanks for building Velo with us</title>
+  <style>
+    .confetti { transform-box: fill-box; transform-origin: center; }
+    @media (prefers-reduced-motion: no-preference) {
+      .left { animation: celebrate 1.8s ease-out 2; }
+      .right { animation: celebrate 1.8s .18s ease-out 2; }
+    }
+    @keyframes celebrate {
+      0%, 100% { transform: translateY(0); }
+      38% { transform: translateY(-8px) rotate(8deg); }
+      76% { transform: translateY(2px) rotate(-3deg); }
+    }
+  </style>
+  <rect x="1" y="1" width="718" height="130" rx="24" fill="#11251e" stroke="#397557" stroke-width="2"/>
+  <g transform="translate(42 37) scale(.057)">
+    <rect x="32" y="32" width="960" height="960" rx="236" fill="#21c063"/>
+    <path fill="#fff" d="M512 196a316 316 0 0 1 0 632c-50 0-97.2-11.6-139.2-32.4L236 836l40.6-131.8C245.8 655.6 196 590 196 512a316 316 0 0 1 316-316Z"/>
+    <path d="m382 404 130 236 138-256" fill="none" stroke="#21c063" stroke-width="84" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="354" y="61" text-anchor="middle" fill="#f2fff7" font-family="system-ui, sans-serif" font-size="29" font-weight="700">Thanks for building Velo</text>
+  <text x="354" y="88" text-anchor="middle" fill="#a9dcc0" font-family="system-ui, sans-serif" font-size="15">Code, bug reports, ideas, and testing</text>
+  <g class="confetti left">
+    <path d="m29 36 4 7m76-15 6 4m-83 66 5-5" fill="none" stroke="#82edac" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="119" cy="92" r="3" fill="#f6d586"/>
+  </g>
+  <g class="confetti right">
+    <path d="m624 48 9-2m26-12 4-8m15 61 7 5m-53 5-3 8" fill="none" stroke="#82edac" stroke-width="4" stroke-linecap="round"/>
+    <path d="M663 51v24m-12-12h24" fill="none" stroke="#f6d586" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="692" cy="50" r="3" fill="#82edac"/>
+    <circle cx="650" cy="93" r="3" fill="#f6d586"/>
+  </g>
+</svg>

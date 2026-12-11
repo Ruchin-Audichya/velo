@@ -78,11 +78,39 @@ fn open_the_window() {
         theme::init(cx);
         init_app_bindings(cx);
 
-        let bounds = Bounds::centered(None, opening_size(cx), cx);
+        // Where the window was last time, if it knows. A place that no longer
+        // suits this screen is corrected by `window_placement` once the window
+        // exists; this only chooses where the first frame appears.
+        let remembered = crate::platform::window_state::load().and_then(|saved| {
+            let display = cx
+                .displays()
+                .into_iter()
+                .find(|display| display.visible_bounds().contains(&saved.bounds.origin))
+                .or_else(|| cx.primary_display())?;
+            Some(saved.fit(display.visible_bounds()))
+        });
+        let window_bounds = remembered.map_or_else(
+            || WindowBounds::Windowed(Bounds::centered(None, opening_size(cx), cx)),
+            crate::platform::window_state::WindowState::opening_bounds,
+        );
+        // The place the window is in now. Kept current while it moves and
+        // written when the application quits, which is the last close either
+        // of the two platforms gives us. `None` on the web, where the browser
+        // owns the tab and there is nothing of ours to place.
+        let place = crate::platform::window_state::Shared::default();
+        place.set(remembered);
+        let place_at_quit = place.clone();
+        cx.on_app_quit(move |_| {
+            if let Some(state) = place_at_quit.get() {
+                crate::platform::window_state::save(state);
+            }
+            async {}
+        })
+        .detach();
 
         let mut options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(320.0), px(280.0))),
+            window_bounds: Some(window_bounds),
+            window_min_size: Some(crate::platform::window_state::MIN_SIZE),
             // The app draws its own title strip (`components::window_bar`):
             // the system caption is hidden, and the window's own title is
             // kept for the taskbar and Alt-Tab.
@@ -94,7 +122,7 @@ fn open_the_window() {
             ..Default::default()
         };
         crate::platform::window_identity::apply(&mut options, cx);
-        if let Err(error) = cx.open_window(options, |window, cx| {
+        if let Err(error) = cx.open_window(options, move |window, cx| {
             crate::platform::window_placement::keep_title_bar_on_screen(window);
             let view = cx.new(WhatsAppApp::new);
             let notification_view = view.downgrade();
@@ -134,6 +162,7 @@ fn open_the_window() {
                 // its caption field from event continuations that hold
                 // the app but no window.
                 app.set_modal_window(window.window_handle());
+                app.remember_window_place(place, window, cx);
                 app.watch_theme_file(cx);
                 // After the window exists, so the ten seconds a cold
                 // start can spend waiting for a daemon to come up are
