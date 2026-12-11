@@ -1111,6 +1111,8 @@ pub(super) async fn handle_wire_request(
         | WireRequest::SendMedia { .. }
         | WireRequest::SendAudio { .. }
         | WireRequest::SendReaction { .. }
+        | WireRequest::StarMessage { .. }
+        | WireRequest::PinMessage { .. }
         | WireRequest::EditMessage { .. }
         | WireRequest::RevokeMessage { .. }
         | WireRequest::ForwardMessage { .. }
