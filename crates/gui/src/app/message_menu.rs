@@ -9,8 +9,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    Context, DismissEvent, Entity, FocusHandle, Focusable as _, Pixels, Point, Subscription,
-    Window,
+    Context, DismissEvent, Entity, FocusHandle, Focusable as _, Pixels, Point, Subscription, Window,
 };
 use gpui_component::menu::PopupMenu;
 
@@ -19,8 +18,7 @@ use crate::theme::Metrics;
 
 /// What a bubble hands over with a right-click. It captures the row's flags
 /// and returns the list the menu used to build inline.
-pub type MenuBuilder =
-    Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
+pub type MenuBuilder = Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
 
 /// One open message menu, and where it was asked for.
 pub struct MessageMenu {
@@ -66,15 +64,15 @@ impl WhatsAppApp {
 
     /// Close the list, and give focus back unless an entry already gave it
     /// to something else.
-    pub(super) fn dismiss_message_menu(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn dismiss_message_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(menu) = self.message_menu.take() else {
             return;
         };
-        let menu_focused = menu.menu.read(cx).focus_handle(cx).contains_focused(window, cx);
+        let menu_focused = menu
+            .menu
+            .read(cx)
+            .focus_handle(cx)
+            .contains_focused(window, cx);
         if menu_focused || window.focused(cx).is_none() {
             if let Some(focus) = menu.previous_focus {
                 window.focus(&focus, cx);
@@ -140,12 +138,8 @@ pub(super) fn render(
         IntoElement as _, ParentElement as _, Styled as _, anchored, deferred, div, point, px,
     };
 
-    let pill = crate::components::message_bubble::render_reaction_pill(
-        &menu.message_id,
-        app,
-        metrics,
-        cx,
-    );
+    let pill =
+        crate::components::message_bubble::render_reaction_pill(&menu.message_id, app, metrics, cx);
     let lift =
         crate::components::message_bubble::reaction_pill_height(metrics) + metrics.space_sm();
     deferred(

@@ -33,10 +33,10 @@ use media::{MediaProps, render_media_content};
 pub(crate) use media::{decode_sticker, sticker_payload_is_valid};
 use poll::render_poll;
 use quote::render_quote;
+pub use reactions::{reaction_pill_height, render_reaction_pill};
 use reactions::{
     render_full_reaction_picker, render_hover_actions, render_reaction_picker, render_reactions,
 };
-pub use reactions::{reaction_pill_height, render_reaction_pill};
 
 use crate::app::{
     BubbleIds, CopyMessage, DeleteMessage, DownloadMessage, EditMessage, OpenMessageLink,
@@ -258,7 +258,9 @@ pub fn render_message_bubble(
             menu = menu.menu_with_icon(
                 crate::tr!(Reply),
                 Icon::from(ProductIcon::Reply),
-                Box::new(ReplyToMessage { id: id.clone().into() }),
+                Box::new(ReplyToMessage {
+                    id: id.clone().into(),
+                }),
             );
             // Copy covers the picture and the file as well as the words,
             // and says which it is offering. With nothing in hand to copy
@@ -280,7 +282,9 @@ pub fn render_message_bubble(
                 menu = menu.menu_with_icon(
                     crate::tr!(Edit),
                     Icon::from(ProductIcon::Pencil),
-                    Box::new(EditMessage { id: id.clone().into() }),
+                    Box::new(EditMessage {
+                        id: id.clone().into(),
+                    }),
                 );
             }
             if menu_forwardable {
@@ -335,7 +339,9 @@ pub fn render_message_bubble(
                 menu = menu.menu_with_icon(
                     crate::tr!(Download),
                     Icon::from(ProductIcon::Download),
-                    Box::new(DownloadMessage { id: id.clone().into() }),
+                    Box::new(DownloadMessage {
+                        id: id.clone().into(),
+                    }),
                 );
             }
             menu = menu.submenu_with_icon(
@@ -396,7 +402,9 @@ pub fn render_message_bubble(
                 menu.separator().menu_with_icon(
                     crate::tr!(SendAgain),
                     Icon::from(ProductIcon::RotateCw),
-                    Box::new(RetryMessage { id: id.clone().into() }),
+                    Box::new(RetryMessage {
+                        id: id.clone().into(),
+                    }),
                 )
             } else {
                 menu

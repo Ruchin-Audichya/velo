@@ -249,20 +249,17 @@ impl WhatsAppApp {
     ///
     /// Returns whether anything was open, so Escape can spend the press on it
     /// and leave the surface underneath alone.
-    pub fn close_reaction_picker(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    pub fn close_reaction_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.reaction_picker_for.is_none() {
             return false;
         }
         // The full grid's search box holds the keyboard while it is up;
         // leaving it focused on a card that is going away would strand the
         // caret on an element no frame draws any more.
-        let search_focused = self.reaction_picker_search.as_ref().is_some_and(|search| {
-            search.read(cx).focus_handle(cx).is_focused(window)
-        });
+        let search_focused = self
+            .reaction_picker_search
+            .as_ref()
+            .is_some_and(|search| search.read(cx).focus_handle(cx).is_focused(window));
         self.reaction_picker_for = None;
         self.reaction_picker_full = false;
         self.reaction_picker_query.clear();
@@ -344,9 +341,10 @@ impl WhatsAppApp {
         // box that had the keyboard; hand the caret back to the composer
         // rather than leaving it on a handle no frame draws.
         let search_focused = self.reaction_picker_full
-            && self.reaction_picker_search.as_ref().is_some_and(|search| {
-                search.read(cx).focus_handle(cx).is_focused(window)
-            });
+            && self
+                .reaction_picker_search
+                .as_ref()
+                .is_some_and(|search| search.read(cx).focus_handle(cx).is_focused(window));
         self.reaction_picker_for = None;
         self.reaction_picker_full = false;
         if search_focused {

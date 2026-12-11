@@ -28,8 +28,8 @@ mod media;
 pub(crate) mod media_ctl;
 mod media_materialization;
 mod message_actions;
-pub(crate) mod message_menu;
 pub(crate) mod message_info;
+pub(crate) mod message_menu;
 mod messages;
 pub mod notices;
 mod paging;
@@ -5523,9 +5523,11 @@ impl Render for WhatsAppApp {
         // Above the conversation and below the modals: the menu and its pill
         // are drawn at window level by `message_menu::render`.
         let show_message_menu = connected && !self.showing_settings(cx);
-        let message_menu = self.message_menu.as_ref().filter(|_| show_message_menu).map(
-            |menu| message_menu::render(menu, entity.clone(), cx.product().metrics, cx),
-        );
+        let message_menu = self
+            .message_menu
+            .as_ref()
+            .filter(|_| show_message_menu)
+            .map(|menu| message_menu::render(menu, entity.clone(), cx.product().metrics, cx));
 
         // Outside the Settings-versus-conversation branch on purpose. The
         // card and the focus it takes were built by the conversation view
