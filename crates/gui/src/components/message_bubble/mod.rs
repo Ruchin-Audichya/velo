@@ -297,20 +297,55 @@ pub fn render_message_bubble(
                     }),
                 );
             }
-            if menu_forwardable && !jid.ends_with("@newsletter") && !jid.ends_with("@broadcast") {
-                menu = menu.menu_with_icon(
-                    if menu_pinned {
-                        crate::tr!(Unpin)
-                    } else {
-                        crate::tr!(Pin)
-                    },
-                    Icon::from(ProductIcon::Pin),
-                    Box::new(crate::app::message_pins::SetPin {
-                        jid: jid.clone(),
-                        id: id.clone().into(),
-                        period: (!menu_pinned).then_some(velo_core::MessagePinPeriod::Days30),
-                    }),
-                );
+            if !message.revoked
+                && menu_forwardable
+                && !jid.ends_with("@newsletter")
+                && !jid.ends_with("@broadcast")
+            {
+                use crate::app::message_pins::SetPin;
+                use velo_core::MessagePinPeriod;
+
+                let id: gpui::SharedString = id.clone().into();
+                if menu_pinned {
+                    menu = menu.menu_with_icon(
+                        crate::tr!(Unpin),
+                        Icon::from(ProductIcon::Pin),
+                        Box::new(SetPin {
+                            jid: jid.clone(),
+                            id,
+                            period: None,
+                        }),
+                    );
+                } else {
+                    let jid = jid.clone();
+                    menu = menu.submenu_with_icon(
+                        Some(Icon::from(ProductIcon::Pin)),
+                        crate::tr!(Pin),
+                        window,
+                        cx,
+                        move |submenu, _, _| {
+                            [
+                                (crate::tr!(PinFor24Hours), MessagePinPeriod::Hours24),
+                                (crate::tr!(PinFor7Days), MessagePinPeriod::Days7),
+                                (crate::tr!(PinFor30Days), MessagePinPeriod::Days30),
+                            ]
+                            .into_iter()
+                            .fold(
+                                submenu,
+                                |submenu, (label, period)| {
+                                    submenu.menu(
+                                        label,
+                                        Box::new(SetPin {
+                                            jid: jid.clone(),
+                                            id: id.clone(),
+                                            period: Some(period),
+                                        }),
+                                    )
+                                },
+                            )
+                        },
+                    );
+                }
             }
             if menu_forwardable {
                 menu = menu.menu_with_icon(

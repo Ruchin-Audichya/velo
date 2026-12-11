@@ -150,6 +150,9 @@ hindi_catalog! {
     Star => "स्टार करें";
     Unstar => "स्टार हटाएँ";
     Pin => "पिन करें";
+    PinFor24Hours => "24 घंटे";
+    PinFor7Days => "7 दिन";
+    PinFor30Days => "30 दिन";
     Unpin => "पिन हटाएँ";
     Select => "चुनें";
     ConfirmDeletionOfThisMessage => "यह संदेश हटाएँ?";

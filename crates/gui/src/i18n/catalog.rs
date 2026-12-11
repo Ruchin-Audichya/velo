@@ -176,6 +176,9 @@ catalog! {
     Star => ("Star", "Favoritar");
     Unstar => ("Unstar", "Desfavoritar");
     Pin => ("Pin", "Fixar");
+    PinFor24Hours => ("24 hours", "24 horas");
+    PinFor7Days => ("7 days", "7 dias");
+    PinFor30Days => ("30 days", "30 dias");
     Unpin => ("Unpin", "Desafixar");
     Select => ("Select", "Selecionar");
     ConfirmDeletionOfThisMessage => ("Confirm deletion of this message?", "Confirmar exclusão desta mensagem?");
