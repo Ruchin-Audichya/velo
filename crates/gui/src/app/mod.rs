@@ -28,6 +28,7 @@ mod media;
 pub(crate) mod media_ctl;
 mod media_materialization;
 mod message_actions;
+pub(crate) mod message_menu;
 pub(crate) mod message_info;
 mod messages;
 pub mod notices;
@@ -1184,6 +1185,10 @@ pub struct WhatsAppApp {
     /// instead of opening anything.
     message_selection: Vec<(String, String)>,
     delete_confirmation: Option<message_actions::DeleteConfirmation>,
+    /// The open message menu: its command card, plus the reaction pill the
+    /// renderer floats above it. Drawn at window level so it is never clipped
+    /// by the timeline's virtual list.
+    message_menu: Option<message_menu::MessageMenu>,
     /// Whether a newer Velo is out, and where installing it got to.
     pub(crate) update: crate::updates::UpdateState,
     /// When this window last lost focus, for the refresh on coming back.
@@ -1849,6 +1854,7 @@ impl WhatsAppApp {
             pinned_messages: HashSet::new(),
             message_selection: Vec::new(),
             delete_confirmation: None,
+            message_menu: None,
             message_info: None,
             poll_composer: None,
             photo_quality: Default::default(),
@@ -3689,6 +3695,9 @@ impl WhatsAppApp {
             self.message_selection.clear();
             self.reaction_picker_for = None;
             self.reaction_picker_full = false;
+            // The menu was raised over this conversation's rows, so it goes
+            // with them.
+            self.dismiss_message_menu(window, cx);
             // Message-text selection belongs to the conversation being left,
             // not to the next list reusing the window selection layer.
             clear_window_message_selection(window, cx);
@@ -5511,6 +5520,13 @@ impl Render for WhatsAppApp {
                 .into_any_element()
             });
 
+        // Above the conversation and below the modals: the menu and its pill
+        // are drawn at window level by `message_menu::render`.
+        let show_message_menu = connected && !self.showing_settings(cx);
+        let message_menu = self.message_menu.as_ref().filter(|_| show_message_menu).map(
+            |menu| message_menu::render(menu, entity.clone(), cx.product().metrics, cx),
+        );
+
         // Outside the Settings-versus-conversation branch on purpose. The
         // card and the focus it takes were built by the conversation view
         // alone, so a call arriving while Settings was open rang at the far
@@ -5585,6 +5601,7 @@ impl Render for WhatsAppApp {
                 .p(cx.product().metrics.space_sm())
                 .child(bar)
         }))
+        .children(message_menu)
         .children(call_overlay.map(|card| {
             // A fade, not a rise: the wrapper is absolutely placed over the
             // window, and the rise works by making its element relative.

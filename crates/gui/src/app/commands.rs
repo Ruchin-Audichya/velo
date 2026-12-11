@@ -283,7 +283,7 @@ impl WhatsAppApp {
     }
 
     /// Open Settings over the conversation view.
-    pub fn open_settings(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Only over a window that has one. Settings is drawn in place of the
         // conversation view and nowhere else, so opening it from the pairing
         // or error screen used to set a state nothing drew — invisible until
@@ -309,6 +309,9 @@ impl WhatsAppApp {
         // first Escape closing it — so Settings appears to ignore Escape
         // once. A picture and a screen over the same slot is one too many.
         self.close_media_viewer(cx);
+        // The message menu is drawn over the conversation too, so it goes
+        // the same way rather than floating over Settings.
+        self.dismiss_message_menu(window, cx);
         let state = SettingsState::new(cx.product().settings());
         self.settings
             .update(cx, |settings, cx| settings.show(state, cx));
@@ -405,7 +408,9 @@ impl WhatsAppApp {
             self.decline_waiting_call(cx);
             return;
         }
-        if self.cancel_message_delete(cx)
+        if self.close_message_menu(window, cx)
+            || self.close_reaction_picker(window, cx)
+            || self.cancel_message_delete(cx)
             || self.cancel_selection(cx)
             || self.close_message_info(cx)
             || self.close_command_palette(cx)

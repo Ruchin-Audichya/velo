@@ -73,11 +73,13 @@ pub enum ProductIcon {
     Pencil,
     /// Handing a message on to another conversation.
     Forward,
+    /// Picking messages out for a bulk action, in the context menu.
+    SelectBox,
 }
 
 impl ProductIcon {
     /// Every icon, so a test can prove each one actually loads.
-    pub const ALL: [Self; 51] = [
+    pub const ALL: [Self; 52] = [
         Self::Phone,
         Self::PhoneOff,
         Self::Video,
@@ -129,6 +131,7 @@ impl ProductIcon {
         Self::Flask,
         Self::Pencil,
         Self::Forward,
+        Self::SelectBox,
     ];
 
     /// Path inside the embedded asset bundle.
@@ -185,6 +188,7 @@ impl ProductIcon {
             Self::Flask => "icons/flask.svg",
             Self::Pencil => "icons/pencil.svg",
             Self::Forward => "icons/forward.svg",
+            Self::SelectBox => "icons/select-box.svg",
         }
     }
 }

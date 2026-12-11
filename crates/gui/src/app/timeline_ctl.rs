@@ -244,6 +244,40 @@ impl WhatsAppApp {
         cx.notify();
     }
 
+    /// Put the reaction picker away, whether it is the six-emoji strip or the
+    /// full grid.
+    ///
+    /// Returns whether anything was open, so Escape can spend the press on it
+    /// and leave the surface underneath alone.
+    pub fn close_reaction_picker(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.reaction_picker_for.is_none() {
+            return false;
+        }
+        // The full grid's search box holds the keyboard while it is up;
+        // leaving it focused on a card that is going away would strand the
+        // caret on an element no frame draws any more.
+        let search_focused = self.reaction_picker_search.as_ref().is_some_and(|search| {
+            search.read(cx).focus_handle(cx).is_focused(window)
+        });
+        self.reaction_picker_for = None;
+        self.reaction_picker_full = false;
+        self.reaction_picker_query.clear();
+        // Closing takes every row below back to the height it was measured
+        // at, the mirror of what opening did.
+        if let Some(jid) = self.selected_chat_jid() {
+            self.invalidate_message_cache(&jid, cx);
+        }
+        if search_focused {
+            self.focus_composer(window, cx);
+        }
+        cx.notify();
+        true
+    }
+
     /// Send `emoji` as our reaction to `message_id`, or take ours back when
     /// it names the reaction already drawn as ours.
     ///
@@ -259,7 +293,6 @@ impl WhatsAppApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let _ = window;
         // Same rule as the composer: in the offline state the history is
         // readable and nothing else, and a tap that silently went nowhere
         // would leave the optimistic row as a lie.
@@ -307,8 +340,18 @@ impl WhatsAppApp {
             chat.add_reaction(message_id, send, own);
             self.invalidate_message_cache(&chat_jid, cx);
         }
+        // Picking from the full grid takes the grid away under the search
+        // box that had the keyboard; hand the caret back to the composer
+        // rather than leaving it on a handle no frame draws.
+        let search_focused = self.reaction_picker_full
+            && self.reaction_picker_search.as_ref().is_some_and(|search| {
+                search.read(cx).focus_handle(cx).is_focused(window)
+            });
         self.reaction_picker_for = None;
         self.reaction_picker_full = false;
+        if search_focused {
+            self.focus_composer(window, cx);
+        }
         cx.notify();
     }
 
@@ -337,6 +380,9 @@ impl WhatsAppApp {
         }
         if let Some(search) = &self.reaction_picker_search {
             search.update(cx, |state, cx| state.set_value("", window, cx));
+            // Typing is the point of the grid's search box, so it takes the
+            // keyboard as soon as the grid opens.
+            window.focus(&search.read(cx).focus_handle(cx), cx);
         }
         self.reaction_picker_query.clear();
         self.reaction_picker_for = Some(message_id.to_string());

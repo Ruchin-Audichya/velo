@@ -15,15 +15,15 @@ mod reactions;
 mod system;
 
 use crate::retained_image::RetainedImage;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, Entity, InteractiveElement, IntoElement, ParentElement, RenderImage, SharedString,
-    StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _,
+    App, Entity, InteractiveElement, IntoElement, MouseButton, ParentElement, RenderImage,
+    SharedString, StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
 pub use audio::SPEEDS;
@@ -34,9 +34,9 @@ pub(crate) use media::{decode_sticker, sticker_payload_is_valid};
 use poll::render_poll;
 use quote::render_quote;
 use reactions::{
-    render_full_reaction_picker, render_hover_actions, render_menu_reaction_strip,
-    render_reaction_picker, render_reactions,
+    render_full_reaction_picker, render_hover_actions, render_reaction_picker, render_reactions,
 };
+pub use reactions::{reaction_pill_height, render_reaction_pill};
 
 use crate::app::{
     BubbleIds, CopyMessage, DeleteMessage, DownloadMessage, EditMessage, OpenMessageLink,
@@ -228,8 +228,181 @@ pub fn render_message_bubble(
     // message has none, and one already saved has nothing left to fetch.
     let menu_download = menu_has_media && props.saved_document_path.is_none();
     let menu_pinned = props.pinned;
+    let selecting = props.selecting;
     let menu_entity = entity.clone();
-    let menu_metrics = metrics;
+    // The list is built when the row is right-clicked rather than here: the
+    // card is drawn at window level, so it can float above the timeline with
+    // the reaction pill on a card of its own above it. Everything the list
+    // needs is read off the row now, because the builder outlives this call.
+    let menu_builder: crate::app::message_menu::MenuBuilder = {
+        let id = menu_id.clone();
+        let jid = menu_jid.clone();
+        let message = Arc::clone(&menu_message);
+        let links = menu_links.clone();
+        Rc::new(move |mut menu, window, cx| {
+            // Never taller than the window, with room left above for the
+            // pill that floats over it.
+            menu = menu
+                .scrollable(true)
+                .max_h(window.viewport_size().height * 0.85);
+            if menu_info {
+                menu = menu.menu_with_icon(
+                    crate::tr!(MessageInfoTitle),
+                    Icon::new(IconName::Info),
+                    Box::new(crate::app::message_info::ShowMessageInfo {
+                        jid: jid.clone(),
+                        id: id.clone().into(),
+                    }),
+                );
+            }
+            menu = menu.menu_with_icon(
+                crate::tr!(Reply),
+                Icon::from(ProductIcon::Reply),
+                Box::new(ReplyToMessage { id: id.clone().into() }),
+            );
+            // Copy covers the picture and the file as well as the words,
+            // and says which it is offering. With nothing in hand to copy
+            // the entry stays, greyed, the way WhatsApp leaves it.
+            menu = menu.menu_with_icon_and_disabled(
+                if menu_has_media {
+                    crate::tr!(Copy)
+                } else {
+                    crate::tr!(CopyText)
+                },
+                Icon::new(IconName::Copy),
+                Box::new(CopyMessage {
+                    jid: jid.clone(),
+                    id: id.clone().into(),
+                }),
+                !menu_can_copy,
+            );
+            if crate::app::editing::can_edit_text(&message, wacore::time::now_millis()) {
+                menu = menu.menu_with_icon(
+                    crate::tr!(Edit),
+                    Icon::from(ProductIcon::Pencil),
+                    Box::new(EditMessage { id: id.clone().into() }),
+                );
+            }
+            if menu_forwardable {
+                menu = menu.menu_with_icon(
+                    crate::tr!(Forward),
+                    Icon::from(ProductIcon::Forward),
+                    Box::new(crate::app::forward::ForwardMessage {
+                        jid: jid.clone(),
+                        id: id.clone().into(),
+                    }),
+                );
+            }
+            if menu_forwardable && !jid.ends_with("@newsletter") {
+                menu = menu.menu_with_icon(
+                    if menu_pinned {
+                        crate::tr!(Unpin)
+                    } else {
+                        crate::tr!(Pin)
+                    },
+                    Icon::from(ProductIcon::Pin),
+                    Box::new(TogglePinnedMessage {
+                        jid: jid.clone(),
+                        id: id.clone().into(),
+                    }),
+                );
+            }
+            if menu_forwardable {
+                menu = menu.menu_with_icon(
+                    if message.starred {
+                        crate::tr!(Unstar)
+                    } else {
+                        crate::tr!(Star)
+                    },
+                    Icon::new(IconName::Star),
+                    Box::new(ToggleStarredMessage {
+                        jid: jid.clone(),
+                        id: id.clone().into(),
+                    }),
+                );
+            }
+            if !message.revoked && message.system.is_none() {
+                menu = menu.menu_with_icon(
+                    crate::tr!(Select),
+                    Icon::from(ProductIcon::SelectBox),
+                    Box::new(SelectMessage {
+                        jid: jid.clone(),
+                        id: id.clone().into(),
+                    }),
+                );
+            }
+            if menu_download {
+                menu = menu.menu_with_icon(
+                    crate::tr!(Download),
+                    Icon::from(ProductIcon::Download),
+                    Box::new(DownloadMessage { id: id.clone().into() }),
+                );
+            }
+            menu = menu.submenu_with_icon(
+                Some(Icon::new(IconName::Bell)),
+                crate::tr!(RemindMe),
+                window,
+                cx,
+                {
+                    let jid = jid.clone();
+                    let id: gpui::SharedString = id.clone().into();
+                    move |submenu, _, _| {
+                        use crate::app::reminders::{RemindMe, RemindWhen};
+                        [
+                            RemindWhen::InFifteenMinutes,
+                            RemindWhen::InAnHour,
+                            RemindWhen::TomorrowMorning,
+                            RemindWhen::TomorrowEvening,
+                        ]
+                        .into_iter()
+                        .fold(submenu, |submenu, when| {
+                            submenu.menu(
+                                when.label(),
+                                Box::new(RemindMe {
+                                    jid: jid.clone(),
+                                    id: id.clone(),
+                                    when,
+                                }),
+                            )
+                        })
+                    }
+                },
+            );
+            // One command per address, naming what it opens: the inline
+            // ranges answer only the pointer, and a menu item is activatable
+            // once the menu is open, which those ranges never are.
+            for target in links.iter() {
+                menu = menu.menu_with_icon(
+                    crate::tr!(open_target, target),
+                    Icon::new(IconName::ExternalLink),
+                    Box::new(OpenMessageLink {
+                        url: target.clone(),
+                    }),
+                );
+            }
+            // One Delete line: whether "for everyone" is on offer is the
+            // confirmation's question, answered there from the same rules.
+            if menu_delete_for_me || menu_delete_for_everyone {
+                menu = menu.separator().menu_with_icon(
+                    crate::tr!(Delete),
+                    Icon::from(ProductIcon::Trash),
+                    Box::new(DeleteMessage {
+                        jid: jid.clone(),
+                        id: id.clone().into(),
+                    }),
+                );
+            }
+            if menu_failed {
+                menu.separator().menu_with_icon(
+                    crate::tr!(SendAgain),
+                    Icon::from(ProductIcon::RotateCw),
+                    Box::new(RetryMessage { id: id.clone().into() }),
+                )
+            } else {
+                menu
+            }
+        })
+    };
 
     div()
         .id(ids.row.clone())
@@ -630,195 +803,20 @@ pub fn render_message_bubble(
                     }),
             )
         })
-        // Last in the chain: the wrapper is no longer a `Div`, so anything
-        // styled after this would have nowhere to go.
-        .context_menu(move |menu, window, cx| {
-            // Never taller than the window: a message near the foot of a
-            // chat opened a menu whose lower half, Forward and Delete among
-            // it, was cut off below the window with no way to reach it.
-            let mut menu = menu
-                .scrollable(true)
-                .max_h(window.viewport_size().height * 0.9);
-            // The reactions first, where WhatsApp puts them: the same six
-            // emojis the hover button's strip offers, as one row at the top
-            // of the menu. The row is added disabled, so the menu owns no
-            // click of its own here; each emoji is a button that reacts and
-            // dismisses the menu. Tapping ours again takes it back, exactly
-            // as the strip does.
-            menu = menu.item(
-                PopupMenuItem::element({
-                    let entity = menu_entity.clone();
-                    let id = menu_id.clone();
-                    move |_window, cx| {
-                        render_menu_reaction_strip(&id, entity.clone(), menu_metrics, cx)
-                    }
-                })
-                .disabled(true),
-            );
-            if menu_info {
-                menu = menu.menu_with_icon(
-                    crate::tr!(MessageInfoTitle),
-                    Icon::new(IconName::Info),
-                    Box::new(crate::app::message_info::ShowMessageInfo {
-                        jid: menu_jid.clone(),
-                        id: menu_id.clone().into(),
-                    }),
-                );
+        // Right-click, at the pointer: the app draws the menu and the pill
+        // over the window, so the row keeps no surface of its own.
+        .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+            // Choosing messages is a left-click job; a right-click during it
+            // would put a command card over the list being built.
+            if selecting {
+                return;
             }
-            menu = menu.menu_with_icon(
-                crate::tr!(Reply),
-                Icon::from(ProductIcon::Reply),
-                Box::new(ReplyToMessage {
-                    id: menu_id.clone().into(),
-                }),
-            );
-            // Copy covers the picture and the file as well as the words,
-            // and says which it is offering. With nothing in hand to copy
-            // the entry stays, greyed, the way WhatsApp leaves it.
-            menu = menu.menu_with_icon_and_disabled(
-                if menu_has_media {
-                    crate::tr!(Copy)
-                } else {
-                    crate::tr!(CopyText)
-                },
-                Icon::new(IconName::Copy),
-                Box::new(CopyMessage {
-                    jid: menu_jid.clone(),
-                    id: menu_id.clone().into(),
-                }),
-                !menu_can_copy,
-            );
-            if crate::app::editing::can_edit_text(&menu_message, wacore::time::now_millis()) {
-                menu = menu.menu_with_icon(
-                    crate::tr!(Edit),
-                    Icon::from(ProductIcon::Pencil),
-                    Box::new(EditMessage {
-                        id: menu_id.clone().into(),
-                    }),
-                );
-            }
-            if menu_forwardable {
-                menu = menu.menu_with_icon(
-                    crate::tr!(Forward),
-                    Icon::from(ProductIcon::Forward),
-                    Box::new(crate::app::forward::ForwardMessage {
-                        jid: menu_jid.clone(),
-                        id: menu_id.clone().into(),
-                    }),
-                );
-            }
-            if menu_forwardable && !menu_jid.ends_with("@newsletter") {
-                menu = menu.menu_with_icon(
-                    if menu_pinned {
-                        crate::tr!(Unpin)
-                    } else {
-                        crate::tr!(Pin)
-                    },
-                    Icon::from(ProductIcon::Pin),
-                    Box::new(TogglePinnedMessage {
-                        jid: menu_jid.clone(),
-                        id: menu_id.clone().into(),
-                    }),
-                );
-            }
-            if menu_forwardable {
-                menu = menu.menu_with_icon(
-                    if menu_message.starred {
-                        crate::tr!(Unstar)
-                    } else {
-                        crate::tr!(Star)
-                    },
-                    Icon::new(IconName::Star),
-                    Box::new(ToggleStarredMessage {
-                        jid: menu_jid.clone(),
-                        id: menu_id.clone().into(),
-                    }),
-                );
-            }
-            if !menu_message.revoked && menu_message.system.is_none() {
-                menu = menu.menu_with_icon(
-                    crate::tr!(Select),
-                    Icon::new(IconName::CircleCheck),
-                    Box::new(SelectMessage {
-                        jid: menu_jid.clone(),
-                        id: menu_id.clone().into(),
-                    }),
-                );
-            }
-            if menu_download {
-                menu = menu.menu_with_icon(
-                    crate::tr!(Download),
-                    Icon::from(ProductIcon::Download),
-                    Box::new(DownloadMessage {
-                        id: menu_id.clone().into(),
-                    }),
-                );
-            }
-            menu = menu.submenu_with_icon(
-                Some(Icon::new(IconName::Bell)),
-                crate::tr!(RemindMe),
-                window,
-                cx,
-                {
-                    let jid = menu_jid.clone();
-                    let id: gpui::SharedString = menu_id.clone().into();
-                    move |submenu, _, _| {
-                        use crate::app::reminders::{RemindMe, RemindWhen};
-                        [
-                            RemindWhen::InFifteenMinutes,
-                            RemindWhen::InAnHour,
-                            RemindWhen::TomorrowMorning,
-                            RemindWhen::TomorrowEvening,
-                        ]
-                        .into_iter()
-                        .fold(submenu, |submenu, when| {
-                            submenu.menu(
-                                when.label(),
-                                Box::new(RemindMe {
-                                    jid: jid.clone(),
-                                    id: id.clone(),
-                                    when,
-                                }),
-                            )
-                        })
-                    }
-                },
-            );
-            // One command per address, naming what it opens: the inline
-            // ranges answer only the pointer, and a menu item is activatable
-            // once the menu is open, which those ranges never are.
-            for target in menu_links.iter() {
-                menu = menu.menu_with_icon(
-                    crate::tr!(open_target, target),
-                    Icon::new(IconName::ExternalLink),
-                    Box::new(OpenMessageLink {
-                        url: target.clone(),
-                    }),
-                );
-            }
-            // One Delete line: whether "for everyone" is on offer is the
-            // confirmation's question, answered there from the same rules.
-            if menu_delete_for_me || menu_delete_for_everyone {
-                menu = menu.separator().menu_with_icon(
-                    crate::tr!(Delete),
-                    Icon::from(ProductIcon::Trash),
-                    Box::new(DeleteMessage {
-                        jid: menu_jid.clone(),
-                        id: menu_id.clone().into(),
-                    }),
-                );
-            }
-            if menu_failed {
-                menu.separator().menu_with_icon(
-                    crate::tr!(SendAgain),
-                    Icon::from(ProductIcon::RotateCw),
-                    Box::new(RetryMessage {
-                        id: menu_id.clone().into(),
-                    }),
-                )
-            } else {
-                menu
-            }
+            cx.stop_propagation();
+            let builder = menu_builder.clone();
+            let id = menu_id.clone();
+            menu_entity.update(cx, |app, cx| {
+                app.open_message_menu(&id, event.position, builder, window, cx);
+            });
         })
         .into_any_element()
 }
