@@ -346,7 +346,7 @@ fn render_row(
                 selected: app
                     .message_selection()
                     .iter()
-                    .any(|(_, id)| id == message_id),
+                    .any(|(chat, id)| chat == chat_jid && id == message_id),
                 is_preparing: app.is_audio_preparing(message_id),
             };
 

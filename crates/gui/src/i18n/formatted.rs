@@ -12,6 +12,7 @@ formatted_catalog! {
     wants_to(capabilities) => ("Wants to: {capabilities}", "Solicita: {capabilities}");
     also(capabilities) => ("Also: {capabilities}", "Também: {capabilities}");
     files(count) => ("{count} files", "{count} arquivos");
+    messages_selected(count) => ("{count} selected", "{count} selecionadas");
     unread_chats(count) => ("{count} unread chats", "{count} conversas não lidas");
     system_default_device(device) => ("{device} (system default)", "{device} (padrão do sistema)");
     requested_camera(width, height, fps) => ("Requested camera mode: {width} × {height} · {fps} FPS", "Modo de câmera solicitado: {width} × {height} · {fps} FPS");

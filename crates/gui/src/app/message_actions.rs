@@ -267,6 +267,9 @@ impl WhatsAppApp {
         if let Some(client) = &self.client {
             client.pin_message(jid, message_id, pinned);
         }
+        // The row is cached with the pin state the menu reads, so it has to
+        // be rebuilt or the next open still offers the old label.
+        self.invalidate_message_cache(jid, cx);
         cx.notify();
     }
 
@@ -329,7 +332,7 @@ impl WhatsAppApp {
                 .contains(&(jid.to_owned(), message_id.to_owned()))
         {
             self.notify_user(
-                "This message can no longer be deleted.",
+                crate::tr!(ThisMessageCanNoLongerBeDeleted),
                 notices::Tone::Problem,
                 cx,
             );
@@ -563,7 +566,7 @@ impl WhatsAppApp {
         };
         if !self.can_send() {
             self.notify_user(
-                "This message can no longer be deleted.",
+                crate::tr!(ThisMessageCanNoLongerBeDeleted),
                 notices::Tone::Problem,
                 cx,
             );
@@ -619,6 +622,13 @@ pub(super) fn render_message_delete(
     let chat_name = &confirmation.chat_name;
     let preview = &confirmation.message_preview;
     let message_time = &confirmation.message_time;
+    let many = confirmation.message_ids.len() > 1;
+    let count_label = crate::tr!(messages_selected, confirmation.message_ids.len());
+    let title = if many {
+        crate::tr!(ConfirmDeletionOfTheseMessages)
+    } else {
+        crate::tr!(ConfirmDeletionOfThisMessage)
+    };
     let cancel = app.clone();
     div()
         .id("message-delete-modal")
@@ -655,30 +665,29 @@ pub(super) fn render_message_delete(
                         .debug_selector(|| "message-delete-chat".into())
                         .child(crate::tr!(conversation, chat_name)),
                 )
-                .when(confirmation.message_ids.len() > 1, |el| {
+                .when(many, |el| {
                     el.child(
                         div()
                             .id("message-delete-count")
                             .debug_selector(|| "message-delete-count".into())
-                            .child(format!(
-                                "{} messages selected",
-                                confirmation.message_ids.len()
-                            )),
+                            .child(count_label),
                     )
                 })
-                .child(
-                    div()
-                        .id("message-delete-preview")
-                        .debug_selector(|| "message-delete-preview".into())
-                        .child(crate::tr!(message_preview, preview)),
-                )
+                .when(!many, |el| {
+                    el.child(
+                        div()
+                            .id("message-delete-preview")
+                            .debug_selector(|| "message-delete-preview".into())
+                            .child(crate::tr!(message_preview, preview)),
+                    )
+                })
                 .child(
                     div()
                         .id("message-delete-time")
                         .debug_selector(|| "message-delete-time".into())
                         .child(crate::tr!(message_time, message_time)),
                 )
-                .child(crate::tr!(ConfirmDeletionOfThisMessage))
+                .child(title)
                 .child(
                     div()
                         .flex()
@@ -774,7 +783,7 @@ pub(super) fn render_selection_bar(
         .border_1()
         .border_color(cx.theme().border)
         .shadow_md()
-        .child(div().child(format!("{count} selected")))
+        .child(div().child(crate::tr!(messages_selected, count)))
         .child(
             Button::new("selection-forward")
                 .label(crate::tr!(Forward))
@@ -975,10 +984,12 @@ mod tests {
             });
             cx.run_until_parked();
             cx.update(|window, cx| window.draw(cx).clear(cx));
+            // These fixture messages are all ours and recent, so the dialog
+            // offers both scopes and the button names the scope it picks.
             let selector = if for_everyone {
                 "message-delete-for-everyone"
             } else {
-                "message-delete-confirm"
+                "message-delete-for-me"
             };
             let confirm = cx.debug_bounds(selector).unwrap();
             cx.simulate_click(confirm.center(), gpui::Modifiers::default());

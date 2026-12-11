@@ -62,6 +62,7 @@ catalog! {
     PickAConversation => ("Pick a conversation", "Selecione uma conversa");
     ChooseAChatOnTheLeftOrSearchForOneByNameOrMessage => ("Choose a chat on the left, or search for one by name or message.", "Escolha uma conversa à esquerda ou busque por nome ou mensagem.");
     Search => ("Search", "Buscar");
+    SearchEmoji => ("Search emoji", "Buscar emoji");
     MoveBetweenChats => ("Move between chats", "Navegar entre conversas");
     LoggedOutOnlyMessagesAndMediaStoredLocallyAreAvailable => ("Logged out. Only messages and media stored locally are available.", "Sessão encerrada. Apenas mensagens e mídias salvas neste dispositivo estão disponíveis.");
     OfflineYourMessagesStayReadableReconnectToSend => ("Offline. Your messages stay readable. Reconnect to send.", "Sem conexão. Você pode ler suas mensagens. Reconecte para enviar.");
@@ -178,6 +179,7 @@ catalog! {
     Unpin => ("Unpin", "Desafixar");
     Select => ("Select", "Selecionar");
     ConfirmDeletionOfThisMessage => ("Confirm deletion of this message?", "Confirmar exclusão desta mensagem?");
+    ConfirmDeletionOfTheseMessages => ("Confirm deletion of these messages?", "Confirmar exclusão destas mensagens?");
     SendAgain => ("Send again", "Enviar novamente");
     Message => ("Message", "Mensagem");
     StartingANewConversationIsNotAvailableYet => ("Starting a new conversation is not available yet", "Iniciar uma nova conversa ainda não está disponível");

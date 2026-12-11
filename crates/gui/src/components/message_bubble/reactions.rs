@@ -289,6 +289,7 @@ pub fn render_full_reaction_picker(
         })
         .take(240)
         .collect();
+    let no_matches = matches.is_empty();
     div()
         .flex()
         .flex_col()
@@ -345,6 +346,16 @@ pub fn render_full_reaction_picker(
                     })
                 })),
         )
+        .when(no_matches, |el| {
+            el.child(
+                div()
+                    .w_full()
+                    .p(metrics.space_md())
+                    .text_size(metrics.text_small())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(crate::tr!(NoMatches)),
+            )
+        })
 }
 
 /// React, reply and copy, revealed on hover.

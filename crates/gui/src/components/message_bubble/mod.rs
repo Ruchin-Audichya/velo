@@ -608,14 +608,27 @@ pub fn render_message_bubble(
             )
         })
         .when(props.selecting, |el| {
+            // A sheet over the row rather than a click on it: every control
+            // inside the bubble (a photo's viewer, a voice note, a link)
+            // would otherwise fire under the click that was meant to choose
+            // the message. The sheet takes the pointer, and the check circle
+            // above it toggles the same way.
             let toggle = menu_entity.clone();
             let toggle_id = message_id.clone();
             let toggle_jid = props.chat_jid.clone();
-            el.cursor_pointer().on_click(move |_, _, cx| {
-                toggle.update(cx, |app, cx| {
-                    app.toggle_selection(&toggle_jid, &toggle_id, cx)
-                });
-            })
+            el.child(
+                div()
+                    .id(SharedString::from(format!("select-sheet-{message_id}")))
+                    .absolute()
+                    .inset_0()
+                    .cursor_pointer()
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        toggle.update(cx, |app, cx| {
+                            app.toggle_selection(&toggle_jid, &toggle_id, cx)
+                        });
+                    }),
+            )
         })
         // Last in the chain: the wrapper is no longer a `Div`, so anything
         // styled after this would have nowhere to go.

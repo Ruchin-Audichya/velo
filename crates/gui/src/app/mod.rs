@@ -3683,6 +3683,12 @@ impl WhatsAppApp {
         }
         if self.selected_chat.as_deref() != Some(jid.as_str()) {
             self.cancel_message_delete(cx);
+            // A selection and an open reaction picker both belong to the
+            // conversation being left: their rows are not on screen here, so
+            // the bar and the strip would be pointing at nothing.
+            self.message_selection.clear();
+            self.reaction_picker_for = None;
+            self.reaction_picker_full = false;
             // Message-text selection belongs to the conversation being left,
             // not to the next list reusing the window selection layer.
             clear_window_message_selection(window, cx);

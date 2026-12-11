@@ -323,7 +323,8 @@ impl WhatsAppApp {
     ) {
         if self.reaction_picker_search.is_none() {
             let search = cx.new(|cx| {
-                gpui_component::input::InputState::new(window, cx).placeholder("Search emoji…")
+                gpui_component::input::InputState::new(window, cx)
+                    .placeholder(crate::tr!(SearchEmoji))
             });
             self.reaction_picker_subscription =
                 Some(cx.subscribe(&search, |app, input, event, cx| {
