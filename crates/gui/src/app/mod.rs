@@ -1677,11 +1677,14 @@ impl WhatsAppApp {
                         });
                         Ok(())
                     }
-                    // The tray's Hide, or its icon clicked over this window.
-                    // What going away means is a platform question — on a
-                    // desktop the window is the process — and it is answered
-                    // beneath `platform/` like every other one.
-                    FromDaemon::HideWindow => {
+                    // The tray's Hide, its icon clicked over this window, or
+                    // its Quit. What going away means is a platform question —
+                    // on a desktop the window is the process — and it is
+                    // answered beneath `platform/` like every other one. Quit
+                    // gets the same answer because leaving *is* ending here;
+                    // the daemon drops behind it rather than waiting to be
+                    // raised again.
+                    FromDaemon::HideWindow | FromDaemon::Quit => {
                         cx.update(crate::platform::leave);
                         Ok(())
                     }

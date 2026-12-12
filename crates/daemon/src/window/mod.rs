@@ -67,6 +67,68 @@ pub fn hide(hub: &StateHub) {
     hub.signal(&DaemonMessage::HideWindow);
 }
 
+/// How long the daemon waits for the window it just asked to quit.
+///
+/// The wait exists because the two orders are not the same. Stopping first
+/// closes the socket under a window that then reads the close as a daemon
+/// that went away and starts one again; asking first means the window is
+/// gone before the account is, and nothing is left to reconnect. The bound
+/// is what keeps a front end that never answers — a hung window, a client
+/// holding a guard it forgot — from making Quit look like a no-op.
+const QUIT_GRACE: Duration = Duration::from_secs(2);
+
+/// How often that wait looks for the windows to have gone.
+const QUIT_POLL: Duration = Duration::from_millis(100);
+
+/// Ask every front end to close, and stop the daemon once they have.
+///
+/// The tray's Quit item and a client's
+/// [`ClientRequest::Shutdown`](velo_ipc::ClientRequest::Shutdown), and the one
+/// way to end Velo the way ending an app is expected to end: everything goes.
+/// [`hide`] is the other half of the pair and deliberately stops here — a
+/// hidden window is what Open raises again, while this asks for the process
+/// behind it to be gone.
+///
+/// Published before the socket closes, and waited on afterwards, for the
+/// reason [`QUIT_GRACE`] gives. The wait runs on a thread of its own because
+/// of where this is called from: the Windows icon's message loop, a D-Bus
+/// callback, the AppKit runloop, and a connection task that has to answer its
+/// client — none of them may block on it. A thread that cannot be started is
+/// not a reason to leave the daemon running: the ask goes through immediately
+/// instead, which is the old behaviour and still better than a Quit that does
+/// nothing.
+pub fn quit_every(hubs: impl IntoIterator<Item = std::sync::Arc<StateHub>>, reason: &'static str) {
+    let hubs: Vec<_> = hubs.into_iter().collect();
+    for hub in &hubs {
+        hub.signal(&DaemonMessage::Quit);
+    }
+    if no_windows_left(&hubs) {
+        crate::shutdown::request(reason);
+        return;
+    }
+    let started = std::thread::Builder::new()
+        .name("velo-quit".to_string())
+        .spawn(move || {
+            let deadline = Instant::now() + QUIT_GRACE;
+            while !no_windows_left(&hubs) && Instant::now() < deadline {
+                std::thread::sleep(QUIT_POLL);
+            }
+            crate::shutdown::request(reason);
+        });
+    if started.is_err() {
+        crate::shutdown::request(reason);
+    }
+}
+
+/// Whether every front end that owned a window has let go of it.
+///
+/// Asked of the hubs the quit was addressed to rather than of the registry:
+/// a window that attaches after this was read never heard the ask, so its
+/// arrival is not a reason to wait longer than [`QUIT_GRACE`] already does.
+fn no_windows_left(hubs: &[std::sync::Arc<StateHub>]) -> bool {
+    !hubs.iter().any(|hub| hub.windows_attached())
+}
+
 /// How long after one click the next is still the same gesture.
 ///
 /// A double click reaches the tray as two activations — the protocol has no
