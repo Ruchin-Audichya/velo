@@ -615,7 +615,9 @@ mod tests {
     }
 
     fn checkout(into: &Path, origin: &Path) -> Result<std::path::PathBuf> {
+        // Read the committed marker bytes even on a host that checks out CRLF.
         Run::new("git")
+            .args(["-c", "core.autocrlf=false"])
             .args(["clone", "-q", "--branch", "gh-pages"])
             .arg(origin)
             .arg(into)

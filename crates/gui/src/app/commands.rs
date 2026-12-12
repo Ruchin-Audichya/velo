@@ -361,7 +361,7 @@ impl WhatsAppApp {
         if self.labs_search.is_none() {
             let search = cx.new(|cx| {
                 gpui_component::input::InputState::new(window, cx)
-                    .placeholder("Search Velo Labs: ghost, deleted, focus, PIN, schedule…")
+                    .placeholder(crate::tr!(LabsSearch))
             });
             cx.observe(&search, |_, _, cx| cx.notify()).detach();
             self.labs_search = Some(search);
@@ -374,11 +374,12 @@ impl WhatsAppApp {
         if self.quick_reply_form.is_none() {
             self.quick_reply_form = Some((
                 cx.new(|cx| {
-                    gpui_component::input::InputState::new(window, cx).placeholder("/shortcut")
+                    gpui_component::input::InputState::new(window, cx)
+                        .placeholder(crate::tr!(LabsShortcut))
                 }),
                 cx.new(|cx| {
                     gpui_component::input::InputState::new(window, cx)
-                        .placeholder("The text it becomes")
+                        .placeholder(crate::tr!(LabsText))
                 }),
             ));
         }
@@ -587,6 +588,17 @@ impl WhatsAppApp {
     ) {
         self.settings
             .update(cx, |settings, cx| settings.set_preset(preset, window, cx));
+    }
+
+    pub fn toggle_theme_favourite(
+        &mut self,
+        preset: crate::theme::Preset,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.update(cx, |settings, cx| {
+            settings.toggle_favourite(preset, window, cx)
+        });
     }
 
     pub fn set_language(

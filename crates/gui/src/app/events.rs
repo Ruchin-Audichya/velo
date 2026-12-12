@@ -242,6 +242,7 @@ impl WhatsAppApp {
                 cx.notify();
             }
             UiEvent::LoggedOut(message) => {
+                self.uploads = Default::default();
                 if matches!(&self.app_state, AppState::OfflineLoggedOut { .. }) {
                     return;
                 }
@@ -294,11 +295,13 @@ impl WhatsAppApp {
                 self.ensure_status_tick(cx);
                 cx.notify();
             }
+            UiEvent::UploadChanged { local_id, phase } => self.upload_changed(&local_id, phase, cx),
             UiEvent::MessageIdAssigned {
                 chat_jid,
                 local_id,
                 message_id,
             } => {
+                self.uploads.assigned(&chat_jid, &local_id, &message_id);
                 if let Some(chat) = self.find_chat_mut(&chat_jid) {
                     // Re-insert, not mutate in place: messages sort by
                     // (timestamp, id) and the rename can reorder same-second
@@ -319,6 +322,7 @@ impl WhatsAppApp {
                 message_id,
                 reason,
             } => {
+                self.upload_failed(&chat_jid, &message_id, cx);
                 warn!(
                     "Send failed for {} in {}: {}",
                     message_id,

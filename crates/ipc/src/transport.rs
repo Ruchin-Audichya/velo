@@ -292,7 +292,8 @@ use std::path::PathBuf;
 /// and finding a person's stored chat under any of their addresses, and a
 /// clicked notification opening its chat.
 /// 46 adds addressed message pin operations and tray navigation.
-pub const PROTOCOL_VERSION: u32 = 46;
+/// 47 adds CancelUpload and per-attempt UploadChanged session events.
+pub const PROTOCOL_VERSION: u32 = 47;
 
 /// Where the daemon's web bridge listens when nobody says otherwise.
 ///

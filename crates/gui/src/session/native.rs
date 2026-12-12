@@ -79,7 +79,7 @@ pub(super) fn connect_control() -> std::io::Result<(Session, Events)> {
 /// of its own and watch what dropping the session does to a *real* reader.
 /// The alternative is asserting that `Drop` was called, which is the one
 /// thing that was never in doubt.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 fn connect_over(endpoint: Endpoint) -> std::io::Result<(Session, Events)> {
     connect_over_account(endpoint, velo_core::AccountId::LEGACY)
 }

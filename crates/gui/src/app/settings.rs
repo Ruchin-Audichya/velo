@@ -99,7 +99,8 @@ impl SettingsState {
 
     /// Whether the draft departs from what was in force on open.
     pub fn is_dirty(&self) -> bool {
-        self.draft.palette != self.original.palette
+        self.draft.favourites != self.original.favourites
+            || self.draft.palette != self.original.palette
             || self.draft.preset != self.original.preset
             || self.draft.density != self.original.density
             || self.draft.font_size != self.original.font_size
@@ -315,6 +316,23 @@ impl Settings {
         cx.notify();
     }
 
+    pub(super) fn toggle_favourite(
+        &mut self,
+        preset: crate::theme::Preset,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(settings) = &mut self.open {
+            let favourites = &mut settings.draft.favourites;
+            if let Some(index) = favourites.iter().position(|p| *p == preset) {
+                favourites.remove(index);
+            } else {
+                favourites.push(preset);
+            }
+            self.apply_draft(window, cx);
+        }
+    }
+
     /// Switch preset, taking its palette wholesale.
     ///
     /// Picking a preset means wanting that preset, so any per-key overrides
@@ -454,14 +472,20 @@ impl Settings {
         let Some(settings) = &mut self.open else {
             return;
         };
-        match crate::theme::config::save(&settings.draft) {
+        let mut saved = settings.draft.clone();
+        if saved.preset != settings.original.preset {
+            saved.remember_preset();
+        }
+        match crate::theme::config::save(&saved) {
             Ok(location) => {
                 info!("Wrote theme to {location}");
                 // Cleared *before* the copy, or `original` keeps the warnings
                 // the save just made untrue: reverting in the same session, or
                 // closing and reopening Settings, resurrected complaints about
                 // a file that is now valid.
-                settings.draft.problems.clear();
+                saved.problems.clear();
+                crate::theme::install(saved.clone(), cx);
+                settings.draft = saved;
                 settings.original = settings.draft.clone();
             }
             Err(err) => {

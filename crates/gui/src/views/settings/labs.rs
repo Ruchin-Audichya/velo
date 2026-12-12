@@ -156,7 +156,7 @@ fn module(
                             .text_color(primary)
                             .text_size(metrics.text_small())
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(format!("{active} on")),
+                            .child(crate::tr!(labs_active, active)),
                     )
                 }),
         )
@@ -190,7 +190,9 @@ pub fn render(
             .p(metrics.space_xl())
             .rounded(metrics.radius_xl())
             .bg(cx.theme().secondary)
-            .when(on, |el| el.border_1().border_color(cx.theme().primary.opacity(0.4)))
+            .when(on, |el| {
+                el.border_1().border_color(cx.theme().primary.opacity(0.4))
+            })
             .child(flask(on, metrics, cx))
             .child(
                 div()
@@ -205,13 +207,16 @@ pub fn render(
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Velo Labs"),
                     )
-                    .child(div().text_size(metrics.text_small()).text_color(muted).child(
-                        if on {
-                            "Experiments are on. Each one below still has its own switch."
-                        } else {
-                            "Your WhatsApp experience, reimagined. Switch Labs on to use the experiments below; until then none of them does anything."
-                        },
-                    )),
+                    .child(
+                        div()
+                            .text_size(metrics.text_small())
+                            .text_color(muted)
+                            .child(if on {
+                                crate::tr!(LabsEnabled)
+                            } else {
+                                crate::tr!(LabsDisabled)
+                            }),
+                    ),
             )
             .child(
                 Switch::new("labs-master")
@@ -235,41 +240,82 @@ pub fn render(
     };
     let mut modules: Vec<AnyElement> = Vec::new();
 
-    if shows("ghost mode read receipts blue ticks typing reply privacy") {
+    if shows("ghost mode read receipts blue ticks typing reply privacy")
+        || [
+            crate::tr!(LabsGhost),
+            crate::tr!(LabsRead),
+            crate::tr!(LabsReply),
+            crate::tr!(LabsOnline),
+            crate::tr!(LabsLast),
+            crate::tr!(LabsTyping),
+        ]
+        .into_iter()
+        .any(shows)
+    {
         let body = setting_card(
             vec![
                 setting_row(
-                    "Hide read receipts",
-                    Some("Read chats in Velo without blue ticks. Your unread count still clears everywhere. Reading on your phone still sends them."),
-                    toggle("labs-receipts", labs.hide_read_receipts, on, entity.clone(), |l, v| l.hide_read_receipts = v),
+                    crate::tr!(LabsRead),
+                    Some(crate::tr!(LabsReceiptsHint)),
+                    toggle(
+                        "labs-receipts",
+                        labs.hide_read_receipts,
+                        on,
+                        entity.clone(),
+                        |l, v| l.hide_read_receipts = v,
+                    ),
                     metrics,
                     cx,
                 ),
                 setting_row(
-                    "Blue ticks once you reply",
-                    Some("While read receipts are hidden, replying in a chat sends its ticks: by then they know you read it."),
-                    toggle("labs-reply-ticks", labs.receipts_on_reply, on, entity.clone(), |l, v| l.receipts_on_reply = v),
+                    crate::tr!(LabsReply),
+                    Some(crate::tr!(LabsReplyHint)),
+                    toggle(
+                        "labs-reply-ticks",
+                        labs.receipts_on_reply,
+                        on,
+                        entity.clone(),
+                        |l, v| l.receipts_on_reply = v,
+                    ),
                     metrics,
                     cx,
                 ),
                 setting_row(
-                    "Hide online status",
-                    Some("Velo shows you online while its window is in use. With this on it never does."),
-                    toggle("labs-online", labs.hide_online, on, entity.clone(), |l, v| l.hide_online = v),
+                    crate::tr!(LabsOnline),
+                    Some(crate::tr!(LabsOnlineHint)),
+                    toggle(
+                        "labs-online",
+                        labs.hide_online,
+                        on,
+                        entity.clone(),
+                        |l, v| l.hide_online = v,
+                    ),
                     metrics,
                     cx,
                 ),
                 setting_row(
-                    "Freeze last seen",
-                    Some("Last seen is taken when you go offline after being online. Velo stays offline throughout, so using Velo never moves it. Implies hiding online."),
-                    toggle("labs-last-seen", labs.freeze_last_seen, on, entity.clone(), |l, v| l.freeze_last_seen = v),
+                    crate::tr!(LabsLast),
+                    Some(crate::tr!(LabsSeenHint)),
+                    toggle(
+                        "labs-last-seen",
+                        labs.freeze_last_seen,
+                        on,
+                        entity.clone(),
+                        |l, v| l.freeze_last_seen = v,
+                    ),
                     metrics,
                     cx,
                 ),
                 setting_row(
-                    "Hide typing",
-                    Some("Others won't see \u{201c}typing\u{2026}\u{201d} while you write in Velo."),
-                    toggle("labs-typing", labs.hide_typing, on, entity.clone(), |l, v| l.hide_typing = v),
+                    crate::tr!(LabsTyping),
+                    Some(crate::tr!(LabsTypingHint)),
+                    toggle(
+                        "labs-typing",
+                        labs.hide_typing,
+                        on,
+                        entity.clone(),
+                        |l, v| l.hide_typing = v,
+                    ),
                     metrics,
                     cx,
                 ),
@@ -285,21 +331,38 @@ pub fn render(
         .into_any_element();
         modules.push(module(
             Icon::new(ProductIcon::Shield),
-            "Ghost mode",
-            "Read and write without being watched. Velo can only speak for itself: your phone still shows you online, sends ticks and updates last seen when you use it.",
-            count(&[labs.hide_read_receipts, labs.hide_typing, labs.receipts_on_reply, labs.hide_online, labs.freeze_last_seen, labs.ghost_for_now()]),
+            crate::tr!(LabsGhost),
+            crate::tr!(LabsGhostHint),
+            count(&[
+                labs.hide_read_receipts,
+                labs.hide_typing,
+                labs.receipts_on_reply,
+                labs.hide_online,
+                labs.freeze_last_seen,
+                labs.ghost_for_now(),
+            ]),
             body,
             metrics,
             cx,
         ));
     }
 
-    if shows("deleted messages statuses anti delete revoke view") {
+    if shows("deleted messages statuses anti delete revoke view")
+        || [crate::tr!(LabsDeleted), crate::tr!(LabsView)]
+            .into_iter()
+            .any(shows)
+    {
         let body = setting_card(
             vec![setting_row(
-                "View deleted content",
-                Some("When someone deletes a message or status for everyone, Velo keeps what it already had and shows it, marked ⊘ Deleted. Only deletions that arrive while this is on, for messages Velo received first. Your own deletions still wipe."),
-                toggle("labs-deleted", labs.show_deleted, on, entity.clone(), |l, v| l.show_deleted = v),
+                crate::tr!(LabsView),
+                Some(crate::tr!(LabsKeepHint)),
+                toggle(
+                    "labs-deleted",
+                    labs.show_deleted,
+                    on,
+                    entity.clone(),
+                    |l, v| l.show_deleted = v,
+                ),
                 metrics,
                 cx,
             )],
@@ -309,8 +372,8 @@ pub fn render(
         .into_any_element();
         modules.push(module(
             Icon::new(IconName::Eye),
-            "Deleted messages",
-            "Read messages and view statuses their senders deleted.",
+            crate::tr!(LabsDeleted),
+            crate::tr!(LabsDeletedHint),
             count(&[labs.show_deleted]),
             body,
             metrics,
@@ -318,7 +381,15 @@ pub fn render(
         ));
     }
 
-    if shows("focus quiet hours notifications sounds exceptions do not disturb") {
+    if shows("focus quiet hours notifications sounds exceptions do not disturb")
+        || [
+            crate::tr!(LabsFocus),
+            crate::tr!(LabsQuiet),
+            crate::tr!(LabsAllowed),
+        ]
+        .into_iter()
+        .any(shows)
+    {
         let stepper = |id: &'static str,
                        text: &'static str,
                        entity: Entity<WhatsAppApp>,
@@ -344,7 +415,7 @@ pub fn render(
                 div()
                     .text_size(metrics.text_small())
                     .text_color(muted)
-                    .child("From"),
+                    .child(crate::tr!(LabsFrom)),
             )
             .child(stepper("quiet-start-down", "−", entity.clone(), |l| {
                 l.quiet_start = (l.quiet_start + 23) % 24
@@ -363,7 +434,7 @@ pub fn render(
                 div()
                     .text_size(metrics.text_small())
                     .text_color(muted)
-                    .child("to"),
+                    .child(crate::tr!(LabsTo)),
             )
             .child(stepper("quiet-end-down", "−", entity.clone(), |l| {
                 l.quiet_end = (l.quiet_end + 23) % 24
@@ -381,10 +452,8 @@ pub fn render(
             .into_any_element();
         let mut rows = vec![
             setting_row(
-                "Focus mode",
-                Some(
-                    "No sounds or pop-ups until you switch it off. Messages still arrive and badges still count.",
-                ),
+                crate::tr!(LabsFocus),
+                Some(crate::tr!(LabsFocusHint)),
                 toggle("labs-focus", labs.focus, on, entity.clone(), |l, v| {
                     l.focus = v
                 }),
@@ -392,8 +461,8 @@ pub fn render(
                 cx,
             ),
             setting_row(
-                "Quiet hours",
-                Some("No sounds or pop-ups every day between these times."),
+                crate::tr!(LabsQuiet),
+                Some(crate::tr!(LabsHoursHint)),
                 toggle(
                     "labs-quiet",
                     labs.quiet_hours,
@@ -406,12 +475,12 @@ pub fn render(
             ),
             hours,
             setting_row(
-                "Allowed through",
-                Some("Right-click a chat → Allow during Focus to let it notify anyway."),
+                crate::tr!(LabsAllowed),
+                Some(crate::tr!(LabsAllowHint)),
                 div()
                     .text_size(metrics.text_small())
                     .text_color(muted)
-                    .child(format!("{} chats", labs.focus_exceptions.len())),
+                    .child(crate::tr!(labs_chats, labs.focus_exceptions.len())),
                 metrics,
                 cx,
             ),
@@ -432,7 +501,7 @@ pub fn render(
                 .child(div().text_size(metrics.text_body()).child(name))
                 .child(
                     Button::new(SharedString::from(format!("focus-allow-{jid}")))
-                        .label("Remove")
+                        .label(crate::tr!(Remove))
                         .ghost()
                         .small()
                         .cursor_pointer()
@@ -450,8 +519,8 @@ pub fn render(
         }));
         modules.push(module(
             Icon::new(ProductIcon::BellOff),
-            "Focus",
-            "Quiet when you need it, with the people who matter still getting through.",
+            crate::tr!(LabsFocusTitle),
+            crate::tr!(LabsQuietHint),
             count(&[labs.focus, labs.quiet_hours]),
             setting_card(rows, metrics, cx).into_any_element(),
             metrics,
@@ -459,14 +528,18 @@ pub fn render(
         ));
     }
 
-    if shows("organise pins pinned unlimited") {
+    if shows("organise pins pinned unlimited")
+        || [crate::tr!(LabsOrganise), crate::tr!(LabsPinned)]
+            .into_iter()
+            .any(shows)
+    {
         let unpin = entity.clone();
         let body = setting_card(
             vec![setting_row(
-                "Pinned in Velo",
-                Some("Pin as many chats as you like, beyond WhatsApp's three, from a chat's right-click menu. Only this computer sees them."),
+                crate::tr!(LabsPinned),
+                Some(crate::tr!(LabsPinsHint)),
                 Button::new("labs-unpin-all")
-                    .label(format!("{} pinned · Unpin all", labs.local_pins.len()))
+                    .label(crate::tr!(labs_pins, labs.local_pins.len()))
                     .outline()
                     .small()
                     .disabled(labs.local_pins.is_empty())
@@ -482,8 +555,8 @@ pub fn render(
         .into_any_element();
         modules.push(module(
             Icon::new(ProductIcon::Pin),
-            "Organise",
-            "Your list, your order.",
+            crate::tr!(LabsOrganise),
+            crate::tr!(LabsOrderHint),
             count(&[!labs.local_pins.is_empty()]),
             body,
             metrics,
@@ -491,11 +564,15 @@ pub fn render(
         ));
     }
 
-    if shows("privacy hidden chats hide pin lock vault") {
+    if shows("privacy hidden chats hide pin lock vault")
+        || [crate::tr!(LabsVault), crate::tr!(LabsHidden)]
+            .into_iter()
+            .any(shows)
+    {
         modules.push(module(
             Icon::new(ProductIcon::Lock),
-            "Privacy vault",
-            "Hidden chats, behind a PIN if you like. Hidden is not encrypted: the chats stay on this computer as before.",
+            crate::tr!(LabsVault),
+            crate::tr!(LabsHiddenHint),
             count(&[!labs.hidden_chats.is_empty()]),
             privacy(app, &labs, entity.clone(), metrics, cx),
             metrics,
@@ -503,11 +580,19 @@ pub fn render(
         ));
     }
 
-    if shows("messaging quick replies shortcuts templates reminders remind me") {
+    if shows("messaging quick replies shortcuts templates reminders remind me")
+        || [
+            crate::tr!(LabsMessaging),
+            crate::tr!(LabsQuick),
+            crate::tr!(LabsReminders),
+        ]
+        .into_iter()
+        .any(shows)
+    {
         modules.push(module(
             Icon::new(ProductIcon::MessageSquare),
-            "Messaging+",
-            "Quick replies and reminders. These work whether or not Labs is on.",
+            crate::tr!(LabsMessaging),
+            crate::tr!(LabsRepliesHint),
             labs.quick_replies.len().min(1) + labs.reminders.len().min(1),
             messaging(app, &labs, entity.clone(), metrics, cx),
             metrics,
@@ -515,11 +600,13 @@ pub fn render(
         ));
     }
 
-    if shows("automation scheduled messages schedule recurring daily weekly monthly") {
+    if shows("automation scheduled messages schedule recurring daily weekly monthly")
+        || [crate::tr!(LabsAuto)].into_iter().any(shows)
+    {
         modules.push(module(
             Icon::new(ProductIcon::CalendarClock),
-            "Automation",
-            "Messages that send themselves, once or on repeat.",
+            crate::tr!(LabsAuto),
+            crate::tr!(LabsScheduleHint),
             app.scheduled_count().min(1),
             automation(app, entity.clone(), metrics, cx),
             metrics,
@@ -527,12 +614,22 @@ pub fn render(
         ));
     }
 
-    if shows("calls call buttons header phone video") {
+    if shows("calls call buttons header phone video")
+        || [crate::tr!(LabsCalls), crate::tr!(LabsHideCalls)]
+            .into_iter()
+            .any(shows)
+    {
         let body = setting_card(
             vec![setting_row(
-                "Hide call buttons",
-                Some("Keep the voice and video call buttons out of the chat header. Calls can still come in."),
-                toggle("labs-hide-calls", labs.hide_call_buttons, on, entity.clone(), |l, v| l.hide_call_buttons = v),
+                crate::tr!(LabsHideCalls),
+                Some(crate::tr!(LabsCallsHint)),
+                toggle(
+                    "labs-hide-calls",
+                    labs.hide_call_buttons,
+                    on,
+                    entity.clone(),
+                    |l, v| l.hide_call_buttons = v,
+                ),
                 metrics,
                 cx,
             )],
@@ -542,8 +639,8 @@ pub fn render(
         .into_any_element();
         modules.push(module(
             Icon::new(ProductIcon::Phone),
-            "Calls",
-            "A calmer chat header.",
+            crate::tr!(LabsCalls),
+            crate::tr!(LabsHeaderHint),
             count(&[labs.hide_call_buttons]),
             body,
             metrics,
@@ -551,40 +648,56 @@ pub fn render(
         ));
     }
 
-    if shows("plugins add-ons reset") {
+    if shows("plugins add-ons reset")
+        || [crate::tr!(LabsPlugins), crate::tr!(LabsReset)]
+            .into_iter()
+            .any(shows)
+    {
         let plugins_entity = entity.clone();
         let reset = entity.clone();
         let body = setting_card(
             vec![
                 setting_row(
-                    "Plugins",
-                    Some("Add-ons you install yourself, each asking only for what it needs."),
-                    Button::new("labs-plugins").label("Open").outline().small().cursor_pointer().on_click(move |_, _, cx| {
-                        plugins_entity.update(cx, |app, cx| app.set_settings_section(crate::app::SettingsSection::Plugins, cx));
-                    }),
+                    crate::tr!(LabsPlugins),
+                    Some(crate::tr!(LabsPluginsHint)),
+                    Button::new("labs-plugins")
+                        .label(crate::tr!(Open))
+                        .outline()
+                        .small()
+                        .cursor_pointer()
+                        .on_click(move |_, _, cx| {
+                            plugins_entity.update(cx, |app, cx| {
+                                app.set_settings_section(crate::app::SettingsSection::Plugins, cx)
+                            });
+                        }),
                     metrics,
                     cx,
                 ),
                 setting_row(
-                    "Reset Velo Labs",
-                    Some("Turns every experiment off and forgets local pins, hidden chats and the PIN. Quick replies and reminders stay."),
-                    Button::new("labs-reset").label("Reset").outline().small().cursor_pointer().on_click(move |_, _, cx| {
-                        reset.update(cx, |app, cx| {
-                            app.change_labs(
-                                |l| {
-                                    *l = Labs {
-                                        quiet_start: 22,
-                                        quiet_end: 7,
-                                        quick_replies: std::mem::take(&mut l.quick_replies),
-                                        reminders: std::mem::take(&mut l.reminders),
-                                        voice_speed: l.voice_speed,
-                                        ..Labs::default()
-                                    }
-                                },
-                                cx,
-                            )
-                        });
-                    }),
+                    crate::tr!(LabsReset),
+                    Some(crate::tr!(LabsResetHint)),
+                    Button::new("labs-reset")
+                        .label(crate::tr!(LabsResetButton))
+                        .outline()
+                        .small()
+                        .cursor_pointer()
+                        .on_click(move |_, _, cx| {
+                            reset.update(cx, |app, cx| {
+                                app.change_labs(
+                                    |l| {
+                                        *l = Labs {
+                                            quiet_start: 22,
+                                            quiet_end: 7,
+                                            quick_replies: std::mem::take(&mut l.quick_replies),
+                                            reminders: std::mem::take(&mut l.reminders),
+                                            voice_speed: l.voice_speed,
+                                            ..Labs::default()
+                                        }
+                                    },
+                                    cx,
+                                )
+                            });
+                        }),
                     metrics,
                     cx,
                 ),
@@ -595,8 +708,8 @@ pub fn render(
         .into_any_element();
         modules.push(module(
             Icon::new(IconName::LayoutDashboard),
-            "Plugins and reset",
-            "Add-ons, and a clean slate.",
+            crate::tr!(LabsPluginGroup),
+            crate::tr!(LabsMoreHint),
             0,
             body,
             metrics,
@@ -621,7 +734,7 @@ pub fn render(
                 .map(gpui_component::input::Input::new),
         )
         .when(empty, |el| {
-            el.child(div().text_color(muted).child("No experiment matches that."))
+            el.child(div().text_color(muted).child(crate::tr!(LabsEmpty)))
         })
         .children(modules.into_iter().enumerate().map(|(index, module)| {
             crate::motion::stagger_in(
@@ -662,13 +775,13 @@ fn experimental_notice(metrics: Metrics, cx: &App) -> AnyElement {
                     div()
                         .text_size(metrics.text_body())
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child("Experimental"),
+                        .child(crate::tr!(LabsExperimental)),
                 )
                 .child(
                     div()
                         .text_size(metrics.text_small())
                         .text_color(cx.theme().foreground)
-                        .child("These features change how Velo behaves on WhatsApp's network and may break, or stop working, at any time. They only affect Velo, not your phone. Velo is an unofficial client: using one, with or without Labs, may lead WhatsApp to restrict an account."),
+                        .child(crate::tr!(LabsWarningHint)),
                 ),
         )
         .into_any_element()
@@ -685,25 +798,23 @@ fn privacy(
     let muted = cx.theme().muted_foreground;
     let locked = labs.hidden_pin.is_some() && !app.hidden_unlocked;
     let mut rows = vec![setting_row(
-        "Hidden chats",
-        Some(
-            "Right-click a chat → Hide chat to keep it out of your list, search and the command palette.",
-        ),
+        crate::tr!(LabsHidden),
+        Some(crate::tr!(LabsHideHint)),
         div()
             .text_size(metrics.text_small())
             .text_color(muted)
-            .child(format!("{} hidden", labs.hidden_chats.len())),
+            .child(crate::tr!(labs_hidden, labs.hidden_chats.len())),
         metrics,
         cx,
     )];
     if let Some(pin) = app.pin_input.clone() {
         let act = entity.clone();
         let label = if labs.hidden_pin.is_none() {
-            "Set PIN"
+            crate::tr!(LabsSetPin)
         } else if locked {
-            "Unlock"
+            crate::tr!(LabsUnlock)
         } else {
-            "Change PIN"
+            crate::tr!(LabsChangePin)
         };
         let lock = entity.clone();
         rows.push(
@@ -731,7 +842,7 @@ fn privacy(
                 .when(labs.hidden_pin.is_some() && !locked, |row| {
                     row.child(
                         Button::new("labs-lock")
-                            .label("Lock")
+                            .label(crate::tr!(LabsLock))
                             .outline()
                             .small()
                             .cursor_pointer()
@@ -753,7 +864,7 @@ fn privacy(
                 .py(metrics.space_md())
                 .text_size(metrics.text_small())
                 .text_color(muted)
-                .child("Enter your PIN to see and show hidden chats.")
+                .child(crate::tr!(LabsPinHelp))
                 .into_any_element(),
         );
     } else {
@@ -773,7 +884,7 @@ fn privacy(
                 .child(div().text_size(metrics.text_body()).child(name))
                 .child(
                     Button::new(SharedString::from(format!("unhide-{jid}")))
-                        .label("Show")
+                        .label(crate::tr!(LabsShow))
                         .outline()
                         .small()
                         .cursor_pointer()
@@ -817,14 +928,14 @@ fn ghost_timer(labs: &Labs, entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &
         };
     let stop = entity.clone();
     let status = if running {
-        format!(
-            "Ghost mode is on until {}.",
+        crate::tr!(
+            labs_until,
             labs.ghost_until_ms
                 .map(crate::app::scheduling::when_label)
                 .unwrap_or_default()
         )
     } else {
-        "Turn both Ghost switches on for a while; they switch back by themselves.".into()
+        crate::tr!(LabsTimerHint).into()
     };
     div()
         .flex()
@@ -838,13 +949,13 @@ fn ghost_timer(labs: &Labs, entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &
                 .text_color(muted)
                 .child(status),
         )
-        .child(start("ghost-30", "For 30 minutes", 30, entity.clone()))
-        .child(start("ghost-60", "For 1 hour", 60, entity.clone()))
-        .child(start("ghost-480", "For 8 hours", 480, entity))
+        .child(start("ghost-30", crate::tr!(LabsHalf), 30, entity.clone()))
+        .child(start("ghost-60", crate::tr!(LabsHour), 60, entity.clone()))
+        .child(start("ghost-480", crate::tr!(LabsEight), 480, entity))
         .when(running, |row| {
             row.child(
                 Button::new("ghost-stop")
-                    .label("Stop")
+                    .label(crate::tr!(LabsStop))
                     .ghost()
                     .small()
                     .cursor_pointer()
@@ -870,8 +981,8 @@ fn messaging(
     let muted = cx.theme().muted_foreground;
     let mut rows: Vec<AnyElement> = Vec::new();
     rows.push(setting_row(
-        "Quick replies",
-        Some("Type a shortcut like /busy and a space, or pick it from the list above the message box."),
+        crate::tr!(LabsQuick),
+        Some(crate::tr!(LabsShortcutHint)),
         div(),
         metrics,
         cx,
@@ -903,7 +1014,7 @@ fn messaging(
                 )
                 .child(
                     Button::new(SharedString::from(format!("qr-remove-{name}")))
-                        .label("Remove")
+                        .label(crate::tr!(Remove))
                         .ghost()
                         .small()
                         .cursor_pointer()
@@ -941,7 +1052,7 @@ fn messaging(
                 )
                 .child(
                     Button::new("qr-add")
-                        .label("Add")
+                        .label(crate::tr!(LabsAdd))
                         .primary()
                         .small()
                         .cursor_pointer()
@@ -953,12 +1064,12 @@ fn messaging(
         );
     }
     rows.push(setting_row(
-        "Reminders",
-        Some("Right-click a message → Remind me. A notification comes at the time you chose."),
+        crate::tr!(LabsReminders),
+        Some(crate::tr!(LabsReminderHint)),
         div()
             .text_size(metrics.text_small())
             .text_color(muted)
-            .child(format!("{} set", labs.reminders.len())),
+            .child(crate::tr!(labs_reminders, labs.reminders.len())),
         metrics,
         cx,
     ));
@@ -996,7 +1107,7 @@ fn messaging(
                 )
                 .child(
                     Button::new(SharedString::from(format!("rem-open-{id}")))
-                        .label("Open")
+                        .label(crate::tr!(Open))
                         .ghost()
                         .small()
                         .cursor_pointer()
@@ -1007,7 +1118,7 @@ fn messaging(
                 )
                 .child(
                     Button::new(SharedString::from(format!("rem-dismiss-{id}")))
-                        .label("Dismiss")
+                        .label(crate::tr!(LabsDismiss))
                         .ghost()
                         .small()
                         .cursor_pointer()
@@ -1020,7 +1131,7 @@ fn messaging(
         );
     }
     group(
-        label("Messaging+", metrics, cx),
+        label(crate::tr!(LabsMessaging), metrics, cx),
         setting_card(rows, metrics, cx),
         metrics,
     )
@@ -1037,14 +1148,12 @@ fn automation(
     let muted = cx.theme().muted_foreground;
     let scheduled = app.all_scheduled();
     let mut rows: Vec<AnyElement> = vec![setting_row(
-        "Scheduled messages",
-        Some(
-            "Sent by Velo's background service on time, even with the window closed, as long as this computer is awake and online. One missed while it was off goes out when it's back.",
-        ),
+        crate::tr!(LabsScheduled),
+        Some(crate::tr!(LabsServiceHint)),
         div()
             .text_size(metrics.text_small())
             .text_color(muted)
-            .child(format!("{} waiting", scheduled.len())),
+            .child(crate::tr!(labs_waiting, scheduled.len())),
         metrics,
         cx,
     )];
@@ -1079,7 +1188,7 @@ fn automation(
                 )
                 .child(
                     Button::new(SharedString::from(format!("sched-cancel-{id}")))
-                        .label("Cancel")
+                        .label(crate::tr!(Cancel))
                         .ghost()
                         .small()
                         .cursor_pointer()
@@ -1092,7 +1201,7 @@ fn automation(
         );
     }
     group(
-        label("Automation", metrics, cx),
+        label(crate::tr!(LabsAuto), metrics, cx),
         setting_card(rows, metrics, cx),
         metrics,
     )

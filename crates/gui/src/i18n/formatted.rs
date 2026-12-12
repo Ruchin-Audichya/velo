@@ -1,7 +1,14 @@
 // Named placeholders may be reordered by a translator. Rust checks both formats.
 formatted_catalog! {
+    labs_active(value) => ("{value} on", "{value} ativos", "{value} चालू");
+    labs_chats(value) => ("{value} chats", "{value} conversas", "{value} चैट");
+    labs_pins(value) => ("{value} pinned · Unpin all", "{value} fixadas · Desafixar todas", "{value} पिन · सभी हटाएँ");
+    labs_hidden(value) => ("{value} hidden", "{value} ocultas", "{value} छिपी हैं");
+    labs_reminders(value) => ("{value} set", "{value} definidos", "{value} तय");
+    labs_waiting(value) => ("{value} waiting", "{value} pendentes", "{value} बाकी");
+    labs_until(value) => ("Ghost mode is on until {value}.", "Modo fantasma até {value}.", "घोस्ट मोड {value} तक चालू है।");
     replying_to(name) => ("Replying to {name}", "Respondendo a {name}");
-    send_files(count) => ("Send {count} files?", "Enviar {count} arquivos?");
+    send_files(count) => ("Send {count} files?", "Enviar {count} arquivos?", "{count} फ़ाइलें भेजें?");
     on_call_with(name) => ("On call with {name}", "Em chamada com {name}");
     retry_in(secs) => ("Retry in {secs}s", "Tentar em {secs}s");
     also_calling(name) => ("{name} is also calling", "{name} também está ligando");

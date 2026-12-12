@@ -355,6 +355,17 @@ fn render_row(
             };
 
             let bubble = render_message_bubble(props, entity.clone(), layout, cx);
+            let bubble = if let Some(controls) =
+                app.upload_controls(chat_jid, message_id, entity.clone(), cx)
+            {
+                div()
+                    .w_full()
+                    .child(bubble)
+                    .child(controls)
+                    .into_any_element()
+            } else {
+                bubble.into_any_element()
+            };
             // A message that has just arrived rises into place; anything
             // older is drawn still, so scrolling never replays it.
             if crate::motion::is_fresh(msg.timestamp) {

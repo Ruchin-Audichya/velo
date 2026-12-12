@@ -56,8 +56,8 @@ impl CropShape {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Original => "Original",
-            Self::Square => "Square",
+            Self::Original => crate::tr!(AttachOriginal),
+            Self::Square => crate::tr!(AttachSquare),
             Self::Portrait => "4:5",
             Self::Wide => "16:9",
         }
@@ -195,6 +195,11 @@ pub fn preview(bytes: &[u8], edit: PhotoEdit) -> Result<Vec<u8>, String> {
     let picture = decode(bytes)?;
     let picture = picture.thumbnail(1280, 1280);
     jpeg(&transform(picture, edit), 85)
+}
+
+/// Bounded list preview. Decode on the background executor.
+pub(crate) fn thumbnail(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    jpeg(&decode(bytes)?.thumbnail(128, 128), 80)
 }
 
 #[cfg(test)]

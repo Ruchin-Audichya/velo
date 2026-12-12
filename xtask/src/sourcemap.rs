@@ -1506,7 +1506,7 @@ mod tests {
         fs::write(&outside, "the text of a file that is not ours\n").expect("write");
         fs::write(root.join("ours.rs"), "ours\n").expect("write");
 
-        let mut rows = vec![
+        let rows = vec![
             // Out of the checkout and back down, which `starts_with` reads as
             // a path inside it.
             row(
@@ -1516,14 +1516,14 @@ mod tests {
                 0,
             ),
             row(20, &root.join("ours.rs").to_string_lossy(), 1, 0),
+            // And through a link that lives inside it.
+            #[cfg(unix)]
+            {
+                let link = root.join("link.rs");
+                std::os::unix::fs::symlink(&outside, &link).expect("a symlink");
+                row(30, &link.to_string_lossy(), 1, 0)
+            },
         ];
-        // And through a link that lives inside it.
-        #[cfg(unix)]
-        {
-            let link = root.join("link.rs");
-            std::os::unix::fs::symlink(&outside, &link).expect("a symlink");
-            rows.push(row(30, &link.to_string_lossy(), 1, 0));
-        }
 
         let out = render(&rows, "m_bg.wasm", &root);
         assert_eq!(out.embedded, 1, "only the file really inside it");

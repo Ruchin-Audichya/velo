@@ -9,6 +9,15 @@ use super::system_notice::SystemNotice;
 
 pub use wacore::types::presence::ReceiptType;
 
+/// A media attempt is cancellable only before the message is committed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UploadPhase {
+    Uploading,
+    Cancelled,
+    Submitted,
+}
+
 /// One thing the session has to say.
 ///
 /// Also the daemon's wire format: a front end in another process receives
@@ -20,6 +29,10 @@ pub use wacore::types::presence::ReceiptType;
 #[serde(rename_all = "snake_case")]
 pub enum UiEvent {
     InitComplete,
+    UploadChanged {
+        local_id: String,
+        phase: UploadPhase,
+    },
     /// Durable history hydrated from the chat store at startup.
     HistoryLoaded {
         chats: Vec<crate::Chat>,

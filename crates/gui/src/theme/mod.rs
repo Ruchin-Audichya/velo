@@ -51,6 +51,8 @@ pub struct ProductTheme {
     /// scale the screen has no room for.
     fit: f32,
     pub preset: Preset,
+    favourites: Vec<Preset>,
+    recent: Vec<Preset>,
     /// What the conversation is drawn on.
     pub wallpaper: wallpaper::Wallpaper,
     /// How much the interface moves.
@@ -88,6 +90,8 @@ impl ProductTheme {
             fit,
             palette: settings.palette,
             preset: settings.preset,
+            favourites: settings.favourites,
+            recent: settings.recent,
             wallpaper: settings.wallpaper,
             motion: settings.motion,
             rail_expanded: settings.rail_expanded,
@@ -102,6 +106,8 @@ impl ProductTheme {
     pub fn settings(&self) -> ThemeSettings {
         ThemeSettings {
             preset: self.preset,
+            favourites: self.favourites.clone(),
+            recent: self.recent.clone(),
             palette: self.palette,
             density: self.metrics.density(),
             font_size: self.base_font_size,

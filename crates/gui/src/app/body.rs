@@ -1486,10 +1486,8 @@ pub(super) mod tests {
     #[gpui::test]
     fn paperclip_selection_waits_for_caption_and_confirmation(cx: &mut gpui::TestAppContext) {
         let (mut cx, app) = connected_app_fixture(cx);
-        // Outside a window update, the same way the async chooser completion
-        // arrives in production: the modal can borrow its retained window
-        // to construct the caption editor.
-        cx.cx.update(|cx| {
+        // The window is already borrowed, as it would be inside a click handler.
+        cx.update(|_window, cx| {
             app.update(cx, |app, cx| {
                 let (jid, reply, epoch) = app.prepare_incoming_files(cx).expect("chat visible");
                 app.finish_attaching(
@@ -1651,6 +1649,50 @@ pub(super) mod tests {
                 app.incoming_file_reading = false;
                 assert!(!app.finish_incoming_file_read(epoch));
             });
+        });
+    }
+
+    #[gpui::test]
+    fn attachment_batch_removes_one_and_consumes_caption_once(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        cx.update(|_, cx| {
+            app.update(cx, |app, cx| {
+                let (jid, reply, epoch) = app.prepare_incoming_files(cx).unwrap();
+                let files = ["a.txt", "b.txt", "c.txt"]
+                    .into_iter()
+                    .map(|name| {
+                        crate::platform::picker::Picked::automatic(
+                            name.to_owned(),
+                            "text/plain".into(),
+                            vec![1],
+                        )
+                    })
+                    .collect();
+                app.finish_attaching(
+                    jid,
+                    reply,
+                    epoch,
+                    Ok(crate::platform::picker::Chosen {
+                        files,
+                        refused: vec![],
+                    }),
+                    cx,
+                );
+                app.remove_preview_file(0, cx);
+            })
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_keystrokes("caption");
+        app.update(&mut cx, |app, cx| {
+            app.confirm_paste_preview(cx);
+            app.confirm_paste_preview(cx);
+            assert!(app.paste_preview.is_none());
+            assert_eq!(app.attachment_attempts.len(), 2);
+            assert_eq!(app.attachment_attempts[0].0.file_name, "b.txt");
+            assert_eq!(app.attachment_attempts[0].1.as_deref(), Some("caption"));
+            assert!(app.attachment_attempts[1].1.is_none());
+            assert!(!app.incoming_files_busy());
         });
     }
 

@@ -3,6 +3,24 @@
 Every release, newest first. The full notes, with downloads, are on the
 [releases page](https://github.com/Ruchin-Audichya/velo/releases).
 
+## 1.5.2 (unreleased)
+
+### Attachments
+
+- Paste copied files without leaving their paths in the message box. Your existing text draft stays intact.
+- Review file sizes, remove individual items and add an optional caption before sending. The caption goes with the first remaining item.
+- Track each file in the chat. The ring shows activity while the label identifies the current step. Cancel before sending begins or retry a failed item. If delivery is uncertain, check the chat before sending again.
+- The selection limit remains 64 MiB. Pending uploads are kept in memory only.
+
+### Chats and appearance
+
+- React from the message menu, select multiple messages, star messages and choose how long to pin a message.
+- Press Escape to leave a chat after dismissing open controls. Velo remembers the desktop window state.
+- Save favourite themes and revisit the five most recently applied themes.
+- More Hindi and Portuguese text in Labs and attachment controls.
+
+Thanks to Yug Dabgar for the chat, window and Windows build improvements in #10, #11, #17 and #18.
+
 ## 1.5.1
 
 **Fixed**

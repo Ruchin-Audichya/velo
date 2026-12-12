@@ -23,8 +23,8 @@ use crate::platform::picker::{Chosen, Picked};
 /// thread, the way the file chooser reads them. Text is not media and reads
 /// back empty, which the caller treats as "nothing pasted" rather than a
 /// failure.
-pub fn read(cx: &gpui::App) -> gpui::Task<Result<Chosen, String>> {
-    imp::read(cx)
+pub fn read(item: gpui::ClipboardItem, cx: &gpui::App) -> gpui::Task<Result<Chosen, String>> {
+    imp::read(item, cx)
 }
 
 /// Whether composer paste actions read bytes themselves. The page reads
@@ -51,8 +51,7 @@ fn image_as_picked(image: gpui::Image) -> Result<Picked, String> {
 /// Sort an item's entries into images and copied file paths.
 ///
 /// Text entries are skipped, not refused: pasting text is the composer's own
-/// job, and a clipboard holding both words and a picture pastes the words
-/// through the field while the picture waits in the confirmation modal.
+/// job. When files accompany text the composer consumes the entire paste.
 fn split_entries(item: gpui::ClipboardItem) -> (Vec<Picked>, Vec<std::path::PathBuf>, Vec<String>) {
     let mut images = Vec::new();
     let mut paths = Vec::new();
@@ -103,10 +102,10 @@ mod imp {
 
     pub(super) const READS_COMPOSER_PASTE: bool = true;
 
-    pub(super) fn read(cx: &gpui::App) -> gpui::Task<Result<Chosen, String>> {
-        let Some(item) = cx.read_from_clipboard() else {
-            return gpui::Task::ready(Ok(Chosen::default()));
-        };
+    pub(super) fn read(
+        item: gpui::ClipboardItem,
+        cx: &gpui::App,
+    ) -> gpui::Task<Result<Chosen, String>> {
         let (images, paths, mut refused) = split_entries(item);
         let mut budget = crate::platform::picker::Budget::default();
         let (images, over_budget) = super::fit_images(images, &mut budget);
@@ -135,7 +134,10 @@ mod imp {
 
     pub(super) const READS_COMPOSER_PASTE: bool = false;
 
-    pub(super) fn read(_cx: &gpui::App) -> gpui::Task<Result<Chosen, String>> {
+    pub(super) fn read(
+        _item: gpui::ClipboardItem,
+        _cx: &gpui::App,
+    ) -> gpui::Task<Result<Chosen, String>> {
         // Answered by the document `paste` listener instead: it reads the
         // event's files directly — every kind, including videos gpui's own
         // paste handler skips — with no permission prompt. The asynchronous

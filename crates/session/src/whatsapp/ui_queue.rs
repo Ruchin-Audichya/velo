@@ -652,6 +652,7 @@ fn event_strings(event: &UiEvent) -> usize {
         | UiEvent::LoggedOut(reason)
         | UiEvent::Error(reason)
         | UiEvent::SessionResyncRequired(reason) => string_bytes(reason),
+        UiEvent::UploadChanged { local_id, .. } => string_bytes(local_id),
         UiEvent::MessageIdAssigned {
             chat_jid,
             local_id,

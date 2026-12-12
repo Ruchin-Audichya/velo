@@ -18,6 +18,7 @@ mod commands;
 pub(crate) mod editing;
 mod events;
 pub(crate) mod forward;
+mod uploads;
 pub use editing::EditMessage;
 pub(crate) mod camera_capture;
 pub(crate) mod command_palette;
@@ -840,6 +841,7 @@ pub struct WhatsAppApp {
     /// budget while `File.array_buffer()` awaits; starting another before
     /// the first returns would multiply that budget in wasm memory.
     incoming_file_reading: bool,
+    uploads: uploads::Queue,
     paste_preview: Option<PendingPastePreview>,
     /// Accepted selections that completed while another confirmation was open.
     /// Keeping these instead of dropping a late picker/drop result guarantees
@@ -1722,6 +1724,7 @@ impl WhatsAppApp {
             account_selection: recovery::AccountSelection::load(),
             incoming_file_epoch: 0,
             incoming_file_reading: false,
+            uploads: Default::default(),
             paste_preview: None,
             pending_attachment_previews: VecDeque::new(),
             #[cfg(test)]
@@ -2741,8 +2744,11 @@ impl WhatsAppApp {
                 }
             };
             if selection_is_stale {
-                let _ = window.update(cx, |_, window, cx| {
-                    clear_window_message_selection(window, cx);
+                // Cache invalidation can originate inside a click handler.
+                cx.defer(move |cx| {
+                    let _ = window.update(cx, |_, window, cx| {
+                        clear_window_message_selection(window, cx)
+                    });
                 });
             }
         }
@@ -2936,6 +2942,7 @@ impl WhatsAppApp {
         // epoch nothing had bumped, and send the old account's note from the
         // newly paired one.
         self.leave_connected_view(Some(window), cx);
+        self.uploads = Default::default();
         self.incoming_file_epoch = self.incoming_file_epoch.wrapping_add(1);
         self.incoming_file_reading = false;
         self.paste_preview = None;
@@ -3041,6 +3048,7 @@ impl WhatsAppApp {
     /// while an error or logout replaces it. In all three cases, controls
     /// whose work belongs to the live connection must stop here.
     fn leave_connected_view(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.uploads.interrupted();
         self.calls.update(cx, |calls, cx| calls.silence_alerts(cx));
         // The window-scoped text selection outlives the conversation's rows.
         // Clear it with the rest of the connected view so Copy cannot expose
@@ -3466,8 +3474,10 @@ impl WhatsAppApp {
             .is_some_and(|jid| !self.chats.iter().any(|chat| chat.jid == jid))
         {
             if let Some(window) = self.modal_window {
-                let _ = window.update(cx, |_, window, cx| {
-                    clear_window_message_selection(window, cx);
+                cx.defer(move |cx| {
+                    let _ = window.update(cx, |_, window, cx| {
+                        clear_window_message_selection(window, cx)
+                    });
                 });
             }
             self.selected_chat = None;
@@ -4082,7 +4092,7 @@ impl WhatsAppApp {
                 message_id,
             } => self.send_existing(chat_jid.clone(), message_id.clone(), cx),
             InputAreaEvent::SendBuiltinSticker(name) => self.send_builtin_sticker(name, cx),
-            InputAreaEvent::PasteMedia => self.paste_media(cx),
+            InputAreaEvent::PasteMedia(item) => self.paste_media(item.clone(), cx),
             InputAreaEvent::StartRecording => {
                 self.start_recording(cx);
             }
@@ -5228,6 +5238,7 @@ impl Render for WhatsAppApp {
         self.reconcile_media_owner(cx);
         self.observe_window_activation(window, cx);
         self.ensure_labs_inputs(window, cx);
+        self.ensure_caption(window, cx);
         let unread = self.unread_chat_count();
         let theme = gpui_component::ActiveTheme::theme(&**cx);
         let (fill, ink) = (theme.primary.to_rgb(), theme.primary_foreground.to_rgb());

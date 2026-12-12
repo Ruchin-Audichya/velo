@@ -203,6 +203,12 @@ pub fn capped_name(name: &str) -> String {
 /// file chooser and the one on a refused send are read by the same person and
 /// must not disagree about what the limit is.
 pub fn format_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    if bytes < 1024 * 1024 {
+        return format!("{}.{:01} KiB", bytes / 1024, (bytes % 1024) * 10 / 1024);
+    }
     #[expect(
         clippy::cast_precision_loss,
         reason = "a figure printed to one decimal place; the exact byte count is not the point"

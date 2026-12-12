@@ -1,11 +1,25 @@
 # What Velo can do, honestly
 
-The state of every feature asked for in the 1.5 plan, as of **Velo 1.5.1**. Four marks:
+**1.5.1 is the released baseline.** The preview section describes the 1.5.2 working tree. The remaining sections record prior checks and do not certify a new installer. Lab features are experimental and can change with WhatsApp's network. Four marks:
 
 - ✅ **Done and tested.** Automated tests cover it, or it was tried in the running app.
 - 🟡 **Done, needs a real-world check.** It's built and compiles cleanly, but it depends on hardware, an account or a platform that the tests can't reach.
 - 🔒 **Limited by WhatsApp.** The protocol doesn't allow it, or doesn't allow it from a linked device.
 - ⬜ **Not done yet.**
+
+## 1.5.2 preview • pending installed-app verification
+
+| Feature | State | Scope and remaining checks |
+|-|-|-|
+| Document picker, file drop and paste | 🟡 | Desktop file clipboard items bypass text insertion. Plain text paths stay text. Web file paste uses the document listener and depends on browser support. Check OS clipboard formats and mixed batches on each platform. |
+| Attachment review | 🟡 | Preview supported images, inspect names and sizes, remove items or add one caption to the first remaining file. Offline confirmation keeps the selection. Check keyboard focus and both themes in the installer. |
+| Per-file progress | 🟡 | Up to three active attempts. The ring shows activity by phase, without byte percentages. Cancellation is possible before message submission. Retry confirmed failures individually. Check uncertain sends on the phone first. No persistent queue or 2 GB streaming. |
+| Limits | 🟡 | 64 MiB per selection. The window accepts up to 128 pending items and 128 MiB of source data across batches. Copies and decoded images can use additional memory. |
+| Message menu and pins | 🟡 | Reactions, bulk actions, stars and timed message pins. Verify phone sync, expiry and group permissions on linked devices. Labs chat pins remain local. |
+| Desktop navigation | 🟡 | Escape can close a chat. Check restored window bounds on multiple monitors. |
+| Theme gallery | 🟡 | Local favourites and up to five distinct recent themes. Check persistence after an installed restart. |
+| Hindi and Portuguese | 🟡 | Expanded Labs and attachment translations. Review clipping, input and fallback on devices. |
+| Browser audio | 🟡 | The lifecycle test uses synthetic input. Physical microphone permissions and fallback still need hardware checks. |
 
 ## Contacts and devices
 

@@ -14,7 +14,7 @@ use gpui::{
 use gpui_component::{
     ActiveTheme, Disableable as _, Icon, IconName, Sizable as _,
     button::{Button, ButtonVariants},
-    input::{Enter, Input, InputEvent, InputState, Paste, Textarea, TextareaState},
+    input::{Enter, Input, InputEvent, InputState, Textarea, TextareaState},
 };
 
 use crate::components::{ProductIcon, parts};
@@ -44,7 +44,7 @@ pub enum InputAreaEvent {
     ScheduleText(String),
     /// Ask the parent to paste clipboard media after it reserves the
     /// incoming-file slot.
-    PasteMedia,
+    PasteMedia(gpui::ClipboardItem),
     /// User started PTT recording
     StartRecording,
     /// User stopped PTT recording (send the audio)
@@ -183,6 +183,9 @@ pub struct InputAreaView {
     emoji_open: bool,
     /// Whether the attachment card is open.
     attach_open: bool,
+    attach_index: usize,
+    attach_focus: gpui::FocusHandle,
+    attach_menu_focus: gpui::FocusHandle,
     /// Quick replies matching the `/word` being typed.
     quick_matches: Vec<(String, String)>,
     emoji_search: Entity<InputState>,
@@ -259,6 +262,9 @@ impl InputAreaView {
         Self {
             emoji_open: false,
             attach_open: false,
+            attach_index: 0,
+            attach_focus: cx.focus_handle().tab_stop(true),
+            attach_menu_focus: cx.focus_handle(),
             quick_matches: Vec::new(),
             emoji_search,
             picker_tab: PickerTab::default(),
@@ -358,10 +364,6 @@ impl InputAreaView {
         self.quick_matches.clear();
         window.focus(&self.input.focus_handle(cx), cx);
         cx.notify();
-    }
-
-    fn paste_image(&mut self, cx: &mut Context<Self>) {
-        cx.emit(InputAreaEvent::PasteMedia);
     }
 
     /// Handle a keystroke - updates typing state
@@ -1062,6 +1064,7 @@ impl InputAreaView {
     ) -> impl IntoElement + use<> {
         let entity = cx.entity().clone();
         let record_entity = entity.clone();
+        let paste_entity = entity.clone();
         let attach_entity = entity.clone();
         // Asked of the rope rather than of a copy of it. `text()` hands back
         // the document itself; `to_string` copied all of it, on every
@@ -1091,9 +1094,6 @@ impl InputAreaView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .capture_action::<Paste>(
-                        cx.listener(|view, _: &Paste, _window, cx| view.paste_image(cx)),
-                    )
                     // A soft pill with no outline, the way the desktop
                     // messengers draw their composer: the caret says where
                     // focus is; a coloured ring around the whole field
@@ -1103,6 +1103,25 @@ impl InputAreaView {
                     .px(metrics.space_md())
                     .child(
                         Textarea::new(&self.input)
+                            .on_paste(move |item, _, cx| {
+                                // GPUI's text fallback concatenates ExternalPaths. Consume
+                                // the same snapshot that we pass to the attachment reader.
+                                if !item.entries.iter().any(|e| {
+                                    matches!(
+                                        e,
+                                        gpui::ClipboardEntry::ExternalPaths(_)
+                                            | gpui::ClipboardEntry::Image(_)
+                                    )
+                                }) {
+                                    return false;
+                                }
+                                if crate::platform::clipboard::reads_composer_paste() {
+                                    paste_entity.update(cx, |_, cx| {
+                                        cx.emit(InputAreaEvent::PasteMedia(item.clone()))
+                                    });
+                                }
+                                true
+                            })
                             .readonly(self.edit_pending)
                             .bordered(false)
                             .w_full(),
@@ -1198,6 +1217,21 @@ impl InputAreaView {
     /// it.
     /// The paperclip and the card it opens: one row per kind of thing to
     /// send, each with its own colour, the way the phone app draws them.
+    fn select_attachment(
+        &mut self,
+        choice: AttachChoice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.attach_open = false;
+        window.focus(&self.focus_handle(cx), cx);
+        match choice {
+            AttachChoice::Files(category) => cx.emit(InputAreaEvent::AttachFiles(category)),
+            AttachChoice::Event(event) => cx.emit(event),
+        }
+        cx.notify();
+    }
+
     fn render_attach_menu(
         &self,
         entity: Entity<Self>,
@@ -1209,47 +1243,50 @@ impl InputAreaView {
         let rows: [(ProductIcon, &'static str, gpui::Hsla, AttachChoice); 7] = [
             (
                 ProductIcon::AttachDocument,
-                "Document",
+                crate::tr!(Document),
                 theme.magenta,
                 AttachChoice::Files(AttachmentCategory::Document),
             ),
             (
                 ProductIcon::AttachPhotos,
-                "Photos & videos",
+                crate::tr!(PhotosAndVideos),
                 theme.blue,
                 AttachChoice::Files(AttachmentCategory::PhotosVideos),
             ),
             (
                 ProductIcon::AttachCamera,
-                "Camera",
+                crate::tr!(Camera),
                 theme.red,
                 AttachChoice::Event(InputAreaEvent::TakePhoto),
             ),
             (
                 ProductIcon::AttachAudio,
-                "Audio",
+                crate::tr!(AttachAudio),
                 theme.yellow.blend(theme.red.opacity(0.45)),
                 AttachChoice::Files(AttachmentCategory::Audio),
             ),
             (
                 ProductIcon::AttachContact,
-                "Contact",
+                crate::tr!(AttachContact),
                 theme.cyan,
                 AttachChoice::Event(InputAreaEvent::ShareContact),
             ),
             (
                 ProductIcon::AttachPoll,
-                "Poll",
+                crate::tr!(AttachPoll),
                 theme.yellow,
                 AttachChoice::Event(InputAreaEvent::CreatePoll),
             ),
             (
                 ProductIcon::AttachSticker,
-                "New sticker",
+                crate::tr!(AttachSticker),
                 theme.green,
                 AttachChoice::Files(AttachmentCategory::Sticker),
             ),
         ];
+        let selected = self.attach_index;
+        let keyboard_rows = rows.clone();
+        let keyboard = entity.clone();
         let open = self.attach_open;
         let editing = self.editing;
         let trigger = parts::icon_button(
@@ -1258,74 +1295,116 @@ impl InputAreaView {
             crate::tr!(AttachAPhotoAVideoOrADocument),
             control,
         )
+        .track_focus(&self.attach_focus)
+        .tab_stop(!editing)
+        .accessibility_label(crate::tr!(AttachAPhotoAVideoOrADocument))
         .disabled(editing)
         .when(!editing, |button| button.cursor_pointer())
         .debug_selector(|| "attach-trigger".into());
         let close_entity = entity.clone();
-        gpui_component::popover::Popover::new("attach-menu")
-            .anchor(gpui::Anchor::BottomLeft)
-            .offset(metrics.space_md())
-            .open(open && !editing)
-            .on_open_change(move |open, _, cx| {
-                let open = *open;
-                close_entity.update(cx, |view, cx| {
-                    view.attach_open = open;
-                    cx.notify();
-                });
-            })
-            .trigger(trigger)
-            .p(metrics.space_sm())
-            .rounded(metrics.radius_xl())
-            .content(move |_, _, cx| {
-                let hover = cx.theme().secondary;
-                let foreground = cx.theme().foreground;
-                div()
-                    .flex()
-                    .flex_col()
-                    .min_w(metrics.scaled(220.))
-                    .children(rows.clone().into_iter().enumerate().map(
-                        |(index, (icon, label, tint, choice))| {
-                            let entity = entity.clone();
-                            let row = div()
-                                .id(("attach-choice", index))
-                                .debug_selector(move || format!("attach-{index}"))
-                                .flex()
-                                .items_center()
-                                .gap(metrics.space_lg())
-                                .px(metrics.space_lg())
-                                .py(metrics.space_md())
-                                .rounded(metrics.radius_lg())
-                                .cursor_pointer()
-                                .hover(move |style| style.bg(hover))
-                                .child(Icon::new(icon).size(metrics.scaled(22.)).text_color(tint))
-                                .child(
-                                    div()
-                                        .text_size(metrics.text_body())
-                                        .text_color(foreground)
-                                        .child(label),
-                                )
-                                .on_click(move |_, _, cx| {
-                                    let choice = choice.clone();
-                                    entity.update(cx, |view, cx| {
-                                        view.attach_open = false;
-                                        match choice {
-                                            AttachChoice::Files(category) => {
-                                                cx.emit(InputAreaEvent::AttachFiles(category));
-                                            }
-                                            AttachChoice::Event(event) => cx.emit(event),
-                                        }
-                                        cx.notify();
+        let keys = move |event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut App| {
+            let key = event.keystroke.key.as_str();
+            if !matches!(key, "down" | "up" | "enter" | "space" | "escape") {
+                return;
+            }
+            cx.stop_propagation();
+            window.prevent_default();
+            keyboard.update(cx, |view, cx| {
+                if !view.attach_open {
+                    if !view.editing && matches!(key, "enter" | "space" | "down") {
+                        view.attach_open = true;
+                        view.attach_index = 0;
+                        window.focus(&view.attach_menu_focus, cx);
+                        cx.notify();
+                    }
+                    return;
+                }
+                let count = keyboard_rows.len();
+                match key {
+                    "down" => view.attach_index = (view.attach_index + 1) % count,
+                    "up" => view.attach_index = (view.attach_index + count - 1) % count,
+                    "escape" => {
+                        view.attach_open = false;
+                        window.focus(&view.attach_focus, cx);
+                    }
+                    _ => view.select_attachment(
+                        keyboard_rows[view.attach_index].3.clone(),
+                        window,
+                        cx,
+                    ),
+                }
+                cx.notify();
+            });
+        };
+        let menu_focus = self.attach_menu_focus.clone();
+        div().capture_key_down(keys.clone()).child(
+            gpui_component::popover::Popover::new("attach-menu")
+                .anchor(gpui::Anchor::BottomLeft)
+                .offset(metrics.space_md())
+                .open(open && !editing)
+                .on_open_change(move |open, _, cx| {
+                    let open = *open;
+                    close_entity.update(cx, |view, cx| {
+                        view.attach_index = 0;
+                        view.attach_open = open;
+                        cx.notify();
+                    });
+                })
+                .trigger(trigger)
+                .p(metrics.space_sm())
+                .rounded(metrics.radius_xl())
+                .content(move |_, window, cx| {
+                    if !menu_focus.is_focused(window) {
+                        window.focus(&menu_focus, cx);
+                    }
+                    let hover = cx.theme().secondary;
+                    let foreground = cx.theme().foreground;
+
+                    div()
+                        .track_focus(&menu_focus)
+                        .capture_key_down(keys.clone())
+                        .flex()
+                        .flex_col()
+                        .min_w(metrics.scaled(220.))
+                        .children(rows.clone().into_iter().enumerate().map(
+                            |(index, (icon, label, tint, choice))| {
+                                let entity = entity.clone();
+                                let row = div()
+                                    .id(("attach-choice", index))
+                                    .debug_selector(move || format!("attach-{index}"))
+                                    .flex()
+                                    .items_center()
+                                    .gap(metrics.space_lg())
+                                    .px(metrics.space_lg())
+                                    .py(metrics.space_md())
+                                    .rounded(metrics.radius_lg())
+                                    .cursor_pointer()
+                                    .when(index == selected, |row| row.bg(hover))
+                                    .hover(move |style| style.bg(hover))
+                                    .child(
+                                        Icon::new(icon).size(metrics.scaled(22.)).text_color(tint),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(metrics.text_body())
+                                            .text_color(foreground)
+                                            .child(label),
+                                    )
+                                    .on_click(move |_, window, cx| {
+                                        entity.update(cx, |view, cx| {
+                                            view.select_attachment(choice.clone(), window, cx)
+                                        })
                                     });
-                                });
-                            crate::motion::stagger_in(
-                                row,
-                                gpui::ElementId::Name(format!("attach-row-{index}").into()),
-                                index,
-                                metrics.scaled(6.),
-                            )
-                        },
-                    ))
-            })
+                                crate::motion::stagger_in(
+                                    row,
+                                    gpui::ElementId::Name(format!("attach-row-{index}").into()),
+                                    index,
+                                    metrics.scaled(6.),
+                                )
+                            },
+                        ))
+                }),
+        )
     }
 
     fn render_recording(
@@ -1603,7 +1682,7 @@ mod tests {
         let observed = paste_requests.clone();
         let events = cx.update(|cx| {
             cx.subscribe(&input, move |_, event: &InputAreaEvent, _| {
-                if matches!(event, InputAreaEvent::PasteMedia) {
+                if matches!(event, InputAreaEvent::PasteMedia(_)) {
                     *observed.borrow_mut() += 1;
                 }
             })
@@ -1640,6 +1719,7 @@ mod tests {
     }
 
     struct VisualComposerFixture {
+        input: Entity<InputAreaView>,
         cx: gpui::VisualTestContext,
         attachment_categories: Rc<RefCell<Vec<AttachmentCategory>>>,
         _events: Subscription,
@@ -1670,6 +1750,7 @@ mod tests {
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         VisualComposerFixture {
+            input,
             cx,
             attachment_categories,
             _events: events,
@@ -1808,7 +1889,69 @@ mod tests {
         paste(&mut cx, &window);
 
         cx.update(|cx| assert_eq!(input.read(cx).input.read(cx).text(), "hello"));
-        assert_eq!(*paste_requests.borrow(), 1);
+        assert_eq!(*paste_requests.borrow(), 0);
+    }
+
+    #[test]
+    fn file_paste_never_inserts_paths_or_overwrites_a_text_draft() {
+        let ComposerFixture {
+            mut cx,
+            window,
+            input,
+            paste_requests,
+            _events,
+            ..
+        } = setup();
+        cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("draft.txt".into())));
+        paste(&mut cx, &window);
+        for mixed in [false, true] {
+            let paths = vec![
+                std::path::PathBuf::from("ProbeA.txt"),
+                std::path::PathBuf::from("ProbeB.txt"),
+            ];
+            let mut item = ClipboardItem {
+                entries: vec![gpui::ClipboardEntry::ExternalPaths(gpui::ExternalPaths(
+                    paths.into_iter().collect(),
+                ))],
+            };
+            if mixed {
+                item.entries
+                    .extend(ClipboardItem::new_string("clipboard label".into()).entries);
+            }
+            cx.update(|cx| cx.write_to_clipboard(item));
+            paste(&mut cx, &window);
+            cx.update(|cx| assert_eq!(input.read(cx).input.read(cx).text(), "draft.txt"));
+        }
+        assert_eq!(*paste_requests.borrow(), 2);
+    }
+
+    #[gpui::test]
+    fn attachment_menu_works_by_keyboard(test_cx: &mut gpui::TestAppContext) {
+        let VisualComposerFixture {
+            mut cx,
+            input,
+            attachment_categories,
+            _events,
+        } = visual_setup(test_cx);
+        cx.update(|window, cx| {
+            window.focus(&input.read(cx).attach_focus.clone(), cx);
+            window.draw(cx).clear(cx);
+        });
+        for key in ["enter", "down", "enter"] {
+            cx.simulate_keystrokes(key);
+            cx.run_until_parked();
+            cx.read(|cx| {
+                if key == "down" {
+                    assert!(input.read(cx).attach_open);
+                    assert_eq!(input.read(cx).attach_index, 1);
+                }
+            });
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        assert_eq!(
+            *attachment_categories.borrow(),
+            [AttachmentCategory::PhotosVideos]
+        );
     }
 
     #[gpui::test]

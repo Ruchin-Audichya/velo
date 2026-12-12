@@ -83,6 +83,24 @@ export function probe(mode) {
         }
     };
 }
+// Exercise the production capture callback without depending on Chrome
+// scheduling a real audio quantum in a background or headless tab.
+export function feedCapture(p) {
+    const capture = p.nodes[0];
+    if (!capture?.onaudioprocess) return false;
+    const ctx = capture.context;
+    const inputBuffer = ctx.createBuffer(1, capture.bufferSize, ctx.sampleRate);
+    inputBuffer.getChannelData(0).fill(0.25);
+    const outputBuffer = ctx.createBuffer(1, capture.bufferSize, ctx.sampleRate);
+    const event = new AudioProcessingEvent('audioprocess', {
+        inputBuffer, outputBuffer, playbackTime: ctx.currentTime
+    });
+    // Cover a full resampled frame even on a high-rate device.
+    for (let n = 0; n < Math.ceil(ctx.sampleRate * 0.1 / capture.bufferSize); n++) {
+        capture.dispatchEvent(event);
+    }
+    return true;
+}
 export function ready(p) { return p.ready(); }
 export function permission(p) { p.permission(); }
 export function timeout(p) { p.timeout(); }
@@ -104,6 +122,8 @@ export function nowNanos() { return performance.now() * 1000000; }
 "#)]
 extern "C" {
     fn probe(mode: &str) -> JsValue;
+    #[wasm_bindgen(js_name = feedCapture)]
+    fn feed_capture(p: &JsValue) -> bool;
     fn ready(p: &JsValue) -> bool;
     fn permission(p: &JsValue);
     fn timeout(p: &JsValue);
@@ -182,11 +202,16 @@ async fn production_call_audio_releases_every_track_and_callback() {
             let result = velo_audio::open_call_audio().await;
             if matches!(mode, "speaker" | "mic") {
                 let (mic, speaker, _) = result.unwrap();
+                assert!(
+                    feed_capture(&p),
+                    "missing capture handler in {mode}: {}",
+                    metrics(&p)
+                );
                 let frame = futures_lite::future::or(async { mic.recv().await.unwrap() }, async {
                     for _ in 0..100 {
                         settle().await;
                     }
-                    panic!("capture callback did not deliver audio");
+                    panic!("capture failed in {mode}: {}", metrics(&p));
                 })
                 .await;
                 assert_eq!(frame.len(), 960);

@@ -56,6 +56,8 @@ pub struct ThemeFile {
     pub motion: Option<String>,
     /// `compact` (icons) or `expanded` (icons and labels).
     pub rail: Option<String>,
+    pub favourites: Vec<String>,
+    pub recent: Vec<String>,
 }
 
 /// A resolved, always-valid theme.
@@ -70,6 +72,8 @@ pub struct ThemeSettings {
     pub motion: crate::motion::MotionLevel,
     /// The side rail shows labels beside its icons.
     pub rail_expanded: bool,
+    pub favourites: Vec<Preset>,
+    pub recent: Vec<Preset>,
     /// What the file asked for that could not be honoured, in the order the
     /// keys appear. Empty means the file was fully applied — or absent.
     pub problems: Vec<String>,
@@ -87,12 +91,33 @@ impl Default for ThemeSettings {
             wallpaper: super::wallpaper::Wallpaper::default(),
             motion: crate::motion::MotionLevel::default(),
             rail_expanded: false,
+            favourites: Vec::new(),
+            recent: Vec::new(),
             problems: Vec::new(),
         }
     }
 }
 
+fn known_presets(ids: &[String], limit: usize) -> Vec<Preset> {
+    let mut result = Vec::new();
+    for preset in ids.iter().filter_map(|id| id.parse::<Preset>().ok()) {
+        if !result.contains(&preset) {
+            result.push(preset);
+            if result.len() == limit {
+                break;
+            }
+        }
+    }
+    result
+}
+
 impl ThemeSettings {
+    pub fn remember_preset(&mut self) {
+        self.recent.retain(|preset| *preset != self.preset);
+        self.recent.insert(0, self.preset);
+        self.recent.truncate(5);
+    }
+
     /// Resolve a parsed file into a palette, reporting whatever it could not
     /// apply. Pure, so the Settings editor can validate a draft the user has
     /// not saved yet.
@@ -190,6 +215,8 @@ impl ThemeSettings {
             wallpaper,
             motion,
             rail_expanded,
+            favourites: known_presets(&file.favourites, Preset::ALL.len()),
+            recent: known_presets(&file.recent, 5),
             problems,
         }
     }
@@ -209,6 +236,8 @@ impl ThemeSettings {
 
         ThemeFile {
             extends: Some(self.preset.id().to_string()),
+            favourites: self.favourites.iter().map(|p| p.id().to_owned()).collect(),
+            recent: self.recent.iter().map(|p| p.id().to_owned()).collect(),
             colors: diff(PALETTE_KEYS),
             brand: diff(BRAND_KEYS),
             density: Some(self.density.id().to_string()),
@@ -462,6 +491,24 @@ mod tests {
     }
 
     #[test]
+    fn recent_presets_are_distinct_bounded_and_ignore_missing_entries() {
+        let mut theme = ThemeSettings::default();
+        for preset in Preset::ALL.into_iter().take(7) {
+            theme.preset = preset;
+            theme.remember_preset();
+        }
+        theme.preset = Preset::ALL[3];
+        theme.remember_preset();
+        let mut file = theme.to_file();
+        file.recent.insert(0, "missing".into());
+        file.recent.insert(1, theme.preset.id().into());
+        assert_eq!(
+            ThemeSettings::resolve(&file).recent,
+            [3, 6, 5, 4, 2].map(|i| Preset::ALL[i])
+        );
+    }
+
+    #[test]
     fn settings_round_trip_through_the_file() {
         let mut settings = ThemeSettings {
             preset: Preset::TokyoNightStorm,
@@ -472,6 +519,8 @@ mod tests {
             wallpaper: crate::theme::wallpaper::Wallpaper::Ocean,
             motion: crate::motion::MotionLevel::Expressive,
             rail_expanded: true,
+            favourites: vec![Preset::ClassicDark],
+            recent: vec![Preset::TokyoNightStorm],
             problems: Vec::new(),
         };
         settings.palette.primary = Rgb(0xff00ff);
@@ -480,6 +529,8 @@ mod tests {
         let reloaded = parse(&json);
 
         assert!(reloaded.problems.is_empty(), "{:?}", reloaded.problems);
+        assert_eq!(reloaded.favourites, settings.favourites);
+        assert_eq!(reloaded.recent, settings.recent);
         assert_eq!(reloaded.preset, settings.preset);
         assert_eq!(reloaded.palette, settings.palette);
         assert_eq!(reloaded.density, settings.density);

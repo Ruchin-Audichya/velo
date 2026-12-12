@@ -13,7 +13,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::{Disableable as _, FocusTrapElement as _};
+use gpui_component::{Disableable as _, FocusTrapElement as _, Sizable as _};
 use velo_core::OutgoingMedia;
 
 use crate::app::WhatsAppApp;
@@ -26,7 +26,7 @@ use crate::theme::Metrics;
 /// a document stays a document, and mislabeled bytes are decoded according to
 /// their actual format.
 pub struct PreviewFile {
-    pub file: crate::platform::picker::Picked,
+    pub file: Arc<crate::platform::picker::Picked>,
     pub image: Option<Arc<Image>>,
 }
 
@@ -41,7 +41,10 @@ impl PreviewFile {
             .flatten()
             .and_then(gpui::ImageFormat::from_mime_type)
             .map(|format| Arc::new(Image::from_bytes(format, file.bytes.clone())));
-        Self { file, image }
+        Self {
+            file: Arc::new(file),
+            image,
+        }
     }
 
     fn kind(&self) -> OutgoingMedia {
@@ -107,7 +110,14 @@ pub fn render_paste_preview(props: PastePreviewProps<'_>, cx: &App) -> impl Into
             matches!(files, [only] if only.kind() == OutgoingMedia::Image)
                 .then(|| render_photo_tools(photo_edit, app.clone(), metrics, cx)),
         )
-        .child(render_files(files, list_scroll, metrics, cx))
+        .when(!can_send, |el| {
+            el.child(
+                div()
+                    .text_color(parts::on_scrim(cx))
+                    .child(crate::tr!(FilesCannotBeSentRightNowNotConnected)),
+            )
+        })
+        .child(render_files(files, list_scroll, app.clone(), metrics, cx))
         .children(caption.map(|caption| {
             div()
                 .id("paste-preview-caption")
@@ -216,7 +226,7 @@ fn render_photo_tools(
                 .border_color(on_scrim.opacity(0.35))
                 .hover(|style| style.bg(on_scrim.opacity(0.12)))
                 .child(gpui_component::Icon::new(ProductIcon::RotateCw).size(metrics.icon_media()))
-                .child("Rotate")
+                .child(crate::tr!(AttachRotate))
                 .on_click(move |_, _, cx| {
                     rotate.update(cx, |app, cx| app.rotate_preview_photo(cx));
                 }),
@@ -271,7 +281,11 @@ fn render_hd_toggle(
             div()
                 .font_weight(gpui::FontWeight::NORMAL)
                 .text_color(on_scrim.opacity(0.75))
-                .child(if hd { "Full quality" } else { "Standard" }),
+                .child(if hd {
+                    crate::tr!(AttachQuality)
+                } else {
+                    crate::tr!(AttachStandard)
+                }),
         )
         .on_click(move |_, _, cx| {
             app.update(cx, |app, cx| app.toggle_preview_hd(cx));
@@ -300,6 +314,7 @@ fn title_for(files: &[PreviewFile]) -> String {
 fn render_files(
     files: &[PreviewFile],
     list_scroll: &gpui::ScrollHandle,
+    app: Entity<WhatsAppApp>,
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
@@ -339,11 +354,22 @@ fn render_files(
         .gap(metrics.space_md())
         .overflow_y_scroll()
         .track_scroll(list_scroll)
-        .children(files.iter().map(|file| render_file_row(file, metrics, cx)))
+        .children(
+            files
+                .iter()
+                .enumerate()
+                .map(|(index, file)| render_file_row(file, index, app.clone(), metrics, cx)),
+        )
         .into_any_element()
 }
 
-fn render_file_row(file: &PreviewFile, metrics: Metrics, cx: &App) -> impl IntoElement + use<> {
+fn render_file_row(
+    file: &PreviewFile,
+    index: usize,
+    app: Entity<WhatsAppApp>,
+    metrics: Metrics,
+    cx: &App,
+) -> impl IntoElement + use<> {
     let icon = match file.kind() {
         OutgoingMedia::Image | OutgoingMedia::Sticker => ProductIcon::Image,
         OutgoingMedia::Video | OutgoingMedia::Gif => ProductIcon::Video,
@@ -353,13 +379,24 @@ fn render_file_row(file: &PreviewFile, metrics: Metrics, cx: &App) -> impl IntoE
         .flex()
         .items_center()
         .gap(metrics.space_lg())
-        .child(
+        .rounded(metrics.radius_lg())
+        .bg(parts::on_scrim(cx).opacity(0.08))
+        .p(metrics.space_md())
+        .child(if let Some(image) = file.image.clone() {
+            img(ImageSource::Image(image))
+                .size(metrics.scaled(48.))
+                .object_fit(ObjectFit::Contain)
+                .into_any_element()
+        } else {
             gpui_component::Icon::new(icon)
                 .size(metrics.icon_media())
-                .text_color(parts::on_scrim(cx)),
-        )
+                .text_color(parts::on_scrim(cx))
+                .into_any_element()
+        })
         .child(
             parts::detail_stack()
+                .flex_1()
+                .min_w_0()
                 .child(
                     parts::one_line()
                         .text_size(metrics.text_body())
@@ -370,8 +407,23 @@ fn render_file_row(file: &PreviewFile, metrics: Metrics, cx: &App) -> impl IntoE
                     div()
                         .text_size(metrics.text_secondary())
                         .text_color(parts::on_scrim(cx).opacity(0.7))
-                        .child(crate::utils::format_size(file.file.bytes.len() as u64)),
+                        .child(format!(
+                            "{} · {}",
+                            file.file.mime_type,
+                            crate::utils::format_size(file.file.bytes.len() as u64)
+                        )),
                 ),
+        )
+        .child(
+            Button::new(("remove-file", index))
+                .small()
+                .label(crate::tr!(Remove))
+                .accessibility_label(format!("{} {}", crate::tr!(Remove), file.file.file_name))
+                .tooltip(file.file.file_name.clone())
+                .tab_stop(true)
+                .on_click(move |_, _, cx| {
+                    app.update(cx, |app, cx| app.remove_preview_file(index, cx))
+                }),
         )
 }
 

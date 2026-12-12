@@ -17,7 +17,7 @@ use crate::components::PreviewFile;
 use super::*;
 
 /// A file name ending in `.jpg`, for a photo re-encoded before sending.
-fn jpeg_name(name: &str) -> String {
+pub(super) fn jpeg_name(name: &str) -> String {
     let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
     format!("{stem}.jpg")
 }
@@ -197,21 +197,45 @@ impl WhatsAppApp {
             .into_iter()
             .map(|file| PreviewFile::with_preview(file, sole))
             .collect::<Vec<_>>();
-        // Built against the retained window: the modal opens from event
-        // continuations that hold the app but no window. Where none is left
-        // — tests that never set one, a window that closed mid-read — the
-        // modal still confirms, it just sends without a caption.
-        let caption = self.modal_window.and_then(|window| {
-            window
-                .update(cx, |_, window, cx| {
-                    cx.new(|cx| InputState::new(window, cx).placeholder(crate::tr!(AddACaption)))
-                })
-                .ok()
-        });
-        if let Some(caption) = &caption {
-            cx.subscribe(caption, |app, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    app.confirm_paste_preview(cx);
+        if !sole {
+            // One background decode at a time. Weak references release removed
+            // files immediately and distinguish a new preview with the same names.
+            let sources = files
+                .iter()
+                .filter(|f| matches!(f.file.kind, OutgoingMedia::Image | OutgoingMedia::Sticker))
+                .map(|f| Arc::downgrade(&f.file))
+                .collect::<Vec<_>>();
+            let executor = cx.background_executor().clone();
+            cx.spawn(async move |entity: WeakEntity<Self>, cx| {
+                for weak in sources {
+                    let Some(source) = weak.upgrade() else {
+                        continue;
+                    };
+                    let Ok(bytes) = executor
+                        .spawn(
+                            async move { crate::components::photo_edit::thumbnail(&source.bytes) },
+                        )
+                        .await
+                    else {
+                        continue;
+                    };
+                    let _ = entity.update(cx, |app, cx| {
+                        let Some(preview) = app.paste_preview.as_mut() else {
+                            return;
+                        };
+                        if preview.files.len() > 1
+                            && let Some(row) = preview
+                                .files
+                                .iter_mut()
+                                .find(|row| weak.ptr_eq(&Arc::downgrade(&row.file)))
+                        {
+                            row.image = Some(Arc::new(gpui::Image::from_bytes(
+                                gpui::ImageFormat::Jpeg,
+                                bytes,
+                            )));
+                            cx.notify();
+                        }
+                    });
                 }
             })
             .detach();
@@ -221,7 +245,7 @@ impl WhatsAppApp {
             jid,
             reply,
             files,
-            caption,
+            caption: None,
             list_scroll: gpui::ScrollHandle::new(),
             chat_was_visible,
             photo_edit: Default::default(),
@@ -236,7 +260,7 @@ impl WhatsAppApp {
     /// composer emits the request but does not touch clipboard paths itself:
     /// GPUI delivers entity events asynchronously, so its attempt to read
     /// immediately after emitting would race this reservation.
-    pub(super) fn paste_media(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn paste_media(&mut self, item: gpui::ClipboardItem, cx: &mut Context<Self>) {
         // Web's document paste listener owns file pastes; the composer's
         // action has no clipboard media to read there.
         if !crate::platform::clipboard::reads_composer_paste() {
@@ -245,7 +269,7 @@ impl WhatsAppApp {
         let Some((jid, reply, epoch)) = self.prepare_incoming_files(cx) else {
             return;
         };
-        let task = crate::platform::clipboard::read(cx);
+        let task = crate::platform::clipboard::read(item, cx);
         cx.spawn(async move |entity: WeakEntity<Self>, cx| {
             let chosen = task.await;
             let _ = entity.update(cx, |app, cx| {
@@ -334,6 +358,50 @@ impl WhatsAppApp {
         Some(QuotedMessage::from(draft))
     }
 
+    /// A synchronous command may already hold the window. Render gives
+    /// every entry path a live borrow, including camera and keyboard paste.
+    pub(super) fn ensure_caption(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(preview) = self.paste_preview.as_mut() else {
+            return;
+        };
+        if preview.caption.is_some() {
+            return;
+        }
+        let caption = cx.new(|cx| InputState::new(window, cx).placeholder(crate::tr!(AddACaption)));
+        cx.subscribe(&caption, |app, source, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::PressEnter { .. })
+                && app.paste_preview.as_ref().and_then(|p| p.caption.as_ref()) == Some(&source)
+            {
+                app.confirm_paste_preview(cx);
+            }
+        })
+        .detach();
+        preview.caption = Some(caption);
+    }
+
+    pub(crate) fn remove_preview_file(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(preview) = self.paste_preview.as_mut() else {
+            return;
+        };
+        if index >= preview.files.len() {
+            return;
+        }
+        preview.files.remove(index);
+        match preview.files.len() {
+            0 => {
+                self.cancel_paste_preview(cx);
+            }
+            1 => {
+                let row = &mut preview.files[0];
+                if matches!(row.file.kind, OutgoingMedia::Image | OutgoingMedia::Sticker) {
+                    *row = PreviewFile::with_preview((*row.file).clone(), true);
+                }
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
     pub(crate) fn cancel_paste_preview(&mut self, cx: &mut Context<Self>) -> bool {
         let cancelled = self.paste_preview.take().is_some();
         if cancelled {
@@ -349,6 +417,14 @@ impl WhatsAppApp {
         if !self.can_send() {
             return;
         }
+        if self
+            .paste_preview
+            .as_ref()
+            .is_some_and(|p| !self.uploads.room(&p.files))
+        {
+            self.notify_user(crate::tr!(UploadFull), notices::Tone::Problem, cx);
+            return;
+        }
         let Some(preview) = self.paste_preview.take() else {
             return;
         };
@@ -358,88 +434,8 @@ impl WhatsAppApp {
             .map(|caption| caption.read(cx).value().to_string())
             .map(|text| text.trim().to_string())
             .filter(|text| !text.is_empty());
-        let super::PendingPastePreview {
-            jid,
-            reply,
-            files,
-            caption: _,
-            list_scroll: _,
-            chat_was_visible,
-            photo_edit,
-            photo_quality,
-            preview_epoch: _,
-        } = preview;
-        self.photo_quality = photo_quality;
-        let quoted = self.take_reply_draft(reply, cx);
-        let sole = files.len() == 1;
-        let files: Vec<crate::platform::picker::Picked> =
-            files.into_iter().map(|file| file.file).collect();
-        let needs_work = files
-            .iter()
-            .any(|file| file.kind == velo_core::OutgoingMedia::Image);
-        if !needs_work {
-            self.send_prepared(jid, files, quoted, caption, chat_was_visible, cx);
-            return;
-        }
-        // Resizing and re-encoding a camera photo takes a moment: off the UI
-        // thread, then sent in the order picked.
-        let task = cx.background_executor().spawn(async move {
-            files
-                .into_iter()
-                .map(|mut file| {
-                    if file.kind == velo_core::OutgoingMedia::Image {
-                        let edit = if sole { photo_edit } else { Default::default() };
-                        match crate::components::photo_edit::prepare(
-                            &file.bytes,
-                            edit,
-                            photo_quality,
-                        ) {
-                            Ok(Some(bytes)) => {
-                                file.bytes = bytes;
-                                file.mime_type = "image/jpeg".to_string();
-                                file.file_name = jpeg_name(&file.file_name);
-                            }
-                            Ok(None) => {}
-                            Err(error) => warn!("a photo was sent unedited: {error}"),
-                        }
-                    }
-                    file
-                })
-                .collect::<Vec<_>>()
-        });
-        cx.spawn(async move |entity: WeakEntity<Self>, cx| {
-            let files = task.await;
-            let _ = entity.update(cx, |app, cx| {
-                app.send_prepared(jid, files, quoted, caption, chat_was_visible, cx);
-            });
-        })
-        .detach();
-    }
-
-    fn send_prepared(
-        &mut self,
-        jid: String,
-        files: Vec<crate::platform::picker::Picked>,
-        quoted: Option<QuotedMessage>,
-        caption: Option<String>,
-        chat_was_visible: bool,
-        cx: &mut Context<Self>,
-    ) {
-        // One caption for the trip, and it goes on the first file: quoting
-        // once is the same rule the refusals follow, and a caption repeated
-        // on every file of four reads as four captions to the recipient.
-        let mut quoted = quoted;
-        let mut caption = caption;
-        let mut drawn = false;
-        for file in files {
-            drawn |= self.send_attachment(&jid, file, quoted.take(), caption.take(), cx);
-        }
-        let destination_still_open = self.destination.has_conversations()
-            && self.selected_chat.as_deref() == Some(jid.as_str());
-        if drawn && chat_was_visible && destination_still_open {
-            self.scroll_to_last_message();
-        }
-        cx.notify();
+        self.photo_quality = preview.photo_quality;
+        self.queue_files(preview, caption, cx);
     }
 
     /// Turn the photo in the preview a quarter clockwise.
@@ -488,18 +484,24 @@ impl WhatsAppApp {
         preview.preview_epoch += 1;
         let epoch = preview.preview_epoch;
         let edit = preview.photo_edit;
-        let bytes = only.file.bytes.clone();
+        let source = only.file.clone();
+        let bytes = source.clone();
         cx.notify();
         let task = cx
             .background_executor()
-            .spawn(async move { crate::components::photo_edit::preview(&bytes, edit) });
+            .spawn(async move { crate::components::photo_edit::preview(&bytes.bytes, edit) });
         cx.spawn(async move |entity: WeakEntity<Self>, cx| {
             let drawn = task.await;
             let _ = entity.update(cx, |app, cx| {
                 let Some(preview) = app.paste_preview.as_mut() else {
                     return;
                 };
-                if preview.preview_epoch != epoch {
+                if preview.preview_epoch != epoch
+                    || !preview
+                        .files
+                        .first()
+                        .is_some_and(|f| Arc::ptr_eq(&source, &f.file))
+                {
                     return;
                 }
                 match drawn {
@@ -590,7 +592,10 @@ impl WhatsAppApp {
 /// it a second later. A video and a document have nothing to draw until the
 /// store hands the message back: this side holds no decoder it can run here,
 /// and inventing a poster frame is not something a composer can do.
-fn echo_of(file: &crate::platform::picker::Picked, kind: OutgoingMedia) -> velo_core::MediaContent {
+pub(super) fn echo_of(
+    file: &crate::platform::picker::Picked,
+    kind: OutgoingMedia,
+) -> velo_core::MediaContent {
     use velo_core::MediaContent;
 
     match kind {

@@ -135,14 +135,16 @@ impl WhatsAppApp {
                     let mut theme = cx.product().settings();
                     theme.preset = preset;
                     theme.palette = preset.palette();
-                    crate::theme::install(theme.clone(), cx);
-                    window.refresh();
+                    theme.remember_preset();
                     if let Err(error) = crate::theme::config::save(&theme) {
                         self.notify_user(
                             format!("That theme couldn't be saved: {error}"),
                             notices::Tone::Problem,
                             cx,
                         );
+                    } else {
+                        crate::theme::install(theme, cx);
+                        window.refresh();
                     }
                 }
             }

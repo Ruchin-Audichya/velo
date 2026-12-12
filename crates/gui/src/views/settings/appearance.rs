@@ -74,27 +74,33 @@ fn render_presets(
     let filter = THEME_FILTER.load(std::sync::atomic::Ordering::Relaxed);
     let primary = cx.theme().primary;
     let border = cx.theme().border;
-    let chips = div().flex().gap(metrics.space_sm()).children(
-        [(0u8, "All themes"), (1, "Dark"), (2, "Light")]
-            .into_iter()
-            .map(move |(value, text)| {
-                let on = filter == value;
-                div()
-                    .id(gpui::SharedString::from(format!("theme-filter-{value}")))
-                    .px(metrics.space_lg())
-                    .py(metrics.space_xxs())
-                    .rounded_full()
-                    .cursor_pointer()
-                    .text_size(metrics.text_small())
-                    .border_1()
-                    .border_color(if on { primary } else { border })
-                    .when(on, |el| el.bg(primary.opacity(0.14)).text_color(primary))
-                    .child(text)
-                    .on_click(move |_, _, cx| {
-                        THEME_FILTER.store(value, std::sync::atomic::Ordering::Relaxed);
-                        cx.refresh_windows();
-                    })
-            }),
+    let chips = div().flex().flex_wrap().gap(metrics.space_sm()).children(
+        [
+            (0u8, crate::tr!(GalleryAll)),
+            (1, crate::tr!(GalleryDark)),
+            (2, crate::tr!(GalleryLight)),
+            (3, crate::tr!(GalleryFavourites)),
+            (4, crate::tr!(GalleryRecent)),
+        ]
+        .into_iter()
+        .map(move |(value, text)| {
+            let on = filter == value;
+            div()
+                .id(gpui::SharedString::from(format!("theme-filter-{value}")))
+                .px(metrics.space_lg())
+                .py(metrics.space_xxs())
+                .rounded_full()
+                .cursor_pointer()
+                .text_size(metrics.text_small())
+                .border_1()
+                .border_color(if on { primary } else { border })
+                .when(on, |el| el.bg(primary.opacity(0.14)).text_color(primary))
+                .child(text)
+                .on_click(move |_, _, cx| {
+                    THEME_FILTER.store(value, std::sync::atomic::Ordering::Relaxed);
+                    cx.refresh_windows();
+                })
+        }),
     );
     group(
         label(crate::tr!(ThemePreset), metrics, cx),
@@ -104,24 +110,52 @@ fn render_presets(
             .gap(metrics.space_lg())
             .child(div().w_full().child(chips))
             .children(
-                Preset::ALL
-                    .into_iter()
-                    .filter(move |preset| match filter {
-                        1 => preset.is_dark(),
-                        2 => !preset.is_dark(),
-                        _ => true,
-                    })
-                    .map(|preset| {
-                        render_preset_card(
+                (if filter == 4 {
+                    settings.draft.recent.clone()
+                } else {
+                    Preset::ALL.to_vec()
+                })
+                .into_iter()
+                .filter(move |preset| match filter {
+                    1 => preset.is_dark(),
+                    2 => !preset.is_dark(),
+                    3 => settings.draft.favourites.contains(preset),
+                    _ => true,
+                })
+                .map(|preset| {
+                    let favourite = settings.draft.favourites.contains(&preset);
+                    let app = entity.clone();
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(metrics.space_xxs())
+                        .child(render_preset_card(
                             preset,
                             preset == active && !is_custom,
                             entity.clone(),
                             metrics,
                             cx,
+                        ))
+                        .child(
+                            Button::new(SharedString::from(format!("favourite-{}", preset.id())))
+                                .small()
+                                .ghost()
+                                .label(if favourite {
+                                    crate::tr!(GalleryUnstar)
+                                } else {
+                                    crate::tr!(GalleryStar)
+                                })
+                                .on_click(move |_, window, cx| {
+                                    app.update(cx, |app, cx| {
+                                        app.toggle_theme_favourite(preset, window, cx)
+                                    })
+                                }),
                         )
-                    }),
+                }),
             )
-            .when(is_custom, |el| el.child(render_custom_card(metrics, cx))),
+            .when(is_custom && filter == 0, |el| {
+                el.child(render_custom_card(metrics, cx))
+            }),
         metrics,
     )
 }

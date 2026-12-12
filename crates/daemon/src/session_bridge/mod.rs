@@ -703,6 +703,7 @@ struct Bridge {
     publisher: Option<crate::publisher::Handle>,
     reads: Arc<Mutex<ReadTracker>>,
     in_flight: Arc<Semaphore>,
+    uploads: std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>,
     downloads: downloads::Downloads,
     /// The call history the wire reports: finalized calls with their
     /// outcome, fed by the same events the hub folds.
@@ -753,6 +754,7 @@ impl Bridge {
             publish: Some(publish),
             publisher: Some(publisher),
             reads: Arc::new(Mutex::new(ReadTracker::default())),
+            uploads: Default::default(),
             in_flight: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
             downloads: downloads::Downloads::default(),
             calls: call_log::CallLog::new(),

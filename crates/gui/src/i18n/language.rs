@@ -101,15 +101,23 @@ macro_rules! hindi_catalog {
 
 include!("hindi.rs");
 
+macro_rules! hindi_format {
+    ($en:literal,$hi:literal) => {
+        $hi
+    };
+    ($en:literal) => {
+        $en
+    };
+}
+
 macro_rules! formatted_catalog {
-    ($($key:ident($($arg:ident),*) => ($en:literal, $pt:literal);)*) => {
+    ($($key:ident($($arg:ident),*) => ($en:literal, $pt:literal $(, $hi:literal)?);)*) => {
         impl Language {
             $(pub fn $key(self, $($arg: impl std::fmt::Display),*) -> String {
                 match self {
                     Self::English => format!($en, $($arg = $arg),*),
                     Self::Portuguese => format!($pt, $($arg = $arg),*),
-                    // English until these are translated.
-                    Self::Hindi => format!($en, $($arg = $arg),*),
+                    Self::Hindi => format!(hindi_format!($en $(,$hi)?), $($arg = $arg),*),
                 }
             })*
         }

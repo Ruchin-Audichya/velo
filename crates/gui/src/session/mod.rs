@@ -1354,6 +1354,10 @@ impl SessionHandle {
         );
     }
 
+    pub fn cancel_upload(&self, local_id: String) {
+        self.tell(ClientRequest::CancelUpload { local_id });
+    }
+
     pub fn send_composing(&self, jid: &str) {
         self.typing(jid, true);
     }

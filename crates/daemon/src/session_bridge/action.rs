@@ -36,6 +36,7 @@ pub enum Action {
     },
     SendAudio(velo_ipc::SendAudio),
     SendMedia(velo_ipc::SendMedia),
+    CancelUpload(String),
     SendReaction(velo_ipc::SendReaction),
     StarMessage(velo_ipc::StarMessage),
     MarkRead(velo_ipc::MarkRead),
@@ -313,6 +314,7 @@ impl Action {
             _ => !matches!(
                 self,
                 Self::CallDevices { .. }
+                    | Self::CancelUpload(_)
                     | Self::ReloadHistory
                     | Self::ReconnectSession
                     | Self::RefreshVideo

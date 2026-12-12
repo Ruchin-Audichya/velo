@@ -1174,6 +1174,10 @@ pub enum ClientRequest {
     /// recording knows its length and its shape, and a file knows its name
     /// and its type.
     SendMedia(Box<SendMedia>),
+    /// Best effort. Only an UploadChanged(Cancelled) confirms cancellation.
+    CancelUpload {
+        local_id: String,
+    },
     /// React to a message, or remove our reaction with an empty emoji.
     ///
     /// Boxed for the reason the three sends above it are: the largest frame

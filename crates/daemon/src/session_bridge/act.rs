@@ -1938,6 +1938,12 @@ impl Bridge {
                 );
                 CommandOutcome::Accepted
             }
+            Action::CancelUpload(id) => {
+                if let Some(cancel) = self.uploads.remove(&id) {
+                    let _ = cancel.send(());
+                }
+                CommandOutcome::Accepted
+            }
             Action::SendMedia(velo_ipc::SendMedia {
                 jid,
                 upload,
@@ -1989,6 +1995,15 @@ impl Bridge {
                         ));
                     }
                 };
+                // One bounded registry per account. A closed receiver means the
+                // attempt failed or crossed the irreversible send boundary.
+                self.uploads.retain(|_, cancel| !cancel.is_closed());
+                let id = local_id.unwrap_or_else(next_local_id);
+                if self.uploads.contains_key(&id) {
+                    return CommandOutcome::Refused("duplicate upload id".into());
+                }
+                let (cancel, cancelled) = tokio::sync::oneshot::channel();
+                self.uploads.insert(id.clone(), cancel);
                 hold(
                     permit,
                     [client.send_media_message(
@@ -2000,8 +2015,9 @@ impl Bridge {
                             file_name,
                             caption,
                         },
-                        local_id.unwrap_or_else(next_local_id),
+                        id,
                         quoted,
+                        cancelled,
                     )],
                 );
                 CommandOutcome::Accepted
@@ -3037,6 +3053,30 @@ mod tests {
             message_id: "3EB0A".to_string(),
             emoji: "👍".to_string(),
         })
+    }
+
+    #[tokio::test]
+    async fn cancellation_only_signals_the_named_attempt_even_offline() {
+        let mut bridge = bridge();
+        let client = client();
+        let (first, mut a) = tokio::sync::oneshot::channel();
+        let (second, mut b) = tokio::sync::oneshot::channel();
+        bridge.uploads.insert("first".into(), first);
+        bridge.uploads.insert("second".into(), second);
+        for _ in 0..2 {
+            assert!(matches!(
+                bridge
+                    .act(&client, Action::CancelUpload("first".into()))
+                    .await,
+                CommandOutcome::Accepted
+            ));
+        }
+        client.close(Duration::from_secs(1)).await;
+        assert_eq!(a.try_recv(), Ok(()));
+        assert_eq!(
+            b.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+        );
     }
 
     /// The refusal for being busy asks the client to retry, so it must not

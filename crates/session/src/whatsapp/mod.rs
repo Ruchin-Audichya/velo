@@ -2967,6 +2967,7 @@ impl WhatsAppClient {
         file: OutgoingFile,
         local_id: String,
         quoted: Option<velo_core::QuotedMessage>,
+        mut cancelled: tokio::sync::oneshot::Receiver<()>,
     ) -> Task<()> {
         let session = self.session.clone();
         let ui_sender = self.ui_sender.clone();
@@ -3043,7 +3044,30 @@ impl WhatsAppClient {
             let data = std::mem::take(&mut file.data);
             let client = &live.client;
             let (media_type, options) = file.upload_options();
-            let uploaded = match client.upload(data, media_type, options).await {
+            let phase = |phase| {
+                let _ = ui_sender.send(UiEvent::UploadChanged {
+                    local_id: local_id.clone(),
+                    phase,
+                });
+            };
+            phase(velo_core::UploadPhase::Uploading);
+            // The upload only creates an encrypted media object. Dropping its
+            // future here prevents the subsequent chat send, even if bytes
+            // have already reached the media server.
+            let response = tokio::select! {
+                biased;
+                _ = &mut cancelled => {
+                    phase(velo_core::UploadPhase::Cancelled);
+                    return;
+                }
+                _ = crate::exec::sleep(std::time::Duration::from_secs(300)) => {
+                    notify_send_failed(&ui_sender,&jid_str,&local_id,"Upload timed out".into());
+                    return;
+                }
+                response = client.upload(data, media_type, options) => response,
+            };
+            cancelled.close();
+            let uploaded = match response {
                 Ok(response) => outgoing::Uploaded::from(response),
                 Err(e) => {
                     error!("Failed to upload {}: {}", file.mime_type, e);
@@ -3061,7 +3085,7 @@ impl WhatsAppClient {
             // Same ordering as the text path: record before sending so
             // the ack can't precede the row in the writer queue.
             let msg_id = client.generate_message_id();
-            notify_message_id(&ui_sender, &jid_str, local_id, msg_id.as_str());
+            notify_message_id(&ui_sender, &jid_str, local_id.clone(), msg_id.as_str());
             if let Err(error) = record_outgoing(
                 &live.chat_store,
                 &jid,
@@ -3078,6 +3102,7 @@ impl WhatsAppClient {
                 .await
             {
                 Ok(result) => {
+                    phase(velo_core::UploadPhase::Submitted);
                     info!("Media message sent successfully: {}", result.message_id);
                 }
                 Err(e) => {
