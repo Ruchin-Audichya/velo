@@ -513,6 +513,74 @@ async fn a_chatless_ack_does_not_guess_a_live_destination() {
     assert!(ui_rx.try_recv().is_err());
 }
 
+/// A status read on the phone reaches this device as a self receipt, and the
+/// update's own ack is where it belongs. Sending it on as a message receipt
+/// would advance a `from_me` row that the broadcast does not have, and a
+/// window would hear nothing about the view at all.
+#[tokio::test]
+async fn a_status_read_from_another_device_marks_the_update_watched() {
+    use whatsapp_rust::wacore::types::events::Receipt;
+    use whatsapp_rust::wacore::types::message::MessageSource;
+    use whatsapp_rust::wacore::types::presence::ReceiptType;
+
+    let (chat_store, client) = test_session("status-view-from-phone").await;
+    let broadcast: Jid = "status@broadcast".parse().expect("status broadcast");
+    feed(
+        &chat_store,
+        from(
+            "status@broadcast",
+            TEST_PEER,
+            Some("Ana"),
+            wa::Message::text("UPDATE"),
+            "UPDATE",
+            1_700_000_000,
+        ),
+    )
+    .await;
+    let (ui_tx, mut ui_rx) = super::ui_queue::channel(
+        Arc::new(tokio::sync::Notify::new()),
+        Arc::new(super::ui_queue::HistoryBudget::new()),
+    );
+
+    WhatsAppClient::handle_event(
+        Arc::new(Event::Receipt(
+            Receipt::builder()
+                .source(MessageSource {
+                    chat: broadcast.clone(),
+                    sender: TEST_PEER.parse().expect("test JID"),
+                    is_from_me: true,
+                    ..Default::default()
+                })
+                .message_ids(vec!["UPDATE".into()])
+                .timestamp(whatsapp_rust::wacore::time::now_utc())
+                .r#type(ReceiptType::ReadSelf)
+                .offline(false)
+                .build(),
+        )),
+        client,
+        ui_tx,
+        CallRegistry::default(),
+        Arc::new(book_with(&chat_store)),
+        None,
+        None,
+        None,
+        0,
+    )
+    .await;
+    chat_store.flush().await.expect("flush");
+
+    let row = chat_store
+        .message(&broadcast, "UPDATE")
+        .await
+        .expect("read the update")
+        .expect("the update is stored");
+    assert_eq!(row.status, velo_chat_store::MessageStatus::Read);
+    assert!(
+        ui_rx.try_recv().is_err(),
+        "a view is not a receipt about a message"
+    );
+}
+
 /// A store-hydrated chat list must label a photo the way the live path
 /// does. The store's preview column holds the newest message's TEXT, and a
 /// photo with no caption has none — the bubble does, and a row rendered

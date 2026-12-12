@@ -1332,8 +1332,10 @@ pub enum ClientRequest {
     /// was watched dies with the front end, and the next one to attach put the
     /// ring back on everything.
     ///
-    /// Nothing is sent to anyone. A status read receipt is a privacy setting
-    /// the library does not expose.
+    /// The daemon records the view durably and sends the status read receipt
+    /// WhatsApp itself spells: the broadcast as the address, the post's author
+    /// as the participant. A view made on another of the account's devices
+    /// comes back as a self receipt and lands in the same column.
     MarkStatusWatched(MarkStatusWatched),
     /// Vote on a poll by option index.
     ///

@@ -532,11 +532,11 @@ impl WhatsAppApp {
 
     /// Mark the update currently on screen as watched.
     ///
-    /// Locally, and only the one being looked at. WhatsApp's own read receipt
-    /// for a status is a privacy setting the library does not expose, so this
-    /// is the honest half of it: the ring stops claiming there is something
-    /// new *here*, and nothing is told to anyone. A store reload resets it,
-    /// which is the right way round — the store is what actually knows.
+    /// Locally, and only the one being looked at. The daemon records it
+    /// durably and sends the status read receipt, so the author learns too;
+    /// what this side answers at once is the ring, which stops claiming there
+    /// is something new *here*. A store reload resets the local claim, which
+    /// is the right way round — the store is what actually knows.
     fn mark_shown_status_seen(&mut self) {
         let Some(author_jid) = self.status_pane.author().map(str::to_string) else {
             return;

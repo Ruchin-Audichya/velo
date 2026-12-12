@@ -2068,6 +2068,49 @@ impl WhatsAppClient {
                 });
             }
             Event::Receipt(receipt) => {
+                // A status read made on another of our devices, which in
+                // practice means the phone. The server fans our own receipts
+                // out to every linked device, so this is the other half of
+                // status seen state: the same fact a local view records,
+                // arriving from outside. It is a view, not news about a
+                // message, so it goes to the store and stops here — the path
+                // below advances outgoing rows, and the broadcast has none.
+                if receipt.source.chat.is_status_broadcast()
+                    && receipt.source.is_from_me
+                    && matches!(
+                        &receipt.r#type,
+                        ReceiptType::Read
+                            | ReceiptType::ReadSelf
+                            | ReceiptType::Played
+                            | ReceiptType::PlayedSelf
+                    )
+                {
+                    let Some(store) = names.chat_store() else {
+                        return;
+                    };
+                    let Ok(broadcast) = velo_core::STATUS_BROADCAST_JID.parse::<Jid>() else {
+                        warn!("the status broadcast address does not parse");
+                        return;
+                    };
+                    let ids: Vec<String> = receipt
+                        .message_ids
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect();
+                    match store.mark_status_watched(&broadcast, ids) {
+                        // The write invalidates the broadcast, so the reload
+                        // that follows carries the view to every window. No
+                        // receipt goes back out: another device already sent
+                        // it, and this one never drew the update.
+                        Ok(()) => {
+                            if let Err(e) = store.flush().await {
+                                warn!("could not record a status seen on another device: {e}");
+                            }
+                        }
+                        Err(e) => warn!("could not record a status seen on another device: {e}"),
+                    }
+                    return;
+                }
                 // Delivered used to be dropped here, which is why the
                 // second tick never appeared: only Read and Played reached
                 // the UI, so a message went from one tick straight to blue.
@@ -3339,15 +3382,22 @@ impl WhatsAppClient {
         self.resolve_avatars.request_named(jids);
     }
 
-    /// Remember that these status updates have been watched.
+    /// Remember that these status updates have been watched, and tell the
+    /// authors so.
     ///
-    /// Local, and deliberately so: WhatsApp's own answer is a status read
-    /// receipt, which is a privacy setting the library does not expose. What
-    /// this buys is the honest half — the ring stops claiming there is
-    /// something new here, and it stays stopped across a restart, which is
-    /// what a front end's own memory of it could not do.
+    /// Two halves of one answer. The store moves each update's own ack to
+    /// `Read`, which is what clears the ring here and survives a restart;
+    /// the network half is the status read receipt WhatsApp itself uses, sent
+    /// to the broadcast with the post's author as `participant` — exactly the
+    /// shape WA Web builds for a status, `class="status"` included.
     ///
-    /// The broadcast's unread cursor is not that answer: it counts one chat
+    /// Only rows that were not already watched are receipted, matching the
+    /// condition the store writes under, so re-opening an update says nothing
+    /// new on the wire. The receipts come after the local write and their
+    /// failure is logged rather than returned: the person has watched the
+    /// update either way, and the ring they are looking at is already clear.
+    ///
+    /// The broadcast's unread cursor is not the answer: it counts one chat
     /// carrying everybody's updates, so clearing it would watch every
     /// contact's run at once.
     ///
@@ -3373,6 +3423,26 @@ impl WhatsAppClient {
                 warn!("the status broadcast address does not parse");
                 return false;
             };
+            // Who posted each update, read before the write below moves its
+            // ack: the receipt has to name the author, and the row is the only
+            // place this side keeps it. Capped at the unread end of the scale
+            // for the reason the writer gives — a row already watched is not
+            // news, and a re-view must not send a second receipt.
+            let mut by_author: HashMap<Jid, Vec<String>> = HashMap::new();
+            for id in &message_ids {
+                match store.message(&broadcast, id).await {
+                    Ok(Some(row))
+                        if !row.from_me && row.status < velo_chat_store::MessageStatus::Read =>
+                    {
+                        by_author
+                            .entry(row.sender_jid.clone())
+                            .or_default()
+                            .push(id.clone());
+                    }
+                    Ok(_) => {}
+                    Err(e) => debug!("could not read status update {id}: {e}"),
+                }
+            }
             // Enqueued and then awaited: the write goes through the same
             // ordered queue as the insert that created the row it targets,
             // and `flush` is what turns "queued" into "committed", which is
@@ -3381,13 +3451,27 @@ impl WhatsAppClient {
                 Ok(()) => store.flush().await,
                 Err(e) => Err(e),
             };
-            match written {
+            let watched = match written {
                 Ok(()) => true,
                 Err(e) => {
                     warn!("failed to record watched status updates: {e}");
                     false
                 }
+            };
+            for (author, ids) in by_author {
+                let id_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+                if let Err(e) = live
+                    .client
+                    .mark_as_read(&broadcast, Some(&author), &id_refs)
+                    .await
+                {
+                    warn!(
+                        "failed to send a status read receipt to {}: {e}",
+                        author.observe()
+                    );
+                }
             }
+            watched
         })
     }
 

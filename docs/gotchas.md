@@ -1472,15 +1472,19 @@ Non-obvious behaviour, and the reasoning behind it. Read the entry before changi
   `CallState::promote_waiting` is one method that `take`, `end` and
   `fail_outgoing_to` all go through, and why `take_incoming`/`take_outgoing`
   deliberately do not: those hand the stage to what replaces it.
-- **Watching a status is the row's own ack, not a second place to look.**
-  There is no receipt to send — a status read receipt is a privacy setting the
-  library does not expose — and the broadcast's unread cursor cannot say it
-  either: that counter covers one chat holding *everybody's* updates, so
-  clearing it would watch every contact's run at once. It goes where WhatsApp
-  Web puts it, on the message: `messages.status` moved to `Read`. That column
-  is inert on an incoming row — written once at insert as `Delivered`, and
-  `advance_status` only ever moves `from_me` rows — so `Read` there has one
-  meaning. It goes through the writer queue like every other write that
+- **Watching a status is the row's own ack, plus the receipt WhatsApp sends.**
+  The broadcast's unread cursor cannot say it: that counter covers one chat
+  holding *everybody's* updates, so clearing it would watch every contact's run
+  at once. It goes where WhatsApp Web puts it, on the message:
+  `messages.status` moved to `Read`. That column is inert on an incoming row —
+  written once at insert as `Delivered`, and `advance_status` only ever moves
+  `from_me` rows — so `Read` there has one meaning. The network half is the
+  status read receipt WA Web builds: `status@broadcast` as the address with the
+  post's author as `participant`, marked `class="status"` and carrying the
+  LID-to-PN alternate for a privacy-ID author. When the view was made on another
+  linked device, usually the phone, the same receipt comes back as a *self*
+  receipt; that is written through this path instead, and no receipt goes back
+  out. It goes through the writer queue like every other write that
   targets a row, which is also what invalidates the broadcast: the reload that
   follows is how every *other* window learns, over the channel it can already
   recover from, rather than a piece of news a lagging client would miss. A
