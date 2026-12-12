@@ -1459,3 +1459,54 @@ async fn authorless_linked_group_play_never_claims_the_first_materialized_author
         assert!(!store.audio_played_receipt_sent(&row).await.unwrap());
     }
 }
+
+/// A status read synced from another device names the updates it covered, and
+/// only those. The broadcast is one chat row holding *everybody's* updates, so
+/// the single "read up to here" watermark every other thread uses would take
+/// every older contact's run with it.
+#[tokio::test]
+async fn a_status_view_from_another_device_marks_only_the_named_updates() {
+    let (_db, store) = test_store().await;
+    let status = jid("status@broadcast");
+    for (id, at) in [("OLD", 100), ("VIEWED", 101), ("NEW", 102)] {
+        feed(
+            &store,
+            [message_event(
+                wa::Message::text(id),
+                incoming_info("status@broadcast", PEER, id, at),
+            )],
+        )
+        .await;
+    }
+
+    feed(
+        &store,
+        [Event::Receipt(
+            Receipt::builder()
+                .source(MessageSource {
+                    chat: status.clone(),
+                    sender: jid(PEER),
+                    is_from_me: true,
+                    ..Default::default()
+                })
+                .message_ids(vec!["VIEWED".into()])
+                .timestamp(ts(103))
+                .r#type(ReceiptType::ReadSelf)
+                .offline(false)
+                .build(),
+        )],
+    )
+    .await;
+
+    for (id, expected) in [
+        ("OLD", MessageStatus::Delivered),
+        ("VIEWED", MessageStatus::Read),
+        ("NEW", MessageStatus::Delivered),
+    ] {
+        assert_eq!(
+            store.message(&status, id).await.unwrap().unwrap().status,
+            expected,
+            "update {id}"
+        );
+    }
+}

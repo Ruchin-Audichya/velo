@@ -1484,8 +1484,11 @@ Non-obvious behaviour, and the reasoning behind it. Read the entry before changi
   LID-to-PN alternate for a privacy-ID author. When the view was made on another
   linked device, usually the phone, the same receipt comes back as a *self*
   receipt; that is written through this path instead, and no receipt goes back
-  out. It goes through the writer queue like every other write that
-  targets a row, which is also what invalidates the broadcast: the reload that
+  out. Only the updates it names move: the chat's read watermark is one cursor
+  for a chat that holds everybody's runs, so advancing it would mark every older
+  contact's update read as well. It goes through the writer queue like every
+  other write that targets a row, which is also what invalidates the broadcast:
+  the reload that
   follows is how every *other* window learns, over the channel it can already
   recover from, rather than a piece of news a lagging client would miss. A
   window still remembers its own views, but only until the load that carries
