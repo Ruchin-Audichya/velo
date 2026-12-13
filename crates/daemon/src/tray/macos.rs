@@ -89,7 +89,13 @@ impl MacTray {
                 OPEN_ID => hub.show(),
                 HIDE_ID => hub.hide(),
                 QUIT_ID => crate::shutdown::request("tray menu"),
-                _ => {}
+                label => {
+                    if let Some((_, destination)) =
+                        super::DESTINATIONS.iter().find(|(name, _)| *name == label)
+                    {
+                        crate::window::navigate(hub.hubs(), *destination);
+                    }
+                }
             }
         }
     }
@@ -102,7 +108,12 @@ fn build(initial: &TrayState) -> Result<TrayIcon, String> {
     let hide = MenuItem::with_id(HIDE_ID, "Hide", true, None);
     let quit = MenuItem::with_id(QUIT_ID, "Quit", true, None);
     menu.append(&open)
-        .and_then(|_| menu.append(&hide))
+        .map_err(|e| format!("building the tray menu: {e}"))?;
+    for (label, _) in super::DESTINATIONS {
+        menu.append(&MenuItem::with_id(label, label, true, None))
+            .map_err(|e| format!("building the tray menu: {e}"))?;
+    }
+    menu.append(&hide)
         .and_then(|_| menu.append(&PredefinedMenuItem::separator()))
         .and_then(|_| menu.append(&quit))
         .map_err(|e| format!("building the tray menu: {e}"))?;
