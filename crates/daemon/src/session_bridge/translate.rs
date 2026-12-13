@@ -73,7 +73,7 @@ impl Bridge {
         // behind a message already covers it. What it answers is whether the
         // message is new to this side, which is what the badge below counts.
         let first_sighting = self.reads().observe(&event);
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         if first_sighting
             && !self.hub.windows_attached()
             && let UiEvent::MessageReceived {
@@ -96,12 +96,7 @@ impl Bridge {
                 .cloned()
                 .unwrap_or_else(|| "New WhatsApp message".into());
             let body = message.preview_text();
-            crate::tray::windows::deliver(
-                std::sync::Arc::downgrade(&self.hub),
-                chat_jid,
-                title,
-                body,
-            );
+            crate::tray::deliver(std::sync::Arc::downgrade(&self.hub), chat_jid, title, body);
         }
 
         if let Some(frame) = passthrough(&event) {

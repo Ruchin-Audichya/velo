@@ -27,6 +27,10 @@ pub use accounts::TrayHub;
 mod dot;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::deliver;
+#[cfg(windows)]
+pub(crate) use windows::deliver;
 #[cfg(target_os = "macos")]
 pub mod macos;
 #[cfg(target_os = "windows")]

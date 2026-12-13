@@ -1,6 +1,6 @@
 //! StatusNotifierItem tray, via ksni.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use anyhow::{Context, Result};
 use ksni::{
@@ -11,12 +11,50 @@ use ksni::{
 use super::TrayHub;
 use crate::state::TrayState;
 
-/// The themed name the icon takes while something is waiting to be read.
-///
-/// A status name from the icon-naming spec, like the two below it, so it
-/// follows the user's theme instead of shipping pixels. There is no count in
-/// it — StatusNotifierItem has no badge, and the number is the tooltip's job.
-const UNREAD_ICON: &str = "mail-unread";
+mod messages;
+pub(crate) use messages::deliver;
+
+// A named icon takes precedence over a pixmap on some hosts. Advertise
+// only the actual artwork so the portable build also has a logo without
+// requiring an installed icon theme. Decode and resize once per process.
+static LOGO: LazyLock<Icon> = LazyLock::new(|| {
+    let png = include_bytes!("../../../../packaging/linux/io.github.RuchinAudichya.Velo.png");
+    let mut data = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .expect("the packaged Velo logo is a PNG")
+        .resize_exact(48, 48, image::imageops::FilterType::Lanczos3)
+        .into_rgba8()
+        .into_raw();
+    for pixel in data.chunks_exact_mut(4) {
+        pixel.rotate_right(1); // SNI uses network-order ARGB.
+    }
+    Icon {
+        width: 48,
+        height: 48,
+        data,
+    }
+});
+
+fn logo(state: &TrayState) -> Icon {
+    let mut icon = LOGO.clone();
+    if !state.connected {
+        for pixel in icon.data.chunks_exact_mut(4) {
+            let grey = (u16::from(pixel[1]) + 2 * u16::from(pixel[2]) + u16::from(pixel[3])) / 4;
+            pixel[1..].fill(grey as u8);
+        }
+    } else if state.shown_unread() > 0 {
+        // Keyline keeps the unread marker visible over a custom panel.
+        for (i, pixel) in icon.data.chunks_exact_mut(4).enumerate() {
+            let dx = (i % 48) as i32 - 38;
+            let dy = (i / 48) as i32 - 9;
+            match dx * dx + dy * dy {
+                0..=49 => pixel.copy_from_slice(&[255, 232, 64, 82]),
+                50..=81 => pixel.copy_from_slice(&[255; 4]),
+                _ => {}
+            }
+        }
+    }
+    icon
+}
 
 /// The icon's model. ksni renders from this; the daemon updates it.
 struct Item {
@@ -57,23 +95,8 @@ impl KsniTray for Item {
         "Velo".into()
     }
 
-    /// Named from the icon theme rather than shipping pixels: a themed name
-    /// follows the user's icon set and dark/light switch for free.
-    fn icon_name(&self) -> String {
-        match (self.state.connected, self.unread()) {
-            (false, _) => "user-offline".into(),
-            (true, 0) => "user-available".into(),
-            // Said here as well as in `attention_icon_name` because a host
-            // may honour one and not the other: the spec's attention icon is
-            // what a host swaps to for the status below, and a host that
-            // ignores the status entirely still reads this one. Both name the
-            // same icon, so the two answers cannot show different things.
-            (true, _) => UNREAD_ICON.into(),
-        }
-    }
-
     fn icon_pixmap(&self) -> Vec<Icon> {
-        Vec::new()
+        vec![logo(&self.state)]
     }
 
     /// Unread mail is what the status is for: a host is asked to emphasise
@@ -88,8 +111,8 @@ impl KsniTray for Item {
 
     /// The icon a host swaps to under [`Status::NeedsAttention`]. Read only
     /// in that state, so it can be unconditional.
-    fn attention_icon_name(&self) -> String {
-        UNREAD_ICON.into()
+    fn attention_icon_pixmap(&self) -> Vec<Icon> {
+        self.icon_pixmap()
     }
 
     /// A click on the icon. The host sends this for a left click, and what
@@ -113,9 +136,7 @@ impl KsniTray for Item {
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
-            // Named so a tooltip that draws an icon draws the one the tray
-            // is showing rather than a default.
-            icon_name: self.icon_name(),
+            icon_pixmap: self.icon_pixmap(),
             // The words are the hub's, shared with every other tray: the
             // count rides in the title too, since a host that renders only
             // the first line of a tooltip is otherwise told nothing.
@@ -194,6 +215,7 @@ impl super::Tray for LinuxTray {
 }
 
 pub async fn start(hub: Arc<TrayHub>) -> Result<Box<dyn super::Tray>> {
+    messages::start();
     let item = Item {
         state: TrayState {
             connected: false,
@@ -202,7 +224,10 @@ pub async fn start(hub: Arc<TrayHub>) -> Result<Box<dyn super::Tray>> {
         hub,
         click: crate::window::Toggle::default(),
     };
+    // Login can launch velod before GNOME's indicator extension. Keep
+    // the watcher subscription alive so ksni registers when it appears.
     let handle = item
+        .assume_sni_available(true)
         .spawn()
         .await
         .context("registering a StatusNotifierItem (is a tray host running?)")?;
@@ -232,15 +257,16 @@ mod tests {
         let waiting = item(true, 3);
 
         assert_ne!(
-            waiting.icon_name(),
-            idle.icon_name(),
+            waiting.icon_pixmap()[0].data,
+            idle.icon_pixmap()[0].data,
             "an icon with something to read must not look like one without"
         );
-        assert_eq!(waiting.icon_name(), UNREAD_ICON);
+        assert_eq!(idle.icon_pixmap()[0].data, LOGO.data);
+        assert_eq!(LOGO.data.len(), 48 * 48 * 4);
         assert_eq!(waiting.status(), Status::NeedsAttention);
         assert_eq!(
-            waiting.attention_icon_name(),
-            waiting.icon_name(),
+            waiting.attention_icon_pixmap()[0].data,
+            waiting.icon_pixmap()[0].data,
             "a host honouring the status and one ignoring it must show the same icon"
         );
         assert_eq!(idle.status(), Status::Active);
@@ -252,7 +278,11 @@ mod tests {
     fn a_disconnected_icon_says_the_connection_and_not_a_stale_count() {
         let offline = item(false, 3);
 
-        assert_eq!(offline.icon_name(), "user-offline");
+        assert_eq!(
+            offline.icon_pixmap()[0].data,
+            item(false, 0).icon_pixmap()[0].data
+        );
+        assert_ne!(offline.icon_pixmap()[0].data, LOGO.data);
         assert_eq!(offline.status(), Status::Active);
         assert_eq!(offline.tool_tip().description, "Disconnected");
         assert_eq!(offline.tool_tip().title, "Velo");
@@ -268,8 +298,8 @@ mod tests {
         assert_eq!(item(true, 1).tool_tip().description, "1 unread message");
         assert_eq!(item(true, 4).tool_tip().description, "4 unread messages");
         assert_eq!(
-            item(true, 4).tool_tip().icon_name,
-            item(true, 4).icon_name(),
+            item(true, 4).tool_tip().icon_pixmap[0].data,
+            item(true, 4).icon_pixmap()[0].data,
             "a tooltip that draws an icon draws the one being shown"
         );
     }
