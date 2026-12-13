@@ -464,6 +464,71 @@ pub(super) mod tests {
             .unwrap();
     }
 
+    #[gpui::test]
+    fn directory_escape_and_chat_switch_never_leave_a_hidden_member_search(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (mut visual, app) = connected_app_fixture(cx);
+        let jid = "review@g.us";
+        visual.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                let mut group = Chat::new(jid.into());
+                group.is_group = true;
+                group.name = "Review".into();
+                app.chats.push(Arc::new(group));
+                app.invalidate_chat_cache();
+                app.group_rosters.insert(
+                    jid.into(),
+                    velo_core::GroupRoster {
+                        jid: jid.into(),
+                        members: vec![velo_core::GroupMember {
+                            jid: "sample@example.invalid".into(),
+                            name: Some("Sample".into()),
+                            is_self: false,
+                            is_admin: true,
+                        }],
+                        posting_blocked: None,
+                        details: Some(Box::new(velo_core::GroupSummary {
+                            description: Some("Review group".into()),
+                            announce_only: true,
+                            locked: false,
+                        })),
+                    },
+                );
+                app.select_chat(jid.into(), ChatOpen::ToCompose, window, cx);
+                app.toggle_contact_info(cx);
+            });
+        });
+        visual.run_until_parked();
+        visual.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            app.update(cx, |app, cx| app.show_members(window, cx));
+        });
+        visual.run_until_parked();
+        visual.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            app.update(cx, |app, cx| {
+                assert!(app.member_search.is_some());
+                app.close_overlay(window, cx);
+                assert!(app.member_search.is_none());
+                assert!(app.contact_info_open);
+                app.close_overlay(window, cx);
+                assert!(!app.contact_info_open);
+                assert_eq!(app.selected_chat_jid().as_deref(), Some(jid));
+                app.toggle_contact_info(cx);
+                app.show_members(window, cx);
+                app.select_chat(
+                    "peer@example.invalid".into(),
+                    ChatOpen::ToCompose,
+                    window,
+                    cx,
+                );
+                assert!(app.member_search.is_none());
+                assert!(!app.contact_info_open);
+            });
+        });
+    }
+
     /// The details pane is drawn inside the conversation, so Escape closes it
     /// before it reaches the conversation itself. A press on it that appeared
     /// to do nothing is what made it look like the pane needed two.

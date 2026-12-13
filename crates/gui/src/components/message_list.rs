@@ -355,8 +355,9 @@ fn render_row(
             };
 
             let bubble = render_message_bubble(props, entity.clone(), layout, cx);
-            let bubble = if let Some(controls) =
-                app.upload_controls(chat_jid, message_id, entity.clone(), cx)
+            let bubble = if let Some(controls) = app
+                .upload_controls(chat_jid, message_id, entity.clone(), cx)
+                .or_else(|| app.download_controls(chat_jid, message_id, entity.clone(), false, cx))
             {
                 div()
                     .w_full()

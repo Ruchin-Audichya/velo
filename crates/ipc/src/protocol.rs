@@ -2553,6 +2553,7 @@ mod tests {
                     },
                 ],
                 posting_blocked: None,
+                details: None,
             },
         };
         let line = serde_json::to_string(&answered).expect("an answer is writable");
@@ -2565,6 +2566,32 @@ mod tests {
             serde_json::from_str::<DaemonMessage>(&line).unwrap(),
             answered
         );
+    }
+
+    #[test]
+    fn group_settings_require_both_permissions_and_preserve_legacy_rosters() {
+        let line = r#"{"type":"group_members","id":11,"roster":{"jid":"group@g.us","members":[],"details":{"description":"Club","announce_only":true,"locked":false}}}"#;
+        let answer = serde_json::from_str::<DaemonMessage>(line).unwrap();
+        assert_eq!(serde_json::to_string(&answer).unwrap(), line);
+        // A partial settings record must never default to open permissions.
+        let partial = line.replace(r#","locked":false"#, "");
+        assert!(serde_json::from_str::<DaemonMessage>(&partial).is_err());
+
+        // The previous recipient has no details field and ignores additions.
+        #[derive(serde::Deserialize)]
+        struct LegacyRoster {
+            jid: String,
+            members: Vec<velo_core::GroupMember>,
+            posting_blocked: Option<velo_core::PostingBlock>,
+        }
+        let DaemonMessage::GroupMembers { roster, .. } = answer else {
+            panic!("unexpected response");
+        };
+        let legacy: LegacyRoster =
+            serde_json::from_value(serde_json::to_value(&roster).unwrap()).unwrap();
+        assert_eq!(legacy.jid, roster.jid);
+        assert_eq!(legacy.members, roster.members);
+        assert_eq!(legacy.posting_blocked, roster.posting_blocked);
     }
 
     /// Every send accepts a frame that leaves `local_id` out.

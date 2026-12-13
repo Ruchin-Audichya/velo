@@ -13,7 +13,7 @@
 
 use whatsapp_rust::wacore_binary::jid::{Jid, JidExt as _};
 
-use velo_core::{GroupMember, GroupRoster, PostingBlock};
+use velo_core::{GroupMember, GroupRoster, GroupSummary, PostingBlock};
 
 use super::WhatsAppClient;
 use super::history::own_jids;
@@ -60,6 +60,7 @@ async fn channel_roster(
     GroupRoster {
         jid: channel.to_string(),
         members: Vec::new(),
+        details: None,
         posting_blocked,
     }
 }
@@ -67,10 +68,9 @@ async fn channel_roster(
 impl WhatsAppClient {
     /// Everyone in `jid`, named the way every other surface names them.
     ///
-    /// Through [`Groups::routing_info`], the cache-preferred participant
-    /// lookup exposed by the companion upstream API PR. Repeated opens are
-    /// therefore served from the existing routing cache; only cache misses
-    /// reach the network.
+    /// The participant list prefers the existing routing cache. Online
+    /// opens also query metadata for current roles and posting restrictions.
+    /// The same response supplies the description and group settings.
     ///
     /// Names come from the [`NameBook`](crate::names::NameBook) like a
     /// bubble's do, so the same person is not "Ana" over their message and a
@@ -153,6 +153,7 @@ impl WhatsAppClient {
             // Who may post is not in the routing list, which is all the send
             // path needs. The full metadata is one more query, and only made
             // when the network is allowed: offline, the box stays as it was.
+            let mut details = None;
             let posting_blocked = match source {
                 RosterRead::AllowNetwork => {
                     match live.client.groups().fetch_metadata(&group).await {
@@ -183,6 +184,13 @@ impl WhatsAppClient {
                                     .any(|j| mine.contains(&j.to_non_ad_string()))
                             });
                             let self_admin = admins.iter().any(|a| mine.contains(a));
+                            if in_group {
+                                details = Some(Box::new(GroupSummary {
+                                    description: meta.description,
+                                    announce_only: meta.is_announcement,
+                                    locked: meta.is_locked,
+                                }));
+                            }
                             posting_block(meta.is_announcement, in_group, self_admin)
                         }
                         Err(error) => {
@@ -197,6 +205,7 @@ impl WhatsAppClient {
                 jid: group.to_string(),
                 members,
                 posting_blocked,
+                details,
             })
         })
     }

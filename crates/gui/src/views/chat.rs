@@ -73,6 +73,7 @@ pub fn render_connected_view(
                     entity.update(cx, |app, cx| {
                         app.shared_files_open = !app.shared_files_open;
                         if app.shared_files_open {
+                            app.member_search = None;
                             app.contact_info_open = false;
                         }
                         cx.notify();
@@ -82,6 +83,14 @@ pub fn render_connected_view(
         );
     }
     let selected_jid = app.selected_destination_jid();
+    // On compact windows a details page replaces the conversation. Do not
+    // mark covered messages as read or leave an invisible composer focused.
+    let details = layout.show_chat_area()
+        && app.destination().has_conversations()
+        && selected_jid.as_deref().is_some_and(|jid| app.has_chat(jid));
+    let info_open = details && app.contact_info_open;
+    let files_open = details && !info_open && app.shared_files_open;
+    let compact_details = (info_open || files_open) && !layout.can_show_details();
     // Cloned rather than borrowed: building the timeline's rows below needs
     // the app mutably, and these are handles — a clone is a refcount.
     let chat_list_scroll = app.chat_list_scroll().clone();
@@ -107,6 +116,7 @@ pub fn render_connected_view(
     // visible than a chat on another screen.
     let visible = (app.destination().has_conversations()
         && layout.show_chat_area()
+        && !compact_details
         && !app.paste_preview_showing()
         && app.media_viewer(cx).is_none())
     .then(|| selected_jid.clone())
@@ -132,7 +142,11 @@ pub fn render_connected_view(
         is_searching: app.is_searching(cx),
         search_input: chat_search_input.as_ref(),
         media: media.clone(),
-        message_hits: app.global_search.hits.clone(),
+        message_hits: if app.global_search.hits.is_empty() {
+            Vec::new()
+        } else {
+            app.global_search.visible_hits(&crate::labs::current())
+        },
         message_hits_loading: app.global_search.loading,
     };
     // A filter that matches none of the chats this window holds is not the
@@ -313,6 +327,7 @@ pub fn render_connected_view(
         composer: destination.has_conversations()
             && layout.show_chat_area()
             && open_chat.is_some()
+            && !compact_details
             && !is_offline,
         viewer: viewer.is_some(),
         paste_preview: false,
@@ -407,7 +422,7 @@ pub fn render_connected_view(
                     }),
             )
         })
-        .when(layout.show_chat_area(), |el| {
+        .when(layout.show_chat_area() && !compact_details, |el| {
             if destination == Destination::Status {
                 el.child(render_status_view(status_view, entity.clone(), layout, cx))
             } else {
@@ -441,74 +456,72 @@ pub fn render_connected_view(
             }
         });
 
-    let info_open = app.contact_info_open && layout.can_show_details() && layout.show_chat_area();
+    let details_frame = || {
+        div()
+            .flex()
+            .h_full()
+            .when(compact_details, |el| el.flex_1().min_w_0())
+            .when(!compact_details, |el| {
+                el.flex_shrink_0().w(layout.metrics().details_width())
+            })
+    };
     let panes = panes.when(info_open, |el| {
         el.children(selected_chat.map(|chat| {
             crate::motion::slide_in_right(
-                div()
-                    .flex()
-                    .h_full()
-                    .flex_shrink_0()
-                    .child(super::contact_info::render(
-                        chat,
-                        app.group_members(&chat.jid),
-                        &|jid| app.find_chat(jid).and_then(|c| c.avatar_cache_key.clone()),
-                        app.is_own_number(&chat.jid),
-                        app.is_connected() && !chat.is_group,
-                        app.known_phone(&chat.jid),
-                        chat.messages
-                            .iter()
-                            .rev()
-                            .filter(|m| !m.revoked)
-                            .filter_map(|m| {
-                                let media = m.media.as_ref()?;
-                                if !matches!(
-                                    media.media_type,
-                                    velo_core::MediaType::Image | velo_core::MediaType::Video
-                                ) || media.data.is_empty()
-                                {
-                                    return None;
-                                }
-                                let image = app.get_decoded_image(&m.id, media, cx)?;
-                                Some((m.id.clone(), image.source(false)))
-                            })
-                            .take(4)
-                            .collect(),
-                        entity.clone(),
-                        media.clone(),
-                        *layout.metrics(),
-                        cx,
-                    )),
+                details_frame().child(super::contact_info::render(
+                    chat,
+                    app.group_members(&chat.jid),
+                    app.member_search.as_ref(),
+                    app.loading_members(&chat.jid),
+                    app.is_own_number(&chat.jid),
+                    app.is_connected(),
+                    app.known_phone(&chat.jid),
+                    chat.messages
+                        .iter()
+                        .rev()
+                        .filter(|m| !m.revoked)
+                        .filter_map(|m| {
+                            let media = m.media.as_ref()?;
+                            if !matches!(
+                                media.media_type,
+                                velo_core::MediaType::Image | velo_core::MediaType::Video
+                            ) || media.data.is_empty()
+                            {
+                                return None;
+                            }
+                            let image = app.get_decoded_image(&m.id, media, cx)?;
+                            Some((m.id.clone(), image.source(false)))
+                        })
+                        .take(4)
+                        .collect(),
+                    entity.clone(),
+                    media.clone(),
+                    *layout.metrics(),
+                    cx,
+                )),
                 "contact-info-in",
                 layout.metrics().space_xxl(),
             )
         }))
     });
-    let panes = panes.when(
-        !info_open && show_details_toggle && app.shared_files_open && layout.show_chat_area(),
-        |el| {
-            el.children(selected_chat.map(|chat| {
-                // Slides in from the edge it lives on when opened.
-                crate::motion::slide_in_right(
-                    div()
-                        .flex()
-                        .h_full()
-                        .flex_shrink_0()
-                        .child(super::shared_files::render(
-                            app,
-                            chat,
-                            app.shared_files_filter,
-                            app.can_load_older_shared_files(&chat.jid, cx),
-                            entity.clone(),
-                            *layout.metrics(),
-                            cx,
-                        )),
-                    "shared-files-in",
-                    layout.metrics().space_xxl(),
-                )
-            }))
-        },
-    );
+    let panes = panes.when(files_open, |el| {
+        el.children(selected_chat.map(|chat| {
+            // Slides in from the edge it lives on when opened.
+            crate::motion::slide_in_right(
+                details_frame().child(super::shared_files::render(
+                    app,
+                    chat,
+                    app.shared_files_filter,
+                    app.can_load_older_shared_files(&chat.jid, cx),
+                    entity.clone(),
+                    *layout.metrics(),
+                    cx,
+                )),
+                "shared-files-in",
+                layout.metrics().space_xxl(),
+            )
+        }))
+    });
 
     // A strip down the side where there is width for one, a bar across the
     // foot where there is not — and on a phone only while the list is on

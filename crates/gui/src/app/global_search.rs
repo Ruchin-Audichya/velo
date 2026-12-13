@@ -44,6 +44,15 @@ pub(crate) struct GlobalSearch {
 }
 
 impl GlobalSearch {
+    /// A retained result can predate a privacy setting change.
+    pub(crate) fn visible_hits(&self, labs: &crate::labs::Labs) -> Vec<GlobalHit> {
+        self.hits
+            .iter()
+            .filter(|hit| !labs.is_hidden(&hit.chat_jid))
+            .cloned()
+            .collect()
+    }
+
     pub(crate) fn is_active(&self) -> bool {
         self.loading || !self.hits.is_empty()
     }
@@ -75,6 +84,7 @@ impl WhatsAppApp {
         };
         let answer = client.search_everywhere(query.clone(), LIMIT);
         self.global_search.query = query.clone();
+        self.global_search.hits.clear();
         self.global_search.loading = true;
         self.global_search._task = Some(cx.spawn(async move |this: WeakEntity<Self>, cx| {
             let result = answer.await;
@@ -132,6 +142,9 @@ impl WhatsAppApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if crate::labs::current().is_hidden(&chat_jid) {
+            return;
+        }
         self.select_chat(chat_jid.clone(), ChatOpen::ToCompose, window, cx);
         if !self.reveal_search_hit(&chat_jid, &message_id, cx) {
             // Not loaded yet: the chat's first page is on its way. Try again
@@ -169,5 +182,33 @@ impl WhatsAppApp {
         if self.reveal_search_hit(&jid, &id, cx) {
             self.global_search.pending_jump = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn retained_search_results_respect_the_current_privacy_setting() {
+        let mut search = GlobalSearch::default();
+        for jid in ["private@example.invalid", "visible@example.invalid"] {
+            search.hits.push(GlobalHit {
+                chat_jid: jid.into(),
+                chat_name: "sample".into(),
+                message_id: "id".into(),
+                sender: None,
+                snippet: "preview".into(),
+                when: "now".into(),
+            });
+        }
+        let labs = crate::labs::Labs {
+            enabled: true,
+            hidden_chats: vec!["private@example.invalid".into()],
+            ..Default::default()
+        };
+        let visible = search.visible_hits(&labs);
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].chat_jid, "visible@example.invalid");
+        assert_eq!(search.visible_hits(&crate::labs::Labs::default()).len(), 2);
     }
 }

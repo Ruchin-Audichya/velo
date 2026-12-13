@@ -217,6 +217,9 @@ impl WhatsAppApp {
             .entry(destination.id())
             .or_insert(None);
         self.destination = destination;
+        self.member_search = None;
+        self.contact_info_open = false;
+        self.shared_files_open = false;
         // The status feed has no conversation view to request a timeline.
         // Load its first bounded page when it becomes visible, including when
         // an oversized initial snapshot reduced the history budget.

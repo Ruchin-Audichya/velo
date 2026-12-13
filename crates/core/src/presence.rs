@@ -21,6 +21,10 @@ const MAX_NAMED_TYPISTS: usize = 2;
 /// has to outlive the gap between keystrokes — not a whole message.
 const COMPOSING_TTL_SECS: i64 = 10;
 
+/// The peer may stop sharing presence without sending another notice.
+/// Once this snapshot is stale, leave the subtitle empty until a new event.
+const AVAILABILITY_TTL_SECS: i64 = 60;
+
 /// What the peer is composing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -59,20 +63,35 @@ pub struct ChatTyping {
 }
 
 impl ChatTyping {
-    fn set(&mut self, sender: String, name: String, kind: ComposingKind, now: DateTime<Utc>) {
+    fn set(
+        &mut self,
+        sender: String,
+        name: String,
+        kind: ComposingKind,
+        now: DateTime<Utc>,
+    ) -> bool {
+        let expires_at = now + Duration::seconds(COMPOSING_TTL_SECS);
+        if let Some(entry) = self.participants.get_mut(&sender) {
+            let changed = entry.expires_at <= now || entry.kind != kind || entry.name != name;
+            entry.expires_at = expires_at;
+            entry.kind = kind;
+            entry.name = name;
+            return changed;
+        }
         self.participants.insert(
             sender.clone(),
             Composing {
                 jid: sender,
                 name,
                 kind,
-                expires_at: now + Duration::seconds(COMPOSING_TTL_SECS),
+                expires_at,
             },
         );
+        true
     }
 
-    fn clear(&mut self, sender: &str) {
-        self.participants.remove(sender);
+    fn clear(&mut self, sender: &str) -> bool {
+        self.participants.remove(sender).is_some()
     }
 
     fn drop_expired(&mut self, now: DateTime<Utc>) {
@@ -108,7 +127,7 @@ impl ChatTyping {
         if live.is_empty() {
             return None;
         }
-        live.sort_by(|a, b| a.name.cmp(&b.name));
+        live.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.jid.cmp(&b.jid)));
 
         Some(TypingSummary {
             // One person recording makes it a recording; a crowd is just
@@ -207,8 +226,21 @@ pub enum Availability {
     Online,
     /// Last seen at this moment, when the contact shares it.
     LastSeen(DateTime<Utc>),
-    /// Offline, and not sharing when they were last around.
+    /// No availability information was shared. Do not infer offline.
     Unknown,
+}
+
+#[derive(Debug)]
+struct Snapshot {
+    value: Availability,
+    received: DateTime<Utc>,
+}
+
+impl Snapshot {
+    fn fresh(&self, now: DateTime<Utc>) -> bool {
+        let age = now - self.received;
+        age >= Duration::zero() && age < Duration::seconds(AVAILABILITY_TTL_SECS)
+    }
 }
 
 /// All presence the UI knows about, for every conversation.
@@ -218,7 +250,7 @@ pub enum Availability {
 #[derive(Debug, Default)]
 pub struct PresenceRegistry {
     typing: HashMap<String, ChatTyping>,
-    availability: HashMap<String, Availability>,
+    availability: HashMap<String, Snapshot>,
 }
 
 impl PresenceRegistry {
@@ -226,28 +258,30 @@ impl PresenceRegistry {
         Self::default()
     }
 
-    /// Record that `sender` started composing in `chat`.
+    /// Renew composing, returning true only when the display changed.
     pub fn set_composing(
         &mut self,
         chat: String,
         sender: String,
         name: String,
         kind: ComposingKind,
-    ) {
+    ) -> bool {
         self.typing
             .entry(chat)
             .or_default()
-            .set(sender, name, kind, wacore::time::now_utc());
+            .set(sender, name, kind, wacore::time::now_utc())
     }
 
-    /// Record that `sender` stopped.
-    pub fn clear_composing(&mut self, chat: &str, sender: &str) {
-        if let Some(entry) = self.typing.get_mut(chat) {
-            entry.clear(sender);
-            if entry.is_empty() {
-                self.typing.remove(chat);
-            }
+    /// Record that `sender` stopped. A repeated pause needs no redraw.
+    pub fn clear_composing(&mut self, chat: &str, sender: &str) -> bool {
+        let Some(entry) = self.typing.get_mut(chat) else {
+            return false;
+        };
+        let changed = entry.clear(sender);
+        if entry.is_empty() {
+            self.typing.remove(chat);
         }
+        changed
     }
 
     /// Forget everything about a conversation — used when a message from that
@@ -256,12 +290,43 @@ impl PresenceRegistry {
         self.typing.remove(chat);
     }
 
-    pub fn set_availability(&mut self, jid: String, availability: Availability) {
-        self.availability.insert(jid, availability);
+    /// Replace a snapshot without retaining history. Privacy withdrawal
+    /// and implausible timestamps both immediately remove the indicator.
+    pub fn set_availability(&mut self, jid: String, availability: Availability) -> bool {
+        let now = wacore::time::now_utc();
+        if availability == Availability::Unknown
+            || matches!(&availability, Availability::LastSeen(at) if at.timestamp() <= 0 || *at > now)
+        {
+            return self.availability.remove(&jid).is_some();
+        }
+        let changed = self
+            .availability
+            .get(&jid)
+            .is_none_or(|snapshot| !snapshot.fresh(now) || snapshot.value != availability);
+        self.availability.insert(
+            jid,
+            Snapshot {
+                value: availability,
+                received: now,
+            },
+        );
+        changed
     }
 
     pub fn availability(&self, jid: &str) -> Option<&Availability> {
-        self.availability.get(jid)
+        let snapshot = self.availability.get(jid)?;
+        snapshot
+            .fresh(wacore::time::now_utc())
+            .then_some(&snapshot.value)
+    }
+
+    pub fn forget_availability(&mut self) {
+        self.availability.clear();
+    }
+
+    /// Keep the shared expiry timer alive only while there is work left.
+    pub fn needs_expiry(&self) -> bool {
+        !self.availability.is_empty() || !self.typing.is_empty()
     }
 
     /// Who is typing in `chat` right now, or `None`.
@@ -291,12 +356,13 @@ impl PresenceRegistry {
         // Typists, not chats. Counting chats missed the case that matters in
         // a group: one of two typists stops, the chat is still typing, and the
         // caller skipped the redraw that would have dropped their name.
-        let before = self.typists();
+        let before = self.typists() + self.availability.len();
+        self.availability.retain(|_, snapshot| snapshot.fresh(now));
         for entry in self.typing.values_mut() {
             entry.drop_expired(now);
         }
         self.typing.retain(|_, entry| !entry.is_empty());
-        before != self.typists()
+        before != self.typists() + self.availability.len()
     }
 
     /// How many people are typing anywhere.
@@ -407,6 +473,42 @@ mod tests {
         assert_eq!(first.names().collect::<Vec<_>>(), vec!["Ana", "Marcos"]);
         assert_eq!(first.typists[0].jid, "a@s.whatsapp.net");
         assert_eq!(first, second);
+    }
+
+    #[test]
+    fn duplicate_typing_renews_silently_but_recording_changes_the_line() {
+        let mut registry = PresenceRegistry::new();
+        let set = |registry: &mut PresenceRegistry, kind| {
+            registry.set_composing(CHAT.into(), "a".into(), "Ana".into(), kind)
+        };
+        assert!(set(&mut registry, ComposingKind::Text));
+        assert!(!set(&mut registry, ComposingKind::Text));
+        assert!(set(&mut registry, ComposingKind::Audio));
+        assert!(registry.clear_composing(CHAT, "a"));
+        assert!(!registry.clear_composing(CHAT, "a"));
+        assert!(!registry.needs_expiry());
+    }
+
+    #[test]
+    fn stale_or_withdrawn_availability_is_unknown() {
+        let mut registry = PresenceRegistry::new();
+        let peer = "peer@example.invalid";
+        assert!(registry.set_availability(peer.into(), Availability::Online));
+        assert!(!registry.set_availability(peer.into(), Availability::Online));
+        assert!(registry.needs_expiry());
+        registry.availability.get_mut(peer).unwrap().received -=
+            Duration::seconds(AVAILABILITY_TTL_SECS);
+        assert!(registry.availability(peer).is_none());
+        assert!(registry.prune());
+        assert!(!registry.needs_expiry());
+        let now = wacore::time::now_utc();
+        assert!(registry.set_availability(peer.into(), Availability::LastSeen(now)));
+        assert!(registry.set_availability(peer.into(), Availability::Unknown));
+        assert!(
+            !registry
+                .set_availability(peer.into(), Availability::LastSeen(now + Duration::days(1)))
+        );
+        assert!(registry.availability(peer).is_none());
     }
 
     #[test]

@@ -107,19 +107,28 @@ pub fn render_reaction_picker(
                     let picker_id = message_id.to_string();
                     let picker_emoji = emoji.to_string();
                     let full = metrics.text_title();
+                    let animate =
+                        crate::motion::continuous(crate::motion::level()) && !cx.reduce_motion();
                     let face = div()
                         .id(SharedString::from(format!("quick-react-face-{index}")))
                         .text_size(full)
                         .line_height(gpui::relative(1.0))
-                        .child(emoji)
-                        .with_animation(
+                        .child(emoji);
+                    let face = if animate {
+                        face.with_animation(
                             SharedString::from(format!("quick-react-pop-{message_id}-{index}")),
-                            Animation::new(POP_STEP * index as u32 + POP_EACH),
+                            Animation::new(crate::motion::duration(
+                                POP_STEP * index as u32 + POP_EACH,
+                            )),
                             move |el, t| {
                                 let local = staggered(t, index);
                                 el.text_size(full * spring(local)).opacity(local.min(1.0))
                             },
-                        );
+                        )
+                        .into_any_element()
+                    } else {
+                        face.into_any_element()
+                    };
                     // A `Button`, not a styled div: reacting is a command,
                     // and the same rule that made the retry control one
                     // applies here — a pointer-only surface is not a route

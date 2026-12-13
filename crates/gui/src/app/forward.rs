@@ -633,9 +633,10 @@ impl WhatsAppApp {
     /// list already orders them.
     fn forward_candidates(&self, query: &str) -> Vec<Arc<Chat>> {
         let query = query.trim().to_lowercase();
+        let labs = crate::labs::current();
         self.chats
             .iter()
-            .filter(|chat| !chat.is_status)
+            .filter(|chat| !chat.is_status && !labs.is_hidden(&chat.jid))
             .filter(|chat| {
                 query.is_empty()
                     || chat.name.to_lowercase().contains(&query)

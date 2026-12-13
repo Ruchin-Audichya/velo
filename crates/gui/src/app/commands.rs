@@ -438,6 +438,13 @@ impl WhatsAppApp {
             self.close_settings(cx);
             return;
         }
+        if self.contact_info_open
+            && self.member_search.is_some()
+            && self.responsive_layout(window, cx).show_chat_area()
+        {
+            self.hide_members(window, cx);
+            return;
+        }
         if self.close_conversation_search(cx) {
             return;
         }
@@ -516,6 +523,7 @@ impl WhatsAppApp {
         self.cancel_reply(cx);
         self.close_media_viewer(cx);
         self.close_conversation_search(cx);
+        self.member_search = None;
         self.contact_info_open = false;
         self.shared_files_open = false;
         // The composer is shared by every conversation, so closing without

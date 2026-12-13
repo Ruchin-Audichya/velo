@@ -3,9 +3,10 @@
 //! On the desktop that is a path in Velo's own download cache, as WhatsApp
 //! for Windows keeps one: `transfers\<year>-W<week>` under the data folder,
 //! a name the sender cannot use to escape it, and a `(n)` suffix so a save
-//! never clobbers anything. Opening a file opens that copy; it reaches the
-//! user's own folders only through "Save as…", and weeks older than
-//! [`KEEP_WEEKS`] are cleared at startup so the cache does not pile up. A page has none of that — no environment to read a directory
+//! never clobbers anything. The file card uses this copy for preview.
+//! An explicit export goes to Downloads or to the chosen Save As path.
+//! Only the cache is subject to the [`KEEP_WEEKS`] cleanup at startup.
+//! A page has none of that — no environment to read a directory
 //! out of and no filesystem to write into — but it has the same *gesture*
 //! available, because handing a file to the user is something a browser does
 //! natively: a blob, an object URL, and a link that carries `download`.
@@ -34,6 +35,12 @@ pub enum DownloadOutcome {
 /// Nowhere to write, or writing failed.
 pub fn save(file_name: &str, data: &[u8]) -> Result<DownloadOutcome, String> {
     imp::save(file_name, data)
+}
+
+/// Write directly to Downloads for an explicit export. The same name
+/// checks and atomic file creation apply to both native destinations.
+pub fn save_to_downloads(file_name: &str, data: &[u8]) -> Result<DownloadOutcome, String> {
+    imp::save_to_downloads(file_name, data)
 }
 
 /// How many weeks of downloads the cache keeps: the current one and the
@@ -100,6 +107,16 @@ pub const SUPPORTS_SAVED_FILE_ACTIONS: bool = cfg!(not(target_family = "wasm"));
 mod imp {
     use std::io::Write as _;
     use std::path::PathBuf;
+
+    pub(super) fn save_to_downloads(
+        file_name: &str,
+        data: &[u8],
+    ) -> Result<super::DownloadOutcome, String> {
+        let folder = crate::platform::files::downloads()?;
+        write_in(&folder, file_name, data)
+            .map(super::DownloadOutcome::NativeFile)
+            .map_err(|e| e.to_string())
+    }
 
     /// Write into this week's folder of the download cache.
     pub(super) fn save(file_name: &str, data: &[u8]) -> Result<super::DownloadOutcome, String> {
@@ -322,6 +339,7 @@ mod tests {
 
 #[cfg(target_family = "wasm")]
 mod imp {
+    pub(super) use save as save_to_downloads;
     use wasm_bindgen::JsCast as _;
 
     /// The browser keeps its own downloads; a page has no cache to name.

@@ -327,7 +327,7 @@ pub fn render(
 
     let sort_entity = entity.clone();
     div()
-        .w(metrics.details_width())
+        .w_full()
         .flex_shrink_0()
         .h_full()
         .flex()
@@ -479,6 +479,13 @@ fn render_row(
     let open_id = message.id.clone();
     let open_entity = entity.clone();
     let open_jid = chat_jid.to_string();
+    let action_label = if saved {
+        crate::tr!(RevealInFolder)
+    } else if crate::platform::download::SUPPORTS_SAVED_FILE_ACTIONS {
+        crate::tr!(DownloadToFolder)
+    } else {
+        crate::tr!(SaveToDownloads)
+    };
     let action_id = message.id.clone();
     let action_jid = chat_jid.to_string();
 
@@ -563,34 +570,36 @@ fn render_row(
                 ),
         )
         .child(
-            Button::new(SharedString::from(format!("shared-action-{}", message.id)))
-                .ghost()
-                .small()
-                .icon(if saved {
-                    IconName::FolderOpen
-                } else {
-                    IconName::ArrowDown
-                })
-                .tooltip(if saved {
-                    "Show in folder"
-                } else {
-                    "Save to Downloads"
-                })
-                .disabled(downloading)
-                .on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    entity.update(cx, |app, cx| {
-                        if app
-                            .selected_chat_data()
-                            .is_some_and(|chat| chat.jid == action_jid)
-                        {
-                            if saved {
-                                app.reveal_saved_document(&action_id, cx);
-                            } else {
-                                app.save_media(&action_id, cx);
-                            }
-                        }
-                    })
+            app.download_controls(chat_jid, &message.id, entity.clone(), true, cx)
+                .unwrap_or_else(|| {
+                    Button::new(SharedString::from(format!("shared-action-{}", message.id)))
+                        .ghost()
+                        .small()
+                        .icon(if saved {
+                            IconName::FolderOpen
+                        } else {
+                            IconName::ArrowDown
+                        })
+                        .tooltip(action_label)
+                        .accessibility_label(format!("{} {}", action_label, entry.name))
+                        .tab_stop(true)
+                        .disabled(downloading)
+                        .on_click(move |_, _, cx| {
+                            cx.stop_propagation();
+                            entity.update(cx, |app, cx| {
+                                if app
+                                    .selected_chat_data()
+                                    .is_some_and(|chat| chat.jid == action_jid)
+                                {
+                                    if saved {
+                                        app.reveal_saved_document(&action_id, cx);
+                                    } else {
+                                        app.download_media(&action_id, cx);
+                                    }
+                                }
+                            })
+                        })
+                        .into_any_element()
                 }),
         )
         .into_any_element()

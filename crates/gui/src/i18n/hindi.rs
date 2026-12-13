@@ -1,6 +1,12 @@
 // Hindi (हिन्दी). A string not listed here falls back to English, so a new
 // message never shows up blank: translate it here when there is time.
 hindi_catalog! {
+    DownloadToFolder => "डाउनलोड में सहेजें";
+    RevealInFolder => "फ़ोल्डर में दिखाएँ";
+    DismissTransfer => "हटाएँ";
+    AttachmentUnavailable => "मूल अटैचमेंट उपलब्ध नहीं है।";
+    CancelFileSave => "डाउनलोड रद्द करें";
+    DownloadFailed => "डाउनलोड विफल";
     UploadPrepareFailed => "फ़ाइल तैयार नहीं हुई";
     UploadStageFailed => "फ़ाइल सेवा तक नहीं पहुँची";
     UploadNetworkFailed => "अपलोड नहीं हुआ";
@@ -371,6 +377,8 @@ hindi_catalog! {
     TodayAtHM => "आज %H:%M बजे";
     YesterdayAtHM => "कल %H:%M बजे";
     DMYAtHM => "%d/%m/%Y, %H:%M बजे";
+    ChatHeaderGroupInfo => "ग्रुप की जानकारी";
+    ChatHeaderContactInfo => "संपर्क की जानकारी";
     Online => "ऑनलाइन";
     NoMatchesInTheLoadedMessages => "लोड हुए संदेशों में कुछ नहीं मिला";
     Language => "भाषा";
@@ -426,4 +434,18 @@ hindi_catalog! {
     OutgoingCalling => "कॉल हो रही है";
     OutgoingRinging => "घंटी बज रही है";
     OutgoingConnected => "जुड़ गया";
+    SearchGroupMembers => "सदस्य खोजें";
+    UnknownGroupMember => "अज्ञात सदस्य";
+    GroupAdmin => "एडमिन";
+    GroupDescription => "ग्रुप का विवरण";
+    GroupPermissions => "ग्रुप की अनुमतियाँ";
+    GroupSendMessages => "मैसेज भेजना";
+    GroupEditInfo => "ग्रुप की जानकारी बदलना";
+    GroupAdminsOnly => "सिर्फ़ एडमिन";
+    GroupAllMembers => "सभी सदस्य";
+    BrowseMembers => "सदस्य देखें";
+    LoadingMembers => "सदस्य लोड हो रहे हैं…";
+    ReloadMembers => "सदस्य फिर लोड करें";
+    ResumeNotifications => "सूचनाएँ चालू करें";
+    MuteForEightHours => "8 घंटे म्यूट करें";
 }

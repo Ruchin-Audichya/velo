@@ -374,6 +374,8 @@ impl WhatsAppApp {
                 .small()
                 .ghost()
                 .label(label)
+                .accessibility_label(format!("{} {}", label, attempt.file.file_name))
+                .tab_stop(true)
                 .on_click(move |_, _, cx| {
                     entity.update(cx, |app, cx| app.change_upload(&id, retry, cx))
                 })

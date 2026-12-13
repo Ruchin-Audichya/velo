@@ -132,7 +132,7 @@ impl WhatsAppApp {
                 cx,
             );
         }))
-        .on_action(cx.listener(|app, action: &HideChat, _window, cx| {
+        .on_action(cx.listener(|app, action: &HideChat, window, cx| {
             let jid = action.jid.to_string();
             app.change_labs(
                 move |labs| {
@@ -142,6 +142,12 @@ impl WhatsAppApp {
                 },
                 cx,
             );
+            if !crate::labs::current().is_hidden(&action.jid) {
+                return;
+            }
+            if app.selected_chat.as_deref() == Some(action.jid.as_ref()) {
+                app.close_chat(window, cx);
+            }
             app.notify_user(
                 "Chat hidden. Show it again from Settings → Velo Labs.",
                 notices::Tone::Info,
@@ -237,7 +243,7 @@ impl WhatsAppApp {
         cx.notify();
     }
 
-    pub(super) fn run_chat_action(
+    pub(crate) fn run_chat_action(
         &mut self,
         jid: String,
         action: ChatAction,
@@ -278,6 +284,7 @@ impl WhatsAppApp {
             ChatAction::Delete => {
                 if self.selected_chat.as_deref() == Some(jid) {
                     self.selected_chat = None;
+                    self.member_search = None;
                     self.contact_info_open = false;
                     self.shared_files_open = false;
                 }

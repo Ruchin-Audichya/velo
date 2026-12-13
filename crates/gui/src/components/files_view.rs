@@ -260,8 +260,10 @@ impl Render for FilesView {
         // the two filters a document belongs to.
         let show_shared = matches!(self.category, Category::All | Category::Documents);
         let shared_rows: Vec<AnyElement> = if show_shared {
+            let labs = crate::labs::current();
             self.shared
                 .iter()
+                .filter(|item| !labs.is_hidden(&item.found.chat_jid))
                 .enumerate()
                 .map(|(index, item)| {
                     let found = &item.found;

@@ -1,5 +1,11 @@
 // Keep both translations together so additions are reviewed as a pair.
 catalog! {
+    DownloadToFolder => ("Save to Downloads", "Salvar em Downloads");
+    RevealInFolder => ("Show in folder", "Mostrar na pasta");
+    DismissTransfer => ("Dismiss", "Dispensar");
+    AttachmentUnavailable => ("The original attachment is unavailable.", "O anexo original não está disponível.");
+    CancelFileSave => ("Cancel download", "Cancelar download");
+    DownloadFailed => ("Download failed", "Falha ao baixar");
     UploadPrepareFailed => ("Could not prepare file", "Falha ao preparar arquivo");
     UploadStageFailed => ("Could not stage file", "Falha ao transferir o arquivo para o serviço");
     UploadNetworkFailed => ("Upload failed", "Falha no envio do arquivo");
@@ -421,6 +427,8 @@ catalog! {
     TodayAtHM => ("Today at %H:%M", "Hoje às %H:%M");
     YesterdayAtHM => ("Yesterday at %H:%M", "Ontem às %H:%M");
     DMYAtHM => ("%d/%m/%Y at %H:%M", "%d/%m/%Y às %H:%M");
+    ChatHeaderGroupInfo => ("Group info", "Dados do grupo");
+    ChatHeaderContactInfo => ("Contact info", "Dados do contato");
     Online => ("online", "online");
     NoMatchesInTheLoadedMessages => ("No matches in the loaded messages", "Nenhum resultado nas mensagens carregadas");
     Language => ("Language", "Idioma");
@@ -527,4 +535,18 @@ catalog! {
     OutgoingCalling => ("calling", "chamando");
     OutgoingRinging => ("ringing", "tocando");
     OutgoingConnected => ("connected", "conectada");
+    SearchGroupMembers => ("Search members", "Pesquisar membros");
+    UnknownGroupMember => ("Unknown member", "Membro desconhecido");
+    GroupAdmin => ("Admin", "Admin");
+    GroupDescription => ("Group description", "Descrição do grupo");
+    GroupPermissions => ("Group permissions", "Permissões do grupo");
+    GroupSendMessages => ("Send messages", "Enviar mensagens");
+    GroupEditInfo => ("Edit group info", "Editar dados do grupo");
+    GroupAdminsOnly => ("Admins only", "Só admins");
+    GroupAllMembers => ("All members", "Todos os membros");
+    BrowseMembers => ("View members", "Ver membros");
+    LoadingMembers => ("Loading members…", "Carregando membros…");
+    ReloadMembers => ("Retry loading members", "Recarregar membros");
+    ResumeNotifications => ("Unmute notifications", "Reativar notificações");
+    MuteForEightHours => ("Mute for 8 hours", "Silenciar por 8 horas");
 }

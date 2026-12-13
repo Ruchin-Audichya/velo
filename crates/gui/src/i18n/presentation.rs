@@ -67,6 +67,20 @@ impl Language {
     }
 
     pub fn typing(self, summary: &TypingSummary, is_group: bool, compact: bool) -> String {
+        if self == Language::Hindi {
+            let verb = match summary.kind {
+                ComposingKind::Text => "लिख रहे हैं",
+                ComposingKind::Audio => "ऑडियो रिकॉर्ड कर रहे हैं",
+            };
+            if !is_group {
+                return format!("{verb}…");
+            }
+            let mut names = summary.names().collect::<Vec<_>>().join(", ");
+            if summary.overflow() > 0 {
+                names.push_str(&format!(" +{}", summary.overflow()));
+            }
+            return format!("{names} {verb}{}", if compact { "…" } else { "" });
+        }
         if self != Language::Portuguese {
             return if compact {
                 summary.compact_label(is_group)
@@ -302,6 +316,7 @@ mod tests {
             kind: ComposingKind::Text,
         };
         assert_eq!(Language::English.typing(&summary, false, true), "typing…");
+        assert_eq!(Language::Hindi.typing(&summary, false, true), "लिख रहे हैं…");
         assert_eq!(
             Language::Portuguese.typing(&summary, false, true),
             "está digitando…"
@@ -315,6 +330,10 @@ mod tests {
         assert_eq!(
             Language::Portuguese.typing(&summary, true, true),
             "Photo +1 estão gravando áudio…"
+        );
+        assert_eq!(
+            Language::Hindi.typing(&summary, true, true),
+            "Photo +1 ऑडियो रिकॉर्ड कर रहे हैं…"
         );
     }
 

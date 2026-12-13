@@ -15,6 +15,8 @@ pub(crate) mod chat_actions;
 pub mod chat_row;
 mod chats;
 mod commands;
+#[cfg(all(test, target_os = "windows"))]
+mod desktop_review;
 pub(crate) mod editing;
 mod events;
 pub(crate) mod forward;
@@ -781,6 +783,8 @@ pub struct WhatsAppApp {
     pub(crate) shared_files_open: bool,
     /// Contact info / Group info, opened from the chat header's name.
     pub(crate) contact_info_open: bool,
+    /// Live only inside this group's member directory.
+    pub(crate) member_search: Option<Entity<InputState>>,
     /// Phone numbers learned for privacy-ID chats, digits only; `None` once
     /// asked and found unknown, so the panel asks only once.
     pub(crate) phones: std::collections::HashMap<String, Option<String>>,
@@ -1089,13 +1093,8 @@ pub struct WhatsAppApp {
     /// Native document destinations, scoped to the account, chat and message
     /// that initiated the save. Browser handoffs never enter this map.
     saved_documents: HashMap<(String, String, String), std::path::PathBuf>,
-    /// Document saves use the same account/chat/message identity as results.
-    document_downloads_in_flight: std::collections::HashSet<(String, String, String)>,
-    /// Downloads that were started by "Save as…": once in the cache, the
-    /// save dialog opens for them.
-    save_as_after_download: std::collections::HashSet<(String, String, String)>,
-    /// As `save_as_after_download`, for a one-click download to Downloads.
-    downloads_after_download: std::collections::HashSet<(String, String, String)>,
+    /// Each attempt owns its target and its cancellation signal.
+    document_transfers: media_ctl::DocumentTransfers,
     /// Invalidates detached saves when the active account/session is reset.
     document_state_generation: u64,
     /// What call is happening, where this window draws it, and what it has
@@ -1599,8 +1598,9 @@ impl WhatsAppApp {
                     // Released rather than remembered as a failure: the next
                     // time this conversation is opened is the next time the
                     // line is worth asking for.
-                    FromDaemon::MembersLost { jid } => entity.update(cx, |app, _cx| {
+                    FromDaemon::MembersLost { jid } => entity.update(cx, |app, cx| {
                         app.rosters_in_flight.remove(&jid);
+                        cx.notify();
                     }),
                     // A stream, not an event: the newest picture replaces
                     // the one before it and nothing is queued.
@@ -1687,7 +1687,7 @@ impl WhatsAppApp {
     pub fn new(cx: &mut Context<Self>) -> Self {
         // A quiet look for a newer Velo once the window has settled: well
         // after startup, so it never competes with the first paint or sync.
-        if crate::updates::SUPPORTED {
+        if !cfg!(test) && crate::updates::SUPPORTED {
             cx.spawn(async move |entity: WeakEntity<Self>, cx| {
                 crate::platform::sleep(std::time::Duration::from_secs(20)).await;
                 let _ = entity.update(cx, |app, cx| app.check_for_updates(false, cx));
@@ -1695,7 +1695,7 @@ impl WhatsAppApp {
             .detach();
         }
         // Downloads older than the cache keeps, cleared off the UI thread.
-        if crate::platform::download::SAVES_OFF_THREAD {
+        if !cfg!(test) && crate::platform::download::SAVES_OFF_THREAD {
             cx.background_spawn(async { crate::platform::download::prune_cache() })
                 .detach();
         }
@@ -1704,6 +1704,7 @@ impl WhatsAppApp {
             call_history_view: None,
             shared_files_open: false,
             contact_info_open: false,
+            member_search: None,
             phones: std::collections::HashMap::new(),
             sidebar_preference_rem: None,
             rail_expanded: crate::theme::config::load().rail_expanded,
@@ -1808,9 +1809,7 @@ impl WhatsAppApp {
             channel_preview_attempts: std::collections::HashMap::new(),
             image_downloads_in_flight: std::collections::HashSet::new(),
             saved_documents: HashMap::new(),
-            document_downloads_in_flight: std::collections::HashSet::new(),
-            save_as_after_download: std::collections::HashSet::new(),
-            downloads_after_download: std::collections::HashSet::new(),
+            document_transfers: Default::default(),
             document_state_generation: 0,
             calls: cx.new(|cx| {
                 cx.on_release(|calls: &mut calls_ctl::Calls, cx| calls.silence_alerts(cx))
@@ -1951,7 +1950,7 @@ impl WhatsAppApp {
         )
         .with_panes(
             self.sidebar_preference_rem,
-            self.shared_files_open
+            (self.shared_files_open || self.contact_info_open)
                 && self.destination.has_conversations()
                 && self.selected_destination_jid().is_some(),
         )
@@ -2239,10 +2238,11 @@ impl WhatsAppApp {
         if self.selected_chat.is_none() {
             return;
         }
+        self.member_search = None;
         self.contact_info_open = !self.contact_info_open;
         if self.contact_info_open {
             self.shared_files_open = false;
-            self.demand_member_avatars();
+
             if let Some(jid) = self.selected_chat.clone() {
                 self.learn_phone(jid, cx);
             }
@@ -2416,6 +2416,44 @@ impl WhatsAppApp {
         if let Some(session) = &self.client {
             self.avatar_manager.flush_demands(session);
         }
+    }
+
+    pub(crate) fn show_members(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.contact_info_open || !self.selected_chat_data().is_some_and(|chat| chat.is_group) {
+            return;
+        }
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(crate::tr!(SearchGroupMembers)));
+        cx.subscribe(
+            &input,
+            |_, _, event: &gpui_component::input::InputEvent, cx| {
+                if matches!(event, gpui_component::input::InputEvent::Change) {
+                    cx.notify();
+                }
+            },
+        )
+        .detach();
+        window.focus(&input.read(cx).focus_handle(cx), cx);
+        self.member_search = Some(input);
+        self.demand_member_avatars();
+        cx.notify();
+    }
+
+    pub(crate) fn hide_members(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.member_search = None;
+        window.focus(&self.root_focus, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn refresh_members(&mut self, cx: &mut Context<Self>) {
+        if let Some(jid) = self.selected_destination_jid() {
+            self.request_group_members(&jid);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn loading_members(&self, jid: &str) -> bool {
+        self.rosters_in_flight.contains(jid)
     }
 
     fn demand_member_avatars(&mut self) {
@@ -2798,6 +2836,9 @@ impl WhatsAppApp {
         if jid.is_some() {
             self.retained_chat.clone_from(&jid);
         }
+        if moved || jid.is_none() {
+            self.presence.forget_availability();
+        }
         self.visible_chat = jid;
         self.resume_visible_read(cx);
         if moved {
@@ -2828,6 +2869,7 @@ impl WhatsAppApp {
                 app.resume_visible_read(cx);
                 app.refresh_after_away();
             } else {
+                app.presence.forget_availability();
                 app.unfocused_at = Some(wacore::time::Instant::now());
             }
             cx.notify();
@@ -3016,6 +3058,9 @@ impl WhatsAppApp {
         self.name_cache.clear();
         // Group membership is the departing account's view of who is where,
         // and the asks still out belong to a connection that is going.
+        self.member_search = None;
+        self.contact_info_open = false;
+        self.shared_files_open = false;
         self.group_rosters.clear();
         self.rosters_in_flight.clear();
         self.watched_status.clear();
@@ -3027,7 +3072,7 @@ impl WhatsAppApp {
         self.channel_preview_attempts.clear();
         self.image_downloads_in_flight.clear();
         self.saved_documents.clear();
-        self.document_downloads_in_flight.clear();
+        self.document_transfers.clear();
         self.document_state_generation = self.document_state_generation.wrapping_add(1);
         // The viewer names a chat and a message in it, both of which have
         // just gone; and both searches were typed against a list and a
@@ -3067,13 +3112,10 @@ impl WhatsAppApp {
             self.cancel_recording(cx);
         }
         self.stop_current_media();
-        // Who was around was true of the connection that has just ended. A
-        // typing notice expires on its own, but `Availability::Online` has no
-        // TTL — nothing but another presence event ever takes it down, and
-        // that event is exactly what a dropped connection stops delivering.
-        // The header went on saying a contact was online for as long as the
-        // window stayed open.
+        // Even fresh indicators belong to the connection that just ended.
+        // Clear cached sidebar rows as well as the header's live registry.
         self.presence = PresenceRegistry::new();
+        self.invalidate_chat_cache();
         // The composer may have said this window was typing. `composing_chat`
         // names a chat in the account being left, and the view's own timeout
         // would send its `paused` down whatever session comes next — after
@@ -3481,6 +3523,9 @@ impl WhatsAppApp {
                 });
             }
             self.selected_chat = None;
+            self.member_search = None;
+            self.contact_info_open = false;
+            self.shared_files_open = false;
         }
     }
 
@@ -3712,6 +3757,9 @@ impl WhatsAppApp {
             crate::platform::request_gesture_authorization();
         }
         if self.selected_chat.as_deref() != Some(jid.as_str()) {
+            self.member_search = None;
+            self.contact_info_open = false;
+            self.shared_files_open = false;
             self.cancel_message_delete(cx);
             // A selection and an open reaction picker both belong to the
             // conversation being left: their rows are not on screen here, so
@@ -4827,8 +4875,20 @@ impl WhatsAppApp {
         composing: Option<ComposingKind>,
         cx: &mut Context<Self>,
     ) {
-        match composing {
+        if !self.is_connected() {
+            return;
+        }
+        let changed = match composing {
             Some(kind) => {
+                // An older last-seen report must not resurface after a
+                // newer composing notice ends. Typing alone proves no
+                // online state and must never become a green badge.
+                if matches!(
+                    self.presence.availability(&chat_jid),
+                    Some(Availability::LastSeen(_))
+                ) {
+                    self.presence.forget_availability();
+                }
                 // The session resolved this name the same way it resolves the
                 // one on their bubbles, so the typing line under them says
                 // the same thing — and the conversation keeps it, rather than
@@ -4865,16 +4925,22 @@ impl WhatsAppApp {
                         .or_else(|| self.name_cache.get(&sender_jid).cloned())
                         .unwrap_or_else(|| sender_jid.clone()),
                 };
-                self.presence
+                let changed = self
+                    .presence
                     .set_composing(chat_jid, sender_jid, name, kind);
                 // Nothing is ticking unless something needs expiring, and a
                 // `composing` with no matching `paused` is exactly that.
-                self.ensure_tick(cx);
+                if changed {
+                    self.ensure_tick(cx);
+                }
+                changed
             }
             None => self.presence.clear_composing(&chat_jid, &sender_jid),
+        };
+        if changed {
+            self.invalidate_chat_cache();
+            cx.notify();
         }
-        self.invalidate_chat_cache();
-        cx.notify();
     }
 
     /// Who is typing in a conversation, for the header and the timeline.
@@ -5237,6 +5303,9 @@ impl Render for WhatsAppApp {
             .update(cx, |search, cx| search.refresh_language(window, cx));
         self.reconcile_media_owner(cx);
         self.observe_window_activation(window, cx);
+        if self.showing_settings(cx) {
+            self.presence.forget_availability();
+        }
         self.ensure_labs_inputs(window, cx);
         self.ensure_caption(window, cx);
         let unread = self.unread_chat_count();
@@ -5300,6 +5369,7 @@ impl Render for WhatsAppApp {
                 if app.selected_chat.is_some() {
                     app.shared_files_open = !app.shared_files_open;
                     if app.shared_files_open {
+                        app.member_search = None;
                         app.contact_info_open = false;
                     }
                     cx.notify();

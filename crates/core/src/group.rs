@@ -25,6 +25,23 @@ pub struct GroupRoster {
     /// cannot answer. Absent on the wire for the same reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub posting_blocked: Option<PostingBlock>,
+    /// Only present when the account could read the current group's metadata.
+    /// Older daemons and cached rosters have no settings to report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<Box<GroupSummary>>,
+}
+
+/// Read-only group information. Neither role flags nor these display values
+/// authorize actions on the group.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupSummary {
+    /// The group's description, if set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Whether sending messages is restricted to admins.
+    pub announce_only: bool,
+    /// Whether editing group information is restricted to admins.
+    pub locked: bool,
 }
 
 /// Why the message box is replaced by a line saying so, as WhatsApp does.

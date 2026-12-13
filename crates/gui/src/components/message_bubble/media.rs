@@ -707,11 +707,7 @@ fn render_document_placeholder(
                         .font_features(crate::components::parts::tabular())
                         .text_size(metrics.text_micro())
                         .text_color(parts::subtle(cx))
-                        .child(if is_downloading {
-                            crate::tr!(Saving).to_string()
-                        } else {
-                            detail
-                        }),
+                        .child(detail),
                 ),
         );
 
@@ -767,7 +763,7 @@ fn render_document_placeholder(
                         SharedString::from(format!("download-{id}")),
                         Icon::new(crate::components::ProductIcon::Download)
                             .size(metrics.icon_small()),
-                        "Save to Downloads",
+                        crate::tr!(DownloadToFolder),
                         metrics.icon_button(),
                     )
                     .cursor_pointer()

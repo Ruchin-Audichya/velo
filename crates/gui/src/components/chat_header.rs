@@ -3,8 +3,7 @@
 use std::sync::Arc;
 
 use gpui::{
-    App, Entity, InteractiveElement as _, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _,
+    App, Entity, IntoElement, ParentElement, SharedString, Styled, div, prelude::FluentBuilder as _,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -130,7 +129,7 @@ fn subtitle(
     match availability {
         Some(Availability::Online) => Some((crate::tr!(Online).to_string(), false)),
         Some(Availability::LastSeen(at)) => Some((
-            crate::tr!(last_seen, crate::utils::format_list_time(at)),
+            crate::tr!(last_seen, crate::utils::format_status_time(at)),
             false,
         )),
         Some(Availability::Unknown) | None => None,
@@ -170,6 +169,9 @@ pub fn render_chat_header(
     // one did not — and a user-visible label with two implementations drifts
     // again.
     let name: SharedString = crate::app::chat_row::display_name(&chat.name, is_own_number).into();
+    // A composing notice supersedes an earlier "last seen". Neither a
+    // self-chat nor an offline window has a peer whose status we can show.
+    let availability = availability.filter(|_| !is_own_number && can_send && typing.is_none());
     let subtitle = subtitle(chat, typing, availability, members);
     // No badge until presence actually arrives. A contact who has told us
     // nothing is not "away": most contacts are in that state before the first
@@ -180,9 +182,7 @@ pub fn render_chat_header(
         match availability {
             Some(Availability::Online) => Some(Presence::Online),
             Some(Availability::LastSeen(_)) => Some(Presence::Away),
-            // `Unknown` is "offline and not saying when", which the subtitle
-            // already declines to describe — a dot with no line under it
-            // explaining it asserts more than the app knows.
+            // A missing update or a private status implies no badge.
             Some(Availability::Unknown) | None => None,
         }
     };
@@ -252,17 +252,29 @@ fn render_identity(
         .child({
             // The picture and the name open Contact info, as in WhatsApp.
             let info_entity = entity.clone();
-            div()
-                .id("chat-identity")
+            let label = if chat.is_group {
+                crate::tr!(ChatHeaderGroupInfo)
+            } else {
+                crate::tr!(ChatHeaderContactInfo)
+            };
+            let accessible = match &subtitle {
+                Some((text, _)) => format!("{label} · {name} · {text}"),
+                None => format!("{label} · {name}"),
+            };
+            Button::new("chat-identity")
+                .ghost()
+                .tooltip(label)
+                .accessibility_label(accessible)
+                .tab_stop(true)
+                .p_0()
+                .h(metrics.avatar_header() + metrics.space_xs())
+                .justify_start()
                 .flex()
                 .flex_1()
                 .min_w_0()
                 .items_center()
                 .gap(metrics.space_lg())
                 .cursor_pointer()
-                .tooltip(|window, cx| {
-                    gpui_component::tooltip::Tooltip::new("Contact info").build(window, cx)
-                })
                 .on_click(move |_, _, cx| {
                     info_entity.update(cx, |app, cx| app.toggle_contact_info(cx))
                 })
@@ -452,9 +464,9 @@ fn render_overflow_menu(
         let menu = menu
             .item(
                 PopupMenuItem::new(if state.is_group {
-                    "Group info"
+                    crate::tr!(ChatHeaderGroupInfo)
                 } else {
-                    "Contact info"
+                    crate::tr!(ChatHeaderContactInfo)
                 })
                 .icon(IconName::Info)
                 .on_click(move |_, _window, cx| {
@@ -599,6 +611,7 @@ mod tests {
             jid: "group@g.us".to_string(),
             members,
             posting_blocked: None,
+            details: None,
         }
     }
 

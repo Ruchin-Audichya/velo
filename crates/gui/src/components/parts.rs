@@ -165,9 +165,11 @@ pub fn icon_button(
     // state, so a pointer set inside this helper would stay on while a
     // caller chains `.disabled(..)`. Each clickable call site sets its own,
     // gated on the same condition as its handler where one exists.
+    let tooltip = tooltip.into();
     Button::new(id)
         .icon(icon)
         .ghost()
+        .accessibility_label(tooltip.clone())
         .tooltip(tooltip)
         .w(frame)
         .h(frame)

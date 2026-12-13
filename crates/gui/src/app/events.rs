@@ -372,8 +372,23 @@ impl WhatsAppApp {
                 self.handle_system_notice(chat_jid, notice_id, at, notice, cx);
             }
             UiEvent::PresenceUpdated { jid, availability } => {
-                self.presence.set_availability(jid, availability);
-                cx.notify();
+                // Only the foreground header consumes contact availability.
+                // Ignore broadcasts, groups, self and updates for an old chat.
+                if self.is_connected()
+                    && self.window_focused
+                    && self.visible_chat.as_deref() == Some(&jid)
+                    && self.selected_chat.as_deref() == Some(&jid)
+                    && jid
+                        .parse::<Jid>()
+                        .is_ok_and(|peer| peer.is_pn() || peer.is_lid())
+                    && !self.is_own_number(&jid)
+                    && self.presence.set_availability(jid, availability)
+                {
+                    if self.presence.needs_expiry() {
+                        self.ensure_tick(cx);
+                    }
+                    cx.notify();
+                }
             }
             UiEvent::ReceiptReceived {
                 chat_jid,
@@ -544,6 +559,45 @@ impl WhatsAppApp {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod presence_tests {
+    use super::*;
+
+    #[gpui::test]
+    fn availability_is_only_for_a_visible_focused_peer(cx: &mut gpui::TestAppContext) {
+        let app = cx.new(WhatsAppApp::new);
+        let peer = "1000@s.whatsapp.net";
+        let update = |jid: &str| UiEvent::PresenceUpdated {
+            jid: jid.to_owned(),
+            availability: Availability::Online,
+        };
+        app.update(cx, |app, cx| {
+            app.app_state = AppState::Connected;
+            app.visible_chat = Some(peer.into());
+            app.selected_chat = Some(peer.into());
+            app.window_focused = false;
+            app.handle_event(update(peer), cx);
+            assert!(app.availability_of(peer).is_none());
+            app.window_focused = true;
+            app.handle_event(update("2000@s.whatsapp.net"), cx);
+            assert!(!app.presence.needs_expiry());
+            app.handle_event(update(peer), cx);
+            assert_eq!(app.availability_of(peer), Some(&Availability::Online));
+            app.handle_event(
+                UiEvent::PresenceUpdated {
+                    jid: peer.to_owned(),
+                    availability: Availability::Unknown,
+                },
+                cx,
+            );
+            assert!(!app.presence.needs_expiry());
+            app.account_jid = Some(peer.into());
+            app.handle_event(update(peer), cx);
+            assert!(app.availability_of(peer).is_none());
+        });
     }
 }
 

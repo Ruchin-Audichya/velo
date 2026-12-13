@@ -25,7 +25,7 @@ formatted_catalog! {
     requested_camera(width, height, fps) => ("Requested camera mode: {width} × {height} · {fps} FPS", "Modo de câmera solicitado: {width} × {height} · {fps} FPS");
     custom_camera(width, height, fps) => ("Custom · {width} × {height} · {fps} FPS", "Personalizado · {width} × {height} · {fps} FPS");
     opened_camera(width, height, fps) => ("Camera opened at {width} × {height} · {fps} FPS", "Câmera aberta em {width} × {height} · {fps} FPS");
-    last_seen(time) => ("last seen {time}", "visto por último {time}");
+    last_seen(time) => ("last seen {time}", "visto por último {time}", "पिछली बार {time} देखा गया");
     others(line, count) => ("{line} and {count}", "{line} e {count}");
     message_person(name) => ("Message {name}", "Enviar mensagem para {name}");
     own_name(name) => ("{name} (You)", "{name} (Você)");
@@ -53,4 +53,6 @@ formatted_catalog! {
     file_empty(file_name) => ("{file_name} is empty.", "{file_name} está vazio.");
     file_too_big(file_name, size, maximum) => ("{file_name} is {size} and the most that can be sent is {maximum}.", "{file_name} tem {size}, mas o limite de envio é {maximum}.");
     selection_full(file_name, maximum) => ("{file_name} did not fit: one trip to the file chooser can carry {maximum} in total. Send it on its own.", "{file_name} excede o limite total de {maximum} por seleção. Envie o arquivo separadamente.");
+    directory_total(count, total) => ("Members · {count} of {total}", "Membros · {count} de {total}", "सदस्य · {total} में से {count}");
+    group_member_total(count) => ("Members · {count}", "Membros · {count}", "सदस्य · {count}");
 }

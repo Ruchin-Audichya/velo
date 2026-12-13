@@ -746,7 +746,7 @@ impl Calls {
                     if live || presence_changed {
                         cx.notify();
                     }
-                    live || app.presence.has_typing()
+                    live || app.presence.needs_expiry()
                 });
                 match keep_going {
                     Ok(true) => continue,

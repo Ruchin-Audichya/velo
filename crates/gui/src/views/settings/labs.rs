@@ -60,7 +60,8 @@ fn flask(on: bool, metrics: Metrics, cx: &App) -> impl IntoElement + use<> {
                 Animation::new(crate::motion::duration(std::time::Duration::from_millis(
                     1600,
                 )))
-                .repeat(),
+                .repeat_synced()
+                .with_max_fps(30.),
                 move |el, t| {
                     let t = (t + delay).fract();
                     el.bottom(size * (0.3 + 0.55 * t)).opacity((1.0 - t) * 0.9)
@@ -91,7 +92,7 @@ fn flask(on: bool, metrics: Metrics, cx: &App) -> impl IntoElement + use<> {
                 }),
         )
         .when(
-            on && crate::motion::duration(std::time::Duration::from_millis(100)).as_millis() > 1,
+            on && crate::motion::continuous(crate::motion::level()) && !cx.reduce_motion(),
             |el| el.children((0..3).map(bubble)),
         )
 }

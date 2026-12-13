@@ -115,16 +115,36 @@ pub fn is_fresh(at: chrono::DateTime<chrono::Utc>) -> bool {
     age >= chrono::TimeDelta::zero() && age < FRESH_WINDOW
 }
 
+/// Minimal and Off never request recurring frames. Let the system's own
+/// reduced-motion setting win even for a user who selected Expressive.
+pub fn continuous(level: MotionLevel) -> bool {
+    matches!(level, MotionLevel::Balanced | MotionLevel::Expressive)
+}
+
+fn delay_seconds(index: usize, level: MotionLevel) -> f32 {
+    let interval = match level {
+        MotionLevel::Off | MotionLevel::Minimal => 0.,
+        MotionLevel::Balanced => 0.015,
+        MotionLevel::Expressive => 0.022,
+    };
+    index.min(4) as f32 * interval
+}
+
 /// Fade in from transparent.
 pub fn fade_in<E>(element: E, id: impl Into<ElementId>) -> impl IntoElement
 where
     E: IntoElement + Styled + 'static,
 {
-    element.with_animation(
-        id,
-        Animation::new(duration(ENTER)).with_easing(ease_out_quint()),
-        |el, t| el.opacity(t),
-    )
+    if level() == MotionLevel::Off {
+        return element.into_any_element();
+    }
+    element
+        .with_animation(
+            id,
+            Animation::new(duration(ENTER)).with_easing(ease_out_quint()),
+            |el, t| el.opacity(t),
+        )
+        .into_any_element()
 }
 
 /// Fade in while rising `distance` into place.
@@ -132,12 +152,17 @@ pub fn rise_in<E>(element: E, id: impl Into<ElementId>, distance: Pixels) -> imp
 where
     E: IntoElement + Styled + 'static,
 {
+    if level() == MotionLevel::Off {
+        return element.into_any_element();
+    }
     let distance = travel(distance);
-    element.with_animation(
-        id,
-        Animation::new(duration(ARRIVE)).with_easing(ease_out_quint()),
-        move |el, t| el.relative().top(distance * (1.0 - t)).opacity(t),
-    )
+    element
+        .with_animation(
+            id,
+            Animation::new(duration(ARRIVE)).with_easing(ease_out_quint()),
+            move |el, t| el.relative().top(distance * (1.0 - t)).opacity(t),
+        )
+        .into_any_element()
 }
 
 /// One of a list arriving together, each a beat after the one before: a
@@ -151,24 +176,28 @@ pub fn stagger_in<E>(
 where
     E: IntoElement + Styled + 'static,
 {
-    const BEAT: f32 = 0.028;
+    if level() == MotionLevel::Off {
+        return element.into_any_element();
+    }
     let distance = travel(distance);
     let each = duration(ARRIVE).as_secs_f32();
-    let delay = BEAT * index as f32 * (each / ARRIVE.as_secs_f32().max(f32::EPSILON));
+    let delay = delay_seconds(index, level());
     let total = each + delay;
-    element.with_animation(
-        id,
-        Animation::new(Duration::from_secs_f32(total.max(0.001))),
-        move |el, t| {
-            let local = if each <= 0.0 {
-                1.0
-            } else {
-                ((t * total - delay) / each).clamp(0.0, 1.0)
-            };
-            let eased = 1.0 - (1.0 - local).powi(5);
-            el.relative().top(distance * (1.0 - eased)).opacity(eased)
-        },
-    )
+    element
+        .with_animation(
+            id,
+            Animation::new(Duration::from_secs_f32(total.max(0.001))),
+            move |el, t| {
+                let local = if each <= 0.0 {
+                    1.0
+                } else {
+                    ((t * total - delay) / each).clamp(0.0, 1.0)
+                };
+                let eased = 1.0 - (1.0 - local).powi(5);
+                el.relative().top(distance * (1.0 - eased)).opacity(eased)
+            },
+        )
+        .into_any_element()
 }
 
 /// Fade in while sliding `distance` in from the right — a side panel.
@@ -176,12 +205,17 @@ pub fn slide_in_right<E>(element: E, id: impl Into<ElementId>, distance: Pixels)
 where
     E: IntoElement + Styled + 'static,
 {
+    if level() == MotionLevel::Off {
+        return element.into_any_element();
+    }
     let distance = travel(distance);
-    element.with_animation(
-        id,
-        Animation::new(duration(ENTER)).with_easing(ease_out_quint()),
-        move |el, t| el.relative().left(distance * (1.0 - t)).opacity(t),
-    )
+    element
+        .with_animation(
+            id,
+            Animation::new(duration(ENTER)).with_easing(ease_out_quint()),
+            move |el, t| el.relative().left(distance * (1.0 - t)).opacity(t),
+        )
+        .into_any_element()
 }
 
 /// A quick fade for a control that has just replaced another in the same
@@ -190,44 +224,76 @@ pub fn swap_in<E>(element: E, id: impl Into<ElementId>) -> impl IntoElement
 where
     E: IntoElement + Styled + 'static,
 {
-    element.with_animation(
-        id,
-        Animation::new(duration(SWAP)).with_easing(ease_out_quint()),
-        |el, t| el.opacity(t),
-    )
+    if level() == MotionLevel::Off {
+        return element.into_any_element();
+    }
+    element
+        .with_animation(
+            id,
+            Animation::new(duration(SWAP)).with_easing(ease_out_quint()),
+            |el, t| el.opacity(t),
+        )
+        .into_any_element()
 }
 
-/// A slow, endless pulse for something happening right now — someone
+/// A slow, recurring pulse for something happening right now — someone
 /// typing. The one looping motion in the app, and it only runs while the
 /// thing it describes does.
 pub fn breathe<E>(element: E, id: impl Into<ElementId>) -> impl IntoElement
 where
     E: IntoElement + Styled + 'static,
 {
-    element.with_animation(
-        id,
-        Animation::new(duration(BREATH))
-            .repeat()
-            .with_easing(gpui::pulsating_between(0.55, 1.0)),
-        |el, t| el.opacity(t),
-    )
+    if !continuous(level()) {
+        return element.into_any_element();
+    }
+    element
+        .with_animation(
+            id,
+            Animation::new(duration(BREATH))
+                .repeat_synced()
+                .with_max_fps(30.)
+                .with_easing(gpui::pulsating_between(0.55, 1.0)),
+            |el, t| el.opacity(t),
+        )
+        .into_any_element()
 }
 
-/// A brief overshoot in opacity and a settle — a badge or count changing.
+/// A single fade for a changed badge or count.
 pub fn pop_in<E>(element: E, id: impl Into<ElementId>) -> impl IntoElement
 where
     E: IntoElement + Styled + 'static,
 {
-    element.with_animation(
-        id,
-        Animation::new(duration(POP)).with_easing(ease_out_quint()),
-        |el, t| el.opacity(0.35 + 0.65 * t),
-    )
+    if level() == MotionLevel::Off {
+        return element.into_any_element();
+    }
+    element
+        .with_animation(
+            id,
+            Animation::new(duration(POP)).with_easing(ease_out_quint()),
+            |el, t| el.opacity(0.35 + 0.65 * t),
+        )
+        .into_any_element()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn off_and_minimal_have_no_loop_or_cascade() {
+        for mode in [MotionLevel::Off, MotionLevel::Minimal] {
+            assert!(!continuous(mode));
+            assert_eq!(delay_seconds(usize::MAX, mode), 0.);
+        }
+    }
+
+    #[test]
+    fn even_the_last_item_starts_in_under_a_tenth_of_a_second() {
+        for mode in MotionLevel::ALL {
+            assert!(delay_seconds(usize::MAX, mode) < 0.1);
+            assert_eq!(delay_seconds(usize::MAX, mode), delay_seconds(4, mode));
+        }
+    }
 
     #[test]
     fn only_just_arrived_messages_are_fresh() {
