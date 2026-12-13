@@ -168,6 +168,10 @@ use crate::store::StoreRegistry;
 struct InterestedEventHandler {
     inner: Arc<ChannelEventHandler>,
     interest: EventInterest,
+    /// Admit raw nodes carrying syncd patches, not just call accepts. Off
+    /// for the control lane, whose bounded mailbox call events depend on;
+    /// the muted-status removal reader has its own lane for them.
+    admit_sync_nodes: bool,
 }
 
 impl EventHandler for InterestedEventHandler {
@@ -183,10 +187,14 @@ impl EventHandler for InterestedEventHandler {
         {
             return;
         }
-        if let Event::RawNode(node) = &*event
-            && (node.get().tag != "call" || node.get().get_optional_child("accept").is_none())
-        {
-            return;
+        if let Event::RawNode(node) = &*event {
+            let node = node.get();
+            let is_call_accept = node.tag == "call" && node.get_optional_child("accept").is_some();
+            let is_sync = self.admit_sync_nodes
+                && (node.tag == "sync" || node.get_optional_child("sync").is_some());
+            if !is_call_accept && !is_sync {
+                return;
+            }
         }
         self.inner.handle_event(event);
     }
@@ -210,6 +218,7 @@ fn interested_channel(
         Arc::new(InterestedEventHandler {
             inner: inner.clone(),
             interest,
+            admit_sync_nodes: false,
         }),
         receiver,
         inner,
@@ -229,6 +238,29 @@ fn interested_unbounded_channel(
         Arc::new(InterestedEventHandler {
             inner: inner.clone(),
             interest,
+            admit_sync_nodes: false,
+        }),
+        receiver,
+        inner,
+    )
+}
+
+/// The syncd lane: raw nodes carrying app-state patches, unbounded so a
+/// burst of patch responses at startup cannot drop one the way the bounded
+/// control mailbox would. Its only consumer today is the muted-status
+/// removal reader; the nodes are admitted by shape, not by kind alone.
+fn interested_syncd_channel() -> (
+    Arc<InterestedEventHandler>,
+    async_channel::Receiver<Arc<Event>>,
+    Arc<ChannelEventHandler>,
+) {
+    let (inner, receiver) = ChannelEventHandler::new();
+    let interest = EventInterest::of(&[EventKind::RawNode]);
+    (
+        Arc::new(InterestedEventHandler {
+            inner: inner.clone(),
+            interest,
+            admit_sync_nodes: true,
         }),
         receiver,
         inner,
@@ -1404,6 +1436,31 @@ impl WhatsAppClient {
         bot.client().subscribe_handler(control_events).detach();
         bot.client().subscribe_handler(data_events).detach();
         bot.client().subscribe_handler(identity_events).detach();
+        // Syncd patches ride the raw-node lane: every app-state response the
+        // library fetches is also a raw node, and the removals in it are the
+        // only place an unmute exists (see `handle_status_mute_removals`).
+        // Their own lane, so the bounded control mailbox never carries them.
+        let (syncd_events, syncd_incoming, _syncd_stats) = interested_syncd_channel();
+        bot.client().subscribe_handler(syncd_events).detach();
+        {
+            let chat_store = chat_store.clone();
+            let mut stopping = stopping.clone();
+            crate::exec::spawn_owned(async move {
+                loop {
+                    tokio::select! {
+                        event = syncd_incoming.recv() => match event {
+                            Ok(event) => {
+                                if let Event::RawNode(node) = &*event {
+                                    Self::handle_status_mute_removals(node, &chat_store).await;
+                                }
+                            }
+                            Err(_) => return,
+                        },
+                        _ = stopping.changed() => return,
+                    }
+                }
+            });
+        }
         Self::spawn_contact_identity_learner(
             bot.client(),
             identity_incoming,

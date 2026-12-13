@@ -15,7 +15,25 @@ use log::{info, warn};
 use velo_chat_store::{ChatEntry, ChatStore, StoreChange};
 use whatsapp_rust::bot::Bot;
 use whatsapp_rust::client::Client;
+use whatsapp_rust::wacore::types::events::{Event, UserStatusMuteUpdate};
 use whatsapp_rust::wacore_binary::jid::{Jid, observe_str};
+use whatsapp_rust::wacore_binary::node::OwnedNodeRef;
+use whatsapp_rust::waproto::whatsapp as wa;
+
+/// DIAGNOSTIC (temporary): append one line to `velo-mute-debug.log` in the
+/// temp directory. Same diary as the store's; remove with the fix it serves.
+fn mute_debug_line(line: String) {
+    use std::io::Write as _;
+    let stamp = wacore::time::now_millis();
+    let path = std::env::temp_dir().join("velo-mute-debug.log");
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(file, "{stamp} {line}");
+    }
+}
 
 use velo_core::{Chat, ChatMessage, UiEvent};
 
@@ -252,19 +270,19 @@ impl WhatsAppClient {
         });
     }
 
-    /// Replay the muted-status collection from a snapshot, once per launch.
+    /// Replay the muted-status collection from a snapshot, once per account.
     ///
     /// App-state sends a collection's mutations in full only when this device
     /// first syncs it (its persisted version is still zero). An account that
     /// synced before Velo stored status mutes would therefore never be told
     /// who is muted: the mute predates the table. The library replays at
     /// sync-group granularity, so this replays the RegularHigh group (chat
-    /// mutes, stars, favorites and the rest) behind the store's snapshot
-    /// window. It runs on every launch, not just the first: an unmute can arrive as a bare removal that dispatches
-    /// no event at all, and only the snapshot shows the entry gone, so each
-    /// replay also prunes stored mutes it did not send. Until a replay
-    /// closes cleanly the task keeps retrying while the session lives, so a
-    /// dropped connection does not strand it until the next launch.
+    /// mutes, stars, favorites and the rest) once, behind the store's marker.
+    /// Unmutes arrive as bare removals, which dispatch no event at all; those
+    /// are caught separately from the raw patch stanzas
+    /// (`handle_status_mute_removals`). Until a replay completes cleanly the
+    /// task keeps retrying while the session lives, so a dropped connection
+    /// does not strand it until the next launch.
     pub(super) fn spawn_status_mute_seed(
         client: Arc<Client>,
         chat_store: Arc<ChatStore>,
@@ -272,6 +290,17 @@ impl WhatsAppClient {
     ) {
         crate::exec::spawn_owned(async move {
             let mut stopping = stopping;
+            // DIAGNOSTIC (temporary): same diary file as the store's, so one
+            // file shows the whole attempt. Remove with the fix it serves.
+            let debug = |line: String| mute_debug_line(format!("session {line}"));
+            match chat_store.status_mute_seeded().await {
+                Ok(true) => return,
+                Ok(false) => {}
+                Err(error) => {
+                    warn!("could not check the muted-status seed marker: {error}");
+                    return;
+                }
+            }
             let mut retried = false;
             loop {
                 if retried {
@@ -297,10 +326,6 @@ impl WhatsAppClient {
                             continue;
                         }
                     }
-                }
-                if let Err(error) = chat_store.begin_status_mute_snapshot() {
-                    warn!("could not open the muted-status snapshot window: {error}");
-                    continue;
                 }
                 let replay =
                     client.resync_app_state_collection(whatsapp_rust::WAPatchName::RegularHigh);
@@ -330,10 +355,6 @@ impl WhatsAppClient {
                     warn!("could not flush the muted-status replay: {error}");
                     continue;
                 }
-                if let Err(error) = chat_store.end_status_mute_snapshot() {
-                    warn!("could not close the muted-status snapshot window: {error}");
-                    continue;
-                }
                 match chat_store.mark_status_mute_seeded().await {
                     Ok(()) => {
                         info!("muted-status list replayed from the server");
@@ -346,6 +367,133 @@ impl WhatsAppClient {
                 }
             }
         });
+    }
+
+    /// The index MAC one muted-status entry form carries in the server's
+    /// syncd state: HMAC over the JSON index with the expanded key's index
+    /// subkey. A removal names its entry only by this MAC, so this is also
+    /// how a removal is matched back to a person.
+    pub(super) fn status_mute_index_mac(form: &str, material: &[u8]) -> Vec<u8> {
+        let index = serde_json::to_vec(&["userStatusMute", form]).unwrap_or_default();
+        let keys = wacore::appstate::keys::expand_app_state_keys(material);
+        wacore::appstate::hash::generate_index_mac(&index, &keys.index)
+    }
+
+    /// Spellings one stored mute may be indexed under on the server: the
+    /// bare address the store expanded it to, and the same address with an
+    /// explicit primary-device suffix.
+    pub(super) fn status_mute_form_variants(form: &str) -> Vec<String> {
+        let mut variants = vec![form.to_string()];
+        if let Some((user, server)) = form.split_once('@') {
+            variants.push(format!("{user}:0@{server}"));
+        }
+        variants
+    }
+
+    /// Feed the store the unmutes its event stream never sends.
+    ///
+    /// A phone unmute arrives as a bare syncd removal: no action payload, so
+    /// the library's dispatch drops it as malformed and no
+    /// `UserStatusMuteUpdate` event exists. The patch stanza itself crossed
+    /// the raw-node lane on its way in, removals included, so the removals
+    /// are read from there instead: each names its entry only by index MAC,
+    /// matched back to a stored mute by computing the MACs of every form
+    /// the store expanded that mute to, under every sync key held.
+    pub(super) async fn handle_status_mute_removals(
+        node: &Arc<OwnedNodeRef>,
+        chat_store: &Arc<ChatStore>,
+    ) {
+        let Ok(lists) = wacore::appstate::patch_decode::parse_patch_lists_ref(node.get()) else {
+            return;
+        };
+        let mut removals: Vec<Vec<u8>> = Vec::new();
+        for list in &lists {
+            if list.name != whatsapp_rust::WAPatchName::RegularHigh {
+                continue;
+            }
+            for patch in &list.patches {
+                for mutation in &patch.mutations {
+                    if mutation
+                        .operation
+                        .is_some_and(|op| op == wa::syncd_mutation::SyncdOperation::REMOVE)
+                        && let Some(rec) = mutation.record.as_option()
+                        && let Some(index) = rec.index.as_option().and_then(|i| i.blob.as_deref())
+                    {
+                        removals.push(index.to_vec());
+                    }
+                }
+            }
+        }
+        if removals.is_empty() {
+            return;
+        }
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        mute_debug_line(format!(
+            "raw removals in regular_high: {}",
+            removals
+                .iter()
+                .map(|mac| hex(mac))
+                .collect::<Vec<_>>()
+                .join(",")
+        ));
+        let forms = match chat_store.status_muted_authors().await {
+            Ok(forms) => forms,
+            Err(error) => {
+                mute_debug_line(format!("removal match skipped, forms unreadable: {error}"));
+                return;
+            }
+        };
+        let materials = match chat_store.app_state_sync_key_materials().await {
+            Ok(materials) => materials,
+            Err(error) => {
+                mute_debug_line(format!("removal match skipped, keys unreadable: {error}"));
+                return;
+            }
+        };
+        let mut by_mac: std::collections::HashMap<Vec<u8>, String> =
+            std::collections::HashMap::new();
+        for form in &forms {
+            for variant in Self::status_mute_form_variants(form) {
+                for material in &materials {
+                    by_mac.insert(
+                        Self::status_mute_index_mac(&variant, material),
+                        form.clone(),
+                    );
+                }
+            }
+        }
+        mute_debug_line(format!(
+            "removal matching: forms={forms:?} keys={} candidate_macs={}",
+            materials.len(),
+            by_mac
+                .keys()
+                .map(|mac| hex(mac))
+                .collect::<Vec<_>>()
+                .join(",")
+        ));
+        for mac in &removals {
+            let Some(form) = by_mac.get(mac) else {
+                mute_debug_line(format!("removal unmatched mac={}", hex(mac)));
+                continue;
+            };
+            let Ok(jid) = form.parse::<Jid>() else {
+                continue;
+            };
+            mute_debug_line(format!("removal matched {form}"));
+            let mut action = wa::sync_action_value::UserStatusMuteAction::default();
+            action.muted = Some(false);
+            chat_store
+                .handler()
+                .handle_event(Arc::new(Event::UserStatusMuteUpdate(
+                    UserStatusMuteUpdate::builder()
+                        .jid(jid)
+                        .muted(false)
+                        .timestamp(wacore::time::now_utc())
+                        .action(Box::new(action))
+                        .from_full_sync(false)
+                        .build(),
+                )));
+        }
     }
 
     /// Build the UI chat list from the durable store: chats in display order,

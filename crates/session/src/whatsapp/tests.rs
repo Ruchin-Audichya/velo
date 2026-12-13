@@ -22,6 +22,23 @@ use whatsapp_rust::wacore::types::events::{Event, ServerAck};
 use whatsapp_rust::wacore_binary::Jid;
 use whatsapp_rust::waproto::whatsapp as wa;
 
+/// The removal matcher stands or falls on computing the same index MAC the
+/// server computed. Known-answer vector, computed independently of this
+/// code (HKDF-expand the material, HMAC the JSON index).
+#[test]
+fn status_mute_index_mac_matches_the_independent_vector() {
+    let mac = WhatsAppClient::status_mute_index_mac("123@s.whatsapp.net", &[7u8; 32]);
+    let hex: String = mac.iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(
+        hex,
+        "a596acd2bf4cca91de3b7c2cce60873da845b052036fc2a66f24d2df76d1452f"
+    );
+    assert_eq!(
+        WhatsAppClient::status_mute_form_variants("123@lid"),
+        vec!["123@lid".to_string(), "123:0@lid".to_string()]
+    );
+}
+
 #[tokio::test]
 async fn status_pages_use_each_updates_watched_state_across_cursors() {
     let (store, client) = test_session("status-page-watched-state").await;

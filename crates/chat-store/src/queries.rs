@@ -1991,6 +1991,40 @@ impl ChatStore {
         Ok(())
     }
 
+    /// Every app-state sync key this device holds, as raw key material.
+    ///
+    /// The device store persists each key as a small proto whose first field
+    /// is the 32-byte material; that field is what comes back. A blob in any
+    /// other shape is skipped rather than expanded into wrong MACs: the
+    /// caller matches removals by index MAC, and a wrong MAC silently
+    /// matches nothing.
+    pub async fn app_state_sync_key_materials(&self) -> Result<Vec<Vec<u8>>> {
+        let device = self.device_id();
+        let materials = self
+            .db()
+            .read(move |conn| {
+                let blobs: Vec<Vec<u8>> = schema::app_state_keys::table
+                    .filter(schema::app_state_keys::device_id.eq(device))
+                    .select(schema::app_state_keys::key_data)
+                    .load(conn)
+                    .map_err(db_err)?;
+                Ok(blobs
+                    .into_iter()
+                    .filter_map(|blob| {
+                        if blob.len() == 32 {
+                            Some(blob)
+                        } else if blob.first() == Some(&0x0A) && blob.get(1) == Some(&32) {
+                            blob.get(2..34).map(|inner| inner.to_vec())
+                        } else {
+                            None
+                        }
+                    })
+                    .collect())
+            })
+            .await?;
+        Ok(materials)
+    }
+
     /// Active pins for the account. The partial expiry index excludes tombstones;
     /// joining the exact message owner drops missing and revoked targets.
     pub async fn active_message_pins(

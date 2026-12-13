@@ -121,6 +121,35 @@ async fn a_snapshot_replay_prunes_mutes_the_server_no_longer_sends() {
     );
 }
 
+/// The device store wraps each sync key in a small proto; the material the
+/// session expands for MAC matching is its first field.
+#[tokio::test]
+async fn sync_key_materials_come_out_of_their_proto_wrapper() {
+    let (db, store) = test_store().await;
+    let mut blob = vec![0x0A, 32];
+    blob.extend_from_slice(&[7u8; 32]);
+    blob.extend_from_slice(&[0x12, 0x02, 1, 2]);
+    let device = store.device_id();
+    db.shared()
+        .run(move |conn| {
+            diesel::sql_query(
+                "INSERT INTO app_state_keys (key_id, key_data, device_id) VALUES (?, ?, ?)",
+            )
+            .bind::<diesel::sql_types::Binary, _>(vec![9u8; 4])
+            .bind::<diesel::sql_types::Binary, _>(blob)
+            .bind::<diesel::sql_types::Integer, _>(device)
+            .execute(conn)
+            .map(|_| ())
+            .map_err(db_err)
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        store.app_state_sync_key_materials().await.unwrap(),
+        vec![vec![7u8; 32]]
+    );
+}
+
 #[derive(diesel::QueryableByName)]
 struct Count {
     #[diesel(sql_type = diesel::sql_types::BigInt)]

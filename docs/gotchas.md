@@ -1513,12 +1513,14 @@ Non-obvious behaviour, and the reasoning behind it. Read the entry before changi
   phone-number/LID pair was known still covers an update posted under the
   other half. An account that synced before this table existed is never sent
   its existing mutes (app-state sends a collection in full only at version
-  zero), and an unmute can arrive as a bare removal that produces no event
-  at all. So every launch the session replays the RegularHigh group from a
-  snapshot and prunes stored mutes the snapshot did not send (the
-  `in_snapshot` window in the writer); a mute that lands during the window
-  marks itself seen and survives. The `status_mute_seeded` marker only
-  records that a replay once completed.
+  zero), and an unmute arrives as a bare removal that dispatches no event
+  at all, because the library drops payload-less removals as malformed. So
+  the session replays the RegularHigh group from a snapshot once per
+  account (the `status_mute_seeded` marker), and reads removals straight
+  out of the raw patch stanzas: each removal names its entry only by index
+  MAC, matched against the MACs of every form the stored mute expands to
+  under every sync key held, and a match is fed back into the store as the
+  unmute event the library never sent.
 - **A revoked message is a fact, not a sentence.** The store keeps the row
   and hydration turns it into "[Message deleted]" — which a conversation is
   right to draw and the status feed is not: an update its author took back has
