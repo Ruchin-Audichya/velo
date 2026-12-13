@@ -725,6 +725,30 @@ fn apply_writer_msg(
             }
             Ok(())
         }
+        WriterMsg::StatusMuteSnapshot(begin) => {
+            use schema::status_mutes::dsl;
+            if *begin {
+                // A snapshot replay is about to re-send every mute the
+                // server still holds. Everything stored starts unseen; the
+                // events it sends mark their rows again, and the closing
+                // half deletes what it did not send — which is how an
+                // unmute lands when the phone sent it as a bare removal
+                // that produced no event at all.
+                diesel::update(dsl::status_mutes.filter(dsl::device_id.eq(device_id)))
+                    .set(dsl::in_snapshot.eq(0))
+                    .execute(conn)?;
+            } else {
+                let deleted = diesel::delete(
+                    dsl::status_mutes
+                        .filter(dsl::device_id.eq(device_id).and(dsl::in_snapshot.eq(0))),
+                )
+                .execute(conn)?;
+                if deleted > 0 {
+                    cs.message_chats.insert("status@broadcast".to_string());
+                }
+            }
+            Ok(())
+        }
         WriterMsg::ChatNames(names) => {
             crate::store::chat_names::apply_chat_names(conn, device_id, names, cs)
         }

@@ -384,6 +384,16 @@ impl WhatsAppApp {
         cx.notify();
     }
 
+    /// Open or close the list of muted contacts' updates.
+    ///
+    /// A display state, not a stored one: the mute is what is durable, and the
+    /// list starts closed every time the window opens for the same reason the
+    /// mute exists.
+    pub fn toggle_muted_status(&mut self, cx: &mut Context<Self>) {
+        self.status_muted_expanded = !self.status_muted_expanded;
+        cx.notify();
+    }
+
     /// Move within the open author's run.
     pub fn step_status(&mut self, forward: bool, cx: &mut Context<Self>) {
         let Some(author) = self.status_pane.author().map(str::to_string) else {

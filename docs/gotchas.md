@@ -1500,6 +1500,25 @@ Non-obvious behaviour, and the reasoning behind it. Read the entry before changi
   nothing totals it: the tray's badge and `StateSnapshot::total_unread` both go
   through `ChatSummary::counts_toward_unread`, or the tray claims unread
   messages over a chat list with nothing unread in it and no way to clear them.
+- **A muted contact is moved, not filtered.** Their updates still arrive and
+  still lapse; what changes is where the Status list puts them. `StatusFeed`
+  keeps them in `muted_authors` beside `authors`, so `author()` still finds a
+  row to open and `next_expiry()` still knows when to redraw, while
+  `unseen_authors()` counts the recent list alone and the badge stays honest.
+  The mute itself arrives only as app-state, `Event::UserStatusMuteUpdate`;
+  nothing in the message rows says who was muted, so the store keeps it in
+  `status_mutes` and hydration reads it back. One person has two wire
+  identities, so the row is written under the routed chat key and every read
+  expands it through `chat_key_candidates`: a mute recorded before the
+  phone-number/LID pair was known still covers an update posted under the
+  other half. An account that synced before this table existed is never sent
+  its existing mutes (app-state sends a collection in full only at version
+  zero), and an unmute can arrive as a bare removal that produces no event
+  at all. So every launch the session replays the RegularHigh group from a
+  snapshot and prunes stored mutes the snapshot did not send (the
+  `in_snapshot` window in the writer); a mute that lands during the window
+  marks itself seen and survives. The `status_mute_seeded` marker only
+  records that a replay once completed.
 - **A revoked message is a fact, not a sentence.** The store keeps the row
   and hydration turns it into "[Message deleted]" — which a conversation is
   right to draw and the status feed is not: an update its author took back has

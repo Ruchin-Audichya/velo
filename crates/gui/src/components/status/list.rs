@@ -181,10 +181,23 @@ fn render_rows(
     // Virtualization has a fixed cost. Keep the existing layout when all
     // contacts fit in roughly one viewport.
     let authors = props.feed.authors().len();
-    let content_height = layout.chat_item_height() * (authors as f32 + 1.)
+    let muted = props.feed.muted_authors().len();
+    let expanded = entity.read(cx).status_muted_expanded;
+    // The toggle is a row of its own, and the muted contacts are rows behind
+    // it only while it is open. A collapsed list that has nothing behind it
+    // is not a list: no row at all when nobody with a mute has posted.
+    let muted_rows = match (muted, expanded) {
+        (0, _) => 0,
+        (_, true) => muted + 1,
+        (_, false) => 1,
+    };
+    let content_height = layout.chat_item_height() * (authors as f32 + 1. + muted_rows as f32)
         + metrics.space_sm()
         + metrics.space_lg() * 2.
         + section_height(metrics);
+    // Virtual rows are indexed mine, heading, contacts, muted section, and
+    // the heading only exists when there are contacts under it — so a list
+    // with only muted contacts stays on the plain layout, whatever its size.
     let long_list =
         authors > 0 && content_height > layout.viewport().height - metrics.sidebar_header_height();
     if eager || !long_list {
@@ -204,9 +217,10 @@ fn render_rows(
             )
             .into_any_element();
     }
-    let sizes = status_row_sizes(props.feed.authors().len(), layout);
+    let sizes = status_row_sizes(authors, muted_rows, layout);
     let scroll = VirtualListScrollHandle::from(props.scroll.clone());
     let rows_entity = entity.clone();
+    let total = authors + muted_rows + 2;
     v_virtual_list(entity, "status-list", sizes, move |_, range, _, cx| {
         range
             .map(|ix| {
@@ -214,7 +228,7 @@ fn render_rows(
                     0 => render_mine(&props, rows_entity.clone(), layout, true, cx)
                         .into_any_element(),
                     1 => section_label(crate::tr!(Recent), metrics, cx).into_any_element(),
-                    _ => {
+                    ix if ix < authors + 2 => {
                         let author = &props.feed.authors()[ix - 2];
                         let thumbnail = latest_thumbnail(&props.feed, author);
                         render_author_row(
@@ -225,6 +239,27 @@ fn render_rows(
                             thumbnail,
                             rows_entity.clone(),
                             layout,
+                            false,
+                            cx,
+                        )
+                        .into_any_element()
+                    }
+                    ix if ix == authors + 2 => {
+                        render_muted_toggle(expanded, rows_entity.clone(), layout, cx)
+                            .into_any_element()
+                    }
+                    ix => {
+                        let author = &props.feed.muted_authors()[ix - authors - 3];
+                        let thumbnail = latest_thumbnail(&props.feed, author);
+                        render_author_row(
+                            author,
+                            props.selected.is(&author.jid),
+                            None,
+                            props.pictures.get(&author.jid).cloned(),
+                            thumbnail,
+                            rows_entity.clone(),
+                            layout,
+                            true,
                             cx,
                         )
                         .into_any_element()
@@ -232,9 +267,7 @@ fn render_rows(
                 };
                 div()
                     .px(metrics.space_md())
-                    .when(ix == props.feed.authors().len() + 1, |el| {
-                        el.pb(metrics.space_lg())
-                    })
+                    .when(ix + 1 == total, |el| el.pb(metrics.space_lg()))
                     .child(row)
             })
             .collect()
@@ -249,15 +282,23 @@ fn section_height(metrics: Metrics) -> Pixels {
 }
 
 /// Cache geometry across repaints, including font and density changes.
-fn status_row_sizes(authors: usize, layout: ResponsiveLayout) -> Rc<Vec<Size<Pixels>>> {
-    type Cached = (usize, Pixels, Metrics, Rc<Vec<Size<Pixels>>>);
+///
+/// `muted` is every row the muted section takes, toggle included: zero when
+/// nobody muted has posted, so a screen with no mutes is the list it was.
+fn status_row_sizes(
+    authors: usize,
+    muted: usize,
+    layout: ResponsiveLayout,
+) -> Rc<Vec<Size<Pixels>>> {
+    type Cached = (usize, usize, Pixels, Metrics, Rc<Vec<Size<Pixels>>>);
     thread_local! { static SIZES: RefCell<Option<Cached>> = const { RefCell::new(None) }; }
     let width = layout.sidebar_width();
     let metrics = *layout.metrics();
     SIZES.with(|held| {
         let mut held = held.borrow_mut();
-        if let Some((count, old_width, old_metrics, sizes)) = held.as_ref()
+        if let Some((count, old_muted, old_width, old_metrics, sizes)) = held.as_ref()
             && *count == authors
+            && *old_muted == muted
             && *old_width == width
             && *old_metrics == metrics
         {
@@ -266,9 +307,19 @@ fn status_row_sizes(authors: usize, layout: ResponsiveLayout) -> Rc<Vec<Size<Pix
         let mut sizes = vec![size(width, layout.chat_item_height()); authors + 2];
         sizes[0].height += metrics.space_sm() + metrics.space_lg();
         sizes[1].height = section_height(metrics);
-        sizes[authors + 1].height += metrics.space_lg();
+        if muted == 0 {
+            sizes[authors + 1].height += metrics.space_lg();
+        } else {
+            // The toggle is a header, not a contact: a row of its own at the
+            // height of a section label.
+            sizes.push(size(width, section_height(metrics)));
+            sizes.extend((1..muted).map(|_| size(width, layout.chat_item_height())));
+            if let Some(last) = sizes.last_mut() {
+                last.height += metrics.space_lg();
+            }
+        }
         let sizes = Rc::new(sizes);
-        *held = Some((authors, width, metrics, Rc::clone(&sizes)));
+        *held = Some((authors, muted, width, metrics, Rc::clone(&sizes)));
         sizes
     })
 }
@@ -327,6 +378,7 @@ fn render_mine(
                 latest_thumbnail(&props.feed, author),
                 entity,
                 layout,
+                false,
                 cx,
             )
             .into_any_element(),
@@ -348,8 +400,9 @@ fn render_recent(
 ) -> Vec<gpui::AnyElement> {
     let metrics = *layout.metrics();
     let authors = props.feed.authors();
+    let muted = props.feed.muted_authors();
 
-    if authors.is_empty() {
+    if authors.is_empty() && muted.is_empty() {
         return vec![
             div()
                 .pt(metrics.space_xxxl())
@@ -364,8 +417,10 @@ fn render_recent(
         ];
     }
 
-    let mut rows: Vec<gpui::AnyElement> = Vec::with_capacity(authors.len() + 1);
-    rows.push(section_label(crate::tr!(Recent), metrics, cx).into_any_element());
+    let mut rows: Vec<gpui::AnyElement> = Vec::with_capacity(authors.len() + muted.len() + 2);
+    if !authors.is_empty() {
+        rows.push(section_label(crate::tr!(Recent), metrics, cx).into_any_element());
+    }
     rows.extend(authors.iter().map(|author| {
         let is_selected = props.selected.is(&author.jid);
         render_author_row(
@@ -376,11 +431,80 @@ fn render_recent(
             latest_thumbnail(&props.feed, author),
             entity.clone(),
             layout,
+            false,
             cx,
         )
         .into_any_element()
     }));
+    if !muted.is_empty() {
+        let expanded = entity.read(cx).status_muted_expanded;
+        rows.push(render_muted_toggle(expanded, entity.clone(), layout, cx).into_any_element());
+        if expanded {
+            rows.extend(muted.iter().map(|author| {
+                render_author_row(
+                    author,
+                    props.selected.is(&author.jid),
+                    None,
+                    props.pictures.get(&author.jid).cloned(),
+                    latest_thumbnail(&props.feed, author),
+                    entity.clone(),
+                    layout,
+                    true,
+                    cx,
+                )
+                .into_any_element()
+            }));
+        }
+    }
     rows
+}
+
+/// The header that opens the muted list, drawn only when somebody behind it
+/// has an update to watch.
+///
+/// Closed by default and labelled as a place to look rather than a place to
+/// read: a muted status is still watchable, which is the difference between
+/// muting it and blocking it.
+fn render_muted_toggle(
+    expanded: bool,
+    entity: Entity<WhatsAppApp>,
+    layout: ResponsiveLayout,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let metrics = *layout.metrics();
+    let target = entity;
+    let hover = cx.theme().list_hover;
+    div()
+        .id("status-muted-toggle")
+        .debug_selector(|| "status-muted-toggle".into())
+        .h(section_height(metrics))
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(metrics.space_sm())
+        .px(metrics.space_md())
+        .rounded(metrics.radius_sm())
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover))
+        .on_click(move |_, _window, cx| {
+            target.update(cx, |app, cx| app.toggle_muted_status(cx));
+        })
+        .child(
+            Icon::new(if expanded {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            })
+            .size(metrics.icon_small())
+            .text_color(parts::subtle(cx)),
+        )
+        .child(
+            div()
+                .text_size(metrics.text_meta())
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(parts::subtle(cx))
+                .child(crate::tr!(MutedUpdates)),
+        )
 }
 
 /// The latest update's preview, for the ring.
@@ -420,6 +544,7 @@ fn render_author_row(
     thumbnail: Option<std::sync::Arc<gpui::Image>>,
     entity: Entity<WhatsAppApp>,
     layout: ResponsiveLayout,
+    muted: bool,
     cx: &App,
 ) -> impl IntoElement + use<> {
     #[cfg(test)]
@@ -477,7 +602,9 @@ fn render_author_row(
             picture,
             avatar,
             author.count(),
-            author.unseen,
+            // A muted contact is not something to come back to: their row
+            // shows no unwatched ring even when the update is unread.
+            if muted { 0 } else { author.unseen },
             ground,
             thumbnail,
             cx,
@@ -495,7 +622,7 @@ fn render_author_row(
                 .child(
                     parts::one_line()
                         .text_size(metrics.text_small())
-                        .text_color(if author.has_unseen() {
+                        .text_color(if !muted && author.has_unseen() {
                             cx.theme().primary
                         } else {
                             parts::subtle(cx)
@@ -579,8 +706,8 @@ mod tests {
             crate::responsive::MobilePanel::ChatList,
             Metrics::default(),
         );
-        let first = status_row_sizes(1000, layout);
-        assert!(Rc::ptr_eq(&first, &status_row_sizes(1000, layout)));
+        let first = status_row_sizes(1000, 0, layout);
+        assert!(Rc::ptr_eq(&first, &status_row_sizes(1000, 0, layout)));
         assert_eq!(first.len(), 1002);
         assert_eq!(
             first[0].height,
@@ -590,13 +717,40 @@ mod tests {
             first[1001].height,
             layout.chat_item_height() + layout.metrics().space_lg()
         );
-        assert!(!Rc::ptr_eq(&first, &status_row_sizes(999, layout)));
+        assert!(!Rc::ptr_eq(&first, &status_row_sizes(999, 0, layout)));
         let zoomed = ResponsiveLayout::new(
             layout.viewport(),
             crate::responsive::MobilePanel::ChatList,
             Metrics::new(24., layout.metrics().density()),
         );
-        assert_ne!(first[2].height, status_row_sizes(1000, zoomed)[2].height);
+        assert_ne!(first[2].height, status_row_sizes(1000, 0, zoomed)[2].height);
+    }
+
+    /// The muted list adds rows after the contacts: one toggle, and the muted
+    /// contacts only while it is open. Its absence must leave the geometry
+    /// exactly as it was, since a toggle over an empty section is the thing
+    /// this exists to avoid.
+    #[test]
+    fn the_muted_section_adds_a_toggle_and_then_its_rows() {
+        let layout = ResponsiveLayout::new(
+            size(gpui::px(320.), gpui::px(600.)),
+            crate::responsive::MobilePanel::ChatList,
+            Metrics::default(),
+        );
+        let closed = status_row_sizes(4, 1, layout);
+        let open = status_row_sizes(4, 3, layout);
+        assert_eq!(closed.len(), 7, "mine, label, four contacts, one toggle");
+        assert_eq!(open.len(), 9);
+        assert_eq!(
+            open[6].height,
+            section_height(*layout.metrics()),
+            "the toggle is a header row, not a contact"
+        );
+        assert_eq!(
+            open[8].height,
+            layout.chat_item_height() + layout.metrics().space_lg(),
+            "the run ends where every other one does"
+        );
     }
 
     /// The account's own updates are keyed by the empty string in the feed,

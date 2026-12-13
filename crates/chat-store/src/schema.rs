@@ -144,6 +144,20 @@ diesel::table! {
 }
 
 diesel::table! {
+    status_mutes (device_id, jid) {
+        device_id -> Integer,
+        jid -> Text,
+        in_snapshot -> Integer,
+    }
+}
+
+diesel::table! {
+    status_mute_seeded (device_id) {
+        device_id -> Integer,
+    }
+}
+
+diesel::table! {
     avatar_descriptors (device_id, jid) {
         device_id -> Integer,
         jid -> Text,
@@ -164,7 +178,9 @@ diesel::allow_tables_to_appear_in_same_query!(
     message_receipts,
     message_identity_repair_state,
     message_identity_repair_pending,
-    contact_name_removals
+    contact_name_removals,
+    status_mutes,
+    status_mute_seeded
 );
 
 diesel::table! {

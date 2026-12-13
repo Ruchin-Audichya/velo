@@ -11,7 +11,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use log::warn;
+use log::{info, warn};
 use velo_chat_store::{ChatEntry, ChatStore, StoreChange};
 use whatsapp_rust::bot::Bot;
 use whatsapp_rust::client::Client;
@@ -247,6 +247,102 @@ impl WhatsAppClient {
                         }
                     }
                     Err(e) => warn!("failed to reload history after store change: {e}"),
+                }
+            }
+        });
+    }
+
+    /// Replay the muted-status collection from a snapshot, once per launch.
+    ///
+    /// App-state sends a collection's mutations in full only when this device
+    /// first syncs it (its persisted version is still zero). An account that
+    /// synced before Velo stored status mutes would therefore never be told
+    /// who is muted: the mute predates the table. The library replays at
+    /// sync-group granularity, so this replays the RegularHigh group (chat
+    /// mutes, stars, favorites and the rest) behind the store's snapshot
+    /// window. It runs on every launch, not just the first: an unmute can arrive as a bare removal that dispatches
+    /// no event at all, and only the snapshot shows the entry gone, so each
+    /// replay also prunes stored mutes it did not send. Until a replay
+    /// closes cleanly the task keeps retrying while the session lives, so a
+    /// dropped connection does not strand it until the next launch.
+    pub(super) fn spawn_status_mute_seed(
+        client: Arc<Client>,
+        chat_store: Arc<ChatStore>,
+        stopping: tokio::sync::watch::Receiver<()>,
+    ) {
+        crate::exec::spawn_owned(async move {
+            let mut stopping = stopping;
+            let mut retried = false;
+            loop {
+                if retried {
+                    tokio::select! {
+                        _ = stopping.changed() => return,
+                        () = crate::exec::sleep(std::time::Duration::from_secs(30)) => {}
+                    }
+                }
+                retried = true;
+                // The readiness wait, not the startup-sync one: this task is
+                // spawned before the first connection exists, and the
+                // startup-sync wait is scoped to the connection generation
+                // it was called on — which that first connect itself bumps,
+                // ending the wait with an error before anything synced.
+                let ready = client.wait_for_session_ready(std::time::Duration::from_secs(600));
+                tokio::select! {
+                    _ = stopping.changed() => return,
+                    ready = ready => {
+                        if let Err(error) = ready {
+                            warn!(
+                                "muted-status replay waiting for a settled session: {error}"
+                            );
+                            continue;
+                        }
+                    }
+                }
+                if let Err(error) = chat_store.begin_status_mute_snapshot() {
+                    warn!("could not open the muted-status snapshot window: {error}");
+                    continue;
+                }
+                let replay =
+                    client.resync_app_state_collection(whatsapp_rust::WAPatchName::RegularHigh);
+                let report = tokio::select! {
+                    _ = stopping.changed() => return,
+                    report = replay => report,
+                };
+                match report {
+                    Ok(report) if report.all_synced() => {}
+                    Ok(report) => {
+                        warn!(
+                            "muted-status replay did not finish ({} still unsynced); retrying",
+                            report.unsynced().count()
+                        );
+                        continue;
+                    }
+                    Err(error) => {
+                        warn!("muted-status replay failed, retrying: {error}");
+                        continue;
+                    }
+                }
+                // The replay's events were dispatched ahead of its answer.
+                // The marker is written only once they are in the store, so a
+                // stop between the two replays again next launch instead of
+                // losing the list.
+                if let Err(error) = chat_store.flush().await {
+                    warn!("could not flush the muted-status replay: {error}");
+                    continue;
+                }
+                if let Err(error) = chat_store.end_status_mute_snapshot() {
+                    warn!("could not close the muted-status snapshot window: {error}");
+                    continue;
+                }
+                match chat_store.mark_status_mute_seeded().await {
+                    Ok(()) => {
+                        info!("muted-status list replayed from the server");
+                        return;
+                    }
+                    Err(error) => {
+                        warn!("could not mark the muted-status replay done: {error}");
+                        continue;
+                    }
                 }
             }
         });
@@ -699,6 +795,16 @@ impl WhatsAppClient {
         // above, because the alias merge re-marks rows unread from the chat
         // it merges into and would undo a fix applied before it.
         apply_status_views(&mut chats, &status_views);
+        // The status screen is the only reader that asks the store for a
+        // list rather than for the broadcast's rows: who the account muted is
+        // not derivable from them. Read once for the load, and only when the
+        // broadcast is actually in it.
+        if let Some(status) = chats.iter_mut().find(|chat| chat.is_status) {
+            match chat_store.status_muted_authors().await {
+                Ok(muted) => status.status_muted_authors = muted,
+                Err(e) => log::warn!("could not read the muted status authors: {e}"),
+            }
+        }
         Ok(chats)
     }
 

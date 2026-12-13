@@ -1578,6 +1578,8 @@ impl WhatsAppClient {
         // behind a local read would delay every HistoryLoaded behind the
         // network. Connected asks for a full pass; live traffic asks per
         // sighted special chat; receipts and acks ask for nothing.
+        Self::spawn_status_mute_seed(bot.client(), chat_store.clone(), stopping.clone());
+
         Self::spawn_chat_name_resolver(
             bot.client(),
             chat_store.clone(),

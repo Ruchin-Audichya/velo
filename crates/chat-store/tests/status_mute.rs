@@ -1,0 +1,128 @@
+//! Who the account muted on the status screen is a setting, not a read state.
+//!
+//! It arrives only as an app-state mutation, so the store has to keep it: the
+//! status screen is rebuilt from messages that say nothing about muting.
+#![allow(clippy::disallowed_methods)]
+mod common;
+use common::*;
+
+#[tokio::test]
+async fn a_status_mute_persists_and_names_both_identities_of_one_person() {
+    let (db, store) = test_store().await;
+
+    feed(&store, [status_mute_event(jid(PEER), true)]).await;
+    assert_eq!(
+        store.status_muted_authors().await.unwrap(),
+        vec![PEER.to_string()]
+    );
+
+    // A setting, so it survives the process: nothing in the message rows says
+    // who was muted, and a restart that forgot it put the contact straight
+    // back in the list.
+    let reopened = ChatStore::new(&db).await.unwrap();
+    assert_eq!(
+        reopened.status_muted_authors().await.unwrap(),
+        vec![PEER.to_string()]
+    );
+
+    // The phone number and the LID are one person. Once that is known, an
+    // update filed under either identity has to match the mute, including a
+    // mute written before the pair was.
+    add_lid_mapping(&db).await;
+    let authors = store.status_muted_authors().await.unwrap();
+    assert!(authors.contains(&PEER.to_string()), "{authors:?}");
+    assert!(authors.contains(&PEER_LID.to_string()), "{authors:?}");
+
+    // The same rule on the way out: unmuting under the other identity clears
+    // the setting rather than leaving a row nothing reads.
+    feed(&store, [status_mute_event(jid(PEER_LID), false)]).await;
+    assert!(store.status_muted_authors().await.unwrap().is_empty());
+
+    // And one person is one row, not one per identity.
+    feed(&store, [status_mute_event(jid(PEER_LID), true)]).await;
+    feed(&store, [status_mute_event(jid(PEER), true)]).await;
+    let stored: i64 = db
+        .shared()
+        .read(|conn| {
+            diesel::sql_query("SELECT count(*) AS n FROM status_mutes")
+                .get_result::<Count>(conn)
+                .map(|row| row.n)
+                .map_err(db_err)
+        })
+        .await
+        .unwrap();
+    assert_eq!(stored, 1);
+
+    // A resync replays mutations the store already holds, which is not news
+    // and must not make the status screen reload.
+    let mut changes = store.subscribe();
+    feed(&store, [status_mute_event(jid(PEER), true)]).await;
+    store.flush().await.unwrap();
+    assert!(changes.try_recv().is_err());
+}
+
+/// The marker recording that a snapshot replay completed at least once:
+/// unset on a fresh store, set once, and durable.
+#[tokio::test]
+async fn the_snapshot_marker_starts_unset_and_sticks() {
+    let (db, store) = test_store().await;
+    assert!(!store.status_mute_seeded().await.unwrap());
+
+    store.mark_status_mute_seeded().await.unwrap();
+    assert!(store.status_mute_seeded().await.unwrap());
+
+    let reopened = ChatStore::new(&db).await.unwrap();
+    assert!(reopened.status_mute_seeded().await.unwrap());
+}
+
+/// A replay that no longer sends a mute prunes it. This is the unmute path
+/// for the common case: the phone unmuted while Velo was closed, or sent the
+/// unmute as a bare removal that dispatched no event this store ever sees,
+/// so absence from the snapshot is the only signal there is.
+#[tokio::test]
+async fn a_snapshot_replay_prunes_mutes_the_server_no_longer_sends() {
+    let (_db, store) = test_store().await;
+    feed(&store, [status_mute_event(jid(PEER), true)]).await;
+    assert_eq!(
+        store.status_muted_authors().await.unwrap(),
+        vec![PEER.to_string()]
+    );
+
+    // Still sent by the replay: kept.
+    store.begin_status_mute_snapshot().unwrap();
+    feed(&store, [status_mute_event(jid(PEER), true)]).await;
+    store.end_status_mute_snapshot().unwrap();
+    store.flush().await.unwrap();
+    assert_eq!(
+        store.status_muted_authors().await.unwrap(),
+        vec![PEER.to_string()]
+    );
+
+    // No longer sent: pruned, and the status chat is named for a reload.
+    let mut changes = store.subscribe();
+    store.begin_status_mute_snapshot().unwrap();
+    store.end_status_mute_snapshot().unwrap();
+    store.flush().await.unwrap();
+    assert!(store.status_muted_authors().await.unwrap().is_empty());
+    match tokio::time::timeout(Duration::from_secs(5), changes.recv()).await {
+        Ok(Ok(StoreChange::Messages { chat })) => assert_eq!(chat, jid("status@broadcast")),
+        other => panic!("expected the status chat reload, got {other:?}"),
+    }
+
+    // A mute that lands inside the window marked itself seen and survives
+    // the prune that follows it.
+    store.begin_status_mute_snapshot().unwrap();
+    feed(&store, [status_mute_event(jid(PEER_LID), true)]).await;
+    store.end_status_mute_snapshot().unwrap();
+    store.flush().await.unwrap();
+    assert_eq!(
+        store.status_muted_authors().await.unwrap(),
+        vec![PEER_LID.to_string()]
+    );
+}
+
+#[derive(diesel::QueryableByName)]
+struct Count {
+    #[diesel(sql_type = diesel::sql_types::BigInt)]
+    n: i64,
+}

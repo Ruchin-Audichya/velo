@@ -295,6 +295,23 @@ pub fn range_up_to(ts_secs: i64) -> MessageField<wa::sync_action_value::SyncActi
     })
 }
 
+/// A contact's status updates were muted (or unmuted) on another device.
+pub fn status_mute_event(who: Jid, muted: bool) -> Event {
+    Event::UserStatusMuteUpdate(
+        wacore::types::events::UserStatusMuteUpdate::builder()
+            .jid(who)
+            .muted(muted)
+            .timestamp(ts(1_700_000_000))
+            .action(Box::new({
+                let mut action: wa::sync_action_value::UserStatusMuteAction = Default::default();
+                action.muted = Some(muted);
+                action
+            }))
+            .from_full_sync(false)
+            .build(),
+    )
+}
+
 /// The whole-chat mark-read (or mark-unread) another device performed.
 pub fn mark_read_event(chat: &str, read: bool, ts_secs: i64) -> Event {
     Event::MarkChatAsReadUpdate(

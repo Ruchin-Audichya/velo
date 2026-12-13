@@ -1920,6 +1920,77 @@ impl ChatStore {
             .unwrap_or_default())
     }
 
+    /// Whoever the account muted on the status screen, as every identity each
+    /// of them may post a status under.
+    ///
+    /// Stored keys name one chat each, and a person is one chat with two wire
+    /// identities. Expanding at read time rather than at write time means a
+    /// mute recorded before the phone-number/LID pair was known still matches
+    /// an update that arrives under the other half.
+    pub async fn status_muted_authors(&self) -> Result<Vec<String>> {
+        let device = self.device_id();
+        let authors = self
+            .db()
+            .read(move |conn| {
+                let stored: Vec<String> = schema::status_mutes::table
+                    .filter(schema::status_mutes::device_id.eq(device))
+                    .select(schema::status_mutes::jid)
+                    .load(conn)
+                    .map_err(db_err)?;
+                let mut authors: Vec<String> = Vec::with_capacity(stored.len());
+                for key in stored {
+                    for candidate in
+                        crate::lid::chat_key_candidates(conn, device, &key).map_err(db_err)?
+                    {
+                        if !authors.contains(&candidate) {
+                            authors.push(candidate);
+                        }
+                    }
+                }
+                Ok(authors)
+            })
+            .await?;
+        Ok(authors)
+    }
+
+    /// Whether a snapshot replay of the muted-status list has completed at
+    /// least once. Bookkeeping rather than a gate: the replay runs per launch
+    /// regardless, because an unmute can arrive as a bare removal that
+    /// produces no event, and only the snapshot shows the entry gone. A row
+    /// is the whole answer.
+    pub async fn status_mute_seeded(&self) -> Result<bool> {
+        let device = self.device_id();
+        let seeded = self
+            .db()
+            .read(move |conn| {
+                schema::status_mute_seeded::table
+                    .filter(schema::status_mute_seeded::device_id.eq(device))
+                    .select(schema::status_mute_seeded::device_id)
+                    .first::<i32>(conn)
+                    .optional()
+                    .map(|row| row.is_some())
+                    .map_err(db_err)
+            })
+            .await?;
+        Ok(seeded)
+    }
+
+    /// Record that a snapshot replay completed. Written by the session after
+    /// the replay's window closes; nothing skips on it.
+    pub async fn mark_status_mute_seeded(&self) -> Result<()> {
+        let device = self.device_id();
+        self.db()
+            .run(move |conn| {
+                diesel::insert_or_ignore_into(schema::status_mute_seeded::table)
+                    .values(schema::status_mute_seeded::device_id.eq(device))
+                    .execute(conn)
+                    .map(|_| ())
+                    .map_err(db_err)
+            })
+            .await?;
+        Ok(())
+    }
+
     /// Active pins for the account. The partial expiry index excludes tombstones;
     /// joining the exact message owner drops missing and revoked targets.
     pub async fn active_message_pins(

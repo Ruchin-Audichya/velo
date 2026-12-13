@@ -29,6 +29,10 @@ use crate::store::read_state::{
 use crate::store::receipt::apply_receipt;
 use crate::store::writer::{ChangeSet, route_chat};
 
+/// The address every status update is addressed to. Named here because a
+/// status mute invalidates that screen rather than a conversation.
+const STATUS_BROADCAST: &str = "status@broadcast";
+
 pub(super) fn apply_event(
     conn: &mut SqliteConnection,
     device_id: i32,
@@ -236,6 +240,59 @@ pub(super) fn apply_event(
             if stored != muted_until || !seen {
                 cs.message_chats.insert(chat);
             }
+            Ok(())
+        }
+        Event::UserStatusMuteUpdate(update) => {
+            // A mute names a person, and a person is one chat with two wire
+            // identities. Both the read and the write go through every
+            // identity the pair has proven, so a mute set on the phone under
+            // either address is found again under the other — including one
+            // written before the pair was known.
+            let key = crate::lid::route_chat_key(conn, device_id, &update.jid.to_string(), cs)?;
+            let candidates = crate::lid::chat_key_candidates(conn, device_id, &key)?;
+            let stored: Vec<String> = schema::status_mutes::table
+                .filter(schema::status_mutes::device_id.eq(device_id))
+                .filter(schema::status_mutes::jid.eq_any(&candidates))
+                .select(schema::status_mutes::jid)
+                .load(conn)?;
+            if update.muted {
+                // Seen by this replay (or this live change): the snapshot
+                // prune that ends a replay deletes only rows nothing has
+                // marked, which is how an unmute sent as a bare removal —
+                // an event this store never receives — still lands.
+                diesel::update(
+                    schema::status_mutes::table
+                        .filter(schema::status_mutes::device_id.eq(device_id))
+                        .filter(schema::status_mutes::jid.eq_any(&candidates)),
+                )
+                .set(schema::status_mutes::in_snapshot.eq(1))
+                .execute(conn)?;
+                // Already stored under the key this event routes to: the
+                // marking above is the whole change.
+                if stored.len() == 1 && stored[0] == key {
+                    return Ok(());
+                }
+            } else if stored.is_empty() {
+                return Ok(());
+            }
+            diesel::delete(
+                schema::status_mutes::table
+                    .filter(schema::status_mutes::device_id.eq(device_id))
+                    .filter(schema::status_mutes::jid.eq_any(&candidates)),
+            )
+            .execute(conn)?;
+            if update.muted {
+                diesel::insert_into(schema::status_mutes::table)
+                    .values((
+                        schema::status_mutes::device_id.eq(device_id),
+                        schema::status_mutes::jid.eq(&key),
+                        schema::status_mutes::in_snapshot.eq(1),
+                    ))
+                    .execute(conn)?;
+            }
+            // The status screen is the only reader, and its rows are the
+            // broadcast's: reload that one chat instead of the whole list.
+            cs.message_chats.insert(STATUS_BROADCAST.to_string());
             Ok(())
         }
         Event::ArchiveUpdate(update) => {
