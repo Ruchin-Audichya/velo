@@ -196,7 +196,7 @@ pub fn render_chat_header(
         .gap(metrics.space_lg())
         .pl(layout.padding())
         .pr(metrics.space_lg())
-        .bg(cx.theme().sidebar)
+        .bg(crate::theme::material::panel(cx, cx.theme().sidebar))
         .border_b_1()
         .border_color(cx.theme().border)
         .child(render_identity(

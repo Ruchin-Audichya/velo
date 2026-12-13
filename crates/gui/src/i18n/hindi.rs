@@ -126,7 +126,7 @@ hindi_catalog! {
     PhotosAndVideos => "फ़ोटो और वीडियो";
     SaveEdit => "बदलाव सहेजें";
     Send => "भेजें";
-    HoldToRecordAVoiceMessage => "वॉइस मैसेज रिकॉर्ड करने के लिए दबाए रखें";
+    RecordAVoiceMessage => "वॉइस मैसेज रिकॉर्ड करें";
     DiscardRecording => "रिकॉर्डिंग हटाएँ";
     Recording => "रिकॉर्ड हो रहा है";
     SendVoiceMessage => "वॉइस मैसेज भेजें";
@@ -319,6 +319,8 @@ hindi_catalog! {
     ThemePreset => "थीम";
     Custom => "कस्टम";
     Density => "घनत्व";
+    MessageTextSize => "संदेश के अक्षरों का आकार";
+    MessageSizeSample => "कल 10 बजे मिलते हैं! 👋";
     BaseFontSize => "अक्षरों का आकार";
     Smaller => "छोटा";
     Larger => "बड़ा";

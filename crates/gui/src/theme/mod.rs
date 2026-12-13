@@ -24,6 +24,7 @@
 pub mod accent;
 mod apply;
 pub mod config;
+pub mod material;
 pub mod metrics;
 pub mod palette;
 pub mod wallpaper;
@@ -38,6 +39,7 @@ pub use palette::{Palette, Preset, Rgb};
 /// resolved scale and the provenance Settings needs to explain itself.
 pub struct ProductTheme {
     pub palette: Palette,
+    pub glass: Option<material::Glass>,
     /// The scale in force: the base font the user asked for, fitted to the
     /// window. Everything drawn reads this one.
     pub metrics: Metrics,
@@ -89,6 +91,7 @@ impl ProductTheme {
             language: settings.language,
             fit,
             palette: settings.palette,
+            glass: material::Glass::resolve(settings.preset, settings.palette, settings.wallpaper),
             preset: settings.preset,
             favourites: settings.favourites,
             recent: settings.recent,
@@ -111,6 +114,7 @@ impl ProductTheme {
             palette: self.palette,
             density: self.metrics.density(),
             font_size: self.base_font_size,
+            message_scale: self.metrics.message_scale,
             language: self.language,
             wallpaper: self.wallpaper,
             motion: self.motion,
@@ -231,7 +235,8 @@ fn install_resolved(
         // The toolkit has no Hindi; its few strings stay English.
         crate::i18n::Language::Hindi => "en",
     });
-    let metrics = Metrics::new(settings.font_size * fit, settings.density);
+    let metrics = Metrics::new(settings.font_size * fit, settings.density)
+        .with_message_scale(settings.message_scale);
     apply::apply(&settings, metrics.rem_size(), cx);
     cx.set_global(ProductTheme::from_settings(
         settings, fit, metrics, loaded_at,

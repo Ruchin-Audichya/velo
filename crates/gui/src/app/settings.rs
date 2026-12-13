@@ -104,6 +104,7 @@ impl SettingsState {
             || self.draft.preset != self.original.preset
             || self.draft.density != self.original.density
             || self.draft.font_size != self.original.font_size
+            || self.draft.message_scale != self.original.message_scale
             || self.draft.language != self.original.language
     }
 
@@ -419,6 +420,22 @@ impl Settings {
         if let Some(settings) = &mut self.open {
             settings.draft.wallpaper = wallpaper;
         }
+        self.apply_draft(window, cx);
+    }
+
+    pub(super) fn set_message_scale(
+        &mut self,
+        scale: u16,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(settings) = &mut self.open else {
+            return;
+        };
+        if settings.draft.message_scale == scale || !config::MESSAGE_SCALES.contains(&scale) {
+            return;
+        }
+        settings.draft.message_scale = scale;
         self.apply_draft(window, cx);
     }
 
@@ -792,6 +809,7 @@ mod tests {
         for mutate in [
             (|s: &mut SettingsState| s.draft.density = Density::Compact) as fn(&mut SettingsState),
             |s: &mut SettingsState| s.draft.font_size = 18.0,
+            |s: &mut SettingsState| s.draft.message_scale = 110,
             |s: &mut SettingsState| s.draft.language = crate::i18n::Language::Portuguese,
             |s: &mut SettingsState| s.draft.preset = Preset::TokyoNightLight,
             |s: &mut SettingsState| s.draft.palette.primary = crate::theme::Rgb::new(0xff00ff),

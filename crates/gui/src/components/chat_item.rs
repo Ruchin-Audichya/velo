@@ -272,7 +272,11 @@ fn render_name_row(
                 } else {
                     cx.theme().foreground
                 })
-                .font_weight(gpui::FontWeight::NORMAL)
+                .font_weight(if has_unread {
+                    gpui::FontWeight::SEMIBOLD
+                } else {
+                    gpui::FontWeight::NORMAL
+                })
                 .child(parts::one_line().min_w_0().child(name))
                 .children(row.disambiguator.as_ref().map(|ordinal| {
                     div()

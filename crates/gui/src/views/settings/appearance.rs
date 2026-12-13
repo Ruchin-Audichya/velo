@@ -10,8 +10,9 @@ use gpui_component::{Disableable as _, Icon, IconName, Selectable as _, Sizable 
 
 use crate::app::{SettingsState, WhatsAppApp};
 use crate::theme::config::{MAX_FONT_SIZE, MIN_FONT_SIZE};
+use crate::theme::material::Glass;
 use crate::theme::metrics::Density;
-use crate::theme::{ActiveProductTheme as _, Metrics, Palette, Preset};
+use crate::theme::{ActiveProductTheme as _, Metrics, Preset};
 
 use super::panes::{group, label};
 
@@ -43,6 +44,7 @@ pub fn render(
         .child(render_density(settings, entity.clone(), metrics, cx))
         .child(render_motion(settings, entity.clone(), metrics, cx))
         .child(render_font_size(settings, entity.clone(), metrics, cx))
+        .child(render_message_scale(settings, entity.clone(), metrics, cx))
         .child(render_theme_file(settings, entity, metrics, cx))
 }
 
@@ -167,8 +169,6 @@ fn render_preset_card(
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    let palette = preset.palette();
-
     // A card, but a command: choosing a preset applies it. As a `div` these
     // were the one settings control a keyboard could not reach, which is a
     // poor showing for the accessibility pane's neighbour.
@@ -200,7 +200,7 @@ fn render_preset_card(
                 .flex()
                 .flex_col()
                 .gap(metrics.space_md())
-                .child(render_swatch(&palette, metrics, cx))
+                .child(render_swatch(preset, metrics, cx))
                 .child(
                     div()
                         .w_full()
@@ -332,13 +332,17 @@ fn render_wallpapers(
             .children(Wallpaper::ALL.into_iter().map(|wallpaper| {
                 let selected = wallpaper == active;
                 let entity = entity.clone();
+                let glass = Glass::resolve(settings.draft.preset, palette, wallpaper);
                 let bubble = |colour, right: bool| {
                     div().flex().when(right, |el| el.justify_end()).child(
                         div()
                             .w(metrics.space_xxxl() * 1.6)
                             .h(metrics.space_lg())
                             .rounded(metrics.radius_md())
-                            .bg(hsla_of(colour)),
+                            .bg(glass.as_ref().map_or_else(
+                                || gpui::Background::from(hsla_of(colour)),
+                                |surface| surface.bubble(right),
+                            )),
                     )
                 };
                 Button::new(SharedString::from(format!("wallpaper-{}", wallpaper.id())))
@@ -412,10 +416,12 @@ fn hsla_of(colour: crate::theme::palette::Rgb) -> Hsla {
 }
 
 /// A miniature of the app: panel, two bubbles, accent.
-fn render_swatch(palette: &Palette, metrics: Metrics, cx: &App) -> impl IntoElement + use<> {
+fn render_swatch(preset: Preset, metrics: Metrics, cx: &App) -> impl IntoElement + use<> {
+    let palette = preset.palette();
+    let glass = Glass::resolve(preset, palette, cx.product().wallpaper);
     let product = cx.product();
     let hsla = |c| product.hsla(c);
-    let bar = |colour: Hsla, width: f32| {
+    let bar = |colour: gpui::Background, width: f32| {
         div()
             .h(metrics.space_sm())
             .w(gpui::relative(width))
@@ -433,10 +439,9 @@ fn render_swatch(palette: &Palette, metrics: Metrics, cx: &App) -> impl IntoElem
         .border_color(hsla(palette.border))
         .bg(hsla(palette.background))
         .child(
-            div()
-                .w(gpui::relative(0.32))
-                .h_full()
-                .bg(hsla(palette.sidebar)),
+            div().w(gpui::relative(0.32)).h_full().bg(glass
+                .as_ref()
+                .map_or_else(|| hsla(palette.sidebar).into(), Glass::panel)),
         )
         .child(
             div()
@@ -447,14 +452,22 @@ fn render_swatch(palette: &Palette, metrics: Metrics, cx: &App) -> impl IntoElem
                 .flex_col()
                 .justify_center()
                 .gap(metrics.space_sm())
-                .child(bar(hsla(palette.message_received), 0.7))
+                .child(bar(
+                    glass.as_ref().map_or_else(
+                        || hsla(palette.message_received).into(),
+                        |g| g.bubble(false),
+                    ),
+                    0.7,
+                ))
                 .child(
-                    div()
-                        .flex()
-                        .justify_end()
-                        .child(bar(hsla(palette.message_sent), 0.55)),
+                    div().flex().justify_end().child(bar(
+                        glass
+                            .as_ref()
+                            .map_or_else(|| hsla(palette.message_sent).into(), |g| g.bubble(true)),
+                        0.55,
+                    )),
                 )
-                .child(bar(hsla(palette.primary), 0.3)),
+                .child(bar(hsla(palette.primary).into(), 0.3)),
         )
 }
 
@@ -507,6 +520,56 @@ fn render_custom_card(metrics: Metrics, cx: &App) -> impl IntoElement + use<> {
                 .text_color(cx.theme().foreground)
                 .child(crate::tr!(Custom)),
         )
+}
+
+fn render_message_scale(
+    settings: &SettingsState,
+    entity: Entity<WhatsAppApp>,
+    metrics: Metrics,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let active = settings.draft.message_scale;
+    let sample = crate::tr!(MessageSizeSample);
+    group(
+        label(crate::tr!(MessageTextSize), metrics, cx),
+        div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .gap(metrics.space_md())
+            .child(
+                div().flex().flex_wrap().gap(metrics.space_sm()).children(
+                    crate::theme::config::MESSAGE_SCALES
+                        .into_iter()
+                        .map(|scale| {
+                            let entity = entity.clone();
+                            Button::new(SharedString::from(format!("message-scale-{scale}")))
+                                .label(format!("{scale}%"))
+                                .map(|button| super::panes::chosen(button, scale == active))
+                                .cursor_pointer()
+                                .on_click(move |_, window, cx| {
+                                    entity.update(cx, |app, cx| {
+                                        app.set_message_scale(scale, window, cx)
+                                    });
+                                })
+                        }),
+                ),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .p(metrics.space_md())
+                    .rounded(metrics.radius_md())
+                    .bg(cx.theme().list_active)
+                    .text_color(cx.theme().foreground)
+                    .text_size(metrics.text_message())
+                    .line_height(gpui::relative(crate::theme::metrics::message_leading(
+                        sample,
+                    )))
+                    .child(sample),
+            ),
+        metrics,
+    )
 }
 
 fn render_density(

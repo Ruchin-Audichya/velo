@@ -260,11 +260,12 @@ pub enum Preset {
     SolarizedLight,
     MidnightBlue,
     DiscordDark,
+    MirrorGlass,
 }
 
 impl Preset {
     /// Every preset, in the order Settings offers them.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::ClassicDark,
         Self::ClassicLight,
         Self::UltramarineDark,
@@ -289,6 +290,7 @@ impl Preset {
         Self::SolarizedLight,
         Self::MidnightBlue,
         Self::DiscordDark,
+        Self::MirrorGlass,
     ];
 
     /// The value written to `extends`.
@@ -318,6 +320,7 @@ impl Preset {
             Self::SolarizedLight => "solarized-light",
             Self::MidnightBlue => "midnight-blue",
             Self::DiscordDark => "discord",
+            Self::MirrorGlass => "mirror-glass",
         }
     }
 
@@ -347,6 +350,7 @@ impl Preset {
             Self::SolarizedLight => "Solarized Light",
             Self::MidnightBlue => "Midnight Blue",
             Self::DiscordDark => "Discord-inspired",
+            Self::MirrorGlass => "Mirror Glass",
         }
     }
 
@@ -389,6 +393,7 @@ impl Preset {
             Self::SolarizedLight => SOLARIZEDLIGHT,
             Self::MidnightBlue => MIDNIGHTBLUE,
             Self::DiscordDark => DISCORDDARK,
+            Self::MirrorGlass => MIRROR_GLASS,
         }
     }
 }
@@ -872,6 +877,17 @@ pub const DISCORDDARK: Palette = themed(
     true, 0x313338, 0x2b2d31, 0x383a40, 0x404249, 0xf2f3f5, 0xc8c9cb, 0xaeb0b3, 0x8e8f93, 0x3f4147,
     0xa5acf8, 0x3c4270, 0x383a40, 0xf89799, 0xf0b232, 0x38bbfd,
 );
+
+/// Blue slate with sea-glass accents. Leave headroom for reflected light
+/// under secondary text and for the warmer colours of Sunset and Ember.
+pub const MIRROR_GLASS: Palette = Palette {
+    ring: rgb(0x9dcaff),
+    list_active: rgb(0x214559),
+    ..themed(
+        true, 0x0b141f, 0x111d2b, 0x1c2b3c, 0x26374b, 0xf2f8ff, 0xc3d4e6, 0xa1b8ce, 0x8197ae,
+        0x34495e, 0x67e1cf, 0x124952, 0x223447, 0xff96a1, 0xffd48a, 0x91ceff,
+    )
+};
 
 #[cfg(test)]
 mod tests {

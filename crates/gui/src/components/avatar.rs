@@ -1,7 +1,7 @@
 //! Avatars.
 //!
 //! A profile picture when WhatsApp gives us one; otherwise the picture every
-//! messenger draws for "no picture": a quiet grey circle with a person — or,
+//! messenger draws for "no picture": a tinted circle with a person — or,
 //! for a group, two — in silhouette. An initial on a coloured ground was the
 //! earlier answer, and it read as a placeholder waiting to load rather than
 //! as somebody who simply has no photo.
@@ -39,7 +39,6 @@ enum Badge {
 #[derive(IntoElement)]
 pub struct Avatar {
     /// The JID, or any stable identity. Kept for callers that key on it.
-    #[allow(dead_code)]
     identity: SharedString,
     is_group: bool,
     size: Pixels,
@@ -51,7 +50,7 @@ pub struct Avatar {
 }
 
 impl Avatar {
-    /// An avatar for `identity`, labelled with the first character of `name`.
+    /// An avatar for `identity`, tinted consistently across views.
     pub fn new(identity: impl Into<SharedString>, _name: &str, size: Pixels) -> Self {
         Self {
             identity: identity.into(),
@@ -101,20 +100,17 @@ impl RenderOnce for Avatar {
         let palette = product.palette;
         let ground = self.ground.unwrap_or(cx.theme().sidebar);
 
-        // One quiet tint of the accent for everyone without a photo, as
-        // WhatsApp draws them: the same for all, so it still says nothing
-        // about who it is, but a list of grey discs read as broken pictures.
-        // Dark: a deep tint with a lighter figure. Light: a pale tint with
-        // the accent itself as the figure.
+        // Match the speaker colour in group conversations.
+        let tint = palette.speaker(&self.identity);
         let (disc, figure) = if product.preset.is_dark() {
             (
-                palette.elevated.mix(palette.primary, 0.22),
-                palette.primary.mix(palette.foreground, 0.35),
+                palette.elevated.mix(tint, 0.22),
+                tint.mix(palette.foreground, 0.35),
             )
         } else {
             (
-                palette.secondary.mix(palette.primary, 0.16),
-                palette.primary.mix(palette.background, 0.15),
+                palette.secondary.mix(tint, 0.16),
+                tint.mix(palette.foreground, 0.22),
             )
         };
         let silhouette = if self.is_group {

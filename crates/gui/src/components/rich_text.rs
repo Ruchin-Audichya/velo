@@ -43,6 +43,7 @@ use velo_core::{Emphasis, LinkSpan, find_links_in, parse_rich_text};
 pub struct BubbleText {
     /// What the reader sees: the source with the markup characters removed.
     text: SharedString,
+    pub(super) leading: f32,
     /// The partition, empty for ordinary text — which is the common case, and
     /// the case that then costs one refcount per frame and nothing else.
     ///
@@ -74,9 +75,11 @@ impl BubbleText {
             .iter()
             .map(|link| SharedString::from(link.target.as_str()))
             .collect();
+        let leading = crate::theme::metrics::message_leading(&rich.text);
         if rich.is_plain() {
             return Self {
                 text: rich.text.into(),
+                leading,
                 runs: Arc::from([]),
                 links,
                 link_targets,
@@ -86,6 +89,7 @@ impl BubbleText {
         let runs = rich.runs();
         Self {
             text: rich.text.into(),
+            leading,
             runs: runs.into(),
             links,
             link_targets,
@@ -363,6 +367,15 @@ mod tests {
     use gpui::prelude::FluentBuilder as _;
 
     use super::{BubbleText, render_rich_text};
+
+    #[test]
+    fn mixed_script_paragraphs_allow_room_for_stacked_marks() {
+        let compact = BubbleText::of("Até amanhã 👋").leading;
+        for source in ["Hi नमस्ते", "*हिन्दी* and English", "مرحبًا"]
+        {
+            assert!(BubbleText::of(source).leading > compact);
+        }
+    }
 
     /// Links are resolved where the rows are built, beside the markup — so a
     /// frame hands out ranges rather than scanning the peer's text again.

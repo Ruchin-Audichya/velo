@@ -548,8 +548,22 @@ pub fn render_message_bubble(
                                 el.rounded_bl(metrics.radius_bubble_tail())
                             }
                         })
-                        .bg(bubble_bg)
-                        .when(props.selected, |el| el.bg(cx.theme().primary.opacity(0.18)))
+                        .map(|el| {
+                            if let Some(glass) = &product.glass {
+                                let edge = if props.selected {
+                                    cx.theme().primary
+                                } else {
+                                    glass.edge
+                                };
+                                el.bg(glass.bubble(is_from_me))
+                                    .border_1()
+                                    .border_color(edge)
+                            } else {
+                                el.bg(bubble_bg).when(props.selected, |el| {
+                                    el.bg(cx.theme().primary.opacity(0.18))
+                                })
+                            }
+                        })
                         .when(failed, |el| el.border_1().border_color(cx.theme().danger))
                         .child(
                             v_flex()
@@ -682,15 +696,9 @@ pub fn render_message_bubble(
                                                     // conversation and out of
                                                     // the window.
                                                     .min_w_0()
-                                                    .text_size(metrics.text_body())
-                                                    // Inter Regular at ~1.4: the
-                                                    // reading measure Signal uses
-                                                    // for message text, tighter
-                                                    // than gpui's default golden
-                                                    // ratio, which spread long
-                                                    // messages into ruled paper.
+                                                    .text_size(metrics.text_message())
                                                     .font_weight(gpui::FontWeight::NORMAL)
-                                                    .line_height(gpui::relative(1.42))
+                                                    .line_height(gpui::relative(content.leading))
                                                     .text_color(cx.theme().foreground)
                                                     .child(render_rich_text(
                                                         content,
@@ -887,7 +895,9 @@ fn render_meta(
     let product = cx.product();
     // On the sent bubble the muted ink is unreadable against the brand
     // colour, so the meta lifts out of the bubble's own hue instead.
-    let colour = if is_from_me {
+    let colour = if is_from_me && product.glass.is_some() {
+        product.hsla(product.palette.muted_foreground)
+    } else if is_from_me {
         product.hsla(
             product
                 .palette

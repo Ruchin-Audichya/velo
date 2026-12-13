@@ -17,7 +17,7 @@ use gpui_component::{
     input::{Enter, Input, InputEvent, InputState, Textarea, TextareaState},
 };
 
-use crate::components::{ProductIcon, parts};
+use crate::components::{ProductIcon, command_button::CommandButton, parts};
 use crate::platform::picker::AttachmentCategory;
 use crate::theme::{ActiveProductTheme as _, Metrics};
 use gpui::AnimationExt as _;
@@ -593,7 +593,7 @@ impl Render for InputAreaView {
             .justify_center()
             .py(metrics.space_sm())
             .px(metrics.space_xl())
-            .bg(cx.theme().background)
+            .bg(crate::theme::material::panel(cx, cx.theme().background))
             .border_t_1()
             .border_color(cx.theme().border)
             .children(self.editing.then(|| {
@@ -1123,6 +1123,7 @@ impl InputAreaView {
                                 true
                             })
                             .readonly(self.edit_pending)
+                            .appearance(false)
                             .bordered(false)
                             .w_full(),
                     ),
@@ -1149,6 +1150,7 @@ impl InputAreaView {
             .children((has_text && !self.editing).then(|| {
                 let schedule = entity.clone();
                 Button::new("schedule")
+                    .accessibility_label("Schedule message")
                     .icon(ProductIcon::CalendarClock)
                     .ghost()
                     .tooltip("Schedule message")
@@ -1167,7 +1169,12 @@ impl InputAreaView {
             }))
             .child(if has_text || self.editing {
                 Button::new("send")
-                    .icon(IconName::ArrowRight)
+                    .accessibility_label(if self.editing {
+                        crate::tr!(SaveEdit)
+                    } else {
+                        crate::tr!(Send)
+                    })
+                    .rounded_full()
                     .primary()
                     .tooltip(if self.editing {
                         crate::tr!(SaveEdit)
@@ -1181,7 +1188,13 @@ impl InputAreaView {
                     .on_click(move |_, window, cx| {
                         entity.update(cx, |view, cx| view.submit_input(window, cx));
                     })
-                    .map(|button| crate::motion::swap_in(button, "composer-send-in"))
+                    .map(|button| CommandButton {
+                        id: "send-press",
+                        button,
+                        icon: Icon::new(IconName::ArrowRight),
+                        frame: control,
+                        enabled: !self.edit_pending && (!self.editing || has_text),
+                    })
                     .into_any_element()
             } else {
                 // Drawn disabled where nothing can come of pressing it, with
@@ -1191,11 +1204,12 @@ impl InputAreaView {
                 // asked for.
                 let can_record = self.can_record;
                 Button::new("ptt")
-                    .icon(ProductIcon::Mic)
+                    .accessibility_label(crate::tr!(RecordAVoiceMessage))
+                    .rounded_full()
                     .ghost()
                     .disabled(!can_record || self.editing)
                     .tooltip(if can_record {
-                        crate::tr!(HoldToRecordAVoiceMessage)
+                        crate::tr!(RecordAVoiceMessage)
                     } else {
                         crate::tr!(VoiceMessagesCannotBeRecordedInThisBrowser)
                     })
@@ -1205,6 +1219,13 @@ impl InputAreaView {
                         button.cursor_pointer().on_click(move |_, _window, cx| {
                             record_entity.update(cx, |view, cx| view.toggle_recording(cx));
                         })
+                    })
+                    .map(|button| CommandButton {
+                        id: "mic-press",
+                        button,
+                        icon: Icon::new(ProductIcon::Mic),
+                        frame: control,
+                        enabled: can_record,
                     })
                     .into_any_element()
             })

@@ -41,7 +41,7 @@ pub fn render_poll(
         .gap(metrics.space_xs())
         .child(
             div()
-                .text_size(metrics.text_body())
+                .text_size(metrics.text_message())
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(cx.theme().foreground)
                 .child(SharedString::from(poll.question.clone())),
@@ -110,7 +110,7 @@ pub fn render_poll(
                                             div()
                                                 .flex_1()
                                                 .min_w_0()
-                                                .text_size(metrics.text_body())
+                                                .text_size(metrics.text_message())
                                                 .text_color(cx.theme().foreground)
                                                 .child(SharedString::from(option.clone())),
                                         )

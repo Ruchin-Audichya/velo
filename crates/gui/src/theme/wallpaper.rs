@@ -64,6 +64,9 @@ pub enum Wallpaper {
     Graphite,
 }
 
+const AURORA: (u32, u32) = (0x2dd4bf, 0x8b5cf6);
+const SUNSET: (u32, u32) = (0xfb923c, 0xec4899);
+
 impl Wallpaper {
     /// In the order Settings offers them.
     pub const ALL: [Self; 16] = [
@@ -149,6 +152,18 @@ impl Wallpaper {
         Some(Rgb(if dark { dark_tint } else { light_tint }))
     }
 
+    /// A representative sample for neighbouring chrome, using the same
+    /// stops as paint. Avoid sampling the rendered window on every frame.
+    pub(super) fn reflection(self, palette: &Palette) -> Rgb {
+        match self {
+            Self::Classic => Rgb(0x111212),
+            Self::Aurora => palette.background.mix(Rgb(AURORA.0), 0.20),
+            Self::Sunset => palette.background.mix(Rgb(SUNSET.0), 0.20),
+            Self::Mist => palette.background.mix(palette.ring, 0.16),
+            _ => self.tint(true).unwrap_or(palette.background),
+        }
+    }
+
     /// Paint this wallpaper behind `content`.
     ///
     /// Returns a full-size box whose background is the wallpaper. The glow
@@ -172,8 +187,8 @@ impl Wallpaper {
                         linear_color_stop(clear, 0.65),
                     )))
             }
-            Self::Aurora => glows(base.bg(ground), (0x2dd4bf, 0x8b5cf6), dark),
-            Self::Sunset => glows(base.bg(ground), (0xfb923c, 0xec4899), dark),
+            Self::Aurora => glows(base.bg(ground), AURORA, dark),
+            Self::Sunset => glows(base.bg(ground), SUNSET, dark),
             Self::Dots => {
                 let dot = hsla(palette.foreground).opacity(if dark { 0.07 } else { 0.08 });
                 base.bg(ground).child(

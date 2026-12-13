@@ -118,7 +118,7 @@ pub fn render_chat_list(
         .flex()
         .flex_col()
         .h_full()
-        .bg(cx.theme().sidebar)
+        .bg(crate::theme::material::panel(cx, cx.theme().sidebar))
         // The boundary belongs to one side of it; the chat pane does not draw
         // its own.
         .when(!layout.is_mobile(), |el| {

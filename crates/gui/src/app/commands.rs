@@ -676,6 +676,12 @@ impl WhatsAppApp {
         });
     }
 
+    pub fn set_message_scale(&mut self, scale: u16, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.update(cx, |settings, cx| {
+            settings.set_message_scale(scale, window, cx)
+        });
+    }
+
     /// Nudge the base font, which scales the whole interface.
     pub fn step_font_size(&mut self, delta: f32, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.update(cx, |settings, cx| {

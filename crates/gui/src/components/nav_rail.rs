@@ -94,7 +94,7 @@ pub fn render_nav_rail(
         .flex_shrink_0()
         .flex()
         .gap(gap)
-        .bg(cx.theme().sidebar)
+        .bg(crate::theme::material::panel(cx, cx.theme().sidebar))
         .border_color(cx.theme().border);
 
     let base = if is_mobile {
@@ -151,7 +151,7 @@ pub fn render_nav_rail(
         })
         .collect::<Vec<_>>();
 
-    base
+    let rail = base
         // Expand or collapse, at the head of the strip.
         .when(!is_mobile, |el| {
             el.child(
@@ -333,7 +333,16 @@ pub fn render_nav_rail(
                     })
                 })
         }))
-        .when(!is_mobile, |el| el.pb(metrics.space_lg()))
+        .when(!is_mobile, |el| el.pb(metrics.space_lg()));
+    if is_mobile {
+        return rail.into_any_element();
+    }
+    let compact = metrics.rail_target() + metrics.space_lg();
+    let extent = metrics.rail_expanded_width() - compact;
+    crate::motion::transition(rail, "nav-width", expanded, move |rail, t| {
+        rail.overflow_x_hidden()
+            .w(compact + extent * t.clamp(0., 1.))
+    })
 }
 
 fn destination_icon(destination: Destination) -> Icon {
@@ -417,19 +426,22 @@ fn render_item(
         .flex_shrink_0()
         .when(!expanded, |el| el.size(target))
         .child(button)
-        // The accent bar, flush with the strip's edge.
-        .when(selected, |el| {
-            el.child(
-                div()
-                    .absolute()
-                    .left(-metrics.space_xs())
-                    .top(target * 0.3)
-                    .h(target * 0.4)
-                    .w(metrics.space_xxs())
-                    .rounded_full()
-                    .bg(cx.theme().primary),
-            )
-        })
+        .child(crate::motion::transition(
+            div()
+                .absolute()
+                .left(-metrics.space_xs())
+                .w(metrics.space_xxs())
+                .rounded_full()
+                .bg(cx.theme().primary),
+            SharedString::from(format!("nav-marker-{id}")),
+            selected,
+            move |bar, value| {
+                let height = target * 0.46 * value.max(0.);
+                bar.top((target - height) * 0.5)
+                    .h(height)
+                    .opacity(value.clamp(0., 1.))
+            },
+        ))
         // Compact: the count rides the icon's corner, inside the target so
         // it is never clipped and never covers the next item.
         .when(!expanded && badge > 0, |el| {

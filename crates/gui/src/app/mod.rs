@@ -226,9 +226,8 @@ struct PendingPastePreview {
 struct MeasuredAgainst {
     /// Translated labels can wrap differently at the same width and font size.
     language: crate::i18n::Language,
-    /// The base font in force, which every dimension in a bubble resolves
-    /// from.
-    rem: f32,
+    /// Density, fitted rem and independent message zoom all affect row height.
+    metrics: crate::theme::Metrics,
     /// How wide the timeline had to lay text out in, which is what decides
     /// how many lines a message takes.
     width: f32,
@@ -2606,7 +2605,7 @@ impl WhatsAppApp {
             &rows,
             MeasuredAgainst {
                 language: crate::i18n::Language::current(),
-                rem: layout.metrics().rem_size(),
+                metrics: *layout.metrics(),
                 width: layout.message_list_width(),
             },
         );
@@ -6748,7 +6747,7 @@ mod tests {
     fn same_layout() -> MeasuredAgainst {
         MeasuredAgainst {
             language: crate::i18n::Language::current(),
-            rem: 16.0,
+            metrics: crate::theme::Metrics::default(),
             width: 600.0,
         }
     }
@@ -7058,6 +7057,21 @@ mod tests {
     }
 
     #[test]
+    fn message_zoom_remeasures_without_losing_the_timeline_anchor() {
+        let rows = timeline_of(&["m1", "m2"]);
+        let layout = same_layout();
+        let anchor = anchored("peer@example.invalid", &rows, layout);
+        let zoomed = MeasuredAgainst {
+            metrics: layout.metrics.with_message_scale(125),
+            ..layout
+        };
+        assert_eq!(
+            timeline_sync(Some(&anchor), "peer@example.invalid", &rows, zoomed),
+            TimelineSync::Remeasure
+        );
+    }
+
+    #[test]
     fn a_language_change_remeasures_without_losing_the_timeline_anchor() {
         let rows = timeline_of(&["m1", "m2"]);
         let mut english = same_layout();
@@ -7081,7 +7095,7 @@ mod tests {
         let anchor = anchored("a@s.whatsapp.net", &rows, same_layout());
         let wider = MeasuredAgainst {
             language: crate::i18n::Language::current(),
-            rem: 16.0,
+            metrics: crate::theme::Metrics::default(),
             width: 900.0,
         };
 

@@ -28,6 +28,9 @@ pub const DEFAULT_FONT_SIZE: f32 = 16.0;
 pub const MIN_FONT_SIZE: f32 = 11.0;
 pub const MAX_FONT_SIZE: f32 = 24.0;
 
+/// Percentages relative to the fitted body size, independent of density.
+pub const MESSAGE_SCALES: [u16; 5] = [90, 100, 110, 125, 150];
+
 /// The file exactly as it is written on disk.
 ///
 /// Every field is optional so that a two-line file is as valid as a complete
@@ -48,6 +51,8 @@ pub struct ThemeFile {
     pub density: Option<String>,
     /// Base font size in pixels; the whole rem scale follows it.
     pub font_size: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message_scale: Option<u16>,
     /// UI language tag. Missing or unsupported tags use English.
     pub language: Option<String>,
     /// The chat wallpaper, by the ids in [`super::wallpaper::Wallpaper`].
@@ -67,6 +72,7 @@ pub struct ThemeSettings {
     pub palette: Palette,
     pub density: Density,
     pub font_size: f32,
+    pub message_scale: u16,
     pub language: crate::i18n::Language,
     pub wallpaper: super::wallpaper::Wallpaper,
     pub motion: crate::motion::MotionLevel,
@@ -87,6 +93,7 @@ impl Default for ThemeSettings {
             palette: preset.palette(),
             density: Density::default(),
             font_size: DEFAULT_FONT_SIZE,
+            message_scale: 100,
             language: crate::i18n::Language::default(),
             wallpaper: super::wallpaper::Wallpaper::default(),
             motion: crate::motion::MotionLevel::default(),
@@ -207,6 +214,14 @@ impl ThemeSettings {
             palette,
             density,
             font_size,
+            message_scale: match file.message_scale {
+                Some(value) if MESSAGE_SCALES.contains(&value) => value,
+                Some(value) => {
+                    problems.push(format!("unsupported message_scale {value}; using 100"));
+                    100
+                }
+                None => 100,
+            },
             language: file
                 .language
                 .as_deref()
@@ -242,6 +257,8 @@ impl ThemeSettings {
             brand: diff(BRAND_KEYS),
             density: Some(self.density.id().to_string()),
             font_size: Some(self.font_size),
+            // Preserve compatibility with older readers when left at the default.
+            message_scale: (self.message_scale != 100).then_some(self.message_scale),
             language: Some(self.language.code().to_string()),
             wallpaper: Some(self.wallpaper.id().to_string()),
             motion: Some(self.motion.id().to_string()),
@@ -509,12 +526,24 @@ mod tests {
     }
 
     #[test]
+    fn message_scale_defaults_and_invalid_values_preserve_the_interface() {
+        let legacy = resolve(r#"{"font_size":18}"#);
+        assert_eq!(legacy.message_scale, 100);
+        assert_eq!(legacy.to_file().message_scale, None);
+        let invalid = resolve(r#"{"font_size":18,"message_scale":0}"#);
+        assert_eq!(invalid.message_scale, 100);
+        assert_eq!(invalid.font_size, 18.0);
+        assert_eq!(invalid.problems.len(), 1);
+    }
+
+    #[test]
     fn settings_round_trip_through_the_file() {
         let mut settings = ThemeSettings {
             preset: Preset::TokyoNightStorm,
             palette: Preset::TokyoNightStorm.palette(),
             density: Density::Compact,
             font_size: 18.0,
+            message_scale: 125,
             language: crate::i18n::Language::Portuguese,
             wallpaper: crate::theme::wallpaper::Wallpaper::Ocean,
             motion: crate::motion::MotionLevel::Expressive,
@@ -535,6 +564,7 @@ mod tests {
         assert_eq!(reloaded.palette, settings.palette);
         assert_eq!(reloaded.density, settings.density);
         assert_eq!(reloaded.font_size, settings.font_size);
+        assert_eq!(reloaded.message_scale, settings.message_scale);
         assert_eq!(reloaded.language, settings.language);
         assert_eq!(reloaded.wallpaper, settings.wallpaper);
     }

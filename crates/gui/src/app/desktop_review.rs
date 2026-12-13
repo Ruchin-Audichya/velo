@@ -1,7 +1,89 @@
 //! Desktop rendering fixture with synthetic chats. No daemon connection.
+//! Compare fixed-size captures with VELO_REVIEW_FONT set to an installed
+//! family. Leave it unset for the production default. VELO_REVIEW_MIXED=1
+//! exercises script fallback; VELO_REVIEW_MESSAGE_SCALE uses percentages.
 use super::*;
 use crate::theme::{self, Preset, ThemeSettings};
 use gpui::{Bounds, WindowBounds, WindowOptions, px, size};
+
+const CHATS: [(&str, &str); 8] = [
+    ("Mira", "See you at the studio!"),
+    ("North Loop", "The map looks good."),
+    ("Studio Eight", "New sketches are ready."),
+    ("Kai", "Can you bring the camera?"),
+    ("Weekend hikes", "Two more seats left"),
+    ("Arun", "Sent the guest list"),
+    ("Design notes", "Try the blue version"),
+    ("Book club", "Saturday works for me."),
+];
+
+const STUDIO: &[&str] = &[
+    "How is the exhibition coming along?",
+    "Almost ready! We finished hanging the prints this morning.",
+    "I can help with the lighting. What time should I arrive?",
+    "Around four would be perfect. The sun comes through the west windows just before five.",
+    "Great, I’ll bring the small tripod.",
+    "Thank you! I’ll leave the side door open.",
+];
+
+const MIXED: &[&str] = &[
+    "How is the exhibition coming along?",
+    "प्रदर्शनी की तैयारी पूरी है। कल शाम 4 बजे मिलते हैं!",
+    "Ótimo! Vou levar a câmera e o tripé.",
+    "سنلتقي في المعرض الساعة ٤ مساءً.",
+    "明日の展示会で会いましょう。📷",
+    "ठीक है, see you at 4:00 👋🏽",
+];
+
+fn review_settings() -> ThemeSettings {
+    let preset = if let Ok(id) = std::env::var("VELO_REVIEW_PRESET") {
+        id.parse::<Preset>().expect("review preset")
+    } else if std::env::var_os("VELO_REVIEW_LIGHT").is_some() {
+        Preset::ClassicLight
+    } else {
+        Preset::ClassicDark
+    };
+    let message_scale = std::env::var("VELO_REVIEW_MESSAGE_SCALE")
+        .map_or(100, |v| v.parse().expect("review message scale"));
+    assert!(
+        theme::config::MESSAGE_SCALES.contains(&message_scale),
+        "unsupported message scale {message_scale}"
+    );
+    ThemeSettings {
+        preset,
+        palette: preset.palette(),
+        message_scale,
+        ..Default::default()
+    }
+}
+
+fn seed_chats(app: &mut WhatsAppApp) {
+    let now = wacore::time::now_utc();
+    let conversation = if std::env::var("VELO_REVIEW_MIXED").as_deref() == Ok("1") {
+        MIXED
+    } else {
+        STUDIO
+    };
+    for (i, (name, last)) in CHATS.into_iter().enumerate() {
+        let jid = format!("fixture{i}@example.invalid");
+        let mut chat = Chat::new(jid.clone());
+        chat.name = name.to_owned();
+        let preceding = if i == 0 { conversation } else { &[] };
+        let texts = preceding.iter().copied().chain(std::iter::once(last));
+        for (j, body) in texts.enumerate() {
+            let id = format!("review-{i}-{j}");
+            let mut msg = if j % 2 == 0 {
+                ChatMessage::new_incoming(id, jid.clone(), body.into())
+            } else {
+                ChatMessage::new_outgoing(id, body.into())
+            };
+            msg.timestamp = now - chrono::TimeDelta::minutes(8 + i as i64 * 15 - j as i64);
+            chat.add_message(msg);
+        }
+        chat.unread_count = if i == 1 || i == 4 { 2 } else { 0 };
+        app.chats.push(Arc::new(chat));
+    }
+}
 
 #[test]
 #[ignore = "interactive GPUI review using synthetic chats"]
@@ -16,23 +98,12 @@ fn synthetic_desktop() {
         gpui_component::init(cx);
         theme::init(cx);
         init_app_bindings(cx);
-        let preset = if std::env::var_os("VELO_REVIEW_LIGHT").is_some() {
-            Preset::ClassicLight
-        } else {
-            Preset::ClassicDark
-        };
-        theme::install(
-            ThemeSettings {
-                preset,
-                palette: preset.palette(),
-                ..Default::default()
-            },
-            cx,
-        );
+        theme::install(review_settings(), cx);
+        let width = std::env::var("VELO_REVIEW_WIDTH").map_or(1140., |v| v.parse().unwrap());
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(1140.), px(704.)),
+                size(px(width), px(704.)),
                 cx,
             ))),
             titlebar: Some(gpui::TitlebarOptions {
@@ -41,32 +112,75 @@ fn synthetic_desktop() {
             }),
             ..Default::default()
         };
-        cx.open_window(options, |window,cx| {
-            let app=cx.new(WhatsAppApp::new);
-            app.update(cx,|app,cx| {
-                app.app_state=AppState::Connected;
-                app.destination=Destination::Chats;
+        cx.open_window(options, |window, cx| {
+            // Fitting the viewport reinstalls the theme, including its family.
+            // Resolve it first so the first render keeps the requested face.
+            theme::fit_to_viewport(window.viewport_size(), cx);
+            if let Ok(family) = std::env::var("VELO_REVIEW_FONT") {
+                assert!(
+                    cx.text_system().all_font_names().contains(&family),
+                    "GPUI cannot find font family {family:?}"
+                );
+                cx.global_mut::<gpui_component::theme::Theme>().font_family = family.into();
+            }
+            let app = cx.new(WhatsAppApp::new);
+            app.update(cx, |app, cx| {
+                app.app_state = AppState::Connected;
+                app.destination = Destination::Chats;
                 app.set_modal_window(window.window_handle());
-                let now=wacore::time::now_utc();
-                for (i,(name,last)) in [("Mira","See you at the studio!"),("North Loop","The map looks good."),("Studio Eight","New sketches are ready."),("Kai","Can you bring the camera?"),("Weekend hikes","Two more seats left"),("Arun","Sent the guest list"),("Design notes","Try the blue version"),("Book club","Saturday works for me.")].into_iter().enumerate(){
-                    let jid=format!("fixture{i}@example.invalid");
-                    let mut chat=Chat::new(jid.clone());
-                    chat.name=name.to_owned();
-                    let texts=if i==0 {vec!["How is the exhibition coming along?", "Almost ready! We finished hanging the prints this morning.", "I can help with the lighting. What time should I arrive?", "Around four would be perfect. The sun comes through the west windows just before five.", "Great, I’ll bring the small tripod.", "Thank you! I’ll leave the side door open.",last]}else{vec![last]};
-                    for (j,body) in texts.into_iter().enumerate(){
-                        let id=format!("review-{i}-{j}");
-                        let mut msg=if j%2==0{ChatMessage::new_incoming(id,jid.clone(),body.into())}else{ChatMessage::new_outgoing(id,body.into())};
-                        msg.timestamp=now-chrono::TimeDelta::minutes(8+i as i64*15-j as i64);
-                        chat.add_message(msg);
-                    }
-                    chat.unread_count=if i==1||i==4{2}else{0};
-                    app.chats.push(Arc::new(chat));
-                }
-                app.select_chat("fixture0@example.invalid".into(),ChatOpen::ToCompose,window,cx);
+                seed_chats(app);
+                app.select_chat(
+                    "fixture0@example.invalid".into(),
+                    ChatOpen::ToCompose,
+                    window,
+                    cx,
+                );
             });
+            if std::env::var_os("VELO_REVIEW_PACING").is_some() {
+                sample_switches(window, app.clone(), Vec::with_capacity(120));
+            }
             window.activate_window();
-            cx.new(|cx| gpui_component::Root::new(app,window,cx))
-        }).expect("review window");
+            cx.new(|cx| gpui_component::Root::new(app, window, cx))
+        })
+        .expect("review window");
         cx.activate(true);
+    });
+}
+
+/// Bounded synthetic load. These are callback intervals, not GPU presentation times.
+fn sample_switches(window: &Window, app: Entity<WhatsAppApp>, mut samples: Vec<u128>) {
+    let start = wacore::time::Instant::now();
+    window.on_next_frame(move |window, cx| {
+        samples.push(start.elapsed().as_micros());
+        let n = samples.len();
+        if n == 120 {
+            let measured = &mut samples[20..];
+            measured.sort_unstable();
+            std::fs::write(
+                std::env::temp_dir().join("velo-review-pacing.txt"),
+                format!(
+                    "100 frame callbacks in microseconds, median {} p95 {} worst {}",
+                    measured[49], measured[94], measured[99]
+                ),
+            )
+            .expect("write pacing report");
+            return;
+        }
+        if n.is_multiple_of(5) {
+            app.update(cx, |app, cx| {
+                let i = if n >= 110 { 0 } else { (n / 5) % CHATS.len() };
+                app.select_chat(
+                    format!("fixture{i}@example.invalid"),
+                    ChatOpen::ToCompose,
+                    window,
+                    cx,
+                );
+                if n.is_multiple_of(10) {
+                    app.rail_expanded = (n / 10) % 2 == 1 && n < 100;
+                    cx.notify();
+                }
+            });
+        }
+        sample_switches(window, app, samples);
     });
 }

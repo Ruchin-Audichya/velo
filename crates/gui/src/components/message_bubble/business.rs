@@ -65,7 +65,7 @@ pub(super) fn render_header(
         .id(id)
         .debug_selector(move || selector.to_string())
         .min_w_0()
-        .text_size(metrics.text_body())
+        .text_size(metrics.text_message())
         .text_color(cx.theme().foreground)
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .when_some(parsed, |el, parsed| {

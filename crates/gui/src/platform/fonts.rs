@@ -151,18 +151,32 @@ const EMOJI: &str = "NotoEmoji-Regular.ttf";
 ///
 /// Apple's San Francisco may only be used on Apple platforms, which is why
 /// this is "the system's font" rather than one face shipped everywhere.
-pub fn ui_family(cx: &gpui::App) -> gpui::SharedString {
-    const SEGOE_VARIABLE: &str = "Segoe UI Variable Text";
-    if cfg!(windows)
-        && cx
-            .text_system()
-            .all_font_names()
-            .iter()
-            .any(|name| name == SEGOE_VARIABLE)
-    {
-        return SEGOE_VARIABLE.into();
+pub fn ui_family(cx: &mut gpui::App) -> gpui::SharedString {
+    if !cfg!(windows) {
+        return ".SystemUIFont".into();
     }
-    ".SystemUIFont".into()
+
+    // GPUI enumerates, sorts and deduplicates every installed family on each
+    // query. Theme installs also happen on resize. Resolve once per app.
+    struct UiFamily(gpui::SharedString);
+    impl gpui::Global for UiFamily {}
+
+    if let Some(family) = cx.try_global::<UiFamily>() {
+        return family.0.clone();
+    }
+    const SEGOE_VARIABLE: &str = "Segoe UI Variable Text";
+    let family = if cx
+        .text_system()
+        .all_font_names()
+        .iter()
+        .any(|name| name == SEGOE_VARIABLE)
+    {
+        SEGOE_VARIABLE
+    } else {
+        ".SystemUIFont"
+    };
+    cx.set_global(UiFamily(family.into()));
+    family.into()
 }
 
 #[cfg(not(target_family = "wasm"))]

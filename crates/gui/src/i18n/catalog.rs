@@ -126,7 +126,7 @@ catalog! {
     TheEmojiPickerIsNotAvailableYet => ("The emoji picker is not available yet", "O seletor de emojis ainda não está disponível");
     SaveEdit => ("Save edit", "Salvar edição");
     Send => ("Send", "Enviar");
-    HoldToRecordAVoiceMessage => ("Hold to record a voice message", "Segure para gravar uma mensagem de voz");
+    RecordAVoiceMessage => ("Record a voice message", "Gravar mensagem de voz");
     VoiceMessagesCannotBeRecordedInThisBrowser => ("Voice messages cannot be recorded in this browser", "Este navegador não permite gravar mensagens de voz");
     DiscardRecording => ("Discard recording", "Descartar gravação");
     Recording => ("Recording", "Gravando");
@@ -361,6 +361,8 @@ catalog! {
     EditedByHand => ("edited by hand", "editado manualmente");
     Custom => ("Custom", "Personalizado");
     Density => ("Density", "Densidade");
+    MessageTextSize => ("Message text size", "Tamanho do texto das mensagens");
+    MessageSizeSample => ("See you tomorrow at 10! 👋", "Até amanhã às 10h! 👋");
     BaseFontSize => ("Base font size", "Tamanho base da fonte");
     Smaller => ("Smaller", "Diminuir");
     Larger => ("Larger", "Aumentar");
