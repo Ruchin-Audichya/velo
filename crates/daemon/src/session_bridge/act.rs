@@ -412,6 +412,11 @@ impl Bridge {
                     Do::MarkUnread => client.mark_chat_unread(jid),
                     Do::Clear => client.clear_chat(jid),
                     Do::Delete => client.delete_chat(jid),
+                    Do::ManageMember {
+                        actor,
+                        participant,
+                        change,
+                    } => client.administer_member(jid, actor, participant, change),
                 };
                 velo_session::spawn(async move {
                     let result = task

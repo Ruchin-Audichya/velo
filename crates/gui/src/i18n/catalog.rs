@@ -535,6 +535,16 @@ catalog! {
     OutgoingCalling => ("calling", "chamando");
     OutgoingRinging => ("ringing", "tocando");
     OutgoingConnected => ("connected", "conectada");
+    AddGroupMember => ("Add member", "Adicionar membro");
+    PromoteGroupMember => ("Make admin", "Tornar admin");
+    DemoteGroupMember => ("Dismiss as admin", "Remover como admin");
+    RemoveGroupMember => ("Remove from group", "Remover do grupo");
+    ManageGroupMember => ("Manage member", "Gerenciar membro");
+    AddMemberHint => ("To add someone, enter + and their number with country code.", "Para adicionar, digite + e o número com o código do país.");
+    MembershipPending => ("Updating members…", "Atualizando membros…");
+    MembershipSuccess => ("Group updated", "Grupo atualizado");
+    MembershipUnconfirmed => ("Change unconfirmed. Check the member list before trying again.", "Alteração não confirmada. Confira a lista antes de tentar de novo.");
+    MembershipConfirm => ("This change applies to the whole group.", "Esta alteração afeta todo o grupo.");
     SearchGroupMembers => ("Search members", "Pesquisar membros");
     UnknownGroupMember => ("Unknown member", "Membro desconhecido");
     GroupAdmin => ("Admin", "Admin");

@@ -65,12 +65,72 @@ async fn channel_roster(
     }
 }
 
+/// Fetch authoritative membership for online reads and preflight checks. Never
+/// copy alternate phone numbers from privacy-ID groups into a roster or error.
+async fn live_roster(
+    client: &std::sync::Arc<whatsapp_rust::Client>,
+    group: &Jid,
+    adding: Option<&str>,
+) -> Result<GroupRoster, String> {
+    let meta = client
+        .groups()
+        .fetch_metadata(group)
+        .await
+        .map_err(|e| e.to_string())?;
+    if meta.id.to_non_ad_string() != group.to_non_ad_string() {
+        return Err("Unexpected group metadata".into());
+    }
+    let mine = own_jids(client);
+    let owner = meta.creator.as_ref().map(|jid| jid.to_non_ad_string());
+    let mut protected_members = Vec::new();
+    let mut members = Vec::with_capacity(meta.participants.len());
+    for p in &meta.participants {
+        let mut is_self = false;
+        let mut protected = p.is_super_admin();
+        for alias in [Some(&p.jid), p.lid.as_ref(), p.phone_number.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            let address = alias.to_non_ad_string();
+            is_self |= mine.contains(&address);
+            protected |= owner.as_ref() == Some(&address);
+            if adding == Some(address.as_str()) {
+                return Err("Member already present".into());
+            }
+        }
+        let jid = p.jid.to_non_ad_string();
+        if protected {
+            protected_members.push(jid.clone());
+        }
+        members.push(GroupMember {
+            jid,
+            name: None,
+            is_self,
+            is_admin: p.is_admin() || p.is_super_admin(),
+        });
+    }
+    let in_group = members.iter().any(|m| m.is_self);
+    let self_admin = members.iter().any(|m| m.is_self && m.is_admin);
+    Ok(GroupRoster {
+        jid: group.to_string(),
+        members,
+        posting_blocked: posting_block(meta.is_announcement, in_group, self_admin),
+        details: in_group.then(|| {
+            Box::new(GroupSummary {
+                description: meta.description,
+                announce_only: meta.is_announcement,
+                locked: meta.is_locked,
+                protected_members,
+            })
+        }),
+    })
+}
+
 impl WhatsAppClient {
     /// Everyone in `jid`, named the way every other surface names them.
     ///
-    /// The participant list prefers the existing routing cache. Online
-    /// opens also query metadata for current roles and posting restrictions.
-    /// The same response supplies the description and group settings.
+    /// Use the server's current list and roles online. Retain the routing
+    /// cache as a read-only fallback when metadata is unavailable.
     ///
     /// Names come from the [`NameBook`](crate::names::NameBook) like a
     /// bubble's do, so the same person is not "Ana" over their message and a
@@ -106,6 +166,18 @@ impl WhatsAppClient {
             let Some(live) = session.lock().await.clone() else {
                 return Err("no session yet".to_string());
             };
+            if matches!(source, RosterRead::AllowNetwork)
+                && let Ok(mut roster) = live_roster(&live.client, &group, None).await
+            {
+                for member in &mut roster.members {
+                    if !member.is_self
+                        && let Ok(jid) = member.jid.parse::<Jid>()
+                    {
+                        member.name = live.names.known(&live.client, &jid, None).await;
+                    }
+                }
+                return Ok(roster);
+            }
             let info = match source {
                 RosterRead::AllowNetwork => live
                     .client
@@ -150,62 +222,11 @@ impl WhatsAppClient {
                     is_admin: false,
                 });
             }
-            // Who may post is not in the routing list, which is all the send
-            // path needs. The full metadata is one more query, and only made
-            // when the network is allowed: offline, the box stays as it was.
-            let mut details = None;
-            let posting_blocked = match source {
-                RosterRead::AllowNetwork => {
-                    match live.client.groups().fetch_metadata(&group).await {
-                        Ok(meta) => {
-                            let admins: Vec<String> = meta
-                                .participants
-                                .iter()
-                                .filter(|p| p.is_admin() || p.is_super_admin())
-                                .flat_map(|p| {
-                                    [Some(&p.jid), p.lid.as_ref(), p.phone_number.as_ref()]
-                                        .into_iter()
-                                        .flatten()
-                                        .map(|j| j.to_non_ad_string())
-                                })
-                                .collect();
-                            for member in &mut members {
-                                let bare = member
-                                    .jid
-                                    .parse::<Jid>()
-                                    .map(|j| j.to_non_ad_string())
-                                    .unwrap_or_else(|_| member.jid.clone());
-                                member.is_admin = admins.contains(&bare);
-                            }
-                            let in_group = meta.participants.iter().any(|p| {
-                                [Some(&p.jid), p.lid.as_ref(), p.phone_number.as_ref()]
-                                    .into_iter()
-                                    .flatten()
-                                    .any(|j| mine.contains(&j.to_non_ad_string()))
-                            });
-                            let self_admin = admins.iter().any(|a| mine.contains(a));
-                            if in_group {
-                                details = Some(Box::new(GroupSummary {
-                                    description: meta.description,
-                                    announce_only: meta.is_announcement,
-                                    locked: meta.is_locked,
-                                }));
-                            }
-                            posting_block(meta.is_announcement, in_group, self_admin)
-                        }
-                        Err(error) => {
-                            log::debug!("who may post in a group is unknown: {error}");
-                            None
-                        }
-                    }
-                }
-                RosterRead::CacheOnly => None,
-            };
             Ok(GroupRoster {
                 jid: group.to_string(),
                 members,
-                posting_blocked,
-                details,
+                posting_blocked: None,
+                details: None,
             })
         })
     }
@@ -382,6 +403,30 @@ impl WhatsAppClient {
         participant_jid: String,
         action: ParticipantChange,
     ) -> Task<Result<usize, String>> {
+        self.change_participant(group_jid, participant_jid, action, None)
+    }
+
+    /// A desktop confirmation is valid only for the account that saw it.
+    /// Check fresh roles on the same live client used for the write.
+    pub fn administer_member(
+        &self,
+        group: String,
+        actor: String,
+        participant: String,
+        action: ParticipantChange,
+    ) -> Task<Result<(), String>> {
+        let task = self.change_participant(group, participant, action, Some(actor));
+        self.exec
+            .spawn(async move { task.await.map_err(|e| e.to_string())?.map(|_| ()) })
+    }
+
+    fn change_participant(
+        &self,
+        group_jid: String,
+        participant_jid: String,
+        action: ParticipantChange,
+        actor: Option<String>,
+    ) -> Task<Result<usize, String>> {
         let session = self.session.clone();
         self.exec.spawn(async move {
             let group: Jid = group_jid
@@ -391,6 +436,17 @@ impl WhatsAppClient {
             let Some(live) = session.lock().await.clone() else {
                 return Err("no session yet".to_string());
             };
+            if let Some(actor) = &actor {
+                if !group.is_group() || !(participant.is_pn() || participant.is_lid())
+                    || participant.to_non_ad_string() != participant_jid {
+                    return Err("Invalid group or member address".into());
+                }
+                let adding = (action == ParticipantChange::Add).then_some(participant_jid.as_str());
+                let roster = live_roster(&live.client, &group, adding).await?;
+                if !roster.permits_change(actor, &participant_jid, action) {
+                    return Err("Group membership or permissions changed".into());
+                }
+            }
             let groups = live.client.groups();
             let answers = match action {
                 ParticipantChange::Add => groups
@@ -412,6 +468,10 @@ impl WhatsAppClient {
             };
             let applied = answers.iter().filter(|a| a.is_ok()).count();
             if applied == 0 {
+                if actor.is_some() {
+                    // An invitation token in a refusal is not a display string.
+                    return Err("Group did not approve this change".into());
+                }
                 // Each field is the server's own word for why, and any of them
                 // is more useful than the bare "did not work". `add_request`
                 // is a V4 invite the phone has to approve, which is a refusal
@@ -625,14 +685,7 @@ pub struct GroupParticipantView {
     pub is_superadmin: bool,
 }
 
-/// What to do to a group participant.
-#[derive(Debug, Clone, Copy)]
-pub enum ParticipantChange {
-    Add,
-    Remove,
-    Promote,
-    Demote,
-}
+pub use velo_core::ParticipantChange;
 
 /// One pending membership request.
 #[derive(Debug, Clone)]

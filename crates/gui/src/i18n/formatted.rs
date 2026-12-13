@@ -53,6 +53,10 @@ formatted_catalog! {
     file_empty(file_name) => ("{file_name} is empty.", "{file_name} está vazio.");
     file_too_big(file_name, size, maximum) => ("{file_name} is {size} and the most that can be sent is {maximum}.", "{file_name} tem {size}, mas o limite de envio é {maximum}.");
     selection_full(file_name, maximum) => ("{file_name} did not fit: one trip to the file chooser can carry {maximum} in total. Send it on its own.", "{file_name} excede o limite total de {maximum} por seleção. Envie o arquivo separadamente.");
+    confirm_add_member(name, group) => ("Add {name} to {group}?", "Adicionar {name} ao grupo {group}?", "{name} को {group} में जोड़ें?");
+    confirm_remove_member(name, group) => ("Remove {name} from {group}?", "Remover {name} do grupo {group}?", "{name} को {group} से हटाएँ?");
+    confirm_promote_member(name, group) => ("Make {name} an admin of {group}?", "Tornar {name} admin de {group}?", "{name} को {group} का एडमिन बनाएँ?");
+    confirm_demote_member(name, group) => ("Revoke {name}’s admin rights in {group}?", "Remover os direitos de admin de {name} em {group}?", "{group} में {name} के एडमिन अधिकार हटाएँ?");
     directory_total(count, total) => ("Members · {count} of {total}", "Membros · {count} de {total}", "सदस्य · {total} में से {count}");
     group_member_total(count) => ("Members · {count}", "Membros · {count}", "सदस्य · {count}");
 }

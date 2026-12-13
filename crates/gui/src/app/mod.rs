@@ -1114,6 +1114,8 @@ pub struct WhatsAppApp {
     /// Kept while a newer answer is in flight: a roster a moment out of date
     /// is a better header than an empty one.
     group_rosters: HashMap<String, velo_core::GroupRoster>,
+    /// One confirmed write per group. Identity guards late answers after reset.
+    pub(crate) member_writes: HashMap<String, Arc<()>>,
     /// The groups an ask is out for, so re-opening a conversation while its
     /// answer is on the way does not ask again. Emptied by the answer, or by
     /// the refusal that stands in for one.
@@ -1820,6 +1822,7 @@ impl WhatsAppApp {
             search: cx.new(|_| search::Search::new()),
             name_cache: HashMap::new(),
             group_rosters: HashMap::new(),
+            member_writes: HashMap::new(),
             rosters_in_flight: std::collections::HashSet::new(),
             pending_notices: HashMap::new(),
             video_players: HashMap::new(),
@@ -2453,7 +2456,7 @@ impl WhatsAppApp {
     }
 
     pub(crate) fn loading_members(&self, jid: &str) -> bool {
-        self.rosters_in_flight.contains(jid)
+        self.rosters_in_flight.contains(jid) || self.member_writes.contains_key(jid)
     }
 
     fn demand_member_avatars(&mut self) {
@@ -3062,6 +3065,8 @@ impl WhatsAppApp {
         self.contact_info_open = false;
         self.shared_files_open = false;
         self.group_rosters.clear();
+        self.member_writes.clear();
+        self.chat_confirmation = None;
         self.rosters_in_flight.clear();
         self.watched_status.clear();
         self.pending_notices.clear();
@@ -3107,6 +3112,7 @@ impl WhatsAppApp {
             });
         }
         self.delete_confirmation = None;
+        self.chat_confirmation = None;
         self.pending_message_actions.clear();
         if self.recorder.read(cx).state() != RecordingState::Idle {
             self.cancel_recording(cx);
@@ -3933,7 +3939,7 @@ impl WhatsAppApp {
         // Channels too: they have no members to list, but the same answer
         // says whether this account may post in one.
         let asks = jid.contains("@g.us") || jid.contains("@newsletter");
-        if !asks || self.rosters_in_flight.contains(jid) {
+        if !asks || self.loading_members(jid) {
             return;
         }
         let Some(client) = &self.client else {

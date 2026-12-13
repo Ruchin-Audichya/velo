@@ -293,7 +293,8 @@ use std::path::PathBuf;
 /// clicked notification opening its chat.
 /// 46 adds addressed message pin operations and tray navigation.
 /// 47 adds CancelUpload and per-attempt UploadChanged session events.
-pub const PROTOCOL_VERSION: u32 = 47;
+/// 48 adds confirmed group member changes to ChatAction.
+pub const PROTOCOL_VERSION: u32 = 48;
 
 /// Where the daemon's web bridge listens when nobody says otherwise.
 ///

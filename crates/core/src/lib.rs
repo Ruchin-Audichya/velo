@@ -70,7 +70,7 @@ pub use chat::{
 };
 pub use chat::{fallback_chat_name, fallback_sender_name};
 pub use events::{AvatarOutcome, AvatarResolution, ReceiptType, UiEvent, UploadPhase};
-pub use group::{GroupMember, GroupRoster, GroupSummary, PostingBlock};
+pub use group::{GroupMember, GroupRoster, GroupSummary, ParticipantChange, PostingBlock};
 pub use links::{LinkSpan, find_links as find_message_links, find_links_in};
 pub use log_level::{LogLevel, UnknownLogLevel};
 pub use media_budget::{

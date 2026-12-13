@@ -10,8 +10,9 @@ use std::sync::Arc;
 use gpui::{prelude::*, *};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
+use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _};
-use velo_core::{Chat, GroupMember, GroupRoster, MediaType};
+use velo_core::{Chat, GroupMember, GroupRoster, MediaType, ParticipantChange};
 
 use crate::app::WhatsAppApp;
 use crate::components::{Avatar, ProductIcon};
@@ -135,8 +136,78 @@ fn member_label(member: &GroupMember) -> String {
     }
 }
 
+pub(crate) fn change_label(change: ParticipantChange) -> &'static str {
+    match change {
+        ParticipantChange::Add => crate::tr!(AddGroupMember),
+        ParticipantChange::Remove => crate::tr!(RemoveGroupMember),
+        ParticipantChange::Promote => crate::tr!(PromoteGroupMember),
+        ParticipantChange::Demote => crate::tr!(DemoteGroupMember),
+    }
+}
+
+fn add_candidate(roster: &GroupRoster, query: &str) -> Option<String> {
+    let digits = query.trim().strip_prefix('+')?;
+    let participant = format!("{digits}@s.whatsapp.net");
+    roster
+        .permits_change(roster.admin_actor()?, &participant, ParticipantChange::Add)
+        .then_some(participant)
+}
+
+fn member_menu(
+    entity: Entity<WhatsAppApp>,
+    group: String,
+    member: &GroupMember,
+    metrics: Metrics,
+) -> impl IntoElement + use<> {
+    let target = member.jid.clone();
+    let role = if member.is_admin {
+        ParticipantChange::Demote
+    } else {
+        ParticipantChange::Promote
+    };
+    let mut label = member_label(member);
+    if let Some(number) = describe_address(&target).0
+        && label != number
+    {
+        label = format!("{label} ({number})");
+    }
+    crate::components::parts::icon_button(
+        SharedString::from(format!("manage-member-{target}")),
+        Icon::new(IconName::EllipsisVertical),
+        format!("{} · {label}", crate::tr!(ManageGroupMember)),
+        metrics.rail_target(),
+    )
+    .tab_stop(true)
+    .cursor_pointer()
+    .dropdown_menu(move |menu, _, _| {
+        let item = |change| {
+            let app = entity.clone();
+            let group = group.clone();
+            let target = target.clone();
+            let label = label.clone();
+            PopupMenuItem::new(change_label(change)).on_click(move |_, _, cx| {
+                app.update(cx, |app, cx| {
+                    app.begin_member_change(&group, &target, &label, change, cx)
+                })
+            })
+        };
+        menu.item(item(role))
+            .separator()
+            .item(item(ParticipantChange::Remove))
+    })
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum DirectoryAccess {
+    ReadOnly,
+    Cached,
+    Busy,
+    Admin,
+}
+
 fn directory(
     roster: &GroupRoster,
+    access: DirectoryAccess,
     input: &Entity<InputState>,
     entity: Entity<WhatsAppApp>,
     media: Option<Arc<dyn crate::session::MediaCache>>,
@@ -145,6 +216,13 @@ fn directory(
 ) -> impl IntoElement + use<> {
     let query = input.read(cx).value();
     let rows = member_order(roster, &query);
+    let add = if access == DirectoryAccess::Admin {
+        add_candidate(roster, &query)
+    } else {
+        None
+    };
+    let show_hint = access == DirectoryAccess::Admin && add.is_none() && query.is_empty();
+    let show_empty = rows.is_empty() && add.is_none();
     let count = rows.len();
     let jid = roster.jid.clone();
     let back = entity.clone();
@@ -206,7 +284,58 @@ fn directory(
                 .text_color(cx.theme().muted_foreground)
                 .child(crate::tr!(directory_total, count, roster.size())),
         )
-        .when(count == 0, |el| {
+        .when(access == DirectoryAccess::Cached, |el| {
+            let refresh = entity.clone();
+            el.child(
+                div().px(metrics.space_lg()).pb(metrics.space_sm()).child(
+                    Button::new("reload-member-roles")
+                        .ghost()
+                        .label(crate::tr!(ReloadMembers))
+                        .tab_stop(true)
+                        .on_click(move |_, _, cx| {
+                            refresh.update(cx, |app, cx| app.refresh_members(cx))
+                        }),
+                ),
+            )
+        })
+        .when(show_hint || access == DirectoryAccess::Busy, |el| {
+            el.child(
+                div()
+                    .px(metrics.space_lg())
+                    .pb(metrics.space_sm())
+                    .text_size(metrics.text_small())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(if show_hint {
+                        crate::tr!(AddMemberHint)
+                    } else {
+                        crate::tr!(MembershipPending)
+                    }),
+            )
+        })
+        .when_some(add, |el, target| {
+            let app = entity.clone();
+            let group = jid.clone();
+            let number = query.trim().to_string();
+            el.child(
+                div().px(metrics.space_lg()).pb(metrics.space_sm()).child(
+                    Button::new("group-add-by-phone")
+                        .label(crate::tr!(AddGroupMember))
+                        .tab_stop(true)
+                        .on_click(move |_, _, cx| {
+                            app.update(cx, |app, cx| {
+                                app.begin_member_change(
+                                    &group,
+                                    &target,
+                                    &number,
+                                    ParticipantChange::Add,
+                                    cx,
+                                )
+                            })
+                        }),
+                ),
+            )
+        })
+        .when(show_empty, |el| {
             el.child(
                 div()
                     .p(metrics.space_lg())
@@ -226,6 +355,15 @@ fn directory(
                         .filter_map(|index| {
                             let member = roster.members.get(*rows.get(index)?)?;
                             let label = member_label(member);
+                            // A nameless privacy ID cannot be distinguished safely.
+                            let manageable = access == DirectoryAccess::Admin
+                                && (member.name.as_ref().is_some_and(|s| !s.trim().is_empty())
+                                    || describe_address(&member.jid).0.is_some())
+                                && !member.is_self
+                                && roster
+                                    .details
+                                    .as_ref()
+                                    .is_some_and(|d| !d.protected_members.contains(&member.jid));
                             let avatar_key = app
                                 .find_chat(&member.jid)
                                 .and_then(|c| c.avatar_cache_key.clone());
@@ -237,6 +375,8 @@ fn directory(
                             let action = crate::tr!(message_person, label.clone());
                             Some(
                                 div()
+                                    .flex()
+                                    .items_center()
                                     .h(metrics.rail_target() + metrics.space_md())
                                     .w_full()
                                     .px(metrics.space_sm())
@@ -246,7 +386,8 @@ fn directory(
                                             member.jid
                                         )))
                                         .ghost()
-                                        .w_full()
+                                        .flex_1()
+                                        .min_w_0()
                                         .h_full()
                                         .flex()
                                         .items_center()
@@ -305,7 +446,15 @@ fn directory(
                                                 )
                                             },
                                         ),
-                                    ),
+                                    )
+                                    .when(manageable, |row| {
+                                        row.child(member_menu(
+                                            entity.clone(),
+                                            jid.clone(),
+                                            member,
+                                            metrics,
+                                        ))
+                                    }),
                             )
                         })
                         .collect()
@@ -335,7 +484,21 @@ pub fn render(
     cx: &App,
 ) -> impl IntoElement + use<> {
     if let (Some(input), Some(roster)) = (member_search, roster) {
-        return directory(roster, input, entity, media, metrics, cx).into_any_element();
+        let access = if !connected {
+            DirectoryAccess::ReadOnly
+        } else if loading_members {
+            DirectoryAccess::Busy
+        } else if roster.details.is_none()
+            && roster.jid.ends_with("@g.us")
+            && roster.posting_blocked.is_none()
+        {
+            DirectoryAccess::Cached
+        } else if roster.admin_actor().is_some() {
+            DirectoryAccess::Admin
+        } else {
+            DirectoryAccess::ReadOnly
+        };
+        return directory(roster, access, input, entity, media, metrics, cx).into_any_element();
     }
     let can_call = connected && !chat.is_group;
     let name: SharedString = crate::app::chat_row::display_name(&chat.name, is_own_number).into();
@@ -788,6 +951,39 @@ mod tests {
         assert_eq!(member_order(&roster, "(202) 555-0192"), [351]);
         assert!(member_order(&roster, "777777777777").is_empty());
         assert!(member_order(&roster, "@lid").is_empty());
+    }
+
+    #[test]
+    fn only_explicit_international_numbers_offer_a_new_member() {
+        let roster = GroupRoster {
+            jid: "review@g.us".into(),
+            members: vec![GroupMember {
+                jid: "1@lid".into(),
+                name: None,
+                is_self: true,
+                is_admin: true,
+            }],
+            posting_blocked: None,
+            details: Some(Box::new(velo_core::GroupSummary {
+                description: None,
+                announce_only: false,
+                locked: false,
+                protected_members: vec![],
+            })),
+        };
+        for invalid in [
+            "12025550123",
+            "Name +12025550123",
+            "+12025550123@lid",
+            "+1-202-555-0123",
+            "++12025550123",
+        ] {
+            assert_eq!(super::add_candidate(&roster, invalid), None);
+        }
+        assert_eq!(
+            super::add_candidate(&roster, "+12025550123").as_deref(),
+            Some("12025550123@s.whatsapp.net")
+        );
     }
 
     #[test]

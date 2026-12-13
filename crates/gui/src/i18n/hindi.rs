@@ -434,6 +434,16 @@ hindi_catalog! {
     OutgoingCalling => "कॉल हो रही है";
     OutgoingRinging => "घंटी बज रही है";
     OutgoingConnected => "जुड़ गया";
+    AddGroupMember => "सदस्य जोड़ें";
+    PromoteGroupMember => "एडमिन बनाएँ";
+    DemoteGroupMember => "एडमिन पद से हटाएँ";
+    RemoveGroupMember => "ग्रुप से हटाएँ";
+    ManageGroupMember => "सदस्य प्रबंधन";
+    AddMemberHint => "जोड़ने के लिए + और देश कोड सहित नंबर लिखें।";
+    MembershipPending => "सदस्य सूची अपडेट हो रही है…";
+    MembershipSuccess => "ग्रुप अपडेट हो गया";
+    MembershipUnconfirmed => "बदलाव की पुष्टि नहीं हुई। फिर से कोशिश करने से पहले सदस्य सूची देखें।";
+    MembershipConfirm => "यह बदलाव पूरे ग्रुप पर लागू होगा।";
     SearchGroupMembers => "सदस्य खोजें";
     UnknownGroupMember => "अज्ञात सदस्य";
     GroupAdmin => "एडमिन";

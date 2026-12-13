@@ -492,6 +492,7 @@ pub(super) mod tests {
                             description: Some("Review group".into()),
                             announce_only: true,
                             locked: false,
+                            protected_members: Vec::new(),
                         })),
                     },
                 );

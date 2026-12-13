@@ -1083,6 +1083,12 @@ pub enum ChatAction {
     MarkUnread,
     Clear,
     Delete,
+    /// A confirmed change, bound to the admin account that saw the prompt.
+    ManageMember {
+        actor: String,
+        participant: String,
+        change: velo_core::ParticipantChange,
+    },
 }
 
 /// What a client asks the daemon to do.
@@ -2532,6 +2538,26 @@ mod tests {
     /// absences are part of it. A member nobody has named carries no `name`
     /// key and everybody but the reader carries no `is_self` — a roster is
     /// one frame per group opened and most of its entries are neither.
+    #[test]
+    fn member_mutations_bind_group_actor_and_target_on_the_wire() {
+        use velo_core::ParticipantChange::*;
+        for change in [Add, Promote, Demote, Remove] {
+            let request = ClientRequest::ChatAction {
+                jid: "123@g.us".into(),
+                action: ChatAction::ManageMember {
+                    actor: "1@lid".into(),
+                    participant: "12025550123@s.whatsapp.net".into(),
+                    change,
+                },
+            };
+            let bytes = serde_json::to_vec(&request).unwrap();
+            assert_eq!(
+                serde_json::from_slice::<ClientRequest>(&bytes).unwrap(),
+                request
+            );
+        }
+    }
+
     #[test]
     fn a_group_roster_survives_both_directions_of_the_wire() {
         let answered = DaemonMessage::GroupMembers {
