@@ -174,3 +174,23 @@ pub fn icon_button(
         .w(frame)
         .h(frame)
 }
+
+/// Neither upload nor download currently gives the GUI a byte counter.
+/// Keep the arc length fixed. The neighbouring label names the real phase.
+pub fn transfer_ring(id: SharedString, cx: &App) -> gpui::AnyElement {
+    use gpui::{Animation, AnimationExt as _, IntoElement as _, Transformation, percentage};
+    let icon = Icon::from(super::ProductIcon::TransferRing)
+        .size(cx.product().metrics.text_body())
+        .text_color(cx.theme().foreground);
+    if cx.reduce_motion() || !crate::motion::continuous(crate::motion::level()) {
+        return icon.into_any_element();
+    }
+    icon.with_animation(
+        id,
+        Animation::new(std::time::Duration::from_millis(950))
+            .repeat_synced()
+            .with_max_fps(30.),
+        |icon, t| icon.transform(Transformation::rotate(percentage(t))),
+    )
+    .into_any_element()
+}

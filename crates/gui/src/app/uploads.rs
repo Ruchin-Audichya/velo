@@ -6,7 +6,6 @@ use crate::platform::picker::Picked;
 use gpui_component::{
     ActiveTheme as _, Sizable as _,
     button::{Button, ButtonVariants},
-    spinner::Spinner,
 };
 use velo_core::UploadPhase;
 
@@ -390,7 +389,12 @@ impl WhatsAppApp {
                 .pr(metrics.space_lg())
                 .text_size(metrics.text_small())
                 .text_color(cx.theme().foreground)
-                .when(state.active(), |el| el.child(Spinner::new().small()))
+                .when(state.active(), |el| {
+                    el.child(crate::components::parts::transfer_ring(
+                        format!("ring-upload-{message}").into(),
+                        cx,
+                    ))
+                })
                 .flex_wrap()
                 .child(crate::utils::format_size(attempt.file.bytes.len() as u64))
                 .child(match (state, attempt.failure) {

@@ -1377,7 +1377,6 @@ impl WhatsAppApp {
         use gpui_component::{
             ActiveTheme as _, Sizable as _,
             button::{Button, ButtonVariants as _},
-            spinner::Spinner,
         };
         let key = self.transfer_key(message_id)?;
         if key.1 != jid {
@@ -1431,7 +1430,12 @@ impl WhatsAppApp {
                 .pr(metrics.space_sm())
                 .text_size(metrics.text_small())
                 .text_color(cx.theme().foreground)
-                .when(!failed, |el| el.child(Spinner::new().small()))
+                .when(!failed, |el| {
+                    el.child(crate::components::parts::transfer_ring(
+                        format!("ring-download-{id}").into(),
+                        cx,
+                    ))
+                })
                 .when(!compact || row.phase == FilePhase::Saving, |el| {
                     el.child(label)
                 })

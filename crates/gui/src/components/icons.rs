@@ -25,6 +25,7 @@ pub enum ProductIcon {
     Stop,
     CheckCheck,
     Clock,
+    TransferRing,
     Paperclip,
     Smile,
     Users,
@@ -79,7 +80,7 @@ pub enum ProductIcon {
 
 impl ProductIcon {
     /// Every icon, so a test can prove each one actually loads.
-    pub const ALL: [Self; 52] = [
+    pub const ALL: [Self; 53] = [
         Self::Phone,
         Self::PhoneOff,
         Self::Video,
@@ -91,6 +92,7 @@ impl ProductIcon {
         Self::Stop,
         Self::CheckCheck,
         Self::Clock,
+        Self::TransferRing,
         Self::Paperclip,
         Self::Smile,
         Self::Users,
@@ -148,6 +150,7 @@ impl ProductIcon {
             Self::Stop => "icons/stop.svg",
             Self::CheckCheck => "icons/check-check.svg",
             Self::Clock => "icons/clock.svg",
+            Self::TransferRing => "icons/transfer-ring.svg",
             Self::Paperclip => "icons/paperclip.svg",
             Self::Smile => "icons/smile.svg",
             Self::Users => "icons/users.svg",
