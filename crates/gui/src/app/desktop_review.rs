@@ -85,6 +85,41 @@ fn seed_chats(app: &mut WhatsAppApp) {
     }
 }
 
+fn review_group(app: &mut WhatsAppApp, window: &mut Window, cx: &mut Context<WhatsAppApp>) {
+    let jid = "review@g.us";
+    let mut group = Chat::new(jid.into());
+    group.is_group = true;
+    group.name = "Studio collective".into();
+    app.chats.push(Arc::new(group));
+    app.invalidate_chat_cache();
+    app.group_rosters.insert(
+        jid.into(),
+        velo_core::GroupRoster {
+            jid: jid.into(),
+            members: (0..360)
+                .map(|i| velo_core::GroupMember {
+                    jid: format!("sample{i}@example.invalid"),
+                    name: Some(format!("Studio member {i:03}")),
+                    is_self: i == 0,
+                    is_admin: i < 3,
+                })
+                .collect(),
+            posting_blocked: None,
+            details: Some(Box::new(velo_core::GroupSummary {
+                description: Some("Planning our winter exhibition".into()),
+                announce_only: false,
+                locked: true,
+                protected_members: Vec::new(),
+            })),
+        },
+    );
+    app.select_chat(jid.into(), ChatOpen::ToCompose, window, cx);
+    app.toggle_contact_info(cx);
+    if std::env::var("VELO_REVIEW_GROUP").as_deref() == Ok("members") {
+        app.show_members(window, cx);
+    }
+}
+
 #[test]
 #[ignore = "interactive GPUI review using synthetic chats"]
 fn synthetic_desktop() {
@@ -129,6 +164,9 @@ fn synthetic_desktop() {
                 app.destination = Destination::Chats;
                 app.set_modal_window(window.window_handle());
                 seed_chats(app);
+                if std::env::var_os("VELO_REVIEW_GROUP").is_some() {
+                    return review_group(app, window, cx);
+                }
                 app.select_chat(
                     "fixture0@example.invalid".into(),
                     ChatOpen::ToCompose,

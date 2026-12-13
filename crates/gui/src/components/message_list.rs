@@ -72,7 +72,7 @@ pub fn render_message_list(
     let wallpaper = || {
         theme
             .wallpaper
-            .paint(&theme.palette, theme.preset.is_dark())
+            .paint(&theme.palette, theme.preset)
             .absolute()
             .inset_0()
     };

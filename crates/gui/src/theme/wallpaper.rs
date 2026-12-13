@@ -22,7 +22,7 @@ use gpui::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::palette::{Palette, Rgb};
+use super::palette::{Palette, Preset, Rgb};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -156,7 +156,7 @@ impl Wallpaper {
     /// stops as paint. Avoid sampling the rendered window on every frame.
     pub(super) fn reflection(self, palette: &Palette) -> Rgb {
         match self {
-            Self::Classic => Rgb(0x111212),
+            Self::Classic => palette.background.mix(palette.ring, 0.12),
             Self::Aurora => palette.background.mix(Rgb(AURORA.0), 0.20),
             Self::Sunset => palette.background.mix(Rgb(SUNSET.0), 0.20),
             Self::Mist => palette.background.mix(palette.ring, 0.16),
@@ -169,11 +169,19 @@ impl Wallpaper {
     /// Returns a full-size box whose background is the wallpaper. The glow
     /// of `Mist` is a second, translucent layer over the ground, which is
     /// why this returns an element rather than a single fill.
-    pub fn paint(self, palette: &Palette, dark: bool) -> Div {
+    pub fn paint(self, palette: &Palette, preset: Preset) -> Div {
+        let dark = preset.is_dark();
         let ground = hsla(palette.background);
         let base = div().size_full().relative();
         match self {
             Self::Plain => base.bg(ground),
+            // Classic under glass picks up the material's cool reflection.
+            // Plain and every explicitly chosen artwork retain their own paint.
+            Self::Classic if preset == Preset::MirrorGlass => base.bg(linear_gradient(
+                147.,
+                linear_color_stop(hsla(self.reflection(palette)), 0.),
+                linear_color_stop(ground, 0.92),
+            )),
             Self::Classic => base.bg(gpui::rgb(if dark { 0x111212 } else { 0xefeae2 })),
             Self::Mist => {
                 // The theme's own accent, so the glow follows a theme.json
@@ -242,8 +250,8 @@ impl Wallpaper {
 
     /// A small swatch of this wallpaper for the picker: the same paint, at
     /// whatever size the caller gives the box.
-    pub fn swatch(self, palette: &Palette, dark: bool) -> Div {
-        self.paint(palette, dark)
+    pub fn swatch(self, palette: &Palette, preset: Preset) -> Div {
+        self.paint(palette, preset)
     }
 }
 

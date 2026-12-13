@@ -1,13 +1,23 @@
 # What Velo can do, honestly
 
-**1.5.1 is the released baseline.** The preview section describes the 1.5.2 working tree. The remaining sections record prior checks and do not certify a new installer. Lab features are experimental and can change with WhatsApp's network. Four marks:
+**1.5.2 is the released baseline.** Work on 1.6.0 is local and unreleased. The remaining sections record prior checks and do not certify a new installer. Lab features are experimental and can change with WhatsApp's network. Four marks:
 
 - ✅ **Done and tested.** Automated tests cover it, or it was tried in the running app.
 - 🟡 **Done, needs a real-world check.** It's built and compiles cleanly, but it depends on hardware, an account or a platform that the tests can't reach.
 - 🔒 **Limited by WhatsApp.** The protocol doesn't allow it, or doesn't allow it from a linked device.
 - ⬜ **Not done yet.**
 
-## 1.5.2 preview • pending installed-app verification
+## 1.6.0 development checks
+
+| Area | Implemented locally | Still to verify or unavailable |
+|-|-|-|
+| Motion and themes | GPUI springs for rail and composer controls. Mirror Glass uses wallpaper tint and translucent fills. Plain wallpaper disables the glass treatment. | No optical refraction or backdrop blur. Display pacing and accessibility need hardware checks. |
+| Text | Independent message sizing from 90% to 150%. Synthetic Windows review included Hindi, Portuguese and Japanese. | Arabic was incorrectly ordered on Windows in the mixed-script review. Other backends remain unchecked. |
+| Groups | Searchable directory, Back and Escape. Admin actions include add by number, remove, promote and demote with confirmation and a fresh role check. | No live membership change tested. Invite links, approvals and permission editing remain outside this implementation. |
+| Transfers | Indeterminate rings for active uploads and document saves. Failed saves can be retried. | No measured byte progress, speed or ETA. Cancelling an export can leave an underlying fetch in progress. |
+| Linux | Branded tray artwork and background notification dispatch. | Linux compilation, desktop integration, notification actions and delivery while a window is open need verification. |
+
+## 1.5.2 release • remaining installed-app checks
 
 | Feature | State | Scope and remaining checks |
 |-|-|-|

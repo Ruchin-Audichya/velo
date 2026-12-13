@@ -322,7 +322,7 @@ fn render_wallpapers(
     use crate::theme::wallpaper::Wallpaper;
     let active = settings.draft.wallpaper;
     let palette = settings.draft.palette;
-    let dark = settings.draft.preset.is_dark();
+    let preset = settings.draft.preset;
     group(
         label("Chat wallpaper", metrics, cx),
         div()
@@ -371,7 +371,7 @@ fn render_wallpapers(
                                     .h(metrics.space_xxxl() * 2.4)
                                     .rounded(metrics.radius_md())
                                     .overflow_hidden()
-                                    .child(wallpaper.swatch(&palette, dark).absolute().inset_0())
+                                    .child(wallpaper.swatch(&palette, preset).absolute().inset_0())
                                     .child(
                                         div()
                                             .relative()
