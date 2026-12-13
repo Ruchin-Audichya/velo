@@ -1,13 +1,6 @@
-//! Motion: the few short animations the interface uses, in one place.
-//!
-//! Every one is brief (well under a quarter of a second) and eases out, so it
-//! reads as the interface settling rather than performing. GPUI's animation
-//! element already honours the system's reduce-motion preference — the
-//! element simply renders at its end state — so nothing here checks for it.
-//!
-//! Offsets are paint-only (`top`/`left` on a relatively positioned element),
-//! never layout: the virtual message list measures rows, and a row whose
-//! height changed while it animated would make the whole timeline jump.
+//! Native GPUI motion. Persistent spring IDs retain velocity across changes.
+//! Keep movement inside fixed hit targets and measured message rows.
+//! GPUI resolves animations immediately for system reduced motion.
 
 use std::time::Duration;
 
@@ -128,6 +121,38 @@ fn delay_seconds(index: usize, level: MotionLevel) -> f32 {
         MotionLevel::Expressive => 0.022,
     };
     index.min(4) as f32 * interval
+}
+
+fn response(mode: MotionLevel) -> gpui::SpringConfig {
+    match mode {
+        // About 1% overshoot in Expressive. Critical damping otherwise.
+        MotionLevel::Expressive => gpui::SpringConfig::new(1024., 53., 1.),
+        _ => gpui::SpringConfig::new(1600., 80., 1.),
+    }
+}
+
+/// Drive a stable element between two states with GPUI's frame clock.
+/// No timer, no queued transitions and no initial animation on mount.
+pub fn transition<E: IntoElement + 'static>(
+    element: E,
+    id: impl Into<ElementId>,
+    selected: bool,
+    paint: impl FnOnce(E, f32) -> E + 'static,
+) -> gpui::AnyElement {
+    let mode = level();
+    let target = if selected { 1.0 } else { 0.0 };
+    if !continuous(mode) {
+        return paint(element, target).into_any_element();
+    }
+    element
+        .with_spring(
+            id,
+            gpui::SpringAnimation::new(response(mode))
+                .to(target)
+                .with_epsilon(0.002),
+            paint,
+        )
+        .into_any_element()
 }
 
 /// Fade in from transparent.
@@ -292,6 +317,31 @@ mod tests {
         for mode in MotionLevel::ALL {
             assert!(delay_seconds(usize::MAX, mode) < 0.1);
             assert_eq!(delay_seconds(usize::MAX, mode), delay_seconds(4, mode));
+        }
+    }
+
+    #[test]
+    fn interrupted_response_matches_across_display_rates() {
+        for mode in [MotionLevel::Balanced, MotionLevel::Expressive] {
+            let config = response(mode);
+            for hz in [60, 120, 144, 165, 240] {
+                let dt = 1.0 / hz as f32;
+                let mut state = gpui::SpringState {
+                    position: 0.,
+                    velocity: 0.,
+                };
+                for target in [1., 0., 1.] {
+                    let expected = config.step(state, target, 0.08);
+                    let frames = (0.08 / dt).floor() as usize;
+                    for _ in 0..frames {
+                        state = config.step(state, target, dt);
+                    }
+                    state = config.step(state, target, 0.08 - frames as f32 * dt);
+                    assert!((state.position - expected.position).abs() < 0.0001);
+                    assert!((state.velocity - expected.velocity).abs() < 0.001);
+                }
+                assert!((config.step(state, 1., 0.5).position - 1.).abs() < 0.001);
+            }
         }
     }
 

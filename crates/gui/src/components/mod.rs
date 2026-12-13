@@ -6,6 +6,7 @@ pub(crate) mod call_history;
 mod chat_header;
 mod chat_item;
 mod chat_list;
+mod command_button;
 mod conversation_search;
 mod empty_state;
 pub mod file_badge;

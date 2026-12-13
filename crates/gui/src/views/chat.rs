@@ -760,52 +760,49 @@ fn render_chat_area(
                     render_return_banner(name, elapsed, entity.clone(), metrics, cx)
                 }))
                 .children(message_cache.map(|cache| {
-                    // Keyed by the chat, so switching conversations fades the
-                    // new one in rather than cutting to it.
+                    // Keep row state scoped to this chat, but paint the cached
+                    // timeline in full on the first frame, even on rapid switches.
                     let jump_entity = entity.clone();
-                    crate::motion::fade_in(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .flex()
-                            .flex_col()
-                            .relative()
-                            .child(render_message_list(
-                                cache,
-                                message_list,
-                                entity.clone(),
-                                SharedString::from(chat.jid.clone()),
-                                is_group,
-                                is_own_number,
-                                layout,
-                                cx,
-                            ))
-                            // Scrolled up: a round button back to the newest
-                            // message, where WhatsApp keeps its own.
-                            .when(away_from_latest, |el| {
-                                el.child(
-                                    div()
-                                        .absolute()
-                                        .right(metrics.space_xl())
-                                        .bottom(metrics.space_lg())
-                                        .child(crate::motion::pop_in(
-                                            gpui_component::button::Button::new("jump-to-latest")
-                                                .icon(gpui_component::IconName::ChevronDown)
-                                                .tooltip("Jump to the latest message")
-                                                .rounded_full()
-                                                .size(metrics.icon_button() * 1.15)
-                                                .shadow_md()
-                                                .on_click(move |_, _, cx| {
-                                                    jump_entity.update(cx, |app, cx| {
-                                                        app.jump_to_latest(cx)
-                                                    });
-                                                }),
-                                            "jump-to-latest-in",
-                                        )),
-                                )
-                            }),
-                        gpui::ElementId::Name(format!("chat-in-{}", chat.jid).into()),
-                    )
+                    div()
+                        .id(SharedString::from(format!("chat-in-{}", chat.jid)))
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .relative()
+                        .child(render_message_list(
+                            cache,
+                            message_list,
+                            entity.clone(),
+                            SharedString::from(chat.jid.clone()),
+                            is_group,
+                            is_own_number,
+                            layout,
+                            cx,
+                        ))
+                        // Scrolled up: a round button back to the newest
+                        // message, where WhatsApp keeps its own.
+                        .when(away_from_latest, |el| {
+                            el.child(
+                                div()
+                                    .absolute()
+                                    .right(metrics.space_xl())
+                                    .bottom(metrics.space_lg())
+                                    .child(crate::motion::pop_in(
+                                        gpui_component::button::Button::new("jump-to-latest")
+                                            .icon(gpui_component::IconName::ChevronDown)
+                                            .tooltip("Jump to the latest message")
+                                            .rounded_full()
+                                            .size(metrics.icon_button() * 1.15)
+                                            .shadow_md()
+                                            .on_click(move |_, _, cx| {
+                                                jump_entity
+                                                    .update(cx, |app, cx| app.jump_to_latest(cx));
+                                            }),
+                                        "jump-to-latest-in",
+                                    )),
+                            )
+                        })
                 }))
                 .map(|el| {
                     if let Some(recovery) = offline_recovery {
