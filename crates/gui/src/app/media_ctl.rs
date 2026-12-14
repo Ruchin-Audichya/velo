@@ -1817,9 +1817,11 @@ impl WhatsAppApp {
         // Least recently used first, never one that is being drawn, until
         // this one fits — see `DECODED_IMAGE_BUDGET` for why there are two
         // bounds and `MIN_DECODED_IMAGES` for why the byte one gives way.
-        let cost = image.bytes.len();
-        let mut held: usize = cache.values().map(|(seen, _)| seen.bytes).sum();
-        while super::over_budget(held + cost, cache.len()) {
+        let cost = image.cache_cost();
+        let mut held = cache.values().fold(0usize, |total, (_, image)| {
+            total.saturating_add(image.cache_cost())
+        });
+        while super::over_budget(held.saturating_add(cost), cache.len()) {
             let Some(at) = cache
                 .keys()
                 .position(|key| !pinned.contains(&Some(key.as_str())))
@@ -1832,7 +1834,7 @@ impl WhatsAppApp {
                 break;
             };
             if let Some((_, evicted)) = cache.shift_remove_index(at) {
-                held = held.saturating_sub(evicted.0.bytes);
+                held = held.saturating_sub(evicted.1.cache_cost());
             }
         }
 

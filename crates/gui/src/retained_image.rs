@@ -7,7 +7,12 @@
 //! atlas tiles after window updates unwind. Pending GPUI loads are cancelled
 //! by the same removal, so late work cannot repopulate an abandoned entry.
 
-use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+    sync::Arc,
+};
 
 use gpui::{
     App, AppContext as _, Asset, ElementId, Entity, Global, Image, ImageCacheError, ImageSource,
@@ -19,6 +24,7 @@ pub(crate) struct RetainedImage(Rc<Inner>);
 
 struct Inner {
     image: Arc<Image>,
+    animation_bytes: Cell<usize>,
     assets: RefCell<HashMap<bool, Entity<Decoded>>>,
 }
 
@@ -82,8 +88,18 @@ impl RetainedImage {
     pub(crate) fn new(image: Image) -> Self {
         Self(Rc::new(Inner {
             image: Arc::new(image),
+            animation_bytes: Cell::new(0),
             assets: RefCell::new(HashMap::new()),
         }))
+    }
+
+    /// Charged on the next cache admission, outside the animation loop.
+    /// An encoded sticker may occupy only kilobytes while its composited
+    /// frames retain tens of megabytes of pixels.
+    pub(crate) fn cache_cost(&self) -> usize {
+        self.bytes
+            .len()
+            .saturating_add(self.0.animation_bytes.get())
     }
 
     pub(crate) fn source(&self, sticker: bool) -> ImageSource {
@@ -160,7 +176,21 @@ impl RetainedImage {
             asset.update(cx, |asset, cx| {
                 let output = window.use_asset::<Decoder>(&asset.source, cx);
                 if let Some(Ok(image)) = &output {
-                    asset.output = Some(image.clone());
+                    if image.frame_count() > 1 && owner.0.animation_bytes.get() == 0 {
+                        // Count each frame once per owner, including caches
+                        // that acquired an already decoded asset by content.
+                        let bytes = (0..image.frame_count())
+                            .filter_map(|i| image.as_bytes(i))
+                            .fold(0usize, |total, frame| total.saturating_add(frame.len()));
+                        owner.0.animation_bytes.set(bytes);
+                    }
+                    if asset
+                        .output
+                        .as_ref()
+                        .is_none_or(|held| !Arc::ptr_eq(held, image))
+                    {
+                        asset.output = Some(image.clone());
+                    }
                 }
                 output
             })

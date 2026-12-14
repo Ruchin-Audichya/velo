@@ -1352,6 +1352,9 @@ mod tests {
         });
         let first = window.read(|cx| handle.read(cx).unwrap().image.decoded(true, cx).unwrap());
         assert_eq!(first.frame_count(), 2);
+        let cost =
+            image.bytes.len() + first.as_bytes(0).unwrap().len() + first.as_bytes(1).unwrap().len();
+        assert_eq!(image.cache_cost(), cost);
         // Probe frame zero under the decoded image's texture id. Removing
         // textures before every draw prevents stale uploads hiding a restart.
         let mut probe = gpui::RenderImage::new(smallvec::smallvec![image::Frame::new(
@@ -1372,6 +1375,7 @@ mod tests {
             );
             let next = window.read(|cx| handle.read(cx).unwrap().image.decoded(true, cx).unwrap());
             assert!(Arc::ptr_eq(&first, &next));
+            assert_eq!(image.cache_cost(), cost);
         }
     }
 
