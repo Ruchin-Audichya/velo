@@ -9,6 +9,7 @@ mod devices;
 mod labs;
 mod panes;
 
+use crate::theme::liquid_glass::LiquidSurface as _;
 use gpui::{
     App, Context, Entity, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _,
@@ -105,7 +106,7 @@ fn render_nav(
         .flex_shrink_0()
         .flex()
         .flex_col()
-        .bg(cx.theme().sidebar)
+        .glass_pane(cx.theme().sidebar, cx)
         .border_r_1()
         .border_color(cx.theme().border)
         .child(
@@ -175,7 +176,7 @@ fn render_profile(
         .mb(metrics.space_lg())
         .p(metrics.space_lg())
         .rounded(metrics.radius_lg())
-        .bg(cx.theme().secondary)
+        .glass_card(cx.theme().secondary, cx)
         .child(
             crate::components::Avatar::new(
                 account.name.clone(),

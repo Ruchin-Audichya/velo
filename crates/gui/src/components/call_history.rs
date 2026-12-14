@@ -6,6 +6,7 @@
 //! outcome) stays out of sight: it is how the list was built, not something
 //! the reader acts on.
 
+use crate::theme::liquid_glass::LiquidSurface as _;
 use chrono::{Local, TimeZone as _};
 use gpui::{prelude::*, *};
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -362,7 +363,7 @@ impl Render for CallHistory {
             .flex_col()
             .border_r_1()
             .border_color(cx.theme().border)
-            .bg(cx.theme().sidebar)
+            .glass_pane(cx.theme().sidebar, cx)
             .text_color(cx.theme().foreground)
             .child(
                 div()
@@ -478,7 +479,7 @@ impl Render for CallHistory {
                     .gap(metrics.space_lg())
                     .p(metrics.space_xxl())
                     .rounded(metrics.radius_xl())
-                    .bg(cx.theme().secondary)
+                    .glass_card(cx.theme().secondary,cx)
                     .max_w(metrics.call_card_width())
                     .text_center()
                     .child(hero)

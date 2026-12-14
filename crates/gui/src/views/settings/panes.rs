@@ -5,6 +5,7 @@
 //! a control that quietly does nothing — a switch that does not switch is a
 //! worse answer than an honest note about what is missing.
 
+use crate::theme::liquid_glass::LiquidSurface as _;
 use gpui::{
     AnyElement, App, Entity, IntoElement, ParentElement, SharedString, Styled, div,
     prelude::FluentBuilder as _,
@@ -303,7 +304,7 @@ pub fn card(lines: Vec<(String, String)>, metrics: Metrics, cx: &App) -> impl In
         .flex_col()
         .rounded(metrics.radius_md())
         .overflow_hidden()
-        .bg(cx.theme().secondary)
+        .glass_card(cx.theme().secondary, cx)
         .border_1()
         .border_color(cx.theme().border)
         .children(
@@ -366,7 +367,7 @@ fn pending(text: &'static str, metrics: Metrics, cx: &App) -> impl IntoElement +
         .gap(metrics.space_lg())
         .p(metrics.space_lg())
         .rounded(metrics.radius_md())
-        .bg(cx.theme().secondary)
+        .glass_card(cx.theme().secondary, cx)
         .border_1()
         .border_color(cx.theme().border)
         .child(
@@ -515,7 +516,7 @@ pub fn setting_card(
         .flex_col()
         .rounded(metrics.radius_lg())
         .overflow_hidden()
-        .bg(cx.theme().secondary)
+        .glass_card(cx.theme().secondary, cx)
         .children(rows.into_iter().enumerate().map(move |(ix, row)| {
             div()
                 .when(ix != last, |el| el.border_b_1().border_color(border))
@@ -704,7 +705,7 @@ fn privacy(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> AnyElemen
                 .gap(metrics.space_lg())
                 .p(metrics.space_lg())
                 .rounded(metrics.radius_md())
-                .bg(cx.theme().secondary)
+                .glass_card(cx.theme().secondary, cx)
                 .border_1()
                 .border_color(cx.theme().border)
                 .child(

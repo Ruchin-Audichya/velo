@@ -1,6 +1,7 @@
 //! Settings → Velo Labs: experimental features, each with its own switch,
 //! all off until the master switch and their own are both on.
 
+use crate::theme::liquid_glass::LiquidSurface as _;
 use gpui::{prelude::*, *};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::switch::Switch;
@@ -190,7 +191,7 @@ pub fn render(
             .gap(metrics.space_xl())
             .p(metrics.space_xl())
             .rounded(metrics.radius_xl())
-            .bg(cx.theme().secondary)
+            .glass_card(cx.theme().secondary, cx)
             .when(on, |el| {
                 el.border_1().border_color(cx.theme().primary.opacity(0.4))
             })

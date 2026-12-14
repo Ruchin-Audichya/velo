@@ -75,6 +75,31 @@ pub enum Surface {
     Menu,
 }
 
+/// Reuse the theme's resolved tint on full-height panes. Compact cards
+/// keep a denser reading surface, with a single inset highlight and no blur.
+pub trait LiquidSurface: Styled + Sized {
+    fn glass_pane(self, fallback: Hsla, cx: &App) -> Self {
+        if !active(cx) {
+            return self.bg(fallback);
+        }
+        glass_panel(
+            self.bg(super::material::panel(cx, fallback)),
+            Surface::Chrome,
+            cx,
+        )
+    }
+
+    fn glass_card(self, fallback: Hsla, cx: &App) -> Self {
+        if !active(cx) {
+            return self.bg(fallback);
+        }
+        let p = cx.product().palette;
+        let base = wash(p.elevated.mix(WHITE, 0.035), p.sidebar, 0.96, 0.91);
+        glass_panel(self.bg(base), Surface::Bubble, cx)
+    }
+}
+impl<T: Styled> LiquidSurface for T {}
+
 /// Inset shadows follow asymmetric corners without inserting another hit target.
 /// Keep wide shadows off scrolling bubble rows.
 pub fn glass_panel<T: Styled>(el: T, kind: Surface, cx: &App) -> T {

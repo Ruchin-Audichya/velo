@@ -7,6 +7,7 @@
 
 mod group;
 
+use crate::theme::liquid_glass::LiquidSurface as _;
 use std::sync::Arc;
 
 use gpui::{prelude::*, *};
@@ -235,7 +236,7 @@ fn directory(
         .h_full()
         .flex()
         .flex_col()
-        .bg(cx.theme().sidebar)
+        .glass_pane(cx.theme().sidebar, cx)
         .text_color(cx.theme().foreground)
         .border_l_1()
         .border_color(cx.theme().border)
@@ -600,7 +601,7 @@ pub fn render(
         .flex_col()
         .border_l_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().sidebar)
+        .glass_pane(cx.theme().sidebar, cx)
         .text_color(cx.theme().foreground)
         .child(
             div()
@@ -826,7 +827,7 @@ pub fn render(
                         .rounded(metrics.radius_md())
                         .px(metrics.space_md())
                         .py(metrics.space_sm())
-                        .bg(cx.theme().secondary)
+                        .glass_card(cx.theme().secondary, cx)
                         .cursor_pointer()
                         .hover(|row| row.bg(cx.theme().list_hover))
                         .on_click(move |_, _, cx| {

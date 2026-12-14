@@ -6,6 +6,7 @@
 //! Photos open in the viewer (a preview, nothing saved); everything else
 //! downloads or reveals in one click.
 
+use crate::theme::liquid_glass::LiquidSurface as _;
 use gpui::{prelude::*, *};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Input;
@@ -336,7 +337,7 @@ pub fn render(
         .p(metrics.space_lg())
         .border_l_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().sidebar)
+        .glass_pane(cx.theme().sidebar, cx)
         .text_color(cx.theme().foreground)
         .child(
             div()
@@ -497,7 +498,7 @@ fn render_row(
         .rounded(metrics.radius_md())
         .px(metrics.space_sm())
         .py(metrics.space_sm())
-        .hover(|row| row.bg(cx.theme().secondary))
+        .hover(|row| row.glass_card(cx.theme().secondary, cx))
         .when(is_photo, |row| {
             // A photo opens in the viewer: a look, not a save.
             row.cursor_pointer().on_click(move |_, window, cx| {

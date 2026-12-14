@@ -14,6 +14,7 @@
 //! independent, so a chain reordered around one of these draws the same
 //! element it drew before.
 
+use crate::theme::liquid_glass::LiquidSurface as _;
 use gpui::{App, Div, ElementId, Hsla, ParentElement as _, Pixels, SharedString, Styled as _, div};
 use gpui_component::ActiveTheme as _;
 use gpui_component::Icon;
@@ -100,7 +101,7 @@ pub fn hero_icon(icon: Icon, frame: Pixels, glyph: Pixels, tint: Hsla, cx: &App)
     div()
         .size(frame)
         .rounded_full()
-        .bg(cx.theme().secondary)
+        .glass_card(cx.theme().secondary, cx)
         .border_1()
         .border_color(cx.theme().border)
         .flex()

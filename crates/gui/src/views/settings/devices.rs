@@ -2,6 +2,7 @@
 use super::panes::{chosen, group, label};
 use crate::app::WhatsAppApp;
 use crate::theme::Metrics;
+use crate::theme::liquid_glass::LiquidSurface as _;
 use gpui::{
     App, Entity, IntoElement, ParentElement, Styled, div, img, prelude::FluentBuilder as _,
 };
@@ -78,7 +79,7 @@ fn choices(
             .overflow_hidden()
             .border_1()
             .border_color(cx.theme().border)
-            .bg(cx.theme().secondary)
+            .glass_card(cx.theme().secondary, cx)
             .children(options.into_iter().enumerate().map(|(index, (id, text))| {
                 let entity = entity.clone();
                 let chosen = selected == id;

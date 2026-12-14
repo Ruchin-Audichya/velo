@@ -1,5 +1,6 @@
 //! Appearance: the theme, as controls over the same file you can hand-edit.
 
+use crate::theme::liquid_glass::LiquidSurface as _;
 use gpui::{
     App, Entity, Hsla, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder as _,
@@ -728,7 +729,7 @@ fn render_scale(size: f32, metrics: Metrics, cx: &App) -> impl IntoElement + use
         .flex_1()
         .h(metrics.space_xs())
         .rounded_full()
-        .bg(cx.theme().secondary)
+        .glass_card(cx.theme().secondary, cx)
         .child(
             div()
                 .h_full()

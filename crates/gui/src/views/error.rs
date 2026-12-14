@@ -5,6 +5,7 @@
 //! sentence and a retry; the second gets the technical detail, folded away so
 //! it does not shout at the first.
 
+use crate::theme::liquid_glass::LiquidSurface as _;
 use gpui::{
     App, Entity, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
     Styled, div, prelude::FluentBuilder as _,
@@ -140,7 +141,7 @@ fn render_detail(
                     .w_full()
                     .p(metrics.space_lg())
                     .rounded(metrics.radius_md())
-                    .bg(cx.theme().secondary)
+                    .glass_card(cx.theme().secondary, cx)
                     .border_1()
                     .border_color(cx.theme().border)
                     .font_family(cx.theme().mono_font_family.clone())

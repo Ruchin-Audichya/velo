@@ -1,5 +1,6 @@
 //! Linking a phone: the QR code, the pair code, and the steps to reach them.
 
+use crate::theme::liquid_glass::LiquidSurface as _;
 use std::sync::Arc;
 
 use gpui::{App, Image, ImageFormat, ImageSource, IntoElement, ParentElement, Styled, div, img};
@@ -132,7 +133,7 @@ fn render_steps(metrics: Metrics, cx: &App) -> impl IntoElement + use<> {
                         .size(metrics.space_xxl())
                         .flex_shrink_0()
                         .rounded_full()
-                        .bg(cx.theme().secondary)
+                        .glass_card(cx.theme().secondary, cx)
                         .border_1()
                         .border_color(cx.theme().border)
                         .flex()
@@ -207,7 +208,7 @@ fn render_pair_code(code: String, metrics: Metrics, cx: &App) -> impl IntoElemen
                     .px(metrics.space_lg())
                     .py(metrics.space_md())
                     .rounded(metrics.radius_md())
-                    .bg(cx.theme().secondary)
+                    .glass_card(cx.theme().secondary, cx)
                     .border_1()
                     .border_color(cx.theme().border)
                     .font_family(cx.theme().mono_font_family.clone())
@@ -250,7 +251,7 @@ fn render_expiry(
                 .w_full()
                 .h(metrics.space_xs())
                 .rounded_full()
-                .bg(cx.theme().secondary)
+                .glass_card(cx.theme().secondary, cx)
                 .child(
                     div()
                         .h_full()
