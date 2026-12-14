@@ -15,6 +15,7 @@ mod reactions;
 mod system;
 
 use crate::retained_image::RetainedImage;
+use crate::theme::liquid_glass::{self, Surface};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -558,6 +559,7 @@ pub fn render_message_bubble(
                                 el.bg(glass.bubble(is_from_me))
                                     .border_1()
                                     .border_color(edge)
+                                    .map(|el| liquid_glass::glass_panel(el, Surface::Bubble, cx))
                             } else {
                                 el.bg(bubble_bg).when(props.selected, |el| {
                                     el.bg(cx.theme().primary.opacity(0.18))

@@ -3,6 +3,7 @@
 //! This component is designed for performance: when the user types,
 //! only this component re-renders, NOT the parent app.
 
+use crate::theme::liquid_glass::{self, Surface};
 use std::time::Duration;
 
 use wacore::time::Instant;
@@ -596,6 +597,15 @@ impl Render for InputAreaView {
             .bg(crate::theme::material::panel(cx, cx.theme().background))
             .border_t_1()
             .border_color(cx.theme().border)
+            .when(liquid_glass::active(cx), |el| {
+                liquid_glass::glass_panel(
+                    el.occlude()
+                        .rounded(metrics.radius_xl() * 1.65)
+                        .px(metrics.space_md()),
+                    Surface::Composer,
+                    cx,
+                )
+            })
             .children(self.editing.then(|| {
                 let entity = entity.clone();
                 div()
@@ -1099,7 +1109,11 @@ impl InputAreaView {
                     // focus is; a coloured ring around the whole field
                     // shouted it on every keystroke.
                     .rounded(metrics.radius_xl())
-                    .bg(cx.theme().secondary)
+                    .bg(cx.theme().secondary.opacity(if liquid_glass::active(cx) {
+                        0.42
+                    } else {
+                        1.
+                    }))
                     .px(metrics.space_md())
                     .child(
                         Textarea::new(&self.input)

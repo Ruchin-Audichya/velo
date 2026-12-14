@@ -24,6 +24,7 @@
 pub mod accent;
 mod apply;
 pub mod config;
+pub mod liquid_glass;
 pub mod material;
 pub mod metrics;
 pub mod palette;

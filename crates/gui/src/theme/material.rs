@@ -7,18 +7,18 @@ use gpui::{App, Background, Hsla, linear_color_stop, linear_gradient};
 use super::{ActiveProductTheme as _, Palette, Preset, Rgb, wallpaper::Wallpaper};
 
 pub struct Glass {
-    native: bool,
-    panel: Background,
-    sent: Background,
-    received: Background,
+    pub(super) native: bool,
+    pub(super) panel: Background,
+    pub(super) sent: Background,
+    pub(super) received: Background,
     pub edge: Hsla,
 }
 
-fn ink(rgb: Rgb) -> Hsla {
+pub(super) fn ink(rgb: Rgb) -> Hsla {
     gpui::rgb(rgb.0).into()
 }
 
-fn readable(text: Rgb, surface: Rgb) -> bool {
+pub(super) fn readable(text: Rgb, surface: Rgb) -> bool {
     let (a, b) = (text.luminance(), surface.luminance());
     (a.max(b) + 0.05) >= 4.5 * (a.min(b) + 0.05)
 }
@@ -26,7 +26,13 @@ fn readable(text: Rgb, surface: Rgb) -> bool {
 impl Glass {
     pub fn resolve(preset: Preset, palette: Palette, wallpaper: Wallpaper) -> Option<Self> {
         // Plain is the opaque alternative, with the same colours and accents.
-        if preset != Preset::MirrorGlass || wallpaper == Wallpaper::Plain {
+        if wallpaper == Wallpaper::Plain {
+            return None;
+        }
+        if preset.is_liquid() {
+            return super::liquid_glass::resolve(preset, palette, wallpaper);
+        }
+        if preset != Preset::MirrorGlass {
             return None;
         }
         let reflection = wallpaper.reflection(&palette);
@@ -113,6 +119,14 @@ fn safe_backing(p: Palette) -> bool {
     .all(|ink| readable(ink, brightest))
 }
 
+pub fn appearance(cx: &App) -> gpui::WindowBackgroundAppearance {
+    if native_enabled(cx) {
+        gpui::WindowBackgroundAppearance::Blurred
+    } else {
+        gpui::WindowBackgroundAppearance::Opaque
+    }
+}
+
 pub fn native_enabled(cx: &App) -> bool {
     cx.product().glass.as_ref().is_some_and(|g| g.native)
 }
@@ -123,6 +137,15 @@ pub fn refresh_backdrop(cx: &mut App) {
         return;
     };
     let p = product.palette;
+    if product.preset.is_liquid() {
+        glass.native = imp::allowed();
+        let fill = super::liquid_glass::backing(product.preset, glass.native);
+        cx.global_mut::<gpui_component::theme::Theme>()
+            .tokens
+            .background
+            .background = fill.into();
+        return;
+    }
     glass.native = safe_backing(p) && imp::allowed();
     let native = glass.native;
     if native {
@@ -172,7 +195,8 @@ mod tests {
                 let glass = Glass::resolve(preset, preset.palette(), wallpaper);
                 assert_eq!(
                     glass.is_some(),
-                    preset == Preset::MirrorGlass && wallpaper != Wallpaper::Plain
+                    (preset == Preset::MirrorGlass || preset.is_liquid())
+                        && wallpaper != Wallpaper::Plain
                 );
             }
         }

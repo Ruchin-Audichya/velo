@@ -6,6 +6,7 @@
 //! lives at window level, which is what lets the pill sit above it while the
 //! pair still snaps to the window edge as one block.
 
+use crate::theme::liquid_glass::{self, Surface};
 use std::rc::Rc;
 
 use gpui::{
@@ -156,7 +157,20 @@ pub(super) fn render(
                     .items_center()
                     .gap(metrics.space_sm())
                     .child(pill)
-                    .child(menu.menu.clone()),
+                    .child(if liquid_glass::active(cx) {
+                        // Paint the inset over the menu without intercepting its events.
+                        div()
+                            .relative()
+                            .child(menu.menu.clone())
+                            .child(liquid_glass::glass_panel(
+                                div().absolute().inset_0(),
+                                Surface::Menu,
+                                cx,
+                            ))
+                            .into_any_element()
+                    } else {
+                        menu.menu.clone().into_any_element()
+                    }),
             ),
     )
     .with_priority(gpui_base::POPUP_PRIORITY)

@@ -10,6 +10,7 @@
 //! Anchored at the bottom, because a conversation is read from its end: that
 //! is also what opens a chat on its newest message rather than its oldest.
 
+use crate::theme::liquid_glass::{self, Surface};
 use std::sync::Arc;
 
 use gpui::{
@@ -64,12 +65,17 @@ pub fn render_message_list(
     is_group: bool,
     is_own_number: bool,
     layout: ResponsiveLayout,
+    underlap: gpui::Pixels,
     cx: &App,
 ) -> impl IntoElement + use<> {
     let metrics = *layout.metrics();
     let theme = cx.product();
     // The chat's wallpaper, as a layer under everything the list draws.
     let wallpaper = || {
+        if theme.wallpaper.image().is_some() && liquid_glass::active(cx) {
+            // The same scene spans both the header and timeline.
+            return div().absolute().inset_0();
+        }
         // Classic can share the window backdrop. Explicit artwork keeps its
         // original paint, and Plain always opts out of transparency.
         if crate::theme::material::native_enabled(cx)
@@ -102,6 +108,14 @@ pub fn render_message_list(
             .p(metrics.space_xxxl())
             .relative()
             .child(wallpaper())
+            .when(theme.wallpaper.image().is_some(), |el| {
+                el.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .bg(cx.theme().background.opacity(0.86)),
+                )
+            })
             .child(
                 EmptyState::new(crate::tr!(NoMessagesYet))
                     .icon(ProductIcon::MessageSquare)
@@ -207,7 +221,8 @@ pub fn render_message_list(
                     .into_any_element()
             })
             .size_full()
-            .py(layout.conversation_gap()),
+            .pt(layout.conversation_gap())
+            .pb(layout.conversation_gap() + underlap),
         )
         // A conversation scrolls as much as the sidebar does and said so with
         // nothing: how far back a reader is in a history that keeps growing
@@ -418,6 +433,7 @@ fn render_date_divider(
                 .font_features(crate::components::parts::tabular())
                 .text_size(metrics.text_micro())
                 .text_color(subtle)
+                .map(|el| liquid_glass::glass_panel(el, Surface::Date, cx))
                 .child(format_date_divider(&at)),
         )
 }
@@ -505,6 +521,11 @@ fn render_typing(
                             .font_features(crate::components::parts::tabular())
                             .text_size(metrics.text_micro())
                             .text_color(subtle)
+                            .when(cx.product().wallpaper.image().is_some(), |el| {
+                                el.bg(cx.theme().secondary)
+                                    .rounded(metrics.radius_md())
+                                    .px(metrics.space_sm())
+                            })
                             .child(label),
                     )
                 })

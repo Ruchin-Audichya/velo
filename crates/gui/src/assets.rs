@@ -24,6 +24,19 @@ pub struct CustomIcons;
 #[include = "icons/**/*.svg"]
 struct ComponentIcons;
 
+// Serve fixed resource names through GPUI's image cache on every target.
+// include_bytes keeps debug builds independent of the launch directory too.
+const WALLPAPERS: [(&str, &[u8]); 2] = [
+    (
+        "wallpapers/blue-tide.jpg",
+        include_bytes!("../assets/wallpapers/blue-tide.jpg"),
+    ),
+    (
+        "wallpapers/golden-coast.jpg",
+        include_bytes!("../assets/wallpapers/golden-coast.jpg"),
+    ),
+];
+
 /// Combined asset source that first checks our custom icons,
 /// then falls back to gpui-component's set.
 pub struct Assets;
@@ -57,6 +70,9 @@ impl AssetSource for Assets {
             return Ok(None);
         }
 
+        if let Some((_, data)) = WALLPAPERS.iter().find(|(name, _)| *name == path) {
+            return Ok(Some(Cow::Borrowed(*data)));
+        }
         // First try our custom icons
         if let Some(data) = CustomIcons::get(path) {
             return Ok(Some(data.data));
@@ -72,6 +88,12 @@ impl AssetSource for Assets {
             .filter_map(|p| p.starts_with(path).then(|| p.into()))
             .collect();
 
+        items.extend(
+            WALLPAPERS
+                .iter()
+                .filter(|(name, _)| name.starts_with(path))
+                .map(|(name, _)| SharedString::from(*name)),
+        );
         if let Ok(component_items) = fallback_list(path) {
             for item in component_items {
                 if !items.contains(&item) {
@@ -87,6 +109,22 @@ impl AssetSource for Assets {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wallpaper_picker_paths_decode_offline() {
+        let listed = Assets.list("wallpapers/").unwrap();
+        let paths: Vec<_> = crate::theme::wallpaper::Wallpaper::ALL
+            .into_iter()
+            .filter_map(|w| w.image())
+            .collect();
+        assert_eq!(paths.len(), WALLPAPERS.len());
+        for path in paths {
+            assert!(listed.iter().any(|entry| entry.as_ref() == path));
+            let data = Assets.load(path).unwrap().unwrap();
+            let image = image::load_from_memory(&data).unwrap();
+            assert!(image.width() >= 1400 && image.height() >= 900);
+        }
+    }
 
     #[test]
     fn upstream_icons_load_through_the_fallback() {

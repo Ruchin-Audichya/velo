@@ -53,6 +53,10 @@ pub fn apply(settings: &ThemeSettings, rem_size: f32, cx: &mut App) {
     theme.radius_lg = px(14.0 * rem_size / 16.0);
 
     apply_palette(&mut theme.colors, palette);
+    if super::liquid_glass::eligible(settings.preset, *palette, settings.wallpaper) {
+        // GPUI Kit reads this colour directly for all context menus.
+        theme.colors.popover = theme.colors.popover.opacity(0.95);
+    }
     // The library's controls — buttons, checkboxes, switches — read a table
     // derived from the colours, not the colours themselves, and nothing
     // rebuilds it but a theme load. Without this a danger button kept the

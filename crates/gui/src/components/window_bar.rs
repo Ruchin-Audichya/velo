@@ -21,7 +21,11 @@ pub fn render_window_bar(cx: &App) -> impl IntoElement + use<> {
     TitleBar::new()
         // The panels' colour, so the strip is part of them rather than a
         // frame around them, and no hairline under it to say otherwise.
-        .bg(cx.theme().sidebar)
+        .bg(if crate::theme::liquid_glass::active(cx) {
+            crate::theme::material::panel(cx, cx.theme().sidebar)
+        } else {
+            cx.theme().sidebar.into()
+        })
         .border_b_0()
         .child(
             h_flex()

@@ -1,5 +1,6 @@
 //! The connected view: sidebar, conversation, and whatever floats over them.
 
+use crate::theme::liquid_glass;
 use gpui::{
     AnyElement, App, AppContext, Axis, Context, DragMoveEvent, Entity, InteractiveElement,
     IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled,
@@ -18,7 +19,7 @@ use crate::components::{
     render_message_list, render_nav_rail, render_status_list, render_status_view,
 };
 use crate::responsive::ResponsiveLayout;
-use crate::theme::Metrics;
+use crate::theme::{ActiveProductTheme as _, Metrics};
 
 use velo_core::{CallState, Chat};
 
@@ -711,7 +712,31 @@ fn render_chat_area(
             )),
             Some(chat) => {
                 let is_group = chat.is_group;
-                el.child(render_chat_header(
+                // Only overlap the base row. A multiline field, reply or emoji
+                // tray still takes its extra height from the timeline.
+                let floating = liquid_glass::active(cx)
+                    && input_area.is_some()
+                    && offline_recovery.is_none()
+                    && posting_blocked.is_none();
+                let overlap = if floating && scheduled.is_none() && message_cache.is_some() {
+                    layout.input_area_height() + metrics.space_sm()
+                } else {
+                    gpui::Pixels::default()
+                };
+                el.when(
+                    liquid_glass::active(cx) && cx.product().wallpaper.image().is_some(),
+                    |el| {
+                        let theme = cx.product();
+                        el.relative().child(
+                            theme
+                                .wallpaper
+                                .paint(&theme.palette, theme.preset)
+                                .absolute()
+                                .inset_0(),
+                        )
+                    },
+                )
+                .child(render_chat_header(
                     chat,
                     typing,
                     availability,
@@ -785,6 +810,7 @@ fn render_chat_area(
                             is_group,
                             is_own_number,
                             layout,
+                            overlap,
                             cx,
                         ))
                         // Scrolled up: a round button back to the newest
@@ -794,7 +820,7 @@ fn render_chat_area(
                                 div()
                                     .absolute()
                                     .right(metrics.space_xl())
-                                    .bottom(metrics.space_lg())
+                                    .bottom(metrics.space_lg() + overlap)
                                     .child(crate::motion::pop_in(
                                         gpui_component::button::Button::new("jump-to-latest")
                                             .icon(gpui_component::IconName::ChevronDown)
@@ -825,7 +851,19 @@ fn render_chat_area(
                                 cx,
                             )
                         }))
-                        .children(input_area)
+                        .children(input_area.map(|input| {
+                            if floating {
+                                div()
+                                    .flex_shrink_0()
+                                    .mx(metrics.space_md())
+                                    .mb(metrics.space_sm())
+                                    .mt(-overlap)
+                                    .child(input)
+                                    .into_any_element()
+                            } else {
+                                input.into_any_element()
+                            }
+                        }))
                     }
                 })
                 .on_drop({

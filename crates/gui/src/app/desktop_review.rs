@@ -73,7 +73,17 @@ fn seed_chats(app: &mut WhatsAppApp) {
         let mut chat = Chat::new(jid.clone());
         chat.name = name.to_owned();
         let preceding = if i == 0 { conversation } else { &[] };
-        let texts = preceding.iter().copied().chain(std::iter::once(last));
+        let copies = if i == 0 && std::env::var_os("VELO_REVIEW_SCROLL").is_some() {
+            60
+        } else {
+            1
+        };
+        let texts = preceding
+            .iter()
+            .copied()
+            .cycle()
+            .take(preceding.len() * copies)
+            .chain(std::iter::once(last));
         for (j, body) in texts.enumerate() {
             let id = format!("review-{i}-{j}");
             let mut msg = if j % 2 == 0 {
@@ -81,7 +91,10 @@ fn seed_chats(app: &mut WhatsAppApp) {
             } else {
                 ChatMessage::new_outgoing(id, body.into())
             };
-            msg.timestamp = now - chrono::TimeDelta::minutes(8 + i as i64 * 15 - j as i64);
+            msg.timestamp = now
+                - chrono::TimeDelta::minutes(
+                    8 + (copies as i64 - 1) * 6 + i as i64 * 15 - j as i64,
+                );
             chat.add_message(msg);
         }
         chat.unread_count = if i == 1 || i == 4 { 2 } else { 0 };
@@ -147,6 +160,7 @@ fn synthetic_desktop() {
         let width = std::env::var("VELO_REVIEW_WIDTH").map_or(1140., |v| v.parse().unwrap());
         let passive = std::env::var_os("VELO_REVIEW_PASSIVE").is_some();
         let options = WindowOptions {
+            window_background: theme::material::appearance(cx),
             focus: !passive,
             show: !passive,
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -188,7 +202,12 @@ fn synthetic_desktop() {
                 );
             });
             if std::env::var_os("VELO_REVIEW_PACING").is_some() {
-                sample_switches(window, app.clone(), Vec::with_capacity(120));
+                sample_switches(
+                    window,
+                    app.clone(),
+                    Vec::with_capacity(120),
+                    std::env::var_os("VELO_REVIEW_SCROLL").is_some(),
+                );
             }
             if !passive {
                 window.activate_window();
@@ -203,7 +222,12 @@ fn synthetic_desktop() {
 }
 
 /// Bounded synthetic load. These are callback intervals, not GPU presentation times.
-fn sample_switches(window: &Window, app: Entity<WhatsAppApp>, mut samples: Vec<u128>) {
+fn sample_switches(
+    window: &Window,
+    app: Entity<WhatsAppApp>,
+    mut samples: Vec<u128>,
+    scroll: bool,
+) {
     let start = wacore::time::Instant::now();
     window.on_next_frame(move |window, cx| {
         samples.push(start.elapsed().as_micros());
@@ -221,7 +245,28 @@ fn sample_switches(window: &Window, app: Entity<WhatsAppApp>, mut samples: Vec<u
             .expect("write pacing report");
             return;
         }
-        if n.is_multiple_of(5) {
+        if scroll {
+            let state = app.read(cx);
+            // Exercise both directions away from the follow-tail boundary.
+            // Address measured rows directly so unmeasured virtual rows
+            // cannot collapse the distance to zero.
+            let list = state.message_list();
+            if n == 55 {
+                assert!(
+                    (208..220).contains(&list.logical_scroll_top().item_ix),
+                    "scroll probe did not traverse the expected rows"
+                );
+            }
+            let step = n.min(120 - n);
+            list.scroll_to(gpui::ListOffset {
+                item_ix: 240 - step.div_ceil(2),
+                offset_in_item: px(if step.is_multiple_of(2) { 0. } else { 18. }),
+            });
+            // Like GPUI's wheel path, invalidate the list's owning view.
+            if let Some(body) = &state.body {
+                cx.notify(body.entity_id());
+            }
+        } else if n.is_multiple_of(5) {
             app.update(cx, |app, cx| {
                 let i = if n >= 110 { 0 } else { (n / 5) % CHATS.len() };
                 app.select_chat(
@@ -236,6 +281,6 @@ fn sample_switches(window: &Window, app: Entity<WhatsAppApp>, mut samples: Vec<u
                 }
             });
         }
-        sample_switches(window, app, samples);
+        sample_switches(window, app, samples, scroll);
     });
 }

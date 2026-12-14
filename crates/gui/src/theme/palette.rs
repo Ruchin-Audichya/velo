@@ -261,11 +261,13 @@ pub enum Preset {
     MidnightBlue,
     DiscordDark,
     MirrorGlass,
+    LiquidGlassDark,
+    LiquidGlassLight,
 }
 
 impl Preset {
     /// Every preset, in the order Settings offers them.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 27] = [
         Self::ClassicDark,
         Self::ClassicLight,
         Self::UltramarineDark,
@@ -291,6 +293,8 @@ impl Preset {
         Self::MidnightBlue,
         Self::DiscordDark,
         Self::MirrorGlass,
+        Self::LiquidGlassDark,
+        Self::LiquidGlassLight,
     ];
 
     /// The value written to `extends`.
@@ -321,6 +325,8 @@ impl Preset {
             Self::MidnightBlue => "midnight-blue",
             Self::DiscordDark => "discord",
             Self::MirrorGlass => "mirror-glass",
+            Self::LiquidGlassDark => "liquid-glass-dark",
+            Self::LiquidGlassLight => "liquid-glass-light",
         }
     }
 
@@ -351,14 +357,20 @@ impl Preset {
             Self::MidnightBlue => "Midnight Blue",
             Self::DiscordDark => "Discord-inspired",
             Self::MirrorGlass => "Mirror Glass",
+            Self::LiquidGlassDark => "Liquid Glass Dark",
+            Self::LiquidGlassLight => "Liquid Glass Light",
         }
     }
 
-    /// Whether the preset wants gpui-component's dark base theme underneath.
+    pub fn is_liquid(self) -> bool {
+        matches!(self, Self::LiquidGlassDark | Self::LiquidGlassLight)
+    }
+
     pub fn is_dark(self) -> bool {
         !matches!(
             self,
-            Self::TokyoNightLight
+            Self::LiquidGlassLight
+                | Self::TokyoNightLight
                 | Self::UltramarineLight
                 | Self::ClassicLight
                 | Self::CatppuccinLatte
@@ -394,6 +406,25 @@ impl Preset {
             Self::MidnightBlue => MIDNIGHTBLUE,
             Self::DiscordDark => DISCORDDARK,
             Self::MirrorGlass => MIRROR_GLASS,
+            Self::LiquidGlassDark => Palette {
+                primary: rgb(0x83caff),
+                message_sent: rgb(0x0c355b),
+                list_active: rgb(0x21486b),
+                ..MIRROR_GLASS
+            },
+            Self::LiquidGlassLight => Palette {
+                primary: rgb(0x004e9e),
+                ring: rgb(0x2871bc),
+                muted_foreground: rgb(0x293c50),
+                subtle_foreground: rgb(0x394f66),
+                faint_foreground: rgb(0x596c80),
+                danger: rgb(0xa51a32),
+                message_sent: rgb(0xcce6ff),
+                list_active: rgb(0xd3e9ff),
+                sidebar: rgb(0xf7faff),
+                border: rgb(0xc9d7e7),
+                ..CLASSIC_LIGHT
+            },
         }
     }
 }

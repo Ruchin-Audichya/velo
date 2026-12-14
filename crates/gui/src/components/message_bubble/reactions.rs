@@ -1,5 +1,6 @@
 //! Reactions, and the hover actions on a bubble.
 
+use crate::theme::liquid_glass::{self, Surface};
 use std::collections::HashMap;
 
 use gpui::{
@@ -101,6 +102,7 @@ pub fn render_reaction_picker(
             .border_1()
             .border_color(cx.theme().border)
             .shadow_md()
+            .map(|el| liquid_glass::glass_panel(el, Surface::Popover, cx))
             .children(WhatsAppApp::QUICK_REACTIONS.into_iter().enumerate().map(
                 |(index, emoji)| {
                     let picker_entity = entity.clone();
@@ -221,6 +223,7 @@ pub fn render_reaction_pill(
         .border_1()
         .border_color(cx.theme().border)
         .shadow_md()
+        .map(|el| liquid_glass::glass_panel(el, Surface::Popover, cx))
         .children(WhatsAppApp::QUICK_REACTIONS.into_iter().map(|emoji| {
             let press_entity = entity.clone();
             let press_id = message_id.to_string();
@@ -350,6 +353,7 @@ pub fn render_full_reaction_picker(
         .border_1()
         .border_color(cx.theme().border)
         .shadow_md()
+        .map(|el| liquid_glass::glass_panel(el, Surface::Popover, cx))
         // The wheel belongs to the grid inside: without this it travelled on
         // to the timeline's virtual list, which scrolled the chat out from
         // under the card while the card itself stayed put.
@@ -429,7 +433,7 @@ pub fn render_hover_actions(
     content: String,
     entity: Entity<WhatsAppApp>,
     metrics: Metrics,
-    _cx: &App,
+    cx: &App,
 ) -> impl IntoElement + use<> {
     let reply_id = message_id.clone();
     let reply_entity = entity.clone();
@@ -445,6 +449,13 @@ pub fn render_hover_actions(
         .flex()
         .gap(metrics.space_xxs())
         .items_center()
+        .when(
+            crate::theme::ActiveProductTheme::product(cx)
+                .wallpaper
+                .image()
+                .is_some(),
+            |el| el.rounded_full().bg(cx.theme().popover),
+        )
         .child(
             // Opens the quick-react strip under this bubble, drawn inline
             // rather than as a popup the virtual list cannot anchor. The

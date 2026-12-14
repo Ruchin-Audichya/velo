@@ -1,5 +1,6 @@
 //! The bar above a conversation: who it is, and what can be done with them.
 
+use crate::theme::liquid_glass::{self, Surface};
 use std::sync::Arc;
 
 use gpui::{
@@ -199,6 +200,15 @@ pub fn render_chat_header(
         .bg(crate::theme::material::panel(cx, cx.theme().sidebar))
         .border_b_1()
         .border_color(cx.theme().border)
+        .when(
+            liquid_glass::active(cx)
+                && crate::theme::ActiveProductTheme::product(cx)
+                    .wallpaper
+                    .image()
+                    .is_some(),
+            |el| el.bg(cx.theme().sidebar.opacity(0.91)),
+        )
+        .map(|el| liquid_glass::glass_panel(el, Surface::Chrome, cx))
         .child(render_identity(
             chat, name, subtitle, presence, &entity, layout, metrics, media, cx,
         ))

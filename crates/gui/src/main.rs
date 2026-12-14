@@ -109,6 +109,7 @@ fn open_the_window() {
         .detach();
 
         let mut options = WindowOptions {
+            window_background: theme::material::appearance(cx),
             window_bounds: Some(window_bounds),
             window_min_size: Some(crate::platform::window_state::MIN_SIZE),
             // The app draws its own title strip (`components::window_bar`):

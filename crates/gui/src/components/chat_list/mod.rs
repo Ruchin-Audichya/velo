@@ -2,6 +2,7 @@
 
 mod filters;
 
+use crate::theme::liquid_glass::{self, Surface};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -124,6 +125,7 @@ pub fn render_chat_list(
         .when(!layout.is_mobile(), |el| {
             el.border_r_1().border_color(cx.theme().border)
         })
+        .map(|el| liquid_glass::glass_panel(el, Surface::Chrome, cx))
         .child(render_title_bar(
             props.destination,
             entity.clone(),
