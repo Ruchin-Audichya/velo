@@ -1280,7 +1280,11 @@ impl InputAreaView {
         let rows: [(ProductIcon, &'static str, gpui::Hsla, AttachChoice); 7] = [
             (
                 ProductIcon::AttachDocument,
-                crate::tr!(Document),
+                if cfg!(target_family = "wasm") {
+                    crate::tr!(Document)
+                } else {
+                    crate::tr!(DocumentApk)
+                },
                 theme.magenta,
                 AttachChoice::Files(AttachmentCategory::Document),
             ),

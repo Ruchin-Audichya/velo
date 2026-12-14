@@ -3,10 +3,11 @@
 //! One component for every place a file is listed — a document in a
 //! conversation, a row in Shared files — so a PDF looks like the same PDF
 //! wherever it appears. Documents get a solid tile in their family's colour
-//! with the extension in white, the way the desktop messengers draw them;
+//! with the extension in the higher-contrast theme ink;
 //! everything else gets its kind's icon on a soft tint.
 
-use gpui::{App, Div, Hsla, ParentElement as _, Pixels, Styled as _, div};
+use crate::theme::ActiveProductTheme as _;
+use gpui::{App, Div, ParentElement as _, Pixels, Styled as _, div};
 use gpui_component::{ActiveTheme as _, Icon};
 
 use crate::components::ProductIcon;
@@ -49,8 +50,7 @@ pub fn extension_label(name: &str, mime: &str) -> Option<String> {
 /// The colour a document's tile is filled with: red for PDF, blue for text
 /// documents, green for spreadsheets, amber for slides, grey otherwise. From
 /// the theme's semantic tokens, so every preset agrees with itself.
-pub fn document_colour(label: Option<&str>, cx: &App) -> Hsla {
-    let theme = cx.theme();
+fn document_colour(label: Option<&str>, theme: &crate::theme::Palette) -> crate::theme::Rgb {
     match label {
         Some("PDF") => theme.danger,
         Some("DOC" | "DOCX" | "ODT" | "RTF" | "TXT") => theme.info,
@@ -74,8 +74,10 @@ pub fn file_badge(kind: FileKind, label: Option<&str>, size: Pixels, cx: &App) -
         .justify_center();
     match kind {
         FileKind::Document => {
-            let fill = document_colour(label, cx);
-            let ink = gpui::white();
+            let product = cx.product();
+            let surface = document_colour(label, &product.palette);
+            let fill = product.hsla(surface);
+            let ink = product.hsla(product.palette.on(surface));
             match label {
                 Some(label) => tile
                     .bg(fill)

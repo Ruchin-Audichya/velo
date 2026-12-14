@@ -122,6 +122,7 @@ hindi_catalog! {
     EditingMessage => "संदेश बदल रहे हैं";
     Cancel => "रद्द करें";
     AttachAPhotoAVideoOrADocument => "फ़ोटो, वीडियो या दस्तावेज़ जोड़ें";
+    DocumentApk => "दस्तावेज़ / APK · 2 GB";
     Document => "दस्तावेज़";
     PhotosAndVideos => "फ़ोटो और वीडियो";
     SaveEdit => "बदलाव सहेजें";
@@ -137,6 +138,7 @@ hindi_catalog! {
     Draft => "ड्राफ़्ट:";
     Previous => "पिछला";
     Next => "अगला";
+    KeepInVelo => "Velo में डाउनलोड करें";
     SaveToDownloads => "डाउनलोड";
     SaveAs => "इस रूप में सहेजें…";
     Close => "बंद करें";

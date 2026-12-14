@@ -15,7 +15,7 @@
 | Wallpapers | Blue Tide and Golden Coast are embedded offline images. Select either under Appearance → Chat wallpaper. | Verify image cropping on ultrawide and portrait displays. |
 | Text | Independent message sizing from 90% to 150%. Synthetic Windows review included Hindi, Portuguese and Japanese. | Arabic was incorrectly ordered on Windows in the mixed-script review. Other backends remain unchecked. |
 | Groups | Searchable directory, Back and Escape. Admin actions include add by number, remove, promote and demote with confirmation and a fresh role check. | Group settings support posting and editing permissions, copying or resetting invites, reviewing join requests and leaving. These operations still need a controlled live group. |
-| Transfers | Meters count local upload preparation and streamed document downloads. Speed and ETA require enough samples and a known total for ETA. Failed saves can be retried. | Network uploads remain indeterminate. No live transfer validation yet. Cancelling an export can leave an underlying fetch in progress. |
+| Transfers | Meters count local upload preparation and streamed document downloads. Speed and ETA require enough samples and a known total for ETA. Failed saves can be retried. | Large native document uploads count encrypted bytes read by HTTP. This is not server acknowledgement. Buffered uploads remain indeterminate on the network. No live transfer validation yet. Cancelling an export can leave an underlying fetch in progress. |
 | Linux | Branded tray artwork and background notification dispatch. | Linux compilation, desktop integration, notification actions and delivery while a window is open need verification. |
 
 ## 1.5.2 release • remaining installed-app checks
@@ -24,8 +24,8 @@
 |-|-|-|
 | Document picker, file drop and paste | 🟡 | Desktop file clipboard items bypass text insertion. Plain text paths stay text. Web file paste uses the document listener and depends on browser support. Check OS clipboard formats and mixed batches on each platform. |
 | Attachment review | 🟡 | Preview supported images, inspect names and sizes, remove items or add one caption to the first remaining file. Offline confirmation keeps the selection. Check keyboard focus and both themes in the installer. |
-| Per-file progress | 🟡 | Up to three active attempts. The ring shows activity by phase, without byte percentages. Cancellation is possible before message submission. Retry confirmed failures individually. Check uncertain sends on the phone first. No persistent queue or 2 GB streaming. |
-| Limits | 🟡 | 64 MiB per selection. The window accepts up to 128 pending items and 128 MiB of source data across batches. Copies and decoded images can use additional memory. |
+| Per-file progress | 🟡 | Up to three active attempts. Rings show measured bytes when available and activity otherwise. Cancellation is possible before message submission. Retry confirmed failures individually. Check uncertain sends on the phone first. No persistent queue. |
+| Limits | 🟡 | Desktop documents including APKs up to 2 GiB each. Above 64 MiB the app holds the selected file open and needs temporary disk space for staging and encryption. Web and buffered files share a 64 MiB selection budget. The window accepts up to 128 pending items and 128 MiB of buffered source data across batches. Large downloads still use the existing memory-backed path. Copies and decoded images can use additional memory. |
 | Message menu and pins | 🟡 | Reactions, bulk actions, stars and timed message pins. Verify phone sync, expiry and group permissions on linked devices. Labs chat pins remain local. |
 | Desktop navigation | 🟡 | Escape can close a chat. Check restored window bounds on multiple monitors. |
 | Theme gallery | 🟡 | Local favourites and up to five distinct recent themes. Check persistence after an installed restart. |

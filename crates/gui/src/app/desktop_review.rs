@@ -95,6 +95,24 @@ fn seed_chats(app: &mut WhatsAppApp) {
                 - chrono::TimeDelta::minutes(
                     8 + (copies as i64 - 1) * 6 + i as i64 * 15 - j as i64,
                 );
+            if i == 0 && j == 4 && std::env::var_os("VELO_REVIEW_DOCUMENT").is_some() {
+                let name = "Studio preview.apk";
+                let mime = crate::platform::picker::mime_for_name(name);
+                let mut media = velo_core::MediaContent::document(mime.into(), Some(name.into()));
+                media.downloadable = Some(velo_core::DownloadableMedia {
+                    direct_path: "/synthetic".into(),
+                    media_key: vec![],
+                    file_enc_sha256: vec![],
+                    file_sha256: vec![],
+                    static_url: None,
+                    is_thumbnail: false,
+                    file_length: 84 * 1024 * 1024,
+                    mime_type: mime.into(),
+                    duration_secs: None,
+                    download_type: wacore::download::MediaType::Document,
+                });
+                msg.media = Some(media);
+            }
             chat.add_message(msg);
         }
         chat.unread_count = if i == 1 || i == 4 { 2 } else { 0 };

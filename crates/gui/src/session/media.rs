@@ -114,6 +114,19 @@ pub trait MediaCache: Send + Sync {
         then(self.stage(key, &bytes));
     }
 
+    fn stage_document(
+        &self,
+        _key: &str,
+        _source: crate::platform::picker::Document,
+        _progress: Option<super::ByteSender>,
+        _cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        then: StageThen,
+    ) {
+        then(Err(
+            "Large documents require the local desktop daemon".into()
+        ));
+    }
+
     /// Web transports without local file counters keep their ordinary path.
     fn stage_observed(
         &self,
@@ -428,6 +441,55 @@ impl MediaCache for Directory {
             })();
             then(result);
         }));
+    }
+
+    fn stage_document(
+        &self,
+        key: &str,
+        source: crate::platform::picker::Document,
+        progress: Option<super::ByteSender>,
+        cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        then: StageThen,
+    ) {
+        let key = key.to_string();
+        // The upload queue caps parallel attempts. A separate worker avoids
+        // blocking voice notes and small sends behind a multi-gigabyte copy.
+        let (tx, rx) = std::sync::mpsc::channel::<StageThen>();
+        let worker = std::thread::Builder::new()
+            .name("velo-document".into())
+            .spawn(move || {
+                let Ok(then) = rx.recv() else {
+                    return;
+                };
+                let result = (|| {
+                    let path =
+                        velo_ipc::media_path(&key).ok_or_else(|| "No media cache".to_string())?;
+                    if let Some(dir) = path.parent() {
+                        make_private(dir).map_err(|e| e.to_string())?;
+                    }
+                    let mut out = std::fs::File::create_new(path).map_err(|e| e.to_string())?;
+                    let mut mark = wacore::time::Instant::now();
+                    let length = source.length();
+                    source
+                        .copy_to(&mut out, |done| {
+                            if let Some(sender) = &progress
+                                && (done == length
+                                    || mark.elapsed() >= std::time::Duration::from_millis(100))
+                            {
+                                sender.send_replace((0, done));
+                                mark = wacore::time::Instant::now();
+                            }
+                            !cancelled.load(std::sync::atomic::Ordering::Relaxed)
+                        })
+                        .map_err(|e| e.to_string())
+                })();
+                then(result);
+            });
+        if let Err(err) = worker {
+            then(Err(err.to_string()));
+        } else if let Err(unsent) = tx.send(then) {
+            (unsent.0)(Err("Document worker stopped".into()));
+        }
     }
 
     /// Ordered behind whatever is already queued, and off the caller's thread

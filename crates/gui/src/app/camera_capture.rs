@@ -68,6 +68,7 @@ impl WhatsAppApp {
         match photo_from_frame(&frame) {
             Ok(bytes) => {
                 let picked = crate::platform::picker::Picked {
+                    document: None,
                     file_name: format!(
                         "Velo photo {}.jpg",
                         wacore::time::now_utc()

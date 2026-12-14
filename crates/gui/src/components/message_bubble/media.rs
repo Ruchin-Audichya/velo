@@ -1,6 +1,7 @@
 //! Media attachments inside a message bubble: images, video, documents.
 
 use crate::retained_image::RetainedImage;
+use crate::theme::liquid_glass::LiquidSurface as _;
 use std::io::Cursor;
 use std::sync::Arc;
 
@@ -397,7 +398,7 @@ fn render_download_placeholder(
         // edges of the bubble and over the message beside it.
         .overflow_hidden()
         .px(metrics.space_md())
-        .bg(cx.theme().secondary)
+        .glass_card(cx.theme().secondary, cx)
         .border_1()
         .border_color(cx.theme().border)
         .rounded(metrics.radius_lg())
@@ -474,7 +475,7 @@ fn render_media_placeholder(
     div()
         .w(px(width))
         .h(px(height))
-        .bg(cx.theme().secondary)
+        .glass_card(cx.theme().secondary, cx)
         .border_1()
         .border_color(cx.theme().border)
         .rounded(cx.product().metrics.radius_lg())
@@ -679,7 +680,7 @@ fn render_document_placeholder(
         .gap(metrics.space_lg())
         .p(metrics.space_md())
         .rounded(metrics.radius_md())
-        .bg(cx.theme().secondary)
+        .glass_card(cx.theme().secondary, cx)
         .border_1()
         .border_color(cx.theme().border)
         .child({
@@ -721,74 +722,81 @@ fn render_document_placeholder(
                 .unwrap_or_else(|| "document".to_string());
             let save_entity = entity.clone();
             let save_id = message_id.clone();
-            let row = row.child(
-                parts::icon_button(
-                    SharedString::from(format!("save-{message_id}")),
-                    Icon::new(IconName::ArrowDown).size(metrics.icon_small()),
-                    crate::tr!(SaveToDownloads),
-                    metrics.icon_button(),
-                )
-                .disabled(is_downloading)
-                .when(!is_downloading, |button| button.cursor_pointer())
-                .on_click(move |_, _window, cx| {
-                    let msg_id = save_id.clone();
-                    let name = file_name.clone();
-                    let dl = dl.clone();
-                    save_entity.update(cx, |app, cx| {
-                        app.download_document(msg_id, name, dl, cx);
-                    });
-                }),
-            );
-            let row = if crate::platform::download::SUPPORTS_SAVED_FILE_ACTIONS {
-                if saved_document_path.is_some() {
+            let desktop = crate::platform::download::SUPPORTS_SAVED_FILE_ACTIONS;
+            let cached = desktop && saved_document_path.is_some();
+            let mut row = row;
+            if !cached {
+                row = row.child(
+                    parts::icon_button(
+                        SharedString::from(format!("save-{message_id}")),
+                        Icon::new(if desktop {
+                            IconName::HardDrive
+                        } else {
+                            IconName::ArrowDown
+                        })
+                        .size(metrics.icon_small()),
+                        if desktop {
+                            crate::tr!(KeepInVelo)
+                        } else {
+                            crate::tr!(SaveToDownloads)
+                        },
+                        metrics.icon_button(),
+                    )
+                    .disabled(is_downloading)
+                    .when(!is_downloading, |button| button.cursor_pointer())
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        save_entity.update(cx, |app, cx| {
+                            app.download_document(
+                                save_id.clone(),
+                                file_name.clone(),
+                                dl.clone(),
+                                cx,
+                            )
+                        });
+                    }),
+                );
+            }
+            if desktop {
+                type FileAction = fn(&mut WhatsAppApp, &str, &mut gpui::Context<WhatsAppApp>);
+                let action = |prefix: &str, icon: Icon, label: &'static str, run: FileAction| {
+                    let target = entity.clone();
                     let id = message_id.clone();
-                    let open_entity = entity.clone();
-                    let open = parts::icon_button(
-                        SharedString::from(format!("open-{id}")),
-                        Icon::new(IconName::ArrowRight).size(metrics.icon_small()),
+                    parts::icon_button(
+                        SharedString::from(format!("{prefix}-{id}")),
+                        icon.size(metrics.icon_small()),
+                        label,
+                        metrics.icon_button(),
+                    )
+                    .disabled(is_downloading)
+                    .when(!is_downloading, |button| button.cursor_pointer())
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        target.update(cx, |app, cx| run(app, &id, cx));
+                    })
+                };
+                if cached {
+                    row = row.child(action(
+                        "open",
+                        Icon::new(IconName::ArrowRight),
                         crate::tr!(Open),
-                        metrics.icon_button(),
-                    )
-                    .cursor_pointer()
-                    .on_click({
-                        let id = id.clone();
-                        move |_, _, cx| {
-                            let id = id.clone();
-                            open_entity.update(cx, |app, cx| app.open_saved_document(&id, cx));
-                        }
-                    });
-                    let download_entity = entity.clone();
-                    let download_id = id.clone();
-                    let download = parts::icon_button(
-                        SharedString::from(format!("download-{id}")),
-                        Icon::new(crate::components::ProductIcon::Download)
-                            .size(metrics.icon_small()),
-                        crate::tr!(DownloadToFolder),
-                        metrics.icon_button(),
-                    )
-                    .cursor_pointer()
-                    .on_click(move |_, _, cx| {
-                        let id = download_id.clone();
-                        download_entity.update(cx, |app, cx| app.download_media(&id, cx));
-                    });
-                    let reveal = parts::icon_button(
-                        SharedString::from(format!("save-as-{id}")),
-                        Icon::new(IconName::Folder).size(metrics.icon_small()),
-                        crate::tr!(SaveAs),
-                        metrics.icon_button(),
-                    )
-                    .cursor_pointer()
-                    .on_click(move |_, _, cx| {
-                        let id = id.clone();
-                        entity.update(cx, |app, cx| app.save_media_as(&id, cx));
-                    });
-                    row.child(open).child(download).child(reveal)
-                } else {
-                    row
+                        WhatsAppApp::open_saved_document,
+                    ));
                 }
-            } else {
-                row
-            };
+                row = row
+                    .child(action(
+                        "download",
+                        Icon::new(crate::components::ProductIcon::Download),
+                        crate::tr!(DownloadToFolder),
+                        WhatsAppApp::download_media,
+                    ))
+                    .child(action(
+                        "save-as",
+                        Icon::new(IconName::Folder),
+                        crate::tr!(SaveAs),
+                        WhatsAppApp::save_media_as,
+                    ));
+            }
             row.into_any_element()
         }
         None => row.into_any_element(),

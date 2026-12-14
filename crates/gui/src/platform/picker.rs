@@ -6,26 +6,17 @@
 //! and reads the `File` objects, because a page has no paths and no
 //! filesystem to resolve one against.
 //!
-//! Both hand back the same thing, and it is deliberately *bytes* rather than a
-//! handle: what happens next is a staged upload, which needs the whole file in
-//! memory on either platform — the daemon reads a payload whole because a
-//! half-staged file under a key a send is about to name is worse than a
-//! refused one.
-//!
-//! # Why the ceiling is checked here
-//!
-//! A file's size is knowable before its bytes are: `metadata` on one side and
-//! `File.size` on the other. Reading a file that cannot be staged costs the
-//! whole read — and, in a page, a copy of it in a linear memory that has a
-//! ceiling — to arrive at a refusal the length alone already decided. So the
-//! ceiling is the protocol's ([`velo_ipc::MAX_STAGED_BYTES`]) and it is
-//! applied before anything is read.
+//! Small files share a bounded memory budget. Large desktop documents keep
+//! the selected file open until staging finishes or the user drops the retry.
+//! Only the account-scoped staging key goes over IPC. Web and buffered media
+//! still use the protocol's 64 MiB ceiling.
 
 use velo_core::OutgoingMedia;
 
 /// A file somebody chose, read.
 #[derive(Clone, Debug)]
 pub struct Picked {
+    pub document: Option<Document>,
     /// What it was called where it was picked. Sanitized by whoever writes
     /// it, here and on the other side alike — this is a name, not a path.
     pub file_name: String,
@@ -64,12 +55,21 @@ impl AttachmentCategory {
     }
 }
 
+pub use imp::Document;
+
 impl Picked {
+    pub fn size(&self) -> u64 {
+        self.document
+            .as_ref()
+            .map_or(self.bytes.len() as u64, Document::length)
+    }
+
     /// Existing automatic classification for clipboard, drag/drop and plugins.
     #[must_use]
     pub fn automatic(file_name: String, mime_type: String, bytes: Vec<u8>) -> Self {
         let kind = kind_for(&mime_type);
         Self {
+            document: None,
             file_name,
             mime_type,
             kind,
@@ -269,6 +269,11 @@ fn selected_kind_and_mime(
     bytes: &[u8],
     category: Option<AttachmentCategory>,
 ) -> Result<(OutgoingMedia, String), String> {
+    if matches!(category, None | Some(AttachmentCategory::Document))
+        && mime_for_name(file_name) == "application/vnd.android.package-archive"
+    {
+        return Ok((OutgoingMedia::Document, mime_for_name(file_name).into()));
+    }
     if category == Some(AttachmentCategory::Sticker) {
         let mime = image_mime_from_bytes(bytes)
             .filter(|mime| matches!(*mime, "image/webp" | "image/png" | "image/jpeg"))
@@ -552,6 +557,12 @@ mod imp {
     ) -> Chosen {
         let mut chosen = Chosen::default();
         for path in paths {
+            if chosen.files.len() >= 128 {
+                chosen
+                    .refused
+                    .push("Select up to 128 attachments at a time".into());
+                break;
+            }
             match read_one(path, category, budget) {
                 Ok(picked) => chosen.files.push(picked),
                 Err(refusal) => chosen.refused.push(refusal),
@@ -569,6 +580,57 @@ mod imp {
     }
 
     /// One file, or the sentence to show instead.
+    #[derive(Clone)]
+    pub struct Document {
+        file: std::sync::Arc<std::sync::Mutex<std::fs::File>>,
+        length: u64,
+        modified: Option<std::time::SystemTime>,
+    }
+    impl std::fmt::Debug for Document {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("Document")
+                .field("length", &self.length)
+                .finish_non_exhaustive()
+        }
+    }
+    impl Document {
+        pub(crate) fn length(&self) -> u64 {
+            self.length
+        }
+        pub(crate) fn copy_to(
+            &self,
+            out: &mut impl std::io::Write,
+            mut progress: impl FnMut(u64) -> bool,
+        ) -> std::io::Result<()> {
+            use std::io::{Error, Read, Seek};
+            let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
+            let check = |meta: std::fs::Metadata| {
+                if meta.len() != self.length || meta.modified().ok() != self.modified {
+                    Err(Error::other("Document changed. Select it again."))
+                } else {
+                    Ok(())
+                }
+            };
+            check(file.metadata()?)?;
+            file.rewind()?;
+            let mut buf = vec![0; 512 * 1024];
+            let mut done = 0;
+            while done < self.length {
+                if !progress(done) {
+                    return Err(Error::other("Cancelled"));
+                }
+                let count = usize::try_from((self.length - done).min(buf.len() as u64)).unwrap();
+                file.read_exact(&mut buf[..count])?;
+                out.write_all(&buf[..count])?;
+                done += count as u64;
+            }
+            out.flush()?;
+            check(file.metadata()?)?;
+            progress(done);
+            Ok(())
+        }
+    }
+
     fn read_one(
         path: &Path,
         category: Option<AttachmentCategory>,
@@ -584,15 +646,48 @@ mod imp {
         // Asked before the read, so an oversized file costs a `stat` rather
         // than its own size in memory — and so does one the selection has no
         // room left for.
-        let size = std::fs::metadata(path)
-            .map_err(|e| format!("{file_name} could not be opened: {e}"))?
-            .len();
+        use std::io::Read as _;
+        let error = |e| format!("{file_name} could not be opened: {e}");
+        if !std::fs::metadata(path).map_err(error)?.is_file() {
+            return Err(format!("{file_name} is not a regular file"));
+        }
+        let file = std::fs::File::open(path).map_err(error)?;
+        let meta = file.metadata().map_err(error)?;
+        if !meta.is_file() {
+            return Err(format!("{file_name} is not a regular file"));
+        }
+        let size = meta.len();
+        let mime = super::mime_for_name(&file_name);
+        if size > 0
+            && size > super::SELECTION_BUDGET_BYTES.saturating_sub(budget.held)
+            && (category == Some(AttachmentCategory::Document)
+                || (category.is_none()
+                    && super::kind_for(mime) == velo_core::OutgoingMedia::Document))
+        {
+            if size > velo_core::MAX_DOCUMENT_BYTES {
+                return Err(format!("{file_name} exceeds the 2 GB document limit"));
+            }
+            return Ok(Picked {
+                file_name,
+                mime_type: mime.into(),
+                kind: velo_core::OutgoingMedia::Document,
+                bytes: Vec::new(),
+                document: Some(Document {
+                    file: std::sync::Arc::new(std::sync::Mutex::new(file)),
+                    length: size,
+                    modified: meta.modified().ok(),
+                }),
+            });
+        }
         if let Some(refusal) = budget.refuse(&file_name, size) {
             return Err(refusal);
         }
 
-        let bytes =
-            std::fs::read(path).map_err(|e| format!("{file_name} could not be read: {e}"))?;
+        let mut bytes = Vec::new();
+        file.take(size + 1).read_to_end(&mut bytes).map_err(error)?;
+        if bytes.len() as u64 != size {
+            return Err(format!("{file_name} changed during selection"));
+        }
         let (kind, mime_type) = super::selected_kind_and_mime(
             &file_name,
             super::mime_for_name(&file_name),
@@ -604,6 +699,7 @@ mod imp {
         // between the `stat` and the read is the difference.
         budget.took(bytes.len() as u64);
         Ok(Picked {
+            document: None,
             mime_type,
             kind,
             file_name,
@@ -614,6 +710,53 @@ mod imp {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn multiple_documents_can_exceed_the_buffer_budget_and_retry_after_cancel() {
+            let path =
+                std::env::temp_dir().join(format!("velo-doc-copy-{}.apk", std::process::id()));
+            let mut out = std::fs::File::create_new(&path).unwrap();
+            let bytes = vec![41; 512 * 1024 + 3];
+            std::io::Write::write_all(&mut out, &bytes).unwrap();
+            drop(out);
+            let mut budget = super::super::Budget::default();
+            budget.took(velo_ipc::MAX_STAGED_BYTES);
+            let picked = read_one(&path, Some(AttachmentCategory::Document), &mut budget).unwrap();
+            let source = picked.document.unwrap();
+            let mut first = Vec::new();
+            assert!(source.copy_to(&mut first, |done| done == 0).is_err());
+            assert_eq!(first.len(), 512 * 1024);
+            let mut retry = Vec::new();
+            source.copy_to(&mut retry, |_| true).unwrap();
+            assert_eq!(bytes, retry);
+            drop(source);
+            std::fs::remove_file(path).unwrap();
+        }
+
+        #[test]
+        fn apk_boundary_is_file_backed_and_changed_sources_are_refused() {
+            let path =
+                std::env::temp_dir().join(format!("velo-boundary-{}.ApK", std::process::id()));
+            let file = std::fs::File::create_new(&path).unwrap();
+            file.set_len(velo_core::MAX_DOCUMENT_BYTES).unwrap();
+            let pick = |category| read_one(&path, category, &mut Default::default());
+            let picked = pick(None).unwrap();
+            assert_eq!(picked.size(), velo_core::MAX_DOCUMENT_BYTES);
+            assert_eq!(picked.mime_type, "application/vnd.android.package-archive");
+            assert!(picked.bytes.is_empty());
+            assert!(pick(Some(AttachmentCategory::PhotosVideos)).is_err());
+            file.set_len(velo_core::MAX_DOCUMENT_BYTES + 1).unwrap();
+            assert!(pick(Some(AttachmentCategory::Document)).is_err());
+            assert!(
+                picked
+                    .document
+                    .unwrap()
+                    .copy_to(&mut std::io::sink(), |_| true)
+                    .is_err()
+            );
+            drop(file);
+            std::fs::remove_file(path).unwrap();
+        }
 
         #[test]
         fn native_picker_validates_each_media_result_after_selection() {
@@ -685,6 +828,14 @@ pub(crate) fn new_budget() -> Budget {
 
 #[cfg(target_family = "wasm")]
 mod imp {
+    #[derive(Clone, Debug)]
+    pub enum Document {}
+    impl Document {
+        pub(crate) fn length(&self) -> u64 {
+            match *self {}
+        }
+    }
+
     use js_sys::Uint8Array;
     use wasm_bindgen::JsCast as _;
     use wasm_bindgen::prelude::Closure;
@@ -749,6 +900,7 @@ mod imp {
                                 // Only accepted files consume the held selection budget.
                                 budget.took(bytes.len() as u64);
                                 chosen.files.push(Picked {
+                                    document: None,
                                     mime_type,
                                     kind,
                                     bytes,
@@ -953,6 +1105,16 @@ mod tests {
         // A dot in the directory-ish part of a name must not be read as an
         // extension; only what follows the last one is.
         assert_eq!(mime_for_name("v1.2.tar.gz"), "application/gzip");
+    }
+
+    #[test]
+    fn apk_mime_survives_generic_zip_reporting() {
+        for category in [None, Some(AttachmentCategory::Document)] {
+            let (kind, mime) =
+                selected_kind_and_mime("sample.APK", "application/zip", b"PK", category).unwrap();
+            assert_eq!(kind, velo_core::OutgoingMedia::Document);
+            assert_eq!(mime, "application/vnd.android.package-archive");
+        }
     }
 
     #[test]

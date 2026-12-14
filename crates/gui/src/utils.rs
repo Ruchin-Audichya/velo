@@ -214,7 +214,11 @@ pub fn format_size(bytes: u64) -> String {
         reason = "a figure printed to one decimal place; the exact byte count is not the point"
     )]
     let mib = bytes as f64 / (1024.0 * 1024.0);
-    format!("{mib:.1} MiB")
+    if mib >= 1024.0 {
+        format!("{:.2} GiB", mib / 1024.0)
+    } else {
+        format!("{mib:.1} MiB")
+    }
 }
 
 /// Whether `haystack` contains `needle`, ignoring case, without allocating.

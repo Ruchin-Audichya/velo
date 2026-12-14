@@ -3302,6 +3302,7 @@ impl WhatsAppApp {
             return;
         };
         let picked = crate::platform::picker::Picked {
+            document: None,
             file_name: format!("{name}.webp"),
             mime_type: "image/webp".to_string(),
             kind: velo_core::OutgoingMedia::Sticker,

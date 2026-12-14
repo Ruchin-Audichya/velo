@@ -122,6 +122,7 @@ catalog! {
     Cancel => ("Cancel", "Cancelar");
     AttachAPhotoAVideoOrADocument => ("Attach a photo, a video or a document", "Anexar foto, vídeo ou documento");
     Document => ("Document", "Documento");
+    DocumentApk => ("Document / APK · 2 GB", "Documento / APK · 2 GB");
     PhotosAndVideos => ("Photos and videos", "Fotos e vídeos");
     TheEmojiPickerIsNotAvailableYet => ("The emoji picker is not available yet", "O seletor de emojis ainda não está disponível");
     SaveEdit => ("Save edit", "Salvar edição");
@@ -138,6 +139,7 @@ catalog! {
     Draft => ("Draft:", "Rascunho:");
     Previous => ("Previous", "Anterior");
     Next => ("Next", "Próximo");
+    KeepInVelo => ("Download to Velo", "Baixar no Velo");
     SaveToDownloads => ("Download", "Baixar");
     SaveAs => ("Save as…", "Salvar como…");
     NothingToSaveThisFileCouldNotBeRead => ("Nothing to save: this file could not be read", "Nada para salvar: não foi possível ler este arquivo");

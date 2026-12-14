@@ -115,6 +115,7 @@ pub struct StorageUsage {
 /// file — how big the picture is, what its thumbnail looks like — is worked
 /// out where the bytes end up, which is the daemon.
 pub struct Attachment {
+    pub document: Option<crate::platform::picker::Document>,
     pub bytes: Vec<u8>,
     pub kind: velo_core::OutgoingMedia,
     pub mime_type: String,
@@ -799,6 +800,7 @@ struct Conn {
     /// at the same time.
     wire: Wire,
     pending: Pending,
+    copying: Arc<Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>>,
     /// Keeps the wire in the order the person acted in. See [`Outbox`].
     outbox: Sending,
     /// Shared, because an id correlates an answer for the whole connection:
@@ -1027,6 +1029,7 @@ impl Session {
                     account,
                     wire: Wire::new(link),
                     pending: Pending::default(),
+                    copying: Default::default(),
                     outbox: Sending::default(),
                     next_id: Arc::new(AtomicU64::new(1)),
                     media,
@@ -1243,30 +1246,72 @@ impl SessionHandle {
         progress: Option<ByteSender>,
     ) {
         let Attachment {
+            document,
             bytes,
             kind,
             mime_type,
             file_name,
             caption,
         } = file;
-        self.send_staged(
-            jid,
-            local_id,
-            bytes,
+        let request = |upload, local_id| {
+            ClientRequest::SendMedia(Box::new(SendMedia {
+                jid: jid.to_string(),
+                upload,
+                kind,
+                mime_type,
+                file_name,
+                caption,
+                local_id: Some(local_id),
+                quoted,
+            }))
+        };
+        let Some(source) = document else {
+            return self.send_staged(jid, local_id, bytes, progress, "that file", request);
+        };
+        // Large copies run outside the ordered outbox so text stays responsive.
+        // Serialize cancellation with handing the completed key to the daemon.
+        let conn = self.conn.clone();
+        let upload = velo_ipc::account_staged_key(conn.account, &sanitize(&local_id));
+        let frame = request(upload.clone(), local_id.clone());
+        let id = self.reserve(Awaiting::Send {
+            chat_jid: jid.to_owned(),
+            local_id: local_id.clone(),
+            staged: Some(upload.clone()),
+        });
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        conn.copying
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(local_id.clone(), cancel.clone());
+        self.conn.media.stage_document(
+            &upload.clone(),
+            source,
             progress,
-            "that file",
-            |upload, local_id| {
-                ClientRequest::SendMedia(Box::new(SendMedia {
-                    jid: jid.to_string(),
-                    upload,
-                    kind,
-                    mime_type,
-                    file_name,
-                    caption,
-                    local_id: Some(local_id),
-                    quoted,
-                }))
-            },
+            cancel.clone(),
+            Box::new(move |result| {
+                let mut copying = conn.copying.lock().unwrap_or_else(|e| e.into_inner());
+                copying.remove(&local_id);
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    conn.pending
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&id);
+                    conn.media.discard(&upload);
+                    let _ = conn.events.try_send(FromDaemon::Session(Box::new(
+                        UiEvent::UploadChanged {
+                            local_id,
+                            phase: velo_core::UploadPhase::Cancelled,
+                        },
+                    )));
+                } else {
+                    match result {
+                        Ok(()) => deliver(&conn, id, frame, Delivery::Ordinary),
+                        Err(e) => {
+                            fail_reserved(&conn, id, format!("Could not stage document: {e}"))
+                        }
+                    }
+                }
+            }),
         );
     }
 
@@ -1384,6 +1429,16 @@ impl SessionHandle {
     }
 
     pub fn cancel_upload(&self, local_id: String) {
+        if let Some(cancel) = self
+            .conn
+            .copying
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&local_id)
+        {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            return;
+        }
         self.tell(ClientRequest::CancelUpload { local_id });
     }
 

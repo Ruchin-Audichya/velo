@@ -90,7 +90,13 @@ pub fn render_paste_preview(props: PastePreviewProps<'_>, cx: &App) -> impl Into
         .flex_col()
         .gap(metrics.space_xl())
         .p(metrics.space_xxl())
-        .bg(parts::scrim(cx).opacity(0.92))
+        .bg(
+            parts::scrim(cx).opacity(if crate::theme::liquid_glass::active(cx) {
+                0.82
+            } else {
+                0.92
+            }),
+        )
         .on_scroll(|_, _window, cx| cx.stop_propagation())
         .on_mouse_down(gpui::MouseButton::Left, |_, _window, cx| {
             cx.stop_propagation();
@@ -381,6 +387,13 @@ fn render_file_row(
         .gap(metrics.space_lg())
         .rounded(metrics.radius_lg())
         .bg(parts::on_scrim(cx).opacity(0.08))
+        .map(|row| {
+            crate::theme::liquid_glass::glass_panel(
+                row,
+                crate::theme::liquid_glass::Surface::Bubble,
+                cx,
+            )
+        })
         .p(metrics.space_md())
         .child(if let Some(image) = file.image.clone() {
             img(ImageSource::Image(image))
@@ -410,7 +423,7 @@ fn render_file_row(
                         .child(format!(
                             "{} · {}",
                             file.file.mime_type,
-                            crate::utils::format_size(file.file.bytes.len() as u64)
+                            crate::utils::format_size(file.file.size())
                         )),
                 ),
         )
@@ -492,6 +505,7 @@ mod tests {
                 .is_none()
         );
         let document = Picked {
+            document: None,
             file_name: "foto.jpg".to_string(),
             mime_type: "image/jpeg".to_string(),
             kind: velo_core::OutgoingMedia::Document,
@@ -500,6 +514,7 @@ mod tests {
         assert!(PreviewFile::with_preview(document, true).image.is_none());
 
         let mislabeled = Picked {
+            document: None,
             file_name: "foto.jpg".to_string(),
             mime_type: "image/jpeg".to_string(),
             kind: velo_core::OutgoingMedia::Image,

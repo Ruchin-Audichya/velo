@@ -56,6 +56,7 @@ pub(super) struct Attempt {
     prepared: Option<Picked>,
     state: State,
     failure: Option<State>,
+    body: Option<crate::session::ByteSender>,
     staging: Option<Entity<super::transfer_meter::Meter>>,
 }
 
@@ -181,6 +182,7 @@ impl WhatsAppApp {
                 prepared: None,
                 state: State::Queued,
                 failure: None,
+                body: None,
                 staging: None,
             };
             #[cfg(test)]
@@ -209,12 +211,12 @@ impl WhatsAppApp {
                 continue;
             };
             a.state = State::Staging;
-            let (meter, progress) =
-                super::transfer_meter::Meter::subscribe(file.bytes.len() as u64, cx);
+            let (meter, progress) = super::transfer_meter::Meter::subscribe(file.size(), cx);
             a.staging = Some(meter);
             client.send_media_message(
                 &a.jid,
                 crate::session::Attachment {
+                    document: file.document,
                     bytes: file.bytes,
                     kind: file.kind,
                     mime_type: file.mime_type,
@@ -303,6 +305,22 @@ impl WhatsAppApp {
                     a.state = State::Uploading;
                 }
             }
+            UploadPhase::Body {
+                attempt,
+                bytes,
+                total,
+            } => {
+                let a = &mut self.uploads.0[index];
+                if a.state == State::Uploading && total > 0 && bytes <= total {
+                    let sender = a.body.get_or_insert_with(|| {
+                        let (meter, tx) = super::transfer_meter::Meter::subscribe(total, cx);
+                        a.staging = Some(meter);
+                        tx
+                    });
+                    sender.send_replace((attempt, bytes));
+                }
+                return;
+            }
             UploadPhase::Cancelled => self.discard_attempt(index, cx),
             UploadPhase::Submitted => {
                 // Keep normal receipt ticks authoritative. A successful send
@@ -344,6 +362,7 @@ impl WhatsAppApp {
             a.state = State::Queued;
             a.failure = None;
             a.staging = None;
+            a.body = None;
             self.add_message_to_chat(&a.jid, a.echo(), cx);
             self.uploads.0.push(a);
         } else {
@@ -398,7 +417,7 @@ impl WhatsAppApp {
                 .text_size(metrics.text_small())
                 .text_color(cx.theme().foreground)
                 .when(state.active(), |el| {
-                    if state == State::Staging
+                    if matches!(state, State::Staging | State::Uploading)
                         && let Some(meter) = &attempt.staging
                     {
                         return el.child(meter.clone());
@@ -409,8 +428,8 @@ impl WhatsAppApp {
                     ))
                 })
                 .flex_wrap()
-                .when(state != State::Staging, |el| {
-                    el.child(crate::utils::format_size(attempt.file.bytes.len() as u64))
+                .when(state != State::Staging && attempt.body.is_none(), |el| {
+                    el.child(crate::utils::format_size(attempt.file.size()))
                 })
                 .child(match (state, attempt.failure) {
                     (State::Failed, Some(State::Preparing)) => crate::tr!(UploadPrepareFailed),
@@ -458,10 +477,37 @@ mod tests {
                     prepared: None,
                     state: State::Queued,
                     failure: None,
+                    body: None,
                     staging: None,
                 })
                 .collect(),
         )
+    }
+
+    #[gpui::test]
+    fn body_progress_is_scoped_to_uploading_and_never_marks_sent(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = super::super::body::tests::connected_app_fixture(cx);
+        cx.update(|_, cx| {
+            app.update(cx, |app, cx| {
+                app.uploads = queue(1);
+                app.uploads.0[0].state = State::Staging;
+                let sample = UploadPhase::Body {
+                    attempt: 1,
+                    bytes: 100,
+                    total: 100,
+                };
+                app.upload_changed("0", sample, cx);
+                assert!(app.uploads.0[0].body.is_none());
+                app.upload_changed("0", UploadPhase::Uploading, cx);
+                app.upload_changed("0", sample, cx);
+                let a = &app.uploads.0[0];
+                assert_eq!(a.state, State::Uploading);
+                assert_eq!(*a.body.as_ref().unwrap().borrow(), (1, 100));
+                app.upload_changed("0", UploadPhase::Submitted, cx);
+                app.upload_changed("0", sample, cx);
+                assert!(app.uploads.0.is_empty());
+            })
+        });
     }
 
     #[gpui::test]
