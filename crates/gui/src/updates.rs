@@ -106,8 +106,8 @@ impl UpdateState {
 }
 
 /// Whether `candidate` is a later version than `current`: numeric parts
-/// compared in order, a missing part counting as zero, anything after `-`
-/// (a pre-release tag) ignored, as is a leading `v`.
+/// compared in order with missing parts counted as zero. A stable release
+/// supersedes a preview of the same version. Never offer a preview tag.
 #[must_use]
 pub fn is_newer(candidate: &str, current: &str) -> bool {
     fn parts(version: &str) -> Vec<u64> {
@@ -121,6 +121,12 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
             .map(|part| part.parse().unwrap_or(0))
             .collect()
     }
+    if candidate.contains('-') {
+        return false;
+    }
+    let preview = current
+        .split_once('-')
+        .is_some_and(|(_, suffix)| !suffix.is_empty());
     let (candidate, current) = (parts(candidate), parts(current));
     let len = candidate.len().max(current.len());
     for index in 0..len {
@@ -130,7 +136,7 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
             return a > b;
         }
     }
-    false
+    preview
 }
 
 /// Read the latest release out of GitHub's answer, when it is newer than
@@ -421,6 +427,9 @@ mod tests {
         assert!(!is_newer("1.3.0", "1.3.0"));
         assert!(!is_newer("v1.2.9", "1.3.0"));
         assert!(!is_newer("1.3.0-beta", "1.3.0"));
+        assert!(is_newer("v1.6.0", "1.6.0-dev.1"));
+        assert!(!is_newer("v1.5.2", "1.6.0-dev.1"));
+        assert!(!is_newer("v1.6.0-rc.1", "1.5.2"));
     }
 
     fn answer(tag: &str, host: &str) -> serde_json::Value {
