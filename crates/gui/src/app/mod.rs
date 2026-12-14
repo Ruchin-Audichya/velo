@@ -20,6 +20,7 @@ mod desktop_review;
 pub(crate) mod editing;
 mod events;
 pub(crate) mod forward;
+mod transfer_meter;
 mod uploads;
 pub use editing::EditMessage;
 pub(crate) mod camera_capture;
@@ -27,6 +28,7 @@ pub(crate) mod command_palette;
 #[cfg(test)]
 mod frame_cost;
 pub(crate) mod global_search;
+pub(crate) mod group_actions;
 mod media;
 pub(crate) mod media_ctl;
 mod media_materialization;
@@ -784,6 +786,7 @@ pub struct WhatsAppApp {
     pub(crate) contact_info_open: bool,
     /// Live only inside this group's member directory.
     pub(crate) member_search: Option<Entity<InputState>>,
+    pub(crate) group_panel: Option<group_actions::GroupPanel>,
     /// Phone numbers learned for privacy-ID chats, digits only; `None` once
     /// asked and found unknown, so the panel asks only once.
     pub(crate) phones: std::collections::HashMap<String, Option<String>>,
@@ -1706,6 +1709,7 @@ impl WhatsAppApp {
             shared_files_open: false,
             contact_info_open: false,
             member_search: None,
+            group_panel: None,
             phones: std::collections::HashMap::new(),
             sidebar_preference_rem: None,
             rail_expanded: crate::theme::config::load().rail_expanded,
@@ -2241,6 +2245,7 @@ impl WhatsAppApp {
             return;
         }
         self.member_search = None;
+        self.group_panel = None;
         self.contact_info_open = !self.contact_info_open;
         if self.contact_info_open {
             self.shared_files_open = false;
@@ -3061,6 +3066,7 @@ impl WhatsAppApp {
         // Group membership is the departing account's view of who is where,
         // and the asks still out belong to a connection that is going.
         self.member_search = None;
+        self.group_panel = None;
         self.contact_info_open = false;
         self.shared_files_open = false;
         self.group_rosters.clear();
@@ -3112,6 +3118,12 @@ impl WhatsAppApp {
         }
         self.delete_confirmation = None;
         self.chat_confirmation = None;
+        self.group_panel = None;
+        for (jid, _) in self.member_writes.drain() {
+            if let Some(roster) = self.group_rosters.get_mut(&jid) {
+                roster.details = None;
+            }
+        }
         self.pending_message_actions.clear();
         if self.recorder.read(cx).state() != RecordingState::Idle {
             self.cancel_recording(cx);
@@ -3529,6 +3541,7 @@ impl WhatsAppApp {
             }
             self.selected_chat = None;
             self.member_search = None;
+            self.group_panel = None;
             self.contact_info_open = false;
             self.shared_files_open = false;
         }
@@ -3763,6 +3776,7 @@ impl WhatsAppApp {
         }
         if self.selected_chat.as_deref() != Some(jid.as_str()) {
             self.member_search = None;
+            self.group_panel = None;
             self.contact_info_open = false;
             self.shared_files_open = false;
             self.cancel_message_delete(cx);
@@ -5375,6 +5389,7 @@ impl Render for WhatsAppApp {
                     app.shared_files_open = !app.shared_files_open;
                     if app.shared_files_open {
                         app.member_search = None;
+                        app.group_panel = None;
                         app.contact_info_open = false;
                     }
                     cx.notify();

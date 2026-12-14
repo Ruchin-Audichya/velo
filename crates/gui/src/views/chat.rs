@@ -74,6 +74,7 @@ pub fn render_connected_view(
                         app.shared_files_open = !app.shared_files_open;
                         if app.shared_files_open {
                             app.member_search = None;
+                            app.group_panel = None;
                             app.contact_info_open = false;
                         }
                         cx.notify();
@@ -472,6 +473,7 @@ pub fn render_connected_view(
                     chat,
                     app.group_members(&chat.jid),
                     app.member_search.as_ref(),
+                    app.group_panel.as_ref(),
                     app.loading_members(&chat.jid),
                     app.is_own_number(&chat.jid),
                     app.is_connected(),

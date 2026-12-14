@@ -439,6 +439,13 @@ impl WhatsAppApp {
             return;
         }
         if self.contact_info_open
+            && self.group_panel.is_some()
+            && self.responsive_layout(window, cx).show_chat_area()
+        {
+            self.close_group_panel(window, cx);
+            return;
+        }
+        if self.contact_info_open
             && self.member_search.is_some()
             && self.responsive_layout(window, cx).show_chat_area()
         {
@@ -466,6 +473,7 @@ impl WhatsAppApp {
         if self.responsive_layout(window, cx).show_chat_area()
             && (self.contact_info_open || self.shared_files_open)
         {
+            self.group_panel = None;
             self.contact_info_open = false;
             self.shared_files_open = false;
             cx.notify();
@@ -524,6 +532,7 @@ impl WhatsAppApp {
         self.close_media_viewer(cx);
         self.close_conversation_search(cx);
         self.member_search = None;
+        self.group_panel = None;
         self.contact_info_open = false;
         self.shared_files_open = false;
         // The composer is shared by every conversation, so closing without

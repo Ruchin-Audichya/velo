@@ -114,6 +114,17 @@ pub trait MediaCache: Send + Sync {
         then(self.stage(key, &bytes));
     }
 
+    /// Web transports without local file counters keep their ordinary path.
+    fn stage_observed(
+        &self,
+        key: &str,
+        bytes: Vec<u8>,
+        _progress: Option<super::ByteSender>,
+        then: StageThen,
+    ) {
+        self.stage_then(key, bytes, then);
+    }
+
     /// Drop a staged payload whose request is never going to run.
     ///
     /// Best effort and silent: the daemon may have taken it already.
@@ -395,6 +406,30 @@ impl MediaCache for Directory {
         writes::off_thread(Box::new(move || then(Directory.stage(&key, &bytes))));
     }
 
+    fn stage_observed(
+        &self,
+        key: &str,
+        bytes: Vec<u8>,
+        progress: Option<super::ByteSender>,
+        then: StageThen,
+    ) {
+        let Some(progress) = progress else {
+            return self.stage_then(key, bytes, then);
+        };
+        let key = key.to_string();
+        writes::off_thread(Box::new(move || {
+            let result = (|| {
+                let path = velo_ipc::media_path(&key)
+                    .ok_or_else(|| "no media cache to stage the attachment".to_string())?;
+                if let Some(dir) = path.parent() {
+                    make_private(dir).map_err(|e| e.to_string())?;
+                }
+                write_observed(&path, &bytes, Some(&progress)).map_err(|e| e.to_string())
+            })();
+            then(result);
+        }));
+    }
+
     /// Ordered behind whatever is already queued, and off the caller's thread
     /// for the reason [`stage_then`](Self::stage_then) gives — the removal is
     /// smaller than the write, but it is the same disk and the same frame.
@@ -540,6 +575,15 @@ fn make_private(dir: &std::path::Path) -> std::io::Result<()> {
 /// unlinked once and the create tried again.
 #[cfg(not(target_family = "wasm"))]
 fn write_new(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_observed(path, bytes, None)
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn write_observed(
+    path: &std::path::Path,
+    bytes: &[u8],
+    progress: Option<&super::ByteSender>,
+) -> std::io::Result<()> {
     use std::io::Write as _;
 
     let create = || {
@@ -555,7 +599,20 @@ fn write_new(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
         }
         other => other?,
     };
-    file.write_all(bytes)
+    let Some(progress) = progress else {
+        return file.write_all(bytes);
+    };
+    let mut written = 0;
+    let mut mark = wacore::time::Instant::now();
+    for chunk in bytes.chunks(512 * 1024) {
+        file.write_all(chunk)?;
+        written += chunk.len();
+        if written == bytes.len() || mark.elapsed() >= std::time::Duration::from_millis(100) {
+            progress.send_replace((0, written as u64));
+            mark = wacore::time::Instant::now();
+        }
+    }
+    Ok(())
 }
 
 /// What a page has already fetched, held until the frame that names it has
@@ -886,6 +943,28 @@ mod tests {
             staged.is_err(),
             "a key the cache refuses cannot be staged: {staged:?}"
         );
+    }
+
+    #[test]
+    fn native_staging_reports_the_written_payload_including_its_short_last_chunk() {
+        let dir = std::env::temp_dir().join(format!(
+            "velo-stage-observed-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("synthetic");
+        let source = vec![0x5a; 512 * 1024 + 27];
+        let (tx, rx) = tokio::sync::watch::channel((0, 0));
+        assert!(
+            write_observed(&dir.join("missing").join("synthetic"), &source, Some(&tx)).is_err()
+        );
+        assert_eq!(*rx.borrow(), (0, 0));
+        write_observed(&path, &source, Some(&tx)).unwrap();
+        assert_eq!(*rx.borrow(), (0, source.len() as u64));
+        assert_eq!(std::fs::read(&path).unwrap(), source);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[cfg(unix)]

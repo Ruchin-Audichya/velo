@@ -406,6 +406,21 @@ impl Bridge {
                 };
                 use velo_ipc::ChatAction as Do;
                 let task = match action {
+                    Do::Group { actor, command } => {
+                        let task = client.group_command(jid, actor, *command);
+                        velo_session::spawn(async move {
+                            let result = task
+                                .await
+                                .unwrap_or_else(|_| Err("Group operation interrupted".into()));
+                            answer_now(
+                                &answer_to,
+                                answered(id, Ok(DaemonMessage::GroupResult { id, result })),
+                            );
+                            let _ = reply.send(CommandOutcome::Accepted);
+                            drop(permit);
+                        });
+                        return None;
+                    }
                     Do::Pin(pin) => client.pin_chat(jid, pin),
                     Do::Mute(seconds) => client.mute_chat(jid, seconds),
                     Do::Archive(archive) => client.archive_chat(jid, archive),
@@ -2293,9 +2308,13 @@ impl Bridge {
             }
             Action::Download {
                 id,
-                request: velo_ipc::Download { media },
+                request:
+                    velo_ipc::Download {
+                        media,
+                        report_progress,
+                    },
                 answer_to,
-            } => self.download(client, id, *media, answer_to),
+            } => self.download(client, id, *media, answer_to, report_progress),
             Action::ReloadHistory => {
                 client.reload_history();
                 CommandOutcome::Accepted
@@ -2371,6 +2390,7 @@ impl Bridge {
         id: RequestId,
         media: velo_core::DownloadableMedia,
         answer_to: Outbox,
+        report_progress: bool,
     ) -> CommandOutcome {
         // No content to address by. Refused rather than filed under a key
         // every such request would share, which answered one message's
@@ -2415,11 +2435,19 @@ impl Bridge {
             return too_busy();
         };
         let epoch = account_media.epoch();
-        let Some((received, owner)) = self.downloads.subscribe(key, epoch) else {
+        let Some((received, owner)) = self.downloads.subscribe_reporting(
+            key,
+            epoch,
+            report_progress.then_some((id, &answer_to)),
+        ) else {
             return too_busy();
         };
         if let Some(owner) = owner {
-            let bytes = client.download_downloadable_media(media);
+            let bytes = if report_progress {
+                client.download_observed(media, Some(owner.reporter()))
+            } else {
+                client.download_downloadable_media(media)
+            };
             velo_session::spawn(async move {
                 let result = finish_download(bytes.await, |bytes| {
                     account_media.put_owned_since(epoch, &local_key, bytes)
@@ -2952,7 +2980,7 @@ mod tests {
         );
         let (outbox, mut answers) = tokio::sync::mpsc::channel(4);
         assert_eq!(
-            bridge.download(&client, 1, media.clone(), outbox.clone()),
+            bridge.download(&client, 1, media.clone(), outbox.clone(), true),
             CommandOutcome::Accepted
         );
         assert!(matches!(
@@ -2962,7 +2990,7 @@ mod tests {
         assert_eq!(crate::media::take(&key), Some(vec![1, 2, 3]));
         media.file_enc_sha256[31] ^= 1;
         assert_eq!(
-            bridge.download(&client, 2, media, outbox),
+            bridge.download(&client, 2, media, outbox, true),
             CommandOutcome::Accepted
         );
         assert!(matches!(

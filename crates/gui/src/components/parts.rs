@@ -175,8 +175,8 @@ pub fn icon_button(
         .h(frame)
 }
 
-/// Neither upload nor download currently gives the GUI a byte counter.
-/// Keep the arc length fixed. The neighbouring label names the real phase.
+/// No byte counter for this phase yet. The fixed arc signifies activity,
+/// while the neighbouring label names the real phase.
 pub fn transfer_ring(id: SharedString, cx: &App) -> gpui::AnyElement {
     use gpui::{Animation, AnimationExt as _, IntoElement as _, Transformation, percentage};
     let icon = Icon::from(super::ProductIcon::TransferRing)

@@ -294,7 +294,8 @@ use std::path::PathBuf;
 /// 46 adds addressed message pin operations and tray navigation.
 /// 47 adds CancelUpload and per-attempt UploadChanged session events.
 /// 48 adds confirmed group member changes to ChatAction.
-pub const PROTOCOL_VERSION: u32 = 48;
+/// 49 adds actor-bound group operations with private correlated responses.
+pub const PROTOCOL_VERSION: u32 = 49;
 
 /// Where the daemon's web bridge listens when nobody says otherwise.
 ///

@@ -53,6 +53,11 @@ formatted_catalog! {
     file_empty(file_name) => ("{file_name} is empty.", "{file_name} está vazio.");
     file_too_big(file_name, size, maximum) => ("{file_name} is {size} and the most that can be sent is {maximum}.", "{file_name} tem {size}, mas o limite de envio é {maximum}.");
     selection_full(file_name, maximum) => ("{file_name} did not fit: one trip to the file chooser can carry {maximum} in total. Send it on its own.", "{file_name} excede o limite total de {maximum} por seleção. Envie o arquivo separadamente.");
+    change_group_permission(setting, audience, group) => ("{group} · {setting} → {audience}?", "{group} · {setting} → {audience}?", "{group} · {setting} → {audience}?");
+    reset_group_invite(group) => ("Reset the invite link for {group}?", "Redefinir o link de convite de {group}?", "{group} का आमंत्रण लिंक रीसेट करें?");
+    approve_group_request(name, group) => ("Allow {name} to join {group}?", "Permitir que {name} entre em {group}?", "{name} को {group} में शामिल होने की अनुमति दें?");
+    decline_group_request(name, group) => ("Decline the request from {name} to join {group}?", "Recusar o pedido de {name} para entrar em {group}?", "{name} का {group} में शामिल होने का अनुरोध अस्वीकार करें?");
+    leave_named_group(group) => ("Leave {group}?", "Sair de {group}?", "{group} छोड़ें?");
     confirm_add_member(name, group) => ("Add {name} to {group}?", "Adicionar {name} ao grupo {group}?", "{name} को {group} में जोड़ें?");
     confirm_remove_member(name, group) => ("Remove {name} from {group}?", "Remover {name} do grupo {group}?", "{name} को {group} से हटाएँ?");
     confirm_promote_member(name, group) => ("Make {name} an admin of {group}?", "Tornar {name} admin de {group}?", "{name} को {group} का एडमिन बनाएँ?");

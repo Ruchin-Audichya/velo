@@ -574,6 +574,7 @@ impl WhatsAppApp {
             },
             local_id.clone(),
             quoted.clone(),
+            None,
         );
 
         let mut message =

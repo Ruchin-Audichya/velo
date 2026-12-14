@@ -27,6 +27,7 @@ struct DocumentAttempt {
     id: u64,
     destination: DestinationForFile,
     phase: FilePhase,
+    progress: Option<Entity<super::transfer_meter::Meter>>,
     cancel: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
@@ -78,6 +79,7 @@ impl DocumentTransfers {
                 id: self.serial,
                 destination,
                 phase: FilePhase::Fetching,
+                progress: None,
                 cancel: Some(cancel),
             },
         );
@@ -92,6 +94,7 @@ impl DocumentTransfers {
         else {
             return false;
         };
+        row.progress = None;
         row.phase = FilePhase::Saving;
         row.cancel = None;
         true
@@ -118,6 +121,7 @@ impl DocumentTransfers {
             return false;
         };
         if failed {
+            row.progress = None;
             row.phase = FilePhase::Failed;
             row.cancel = None;
         } else {
@@ -129,7 +133,10 @@ impl DocumentTransfers {
 
 enum FileSource {
     Bytes(Arc<Vec<u8>>),
-    Remote(tokio::sync::oneshot::Receiver<Result<Arc<Vec<u8>>, Failure>>),
+    Remote(
+        tokio::sync::oneshot::Receiver<Result<Arc<Vec<u8>>, Failure>>,
+        Option<Entity<super::transfer_meter::Meter>>,
+    ),
 }
 
 /// A voice note whose expensive preparation is running off the UI executor.
@@ -1207,11 +1214,17 @@ impl WhatsAppApp {
             return;
         };
         let generation = self.document_state_generation;
+        let mut source = source;
+        if let FileSource::Remote(_, meter) = &mut source
+            && let Some(row) = self.document_transfers.rows.get_mut(&scope)
+        {
+            row.progress = meter.take();
+        }
         cx.notify();
         cx.spawn(async move |entity: WeakEntity<Self>, cx| {
             let fetched = match source {
                 FileSource::Bytes(bytes) => Ok(bytes),
-                FileSource::Remote(rx) => {
+                FileSource::Remote(rx, _) => {
                     // Stop waiting and revoke the local save on cancel. The
                     // daemon may finish filling its shared cache independently.
                     let result = futures_lite::future::or(
@@ -1329,7 +1342,12 @@ impl WhatsAppApp {
             );
             return;
         };
-        let source = FileSource::Remote(client.download_downloadable_media(downloadable));
+        let (meter, progress) =
+            super::transfer_meter::Meter::subscribe(downloadable.file_length, cx);
+        let source = FileSource::Remote(
+            client.download_with_progress(downloadable, Some(progress)),
+            Some(meter),
+        );
         self.start_document(message_id, file_name, source, destination, cx);
     }
     /// Identity tuple for a document operation; a message id alone is not
@@ -1431,6 +1449,9 @@ impl WhatsAppApp {
                 .text_size(metrics.text_small())
                 .text_color(cx.theme().foreground)
                 .when(!failed, |el| {
+                    if let Some(meter) = &row.progress {
+                        return el.child(meter.clone());
+                    }
                     el.child(crate::components::parts::transfer_ring(
                         format!("ring-download-{id}").into(),
                         cx,
@@ -2580,7 +2601,7 @@ mod tests {
             app.start_document(
                 "report",
                 "report.pdf".into(),
-                FileSource::Remote(rx),
+                FileSource::Remote(rx, None),
                 DestinationForFile::SaveAs,
                 cx,
             );
@@ -2595,7 +2616,7 @@ mod tests {
             app.start_document(
                 "report",
                 "report.pdf".into(),
-                FileSource::Remote(rx),
+                FileSource::Remote(rx, None),
                 DestinationForFile::Cache,
                 cx,
             );

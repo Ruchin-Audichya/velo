@@ -56,6 +56,7 @@ pub(super) struct Attempt {
     prepared: Option<Picked>,
     state: State,
     failure: Option<State>,
+    staging: Option<Entity<super::transfer_meter::Meter>>,
 }
 
 impl Attempt {
@@ -180,6 +181,7 @@ impl WhatsAppApp {
                 prepared: None,
                 state: State::Queued,
                 failure: None,
+                staging: None,
             };
             #[cfg(test)]
             self.attachment_attempts
@@ -207,6 +209,9 @@ impl WhatsAppApp {
                 continue;
             };
             a.state = State::Staging;
+            let (meter, progress) =
+                super::transfer_meter::Meter::subscribe(file.bytes.len() as u64, cx);
+            a.staging = Some(meter);
             client.send_media_message(
                 &a.jid,
                 crate::session::Attachment {
@@ -218,6 +223,7 @@ impl WhatsAppApp {
                 },
                 a.local.clone(),
                 a.quote.clone(),
+                Some(progress),
             );
         }
         while let Some(a) = self.uploads.next() {
@@ -293,6 +299,7 @@ impl WhatsAppApp {
             UploadPhase::Uploading => {
                 let a = &mut self.uploads.0[index];
                 if a.state == State::Staging {
+                    a.staging = None;
                     a.state = State::Uploading;
                 }
             }
@@ -336,6 +343,7 @@ impl WhatsAppApp {
             a.message = a.local.clone();
             a.state = State::Queued;
             a.failure = None;
+            a.staging = None;
             self.add_message_to_chat(&a.jid, a.echo(), cx);
             self.uploads.0.push(a);
         } else {
@@ -390,13 +398,20 @@ impl WhatsAppApp {
                 .text_size(metrics.text_small())
                 .text_color(cx.theme().foreground)
                 .when(state.active(), |el| {
+                    if state == State::Staging
+                        && let Some(meter) = &attempt.staging
+                    {
+                        return el.child(meter.clone());
+                    }
                     el.child(crate::components::parts::transfer_ring(
                         format!("ring-upload-{message}").into(),
                         cx,
                     ))
                 })
                 .flex_wrap()
-                .child(crate::utils::format_size(attempt.file.bytes.len() as u64))
+                .when(state != State::Staging, |el| {
+                    el.child(crate::utils::format_size(attempt.file.bytes.len() as u64))
+                })
                 .child(match (state, attempt.failure) {
                     (State::Failed, Some(State::Preparing)) => crate::tr!(UploadPrepareFailed),
                     (State::Failed, Some(State::Staging)) => crate::tr!(UploadStageFailed),
@@ -443,6 +458,7 @@ mod tests {
                     prepared: None,
                     state: State::Queued,
                     failure: None,
+                    staging: None,
                 })
                 .collect(),
         )

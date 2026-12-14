@@ -297,6 +297,10 @@ impl From<&velo_ipc::ProtocolError> for Failure {
     }
 }
 
+/// Only the most recent (attempt, plaintext extent) matters. Never queue
+/// an event per block when a window is minimized or busy.
+pub(crate) type ByteSender = tokio::sync::watch::Sender<(u32, u64)>;
+
 /// What to do when a request comes back, by the id it was sent under.
 ///
 /// The daemon answers everything under the id it was asked with, so this is
@@ -307,12 +311,16 @@ enum Awaiting {
     Account(oneshot::Sender<Result<velo_core::AccountId, String>>),
     /// A message mutation whose result must reach the action that opened it.
     Mutation(oneshot::Sender<Result<(), Failure>>),
-    Download(oneshot::Sender<Result<std::sync::Arc<Vec<u8>>, Failure>>),
+    Download(
+        oneshot::Sender<Result<std::sync::Arc<Vec<u8>>, Failure>>,
+        Option<ByteSender>,
+    ),
     /// What this account occupies on disk, for the Storage pane.
     Storage(oneshot::Sender<StorageUsage>),
     CallHistory(oneshot::Sender<Result<Vec<velo_core::CallHistoryEntry>, String>>),
     SearchResults(oneshot::Sender<Result<Vec<(String, velo_core::ChatMessage)>, String>>),
     ChatActed(oneshot::Sender<Result<(), String>>),
+    GroupResult(oneshot::Sender<Result<velo_core::GroupReply, String>>),
     Contacts(oneshot::Sender<Result<Vec<velo_ipc::ContactSummary>, String>>),
     MessageInfo(oneshot::Sender<Result<velo_core::MessageInfo, String>>),
     ChatFound(oneshot::Sender<Result<Option<String>, String>>),
@@ -391,12 +399,13 @@ impl Awaiting {
         match self {
             Self::Account(tx) => tx.is_closed(),
             Self::Mutation(tx) => tx.is_closed(),
-            Self::Download(tx) => tx.is_closed(),
+            Self::Download(tx, _) => tx.is_closed(),
             Self::Storage(tx) => tx.is_closed(),
             Self::CallDevices(tx) => tx.is_closed(),
             Self::CallHistory(tx) => tx.is_closed(),
             Self::SearchResults(tx) => tx.is_closed(),
             Self::ChatActed(tx) => tx.is_closed(),
+            Self::GroupResult(tx) => tx.is_closed(),
             Self::Contacts(tx) => tx.is_closed(),
             Self::MessageInfo(tx) => tx.is_closed(),
             Self::ChatFound(tx) => tx.is_closed(),
@@ -442,6 +451,9 @@ impl Awaiting {
             Self::SearchResults(tx) => {
                 let _ = tx.send(Err(detail.to_string()));
             }
+            Self::GroupResult(tx) => {
+                let _ = tx.send(Err(detail.to_string()));
+            }
             Self::ChatActed(tx) => {
                 let _ = tx.send(Err(detail.to_string()));
             }
@@ -472,7 +484,7 @@ impl Awaiting {
             // The only caller that reads more than the sentence: whether
             // asking again could work decides what the person is told to do
             // about it. See [`Failure`].
-            Self::Download(tx) => {
+            Self::Download(tx, _) => {
                 let _ = tx.send(Err(failure.clone()));
             }
             // Dropping the sender is the failure: the pane it feeds shows
@@ -1196,16 +1208,23 @@ impl SessionHandle {
         local_id: String,
         quoted: Option<QuotedMessage>,
     ) {
-        self.send_staged(jid, local_id, audio, "the recording", |upload, local_id| {
-            ClientRequest::SendAudio(Box::new(SendAudio {
-                jid: jid.to_string(),
-                upload,
-                duration_secs,
-                waveform,
-                local_id: Some(local_id),
-                quoted,
-            }))
-        });
+        self.send_staged(
+            jid,
+            local_id,
+            audio,
+            None,
+            "the recording",
+            |upload, local_id| {
+                ClientRequest::SendAudio(Box::new(SendAudio {
+                    jid: jid.to_string(),
+                    upload,
+                    duration_secs,
+                    waveform,
+                    local_id: Some(local_id),
+                    quoted,
+                }))
+            },
+        );
     }
 
     /// Send a file somebody picked, staged the way a recording is.
@@ -1221,6 +1240,7 @@ impl SessionHandle {
         file: Attachment,
         local_id: String,
         quoted: Option<QuotedMessage>,
+        progress: Option<ByteSender>,
     ) {
         let Attachment {
             bytes,
@@ -1229,18 +1249,25 @@ impl SessionHandle {
             file_name,
             caption,
         } = file;
-        self.send_staged(jid, local_id, bytes, "that file", |upload, local_id| {
-            ClientRequest::SendMedia(Box::new(SendMedia {
-                jid: jid.to_string(),
-                upload,
-                kind,
-                mime_type,
-                file_name,
-                caption,
-                local_id: Some(local_id),
-                quoted,
-            }))
-        });
+        self.send_staged(
+            jid,
+            local_id,
+            bytes,
+            progress,
+            "that file",
+            |upload, local_id| {
+                ClientRequest::SendMedia(Box::new(SendMedia {
+                    jid: jid.to_string(),
+                    upload,
+                    kind,
+                    mime_type,
+                    file_name,
+                    caption,
+                    local_id: Some(local_id),
+                    quoted,
+                }))
+            },
+        );
     }
 
     /// Send a request whose payload goes through the media cache.
@@ -1256,6 +1283,7 @@ impl SessionHandle {
         jid: &str,
         local_id: String,
         payload: Vec<u8>,
+        progress: Option<ByteSender>,
         what: &'static str,
         request: impl FnOnce(String, String) -> ClientRequest,
     ) {
@@ -1326,9 +1354,10 @@ impl SessionHandle {
         // The callback outlives this borrow, so it takes the connection
         // with it. One clone rather than five, and no picture: see [`Conn`].
         let conn = self.conn.clone();
-        self.conn.media.stage_then(
+        self.conn.media.stage_observed(
             &upload,
             payload,
+            progress,
             Box::new(move |staged| match staged {
                 Ok(()) => deliver(&conn, id, request, Delivery::Staged(ticket)),
                 Err(e) => {
@@ -1867,6 +1896,26 @@ impl SessionHandle {
         rx
     }
 
+    pub fn group_command(
+        &self,
+        jid: String,
+        actor: String,
+        command: velo_core::GroupCommand,
+    ) -> oneshot::Receiver<Result<velo_core::GroupReply, String>> {
+        let (tx, rx) = oneshot::channel();
+        self.ask(
+            ClientRequest::ChatAction {
+                jid,
+                action: velo_ipc::ChatAction::Group {
+                    actor,
+                    command: Box::new(command),
+                },
+            },
+            Awaiting::GroupResult(tx),
+        );
+        rx
+    }
+
     /// Pin, mute, archive, mark unread, clear or delete a conversation.
     pub fn chat_action(
         &self,
@@ -2132,12 +2181,21 @@ impl SessionHandle {
         &self,
         media: DownloadableMedia,
     ) -> oneshot::Receiver<Result<std::sync::Arc<Vec<u8>>, Failure>> {
+        self.download_with_progress(media, None)
+    }
+
+    pub(crate) fn download_with_progress(
+        &self,
+        media: DownloadableMedia,
+        progress: Option<ByteSender>,
+    ) -> oneshot::Receiver<Result<std::sync::Arc<Vec<u8>>, Failure>> {
         let (tx, rx) = oneshot::channel();
         self.ask(
             ClientRequest::Download(Download {
                 media: Box::new(media),
+                report_progress: progress.is_some(),
             }),
-            Awaiting::Download(tx),
+            Awaiting::Download(tx, progress),
         );
         rx
     }

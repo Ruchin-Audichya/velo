@@ -218,6 +218,7 @@ impl WhatsAppApp {
             .or_insert(None);
         self.destination = destination;
         self.member_search = None;
+        self.group_panel = None;
         self.contact_info_open = false;
         self.shared_files_open = false;
         // The status feed has no conversation view to request a timeline.

@@ -190,6 +190,11 @@ impl<'a> Frames<'a> {
                     let _ = tx.send(result);
                 }
             }
+            DaemonMessage::GroupResult { id, result } => {
+                if let Some(Awaiting::GroupResult(tx)) = take_pending(self.pending, id) {
+                    let _ = tx.send(result);
+                }
+            }
             DaemonMessage::ChatActed { id, result } => {
                 if let Some(Awaiting::ChatActed(tx)) = take_pending(self.pending, id) {
                     let _ = tx.send(result);
@@ -305,6 +310,14 @@ impl<'a> Frames<'a> {
                 }
                 self.publish(FromDaemon::Members(roster))?;
             }
+            DaemonMessage::DownloadProgress { id, attempt, bytes } => {
+                let pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(Awaiting::Download(result, Some(progress))) = pending.get(&id)
+                    && !result.is_closed()
+                {
+                    progress.send_replace((attempt, bytes));
+                }
+            }
             DaemonMessage::Downloaded { id, key } => {
                 let Some(waiting) = take_pending(self.pending, id) else {
                     debug!("a download answer arrived for {id}, which nobody is waiting on");
@@ -314,7 +327,7 @@ impl<'a> Frames<'a> {
                 // and the page's only copy of it. See `MediaCache::read_once`.
                 let bytes = self.media.read_once(&key);
                 match waiting {
-                    Awaiting::Download(tx) => {
+                    Awaiting::Download(tx, _) => {
                         // Not offered as a retry, though it reads like one:
                         // the daemon holds these bytes under this key, so
                         // asking again is answered from its cache without

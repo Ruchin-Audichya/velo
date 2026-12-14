@@ -510,6 +510,7 @@ impl WhatsAppApp {
         }
         // Over a group's details panel the person's chat is what was asked
         // for; the panel was the group's.
+        self.group_panel = None;
         self.contact_info_open = false;
         self.select_chat(jid, ChatOpen::ToCompose, window, cx);
     }

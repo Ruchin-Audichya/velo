@@ -92,6 +92,11 @@ pub const MUTE_ONE_WEEK: u64 = 7 * 24 * 60 * 60;
 pub(super) enum Irreversible {
     Clear,
     Delete,
+    Group {
+        actor: String,
+        command: velo_core::GroupCommand,
+        subject: String,
+    },
     Member {
         actor: String,
         participant: String,
@@ -208,7 +213,12 @@ impl WhatsAppApp {
         cx.notify();
     }
 
-    fn begin_chat_confirmation(&mut self, jid: &str, kind: Irreversible, cx: &mut Context<Self>) {
+    pub(super) fn begin_chat_confirmation(
+        &mut self,
+        jid: &str,
+        kind: Irreversible,
+        cx: &mut Context<Self>,
+    ) {
         if self.chat_confirmation.is_some() || self.delete_confirmation.is_some() {
             return;
         }
@@ -288,6 +298,11 @@ impl WhatsAppApp {
         let action = match confirmation.kind {
             Irreversible::Clear => ChatAction::Clear,
             Irreversible::Delete => ChatAction::Delete,
+            Irreversible::Group { actor, command, .. } => {
+                self.dispatch_group_command(confirmation.jid, actor, command, cx);
+                cx.notify();
+                return;
+            }
             Irreversible::Member {
                 actor,
                 participant,
@@ -390,6 +405,7 @@ impl WhatsAppApp {
                 if self.selected_chat.as_deref() == Some(jid) {
                     self.selected_chat = None;
                     self.member_search = None;
+                    self.group_panel = None;
                     self.contact_info_open = false;
                     self.shared_files_open = false;
                 }
@@ -415,7 +431,9 @@ impl WhatsAppApp {
                             chat.messages.clear();
                             chat.last_message = None;
                         }
-                        ChatAction::Delete | ChatAction::ManageMember { .. } => {}
+                        ChatAction::Delete
+                        | ChatAction::ManageMember { .. }
+                        | ChatAction::Group { .. } => {}
                     }
                 }
                 if matches!(other, ChatAction::Clear) {
@@ -460,6 +478,7 @@ fn chat_action_failed(action: &ChatAction) -> &'static str {
         ChatAction::Clear => "Couldn't clear this chat.",
         ChatAction::Delete => "Couldn't delete this chat.",
         ChatAction::ManageMember { .. } => crate::tr!(MembershipUnconfirmed),
+        ChatAction::Group { .. } => crate::tr!(GroupOperationFailed),
     }
 }
 
@@ -471,6 +490,9 @@ pub(super) fn render_chat_confirmation(
 ) -> impl IntoElement + use<> {
     let metrics = cx.product().metrics;
     let (title, body, confirm) = match &confirmation.kind {
+        Irreversible::Group {
+            command, subject, ..
+        } => super::group_actions::confirmation(command, &confirmation.name, subject),
         Irreversible::Member { label, change, .. } => {
             let action = crate::views::contact_info::change_label(*change);
             (

@@ -36,6 +36,7 @@ mod history;
 mod lanes;
 mod shared_history;
 
+mod measured_download;
 /// What a message's media is, for both the roads it arrives on.
 mod media;
 mod played;
@@ -2773,6 +2774,16 @@ impl WhatsAppClient {
         &self,
         downloadable: DownloadableMedia,
     ) -> tokio::sync::oneshot::Receiver<Result<Vec<u8>, String>> {
+        self.download_observed(downloadable, None)
+    }
+
+    /// Reports plaintext written, never unauthenticated media. Network
+    /// retries start a new attempt, even if they deliver fewer bytes.
+    pub fn download_observed(
+        &self,
+        downloadable: DownloadableMedia,
+        progress: Option<Box<dyn Fn(u32, u64) + Send>>,
+    ) -> tokio::sync::oneshot::Receiver<Result<Vec<u8>, String>> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let session = self.session.clone();
 
@@ -2788,21 +2799,30 @@ impl WhatsAppClient {
                     "Downloading media: {} bytes expected",
                     downloadable.file_length
                 );
-                match client
-                    .download(
-                        &downloadable,
-                        if downloadable.is_channel_preview_candidate() {
-                            crate::net::channel_image_limits(if downloadable.is_thumbnail {
-                                DownloadableMedia::CHANNEL_THUMBNAIL_BYTES
-                            } else {
-                                DownloadableMedia::CHANNEL_PREVIEW_BYTES
-                            })
-                        } else {
-                            whatsapp_rust::download::DownloadLimits::default()
-                        },
-                    )
-                    .await
+                let limits = if downloadable.is_channel_preview_candidate() {
+                    crate::net::channel_image_limits(if downloadable.is_thumbnail {
+                        DownloadableMedia::CHANNEL_THUMBNAIL_BYTES
+                    } else {
+                        DownloadableMedia::CHANNEL_PREVIEW_BYTES
+                    })
+                } else {
+                    whatsapp_rust::download::DownloadLimits::default()
+                };
+                // A buffered adapter already owns the full ciphertext. Keep
+                // its in-place path rather than copying the entire payload
+                // for a single, uninformative progress sample at completion.
+                let result = if let Some(report) =
+                    progress.filter(|_| client.http_client().supports_streaming())
                 {
+                    let sink = measured_download::Sink::new(downloadable.file_length, report);
+                    client
+                        .download_to_writer(&downloadable, sink, limits)
+                        .await
+                        .map(measured_download::Sink::finish)
+                } else {
+                    client.download(&downloadable, limits).await
+                };
+                match result {
                     Ok(data) => {
                         info!("Media downloaded successfully: {} bytes", data.len());
                         let _ = tx.send(Ok(data));

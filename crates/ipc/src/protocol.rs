@@ -452,6 +452,11 @@ pub enum DaemonMessage {
         id: RequestId,
         result: Result<Vec<FileMatch>, String>,
     },
+    /// Private reply to [`ChatAction::Group`], including a requested invite.
+    GroupResult {
+        id: RequestId,
+        result: Result<velo_core::GroupReply, String>,
+    },
     /// The answer to [`ClientRequest::ChatAction`].
     ChatActed {
         id: RequestId,
@@ -581,6 +586,13 @@ pub enum DaemonMessage {
     /// download that failed comes back as [`DaemonMessage::Error`] under the
     /// same id, like every other request.
     Downloaded { id: RequestId, key: String },
+    /// Advisory plaintext count. Only Downloaded authorizes reading the result.
+    /// A new attempt supersedes any counts from an earlier CDN host.
+    DownloadProgress {
+        id: RequestId,
+        attempt: u32,
+        bytes: u64,
+    },
     /// A command reached the session. Carries no result beyond that: what the
     /// network makes of it arrives as [`DaemonMessage::Update`], or as
     /// [`DaemonMessage::SendFailed`] when it makes nothing of it at all.
@@ -920,6 +932,8 @@ pub struct Typing {
 /// Media to fetch. See [`ClientRequest::Download`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Download {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub report_progress: bool,
     pub media: Box<DownloadableMedia>,
 }
 
@@ -1072,8 +1086,7 @@ pub struct FileMatch {
     pub from_me: bool,
 }
 
-/// What a chat's menu can do to it. Each is an app-state change WhatsApp
-/// carries to the phone and every linked device.
+/// Actions on one chat, including private reads and group administration.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ChatAction {
     Pin(bool),
@@ -1083,6 +1096,11 @@ pub enum ChatAction {
     MarkUnread,
     Clear,
     Delete,
+    /// Responds with [`DaemonMessage::GroupResult`] only to the requesting client.
+    Group {
+        actor: String,
+        command: Box<velo_core::GroupCommand>,
+    },
     /// A confirmed change, bound to the admin account that saw the prompt.
     ManageMember {
         actor: String,
@@ -1215,7 +1233,8 @@ pub enum ClientRequest {
         limit: u32,
     },
     /// Change a conversation the way its menu offers: pin, mute, archive,
-    /// mark unread, clear, delete. Answered with [`DaemonMessage::ChatActed`].
+    /// mark unread, clear, delete. Group commands receive [`DaemonMessage::GroupResult`].
+    /// Other actions receive [`DaemonMessage::ChatActed`].
     ChatAction {
         jid: String,
         action: ChatAction,
@@ -2352,6 +2371,7 @@ mod tests {
             ),
             (
                 ClientRequest::Download(Download {
+                    report_progress: false,
                     media: Box::new(media),
                 }),
                 format!(r#"{{"request":"download","media":{media_json}}}"#),
@@ -2538,6 +2558,54 @@ mod tests {
     /// absences are part of it. A member nobody has named carries no `name`
     /// key and everybody but the reader carries no `is_self` — a roster is
     /// one frame per group opened and most of its entries are neither.
+    #[test]
+    fn private_group_reads_and_reviews_keep_their_identity_on_the_wire() {
+        use velo_core::{GroupApplication, GroupCommand, GroupReply};
+        for command in [
+            GroupCommand::CopyInvite,
+            GroupCommand::Review {
+                jid: "20@lid".into(),
+                requested_at: Some(5),
+                approve: false,
+            },
+        ] {
+            let request = ClientRequest::ChatAction {
+                jid: "123@g.us".into(),
+                action: ChatAction::Group {
+                    actor: "10@lid".into(),
+                    command: Box::new(command),
+                },
+            };
+            let bytes = serde_json::to_vec(&request).unwrap();
+            assert_eq!(
+                serde_json::from_slice::<ClientRequest>(&bytes).unwrap(),
+                request
+            );
+        }
+        for result in [
+            GroupReply::Invite("https://chat.whatsapp.com/SyntheticCode".into()),
+            GroupReply::Applications(vec![GroupApplication {
+                jid: "20@lid".into(),
+                requested_at: Some(5),
+                name: Some("SyntheticName".into()),
+            }]),
+            GroupReply::Accepted,
+        ] {
+            let reply = DaemonMessage::GroupResult {
+                id: 45,
+                result: Ok(result),
+            };
+            let debug = format!("{reply:?}");
+            assert!(!debug.contains("Synthetic"));
+            assert!(!debug.contains("20@lid"));
+            let bytes = serde_json::to_vec(&reply).unwrap();
+            assert_eq!(
+                serde_json::from_slice::<DaemonMessage>(&bytes).unwrap(),
+                reply
+            );
+        }
+    }
+
     #[test]
     fn member_mutations_bind_group_actor_and_target_on_the_wire() {
         use velo_core::ParticipantChange::*;

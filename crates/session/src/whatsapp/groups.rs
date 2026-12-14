@@ -11,6 +11,8 @@
 //! as membership notifications arrive, and invalidates it when the server
 //! says its snapshot is stale. That list is what this asks for.
 
+mod administration;
+
 use whatsapp_rust::wacore_binary::jid::{Jid, JidExt as _};
 
 use velo_core::{GroupMember, GroupRoster, GroupSummary, PostingBlock};

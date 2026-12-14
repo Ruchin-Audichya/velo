@@ -31,7 +31,7 @@ pub struct GroupRoster {
     pub details: Option<Box<GroupSummary>>,
 }
 
-/// Read-only group information. Neither role flags nor these display values
+/// Group information. Neither role flags nor these display values
 /// authorize actions on the group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GroupSummary {
@@ -148,9 +148,155 @@ impl GroupRoster {
     }
 }
 
+/// A group operation requested by an identified member. A permission action
+/// names just one setting so another administrator's unrelated edit survives.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GroupCommand {
+    SetAnnouncement(bool),
+    SetLocked(bool),
+    CopyInvite,
+    ResetInvite,
+    ListApplications,
+    Review {
+        jid: String,
+        requested_at: Option<u64>,
+        approve: bool,
+    },
+    Leave,
+}
+
+impl GroupCommand {
+    pub fn is_read(&self) -> bool {
+        matches!(self, Self::CopyInvite | Self::ListApplications)
+    }
+}
+
+/// A join request as visible to this group administrator. Keep the original
+/// request time so an old dialog cannot approve a newer request by that JID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupApplication {
+    pub jid: String,
+    pub requested_at: Option<u64>,
+    pub name: Option<String>,
+}
+
+/// A private, correlated response. Invite links and applicants never appear in
+/// logs, history snapshots or the general session event stream.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GroupReply {
+    Accepted,
+    Invite(String),
+    Applications(Vec<GroupApplication>),
+}
+
+impl std::fmt::Debug for GroupReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Accepted => "Accepted",
+            Self::Invite(_) => "Invite([redacted])",
+            Self::Applications(_) => "Applications([redacted])",
+        })
+    }
+}
+
+impl GroupRoster {
+    pub fn member_actor(&self) -> Option<&str> {
+        self.details.as_ref()?;
+        let mut own = self.members.iter().filter(|m| m.is_self);
+        let actor = own.next()?;
+        (own.next().is_none() && !actor.jid.is_empty()).then_some(actor.jid.as_str())
+    }
+
+    pub fn allows_group_command(&self, actor: &str, command: &GroupCommand) -> bool {
+        let Some(details) = &self.details else {
+            return false;
+        };
+        if self.member_actor() != Some(actor) || !self.jid.ends_with("@g.us") {
+            return false;
+        }
+        match command {
+            GroupCommand::Leave => true,
+            _ if self.admin_actor() != Some(actor) => false,
+            GroupCommand::SetAnnouncement(value) => details.announce_only != *value,
+            GroupCommand::SetLocked(value) => details.locked != *value,
+            GroupCommand::Review {
+                jid, requested_at, ..
+            } => {
+                requested_at.is_some_and(|time| time > 0)
+                    && !jid.is_empty()
+                    && !self.members.iter().any(|m| &m.jid == jid)
+            }
+            GroupCommand::CopyInvite
+            | GroupCommand::ResetInvite
+            | GroupCommand::ListApplications => true,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{GroupMember, GroupRoster, GroupSummary, ParticipantChange::*};
+    use super::{GroupCommand, GroupMember, GroupRoster, GroupSummary, ParticipantChange::*};
+
+    #[test]
+    fn group_controls_need_current_metadata_and_the_confirming_account() {
+        use GroupCommand::*;
+        let actor = "10@lid";
+        let mut roster = GroupRoster {
+            jid: "123@g.us".into(),
+            members: vec![GroupMember {
+                jid: actor.into(),
+                name: None,
+                is_self: true,
+                is_admin: true,
+            }],
+            posting_blocked: None,
+            details: Some(Box::new(GroupSummary {
+                description: None,
+                announce_only: true,
+                locked: false,
+                protected_members: Vec::new(),
+            })),
+        };
+        let review = |jid: &str, requested_at: Option<u64>| Review {
+            jid: jid.into(),
+            requested_at,
+            approve: true,
+        };
+        let commands = [
+            SetAnnouncement(false),
+            SetLocked(true),
+            CopyInvite,
+            ResetInvite,
+            ListApplications,
+            review("20@lid", Some(4)),
+        ];
+        for command in &commands {
+            assert!(roster.allows_group_command(actor, command));
+            assert!(!roster.allows_group_command("other@lid", command));
+        }
+        for invalid in [
+            SetAnnouncement(true),
+            SetLocked(false),
+            review(actor, Some(4)),
+            review("20@lid", None),
+            review("20@lid", Some(0)),
+        ] {
+            assert!(!roster.allows_group_command(actor, &invalid));
+        }
+        roster.members[0].is_admin = false;
+        for command in &commands {
+            assert!(!roster.allows_group_command(actor, command));
+        }
+        assert!(roster.allows_group_command(actor, &Leave));
+        assert!(!roster.allows_group_command("other@lid", &Leave));
+        roster.members[0].is_admin = true;
+        roster.members.push(roster.members[0].clone());
+        assert!(!roster.allows_group_command(actor, &CopyInvite));
+        roster.members.pop();
+        roster.details = None;
+        assert!(!roster.allows_group_command(actor, &Leave));
+        assert!(!roster.allows_group_command(actor, &ListApplications));
+    }
 
     #[test]
     fn admin_actions_fail_closed_on_stale_roles_accounts_and_invalid_targets() {

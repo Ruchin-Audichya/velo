@@ -115,8 +115,10 @@ fn review_group(app: &mut WhatsAppApp, window: &mut Window, cx: &mut Context<Wha
     );
     app.select_chat(jid.into(), ChatOpen::ToCompose, window, cx);
     app.toggle_contact_info(cx);
-    if std::env::var("VELO_REVIEW_GROUP").as_deref() == Ok("members") {
-        app.show_members(window, cx);
+    match std::env::var("VELO_REVIEW_GROUP").as_deref() {
+        Ok("members") => app.show_members(window, cx),
+        Ok("settings") => app.open_group_panel(jid, cx),
+        _ => {}
     }
 }
 

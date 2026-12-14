@@ -5,6 +5,8 @@
 //! two are mutually exclusive: one link at the bottom of this panel is the
 //! way into the other.
 
+mod group;
+
 use std::sync::Arc;
 
 use gpui::{prelude::*, *};
@@ -471,6 +473,7 @@ pub fn render(
     chat: &Chat,
     roster: Option<&GroupRoster>,
     member_search: Option<&Entity<InputState>>,
+    group_panel: Option<&crate::app::group_actions::GroupPanel>,
     loading_members: bool,
     is_own_number: bool,
     connected: bool,
@@ -483,6 +486,18 @@ pub fn render(
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
+    if let Some(panel) = group_panel.filter(|panel| panel.jid == chat.jid) {
+        return group::render(
+            panel,
+            roster,
+            loading_members,
+            connected,
+            entity,
+            metrics,
+            cx,
+        )
+        .into_any_element();
+    }
     if let (Some(input), Some(roster)) = (member_search, roster) {
         let access = if !connected {
             DirectoryAccess::ReadOnly
@@ -732,6 +747,28 @@ pub fn render(
                         ),
                     )
                 })
+                .when_some(
+                    roster.filter(|r| r.member_actor().is_some()),
+                    |el, roster| {
+                        let open = entity.clone();
+                        let id = roster.jid.clone();
+                        el.child(
+                            div().pt(metrics.space_sm()).child(
+                                Button::new("group-settings-open")
+                                    .outline()
+                                    .w_full()
+                                    .icon(IconName::Settings)
+                                    .label(crate::tr!(GroupSettings))
+                                    .accessibility_label(crate::tr!(GroupSettings))
+                                    .tab_stop(true)
+                                    .disabled(!connected || loading_members)
+                                    .on_click(move |_, _, cx| {
+                                        open.update(cx, |app, cx| app.open_group_panel(&id, cx))
+                                    }),
+                            ),
+                        )
+                    },
+                )
                 .when_some(roster.and_then(|r| r.details.as_deref()), |el, details| {
                     let audience = |restricted| {
                         if restricted {
