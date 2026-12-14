@@ -1,6 +1,5 @@
 //! The connected view: sidebar, conversation, and whatever floats over them.
 
-use gpui::AnimationExt as _;
 use gpui::{
     AnyElement, App, AppContext, Axis, Context, DragMoveEvent, Entity, InteractiveElement,
     IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled,
@@ -46,6 +45,8 @@ pub fn render_connected_view(
     app.sync_plugin_fields(window, cx);
 
     let layout = app.responsive_layout(window, cx);
+    let fraction = app.rail_motion.sample(layout.rail_expanded(), window, cx);
+    let layout = layout.with_rail_fraction(fraction);
     let entity = cx.entity().clone();
     // Built here, where the app is still reachable: a header component takes
     // neither the app nor a `Context`, and drawing a plugin's widget needs
@@ -700,7 +701,7 @@ fn render_chat_area(
                                 )
                                 .shortcut("↑ ↓", crate::tr!(MoveBetweenChats)),
                         )
-                        .child(render_why_velo(metrics, cx)),
+                        .child(render_start_actions(metrics)),
                 ),
                 "empty-conversation-in",
             )),
@@ -835,78 +836,49 @@ fn render_chat_area(
         })
 }
 
-/// Three reasons Velo is worth having, on the screen everyone sees first.
-///
-/// Each card rises in a beat after the one before, so the row reads left to
-/// right instead of appearing as a block.
-fn render_why_velo(metrics: Metrics, cx: &App) -> impl IntoElement + use<> {
-    let cards = [
-        (
-            ProductIcon::VeloMark,
-            "Light and instant",
-            "Native Rust drawn on your GPU. No browser inside, a fraction of the memory.",
-        ),
-        (
-            ProductIcon::Sticker,
-            "60 stickers built in",
-            "Hinglish, English and meme packs, plus every sticker from your chats.",
-        ),
-        (
-            ProductIcon::MessageSquare,
-            "Private by design",
-            "End-to-end encrypted like WhatsApp Web. Your chats stay on this PC.",
-        ),
-    ];
-    let mut row = div()
-        .mt(metrics.space_xxl())
+/// Keep the first screen useful when a conversation is closed.
+/// Dispatch the same actions as the keyboard bindings so focus is consistent.
+fn render_start_actions(metrics: Metrics) -> impl IntoElement + use<> {
+    let (new_key, commands_key) = if cfg!(target_os = "macos") {
+        ("⌘N", "⇧⌘P")
+    } else {
+        ("Ctrl N", "Ctrl Shift P")
+    };
+    div()
+        .mt(metrics.space_xl())
         .flex()
         .flex_wrap()
         .justify_center()
-        .gap(metrics.space_lg());
-    for (index, (icon, title, body)) in cards.into_iter().enumerate() {
-        let card = div()
-            .w(metrics.call_card_width() * 0.62)
-            .p(metrics.space_lg())
-            .rounded(metrics.radius_xl())
-            .bg(cx.theme().secondary)
-            .border_1()
-            .border_color(cx.theme().border)
-            .flex()
-            .flex_col()
-            .gap(metrics.space_sm())
-            .child(
-                Icon::new(icon)
-                    .size(metrics.icon_button() * 0.8)
-                    .text_color(cx.theme().primary),
-            )
-            .child(
-                div()
-                    .text_size(metrics.text_body())
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(cx.theme().foreground)
-                    .child(title),
-            )
-            .child(
-                div()
-                    .text_size(metrics.text_small())
-                    .text_color(cx.theme().muted_foreground)
-                    .child(body),
-            );
-        row = row.child(
-            card.with_animation(
-                ("why-velo", index),
-                gpui::Animation::new(crate::motion::duration(std::time::Duration::from_millis(
-                    260 + index as u64 * 90,
-                )))
-                .with_easing(gpui::ease_out_quint()),
-                {
-                    let rise = crate::motion::travel(metrics.space_xl());
-                    move |el, t| el.relative().top(rise * (1.0 - t)).opacity(t)
-                },
-            ),
-        );
-    }
-    row
+        .gap(metrics.space_md())
+        .child(
+            Button::new("start-conversation")
+                .primary()
+                .icon(IconName::Plus)
+                .label(crate::tr!(StartNewConversation))
+                .accessibility_label(crate::tr!(StartNewConversation))
+                .tooltip(new_key)
+                .h(metrics.icon_button())
+                .rounded(metrics.radius_md())
+                .cursor_pointer()
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(Box::new(crate::app::forward::NewChat), cx)
+                }),
+        )
+        .child(
+            Button::new("start-commands")
+                .label(crate::tr!(ShowCommands))
+                .accessibility_label(crate::tr!(ShowCommands))
+                .tooltip(commands_key)
+                .h(metrics.icon_button())
+                .rounded(metrics.radius_md())
+                .cursor_pointer()
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(
+                        Box::new(crate::app::command_palette::OpenCommandPalette),
+                        cx,
+                    )
+                }),
+        )
 }
 
 /// What replaces the composer while the app is read-only.

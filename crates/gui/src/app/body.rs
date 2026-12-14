@@ -1004,6 +1004,7 @@ pub(super) mod tests {
     fn navigation_rail_buttons_are_keyboard_reachable(cx: &mut gpui::TestAppContext) {
         let (mut cx, app) = connected_app_fixture(cx);
         cx.update(|window, cx| {
+            cx.set_global(RailProbe(cx.focus_handle()));
             window.refresh();
             window.draw(cx).clear(cx);
         });
@@ -1013,11 +1014,19 @@ pub(super) mod tests {
         cx.read(|cx| assert_eq!(app.read(cx).destination(), Destination::Channels));
         cx.update(|window, cx| {
             window.blur(cx);
-            // The rail's expand button is the first stop now, ahead of the
-            // destinations.
-            for _ in 0..8 {
+            // Locate the actual button in the tab cycle. The number of
+            // preceding controls depends on the title bar and empty state.
+            let target = cx.global::<RailProbe>().0.clone();
+            for _ in 0..32 {
                 window.focus_next(cx);
+                if target.is_focused(window) {
+                    break;
+                }
             }
+            assert!(
+                target.is_focused(window),
+                "Communities missing from tab order"
+            );
         });
         cx.update(|window, cx| {
             window.refresh();

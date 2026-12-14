@@ -13,15 +13,15 @@ use gpui::{
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::{Icon, IconName, Sizable as _, VirtualListScrollHandle};
+use gpui_component::{Icon, IconName, VirtualListScrollHandle};
 use gpui_component::{scroll::Scrollbar, v_virtual_list};
 
 use crate::app::{
     ChatFilter, ChatListCache, Destination, SelectDown, SelectUp, ToggleSelectedCommunity,
     WhatsAppApp,
 };
-use crate::components::parts;
 use crate::components::{EmptyState, render_chat_item};
+use crate::components::{command_button::CommandButton, parts};
 use crate::responsive::ResponsiveLayout;
 use crate::theme::Metrics;
 
@@ -193,29 +193,52 @@ fn render_title_bar(
         .child(
             div()
                 .flex()
-                .gap(metrics.space_xxs())
+                .gap(metrics.space_sm())
                 .child(
                     // Filled, like WhatsApp's own: starting a conversation is
                     // the list's main action, not one tool among several.
                     Button::new("new-chat")
-                        .icon(IconName::Plus)
+                        .accessibility_label(crate::tr!(StartNewConversation))
                         .primary()
-                        .small()
-                        .tooltip("New chat (Ctrl+N)")
+                        .rounded_full()
+                        .tooltip(format!(
+                            "{} ({})",
+                            crate::tr!(StartNewConversation),
+                            if cfg!(target_os = "macos") {
+                                "⌘N"
+                            } else {
+                                "Ctrl N"
+                            }
+                        ))
                         .cursor_pointer()
                         .on_click(|_, window, cx| {
                             window.dispatch_action(Box::new(crate::app::forward::NewChat), cx);
+                        })
+                        .map(|button| CommandButton {
+                            id: "new-chat-press",
+                            primary: true,
+                            button,
+                            icon: Icon::new(IconName::Plus),
+                            frame: metrics.icon_button(),
+                            enabled: true,
                         }),
                 )
                 .child(
                     Button::new("open-settings")
-                        .icon(IconName::Settings)
+                        .accessibility_label(crate::tr!(Settings))
                         .ghost()
-                        .small()
                         .tooltip(crate::tr!(Settings))
                         .cursor_pointer()
                         .on_click(move |_, window, cx| {
                             settings_entity.update(cx, |app, cx| app.open_settings(window, cx));
+                        })
+                        .map(|button| CommandButton {
+                            id: "settings-press",
+                            primary: false,
+                            button,
+                            icon: Icon::new(IconName::Settings),
+                            frame: metrics.icon_button(),
+                            enabled: true,
                         }),
                 ),
         )

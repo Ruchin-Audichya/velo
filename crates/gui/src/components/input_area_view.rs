@@ -1190,6 +1190,7 @@ impl InputAreaView {
                     })
                     .map(|button| CommandButton {
                         id: "send-press",
+                        primary: true,
                         button,
                         icon: Icon::new(IconName::ArrowRight),
                         frame: control,
@@ -1222,6 +1223,7 @@ impl InputAreaView {
                     })
                     .map(|button| CommandButton {
                         id: "mic-press",
+                        primary: false,
                         button,
                         icon: Icon::new(ProductIcon::Mic),
                         frame: control,

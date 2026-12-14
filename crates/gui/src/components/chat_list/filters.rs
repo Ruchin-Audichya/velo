@@ -1,6 +1,6 @@
-//! The All / Unread / Groups filter row.
+//! Keyboard-accessible conversation filters.
 
-use gpui::{App, Entity, IntoElement, ParentElement, SharedString, Styled, div, prelude::*};
+use gpui::{App, Entity, IntoElement, ParentElement, SharedString, Styled, div};
 use gpui_component::ActiveTheme as _;
 use gpui_component::Selectable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -47,36 +47,26 @@ fn render_chip(
 ) -> impl IntoElement + use<> {
     let primary = cx.theme().primary;
 
-    // A `Button`, styled as the design's pill. Narrowing the conversation list
-    // is a command, and this row is the only route to it — as a `div` it had
-    // no focus handle and no keyboard activation, so the filter existed only
-    // for a pointer. `Styled` and `ParentElement` are both implemented on
-    // `Button`, so the shape survives the change.
-    Button::new(SharedString::from(format!("filter-{}", filter.id())))
+    let ink = cx.theme().foreground;
+    let idle = cx.theme().muted_foreground;
+    let button = Button::new(SharedString::from(format!("filter-{}", filter.id())))
         .ghost()
         .selected(is_selected)
         .h(metrics.filter_chip_height())
-        .px(metrics.space_md())
-        .rounded_full()
-        .border_1()
+        .px(metrics.space_sm())
+        .rounded(metrics.radius_md())
+        .border_b_2()
+        .border_color(primary.opacity(0.))
+        .toggled(is_selected)
+        .accessibility_label(filter.label())
         .flex()
         .items_center()
         .gap(metrics.space_sm())
         .flex_shrink_0()
         .text_size(metrics.text_small())
-        // Selection is a fill plus a border plus the ink, because one step of
-        // lightness on a dark palette is not a state.
-        .map(|el| {
-            if is_selected {
-                el.bg(primary.opacity(0.14))
-                    .border_color(primary.opacity(0.45))
-                    .text_color(primary)
-                    .font_weight(gpui::FontWeight::MEDIUM)
-            } else {
-                el.border_color(cx.theme().border)
-                    .text_color(cx.theme().muted_foreground)
-            }
-        })
+        // Use one weight across states so a click cannot wrap a neighbour.
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(if is_selected { ink } else { idle })
         .child(filter.label())
         .children(count.filter(|c| *c > 0).map(|count| {
             div()
@@ -89,5 +79,19 @@ fn render_chip(
         .cursor_pointer()
         .on_click(move |_, _window, cx| {
             entity.update(cx, |app, cx| app.set_chat_filter(filter, cx));
-        })
+        });
+    crate::motion::transition(
+        button,
+        SharedString::from(format!("filter-surface-{}", filter.id())),
+        is_selected,
+        move |button, value| {
+            let amount = value.clamp(0., 1.);
+            if amount == 0. {
+                return button;
+            }
+            button
+                .bg(primary.opacity(0.16 * amount))
+                .border_color(primary.opacity(0.80 * amount))
+        },
+    )
 }

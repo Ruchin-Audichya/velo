@@ -794,6 +794,7 @@ pub struct WhatsAppApp {
     /// The side rail shows labels as well as icons. Read from the theme
     /// file at start; Ctrl+B and the rail's own button change it.
     pub(crate) rail_expanded: bool,
+    pub(crate) rail_motion: crate::motion::LayoutSpring,
     pub(crate) shared_files_filter: crate::views::shared_files::Filter,
     pub(crate) shared_files_sort: crate::views::shared_files::Sort,
     /// Message hits from every chat for the sidebar's search.
@@ -1713,6 +1714,7 @@ impl WhatsAppApp {
             phones: std::collections::HashMap::new(),
             sidebar_preference_rem: None,
             rail_expanded: crate::theme::config::load().rail_expanded,
+            rail_motion: Default::default(),
             shared_files_filter: Default::default(),
             shared_files_sort: Default::default(),
             global_search: Default::default(),
@@ -5315,6 +5317,11 @@ impl Focusable for WhatsAppApp {
         self.chat_list_focus.clone()
     }
 }
+
+#[cfg(test)]
+pub(crate) struct RailProbe(pub gpui::FocusHandle);
+#[cfg(test)]
+impl gpui::Global for RailProbe {}
 
 impl Render for WhatsAppApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

@@ -113,8 +113,11 @@ pub fn render_nav_rail(
             .w(thickness)
             .overflow_y_scroll()
             .flex_col()
-            .when(expanded, |el| el.items_stretch().px(metrics.space_sm()))
-            .when(!expanded, |el| el.items_center())
+            // Anchor the icon column while the rail changes width. Centering
+            // in the animated width sent every control sideways on collapse.
+            .px(metrics.space_sm())
+            .when(expanded, |el| el.items_stretch())
+            .when(!expanded, |el| el.items_start())
             .justify_start()
             .pt(metrics.space_md())
             .border_r_1()
@@ -157,8 +160,8 @@ pub fn render_nav_rail(
             el.child(
                 div()
                     .flex()
-                    .when(expanded, |row| row.justify_end())
-                    .when(!expanded, |row| row.justify_center())
+                    .w(target)
+                    .justify_center()
                     .pb(metrics.space_sm())
                     .child(
                         Button::new("nav-expand")
@@ -189,7 +192,7 @@ pub fn render_nav_rail(
                     .my(metrics.space_sm())
                     .h(metrics.hairline())
                     .when(expanded, |rule| rule.w_full())
-                    .when(!expanded, |rule| rule.w(target * 0.6))
+                    .when(!expanded, |rule| rule.ml(target * 0.2).w(target * 0.6))
                     .bg(cx.theme().border),
             )
         })
@@ -322,6 +325,7 @@ pub fn render_nav_rail(
                                 div()
                                     .text_size(metrics.text_micro())
                                     .text_color(cx.theme().muted_foreground)
+                                    .truncate()
                                     .child("Profile & account"),
                             ),
                     )
@@ -334,15 +338,7 @@ pub fn render_nav_rail(
                 })
         }))
         .when(!is_mobile, |el| el.pb(metrics.space_lg()));
-    if is_mobile {
-        return rail.into_any_element();
-    }
-    let compact = metrics.rail_target() + metrics.space_lg();
-    let extent = metrics.rail_expanded_width() - compact;
-    crate::motion::transition(rail, "nav-width", expanded, move |rail, t| {
-        rail.overflow_x_hidden()
-            .w(compact + extent * t.clamp(0., 1.))
-    })
+    rail.when(!is_mobile, |rail| rail.overflow_x_hidden())
 }
 
 fn destination_icon(destination: Destination) -> Icon {
@@ -400,15 +396,25 @@ fn render_item(
         .cursor_pointer()
         .on_click(move |_, window, cx| on_click(window, cx))
         .child(icon.size(metrics.rail_icon()).text_color(ink));
+    #[cfg(test)]
+    if id == Destination::Communities.id()
+        && let Some(probe) = cx.try_global::<crate::app::RailProbe>()
+    {
+        button = button.track_focus(&probe.0);
+    }
     if expanded {
         button = button
             .w_full()
             .justify_start()
             .gap(metrics.space_md())
-            .px(metrics.space_md())
+            .pl((target - metrics.rail_icon()) * 0.5)
+            .pr(metrics.space_sm())
+            .overflow_hidden()
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
+                    .truncate()
                     .text_size(metrics.text_body())
                     .text_color(ink)
                     .when(selected, |el| el.font_weight(gpui::FontWeight::SEMIBOLD))

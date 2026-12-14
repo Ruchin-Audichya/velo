@@ -131,6 +131,50 @@ fn response(mode: MotionLevel) -> gpui::SpringConfig {
     }
 }
 
+/// A layout transition has to be sampled before building the element tree.
+/// Otherwise the rail paints one width while virtual rows wrap to another.
+#[derive(Default)]
+pub(crate) struct LayoutSpring {
+    sample: Option<(wacore::time::Instant, gpui::SpringState, f32)>,
+}
+
+impl LayoutSpring {
+    pub fn sample(&mut self, expanded: bool, window: &gpui::Window, cx: &gpui::App) -> f32 {
+        let target = if expanded { 1. } else { 0. };
+        let mode = level();
+        let now = wacore::time::Instant::now();
+        let rest = gpui::SpringState {
+            position: target,
+            velocity: 0.,
+        };
+        let Some((last, state, previous)) = self.sample else {
+            self.sample = Some((now, rest, target));
+            return target;
+        };
+        if state.position == target && state.velocity == 0.
+            || !continuous(mode)
+            || cx.reduce_motion()
+        {
+            self.sample = Some((now, rest, target));
+            return target;
+        }
+        let spring = response(mode);
+        // Integrate the old target up to the instant of interruption.
+        let step = spring.step(
+            state,
+            previous,
+            now.saturating_duration_since(last).as_secs_f32().min(1.),
+        );
+        if spring.is_settled(step, target, 0.002) {
+            self.sample = Some((now, rest, target));
+            return target;
+        }
+        self.sample = Some((now, step, target));
+        window.request_animation_frame();
+        step.position.clamp(0., 1.)
+    }
+}
+
 /// Drive a stable element between two states with GPUI's frame clock.
 /// No timer, no queued transitions and no initial animation on mount.
 pub fn transition<E: IntoElement + 'static>(

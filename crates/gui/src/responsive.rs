@@ -79,6 +79,7 @@ pub struct ResponsiveLayout {
     sidebar_preference_rem: Option<f32>,
     show_details: bool,
     rail_expanded: bool,
+    rail_fraction: f32,
 }
 
 impl ResponsiveLayout {
@@ -100,12 +101,19 @@ impl ResponsiveLayout {
             sidebar_preference_rem: None,
             show_details: false,
             rail_expanded: false,
+            rail_fraction: 0.,
         }
     }
 
     /// The side rail is expanded, labels and all.
     pub fn with_rail(mut self, expanded: bool) -> Self {
         self.rail_expanded = expanded;
+        self.rail_fraction = if expanded { 1. } else { 0. };
+        self
+    }
+
+    pub fn with_rail_fraction(mut self, fraction: f32) -> Self {
+        self.rail_fraction = fraction.clamp(0., 1.);
         self
     }
 
@@ -223,10 +231,9 @@ impl ResponsiveLayout {
     pub fn rail_width(&self) -> Pixels {
         if self.is_mobile() {
             Pixels::ZERO
-        } else if self.rail_expanded {
-            self.metrics.rail_expanded_width()
         } else {
-            self.metrics.rail_target() + self.metrics.space_lg()
+            let compact = self.metrics.rail_target() + self.metrics.space_lg();
+            compact + (self.metrics.rail_expanded_width() - compact) * self.rail_fraction
         }
     }
 
@@ -394,6 +401,34 @@ mod sticker_tests {
     use super::*;
     use crate::theme::metrics::Density;
     use gpui::{px, size};
+
+    #[test]
+    fn intermediate_rail_width_is_used_for_wrapping_and_sidebar_constraints() {
+        for width in [880., 1140., 1440.] {
+            let base = ResponsiveLayout::new(
+                size(px(width), px(704.)),
+                MobilePanel::Chat,
+                Metrics::default(),
+            );
+            for expanded in [true, false] {
+                for fraction in [0., 0.2, 0.5, 0.85, 1.] {
+                    let layout = base.with_rail(expanded).with_rail_fraction(fraction);
+                    let occupied = layout.sidebar_width()
+                        + layout.rail_width()
+                        + px(layout.message_list_width())
+                        + layout.padding() * 2.
+                        + layout.gap();
+                    assert!((f32::from(occupied) - width).abs() < 0.01);
+                    assert_eq!(
+                        layout.rail_width(),
+                        base.with_rail(!expanded)
+                            .with_rail_fraction(fraction)
+                            .rail_width()
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn snapped_layout_preserves_the_conversation_and_hides_details_before_it_clips() {
