@@ -82,9 +82,7 @@ whatsapp-rust = { workspace = true, features = [
     "signal",
 ] }
 
-# A MOV is converted in a private temporary directory before being uploaded
-# as an MP4 video. Only the macOS implementation uses the system converter.
-[target.'cfg(target_os = "macos")'.dependencies]
+# Encrypted document spool on desktop and the macOS MOV converter.
 tempfile = "3.27.0"
 
 [target.'cfg(target_family = "wasm")'.dependencies]

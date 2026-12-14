@@ -289,6 +289,16 @@ impl AccountMedia {
             .flatten()
     }
 
+    pub(crate) fn take_for_send(
+        self,
+        key: &str,
+        kind: velo_core::OutgoingMedia,
+    ) -> Option<(Vec<u8>, Option<std::fs::File>)> {
+        self.is_staged(key)
+            .then(|| platform::take_for_send(key, kind))
+            .flatten()
+    }
+
     /// How much of the shared cache belongs to this account: bytes and files.
     ///
     /// The number a person is shown for *this* account's storage pane. The

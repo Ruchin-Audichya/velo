@@ -46,6 +46,10 @@ pub use group_membership::{
 };
 mod video;
 
+/// Maximum plaintext length of a desktop document. Buffered uploads have
+/// their own smaller ceiling, including all browser-originated payloads.
+pub const MAX_DOCUMENT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
 pub use account::{AccountId, InvalidAccountId};
 pub use app_state::{AppState, CachedQrCode, Fault, Issued, Lifetime, Recovery};
 pub use avatar::AvatarDemand;

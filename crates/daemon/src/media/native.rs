@@ -150,14 +150,35 @@ pub fn put(key: &str, bytes: &[u8]) -> Result<String> {
 /// never counted toward the sweep, so nothing else would ever clear them.
 pub fn take(key: &str) -> Option<Vec<u8>> {
     let path = velo_ipc::media_path(key)?;
-    let bytes = std::fs::read(&path).ok()?;
-    if let Err(e) = std::fs::remove_file(&path) {
-        log::warn!(
-            "could not clear the staged upload at {}: {e}",
-            path.display()
-        );
+    read_stage(&path, false).map(|(data, _)| data)
+}
+
+pub(super) fn take_for_send(
+    key: &str,
+    kind: velo_core::OutgoingMedia,
+) -> Option<(Vec<u8>, Option<std::fs::File>)> {
+    read_stage(
+        &velo_ipc::media_path(key)?,
+        kind == velo_core::OutgoingMedia::Document,
+    )
+}
+
+fn read_stage(path: &std::path::Path, document: bool) -> Option<(Vec<u8>, Option<std::fs::File>)> {
+    use std::io::Read as _;
+    if !path.symlink_metadata().ok()?.is_file() {
+        return None;
     }
-    Some(bytes)
+    let mut input = std::fs::File::open(path).ok()?;
+    let length = input.metadata().ok()?.len();
+    // Unlink as soon as the daemon owns the handle, including on cancellation.
+    std::fs::remove_file(path).ok()?;
+    if length > velo_ipc::MAX_STAGED_BYTES {
+        return (document && length <= velo_core::MAX_DOCUMENT_BYTES)
+            .then_some((Vec::new(), Some(input)));
+    }
+    let mut bytes = vec![0; usize::try_from(length).ok()?];
+    input.read_exact(&mut bytes).ok()?;
+    (input.read(&mut [0]).ok()? == 0).then_some((bytes, None))
 }
 
 /// Write `bytes` to a path nothing is using, refusing any existing entry.
@@ -651,6 +672,28 @@ fn sweep_with_limits(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_staging_only_accepts_documents_and_consumes_the_key() {
+        let path = std::env::temp_dir().join(format!("velo-staging-test-{}", std::process::id()));
+        for (size, document, accepted) in [
+            (velo_ipc::MAX_STAGED_BYTES + 1, false, false),
+            (velo_core::MAX_DOCUMENT_BYTES, true, true),
+            (velo_core::MAX_DOCUMENT_BYTES + 1, true, false),
+        ] {
+            std::fs::File::create_new(&path)
+                .unwrap()
+                .set_len(size)
+                .unwrap();
+            let stage = read_stage(&path, document);
+            assert_eq!(stage.is_some(), accepted);
+            if let Some((bytes, handle)) = stage {
+                assert!(bytes.is_empty());
+                assert_eq!(handle.unwrap().metadata().unwrap().len(), size);
+            }
+            assert!(!path.exists());
+        }
+    }
 
     #[test]
     fn eviction_uses_global_age_order_instead_of_directory_order() {

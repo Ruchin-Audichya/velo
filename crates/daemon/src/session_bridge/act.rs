@@ -1996,13 +1996,13 @@ impl Bridge {
                 let account_media = crate::media::AccountMedia::new(self.hub.account_id());
                 let taken = {
                     let upload = upload.clone();
-                    velo_session::unblock(move || account_media.take_staged(&upload)).await
+                    velo_session::unblock(move || account_media.take_for_send(&upload, kind)).await
                 };
                 // Two answers, not one. A read that never ran — the worker
                 // panicked, or the runtime is going down — is not a payload
                 // nobody staged, and folding the two told a client that had
                 // just staged a file to stage it before sending.
-                let data = match taken {
+                let (data, document) = match taken {
                     Ok(Some(data)) => data,
                     Ok(None) => {
                         return CommandOutcome::Refused(format!(
@@ -2035,6 +2035,7 @@ impl Bridge {
                             file_name,
                             caption,
                         },
+                        document,
                         id,
                         quoted,
                         cancelled,

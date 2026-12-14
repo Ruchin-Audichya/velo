@@ -36,6 +36,7 @@ mod history;
 mod lanes;
 mod shared_history;
 
+mod document_upload;
 mod measured_download;
 /// What a message's media is, for both the roads it arrives on.
 mod media;
@@ -2985,6 +2986,7 @@ impl WhatsAppClient {
         &self,
         jid_str: &str,
         file: OutgoingFile,
+        document: Option<std::fs::File>,
         local_id: String,
         quoted: Option<velo_core::QuotedMessage>,
         mut cancelled: tokio::sync::oneshot::Receiver<()>,
@@ -3074,17 +3076,45 @@ impl WhatsAppClient {
             // The upload only creates an encrypted media object. Dropping its
             // future here prevents the subsequent chat send, even if bytes
             // have already reached the media server.
+            let timeout = if document.is_some() { 7200 } else { 300 };
+            let transfer = async {
+                if let Some(source) = document {
+                    if file.kind != velo_core::OutgoingMedia::Document || !data.is_empty() {
+                        return Err("Invalid document source".to_owned());
+                    }
+                    {
+                        let events = ui_sender.clone();
+                        let local = local_id.clone();
+                        document_upload::upload(client, source, move |attempt, bytes, total| {
+                            let _ = events.send(UiEvent::UploadChanged {
+                                local_id: local.clone(),
+                                phase: velo_core::UploadPhase::Body {
+                                    attempt,
+                                    bytes,
+                                    total,
+                                },
+                            });
+                        })
+                        .await
+                    }
+                } else {
+                    client
+                        .upload(data, media_type, options)
+                        .await
+                        .map_err(|e| e.to_string())
+                }
+            };
             let response = tokio::select! {
                 biased;
                 _ = &mut cancelled => {
                     phase(velo_core::UploadPhase::Cancelled);
                     return;
                 }
-                _ = crate::exec::sleep(std::time::Duration::from_secs(300)) => {
+                _ = crate::exec::sleep(std::time::Duration::from_secs(timeout)) => {
                     notify_send_failed(&ui_sender,&jid_str,&local_id,"Upload timed out".into());
                     return;
                 }
-                response = client.upload(data, media_type, options) => response,
+                response = transfer => response,
             };
             cancelled.close();
             let uploaded = match response {

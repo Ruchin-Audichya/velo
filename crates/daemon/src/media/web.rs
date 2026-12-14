@@ -549,3 +549,10 @@ mod owned_tests {
         assert_budget_matches_entries();
     }
 }
+
+pub(super) fn take_for_send(
+    key: &str,
+    _: velo_core::OutgoingMedia,
+) -> Option<(Vec<u8>, Option<std::fs::File>)> {
+    take(key).map(|bytes| (bytes, None))
+}

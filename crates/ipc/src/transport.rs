@@ -295,7 +295,9 @@ use std::path::PathBuf;
 /// 47 adds CancelUpload and per-attempt UploadChanged session events.
 /// 48 adds confirmed group member changes to ChatAction.
 /// 49 adds actor-bound group operations with private correlated responses.
-pub const PROTOCOL_VERSION: u32 = 49;
+/// 50 requires streaming consumption of oversized native document stages.
+/// Older daemons would read the entire stage into memory.
+pub const PROTOCOL_VERSION: u32 = 50;
 
 /// Where the daemon's web bridge listens when nobody says otherwise.
 ///
@@ -465,16 +467,8 @@ pub fn media_path(key: &str) -> Option<PathBuf> {
 /// the file in a linear memory that has a ceiling of its own — to be told a
 /// number it could have asked for.
 ///
-/// Sized for what actually goes through here: a voice note, a photo, a
-/// document, a clip. Not a film, which is a different design — the payload is
-/// read into the daemon's memory whole, because a partly staged file under a
-/// key a send is about to name is worse than a refused one.
-///
-/// Enforced in three places, which is not three rules: the daemon's write
-/// endpoint refuses a longer body because it must, a front end refuses a file
-/// at the chooser because that is where somebody can be told, and the one
-/// staging path every payload passes through refuses anything else because
-/// otherwise this sentence would be true of one transport and not the others.
+/// Native document sends above this limit use file-backed staging up to
+/// velo_core::MAX_DOCUMENT_BYTES. HTTP and all buffered payloads retain this cap.
 pub const MAX_STAGED_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The prefix a *daemon-global* staged payload is filed under.
