@@ -11,10 +11,10 @@
 
 | Area | Implemented locally | Still to verify or unavailable |
 |-|-|-|
-| Motion and themes | GPUI springs for rail and composer controls. Mirror Glass uses wallpaper tint and translucent fills. Plain wallpaper disables the glass treatment. | No optical refraction or backdrop blur. Display pacing and accessibility need hardware checks. |
+| Motion and themes | The rail and conversation use one spring for layout. Mirror Glass requests Windows blur for the stock palette with system effects enabled. Plain wallpaper keeps an opaque backing. | No optical refraction. Other platforms use in-app tinting. Compositor support, high contrast and display pacing need device checks. |
 | Text | Independent message sizing from 90% to 150%. Synthetic Windows review included Hindi, Portuguese and Japanese. | Arabic was incorrectly ordered on Windows in the mixed-script review. Other backends remain unchecked. |
-| Groups | Searchable directory, Back and Escape. Admin actions include add by number, remove, promote and demote with confirmation and a fresh role check. | No live membership change tested. Invite links, approvals and permission editing remain outside this implementation. |
-| Transfers | Indeterminate rings for active uploads and document saves. Failed saves can be retried. | No measured byte progress, speed or ETA. Cancelling an export can leave an underlying fetch in progress. |
+| Groups | Searchable directory, Back and Escape. Admin actions include add by number, remove, promote and demote with confirmation and a fresh role check. | Group settings support posting and editing permissions, copying or resetting invites, reviewing join requests and leaving. These operations still need a controlled live group. |
+| Transfers | Meters count local upload preparation and streamed document downloads. Speed and ETA require enough samples and a known total for ETA. Failed saves can be retried. | Network uploads remain indeterminate. No live transfer validation yet. Cancelling an export can leave an underlying fetch in progress. |
 | Linux | Branded tray artwork and background notification dispatch. | Linux compilation, desktop integration, notification actions and delivery while a window is open need verification. |
 
 ## 1.5.2 release • remaining installed-app checks

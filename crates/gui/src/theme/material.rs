@@ -1,13 +1,13 @@
-//! Mirror Glass uses GPUI's ordinary two-stop quad fill. The wallpaper is
-//! already low-frequency artwork, so a tinted wash can transmit some colour
-//! without a backdrop capture, extra render pass or idle animation.
-//! Resolve once when the theme changes, including edits to theme.json.
+//! Native blur is applied once per window transition. A dark backing limits
+//! light transmitted from the desktop even over white. No screen capture.
+//! Other compositors keep the opaque base and in-app wallpaper reflections.
 
 use gpui::{App, Background, Hsla, linear_color_stop, linear_gradient};
 
 use super::{ActiveProductTheme as _, Palette, Preset, Rgb, wallpaper::Wallpaper};
 
 pub struct Glass {
+    native: bool,
     panel: Background,
     sent: Background,
     received: Background,
@@ -51,6 +51,7 @@ impl Glass {
             )
         };
         Some(Self {
+            native: false,
             panel: fill(palette.sidebar, 0.33, palette.subtle_foreground),
             sent: fill(palette.message_sent, 0.09, palette.muted_foreground),
             received: fill(palette.message_received, 0.17, palette.subtle_foreground),
@@ -67,6 +68,84 @@ impl Glass {
     }
 }
 
+#[cfg(windows)]
+mod imp {
+    use windows::UI::ViewManagement::{AccessibilitySettings, UISettings};
+
+    pub(super) fn allowed() -> bool {
+        AccessibilitySettings::new()
+            .and_then(|s| s.HighContrast())
+            .is_ok_and(|on| !on)
+            && UISettings::new()
+                .and_then(|s| s.AdvancedEffectsEnabled())
+                .unwrap_or(false)
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    pub(super) fn allowed() -> bool {
+        false
+    }
+}
+
+// Neutral carbon under the glass lets more colour through than the
+// regular navy base at the same maximum luminance.
+const BACKING: Rgb = Rgb(0x010306);
+const TRANSMISSION: f32 = 0.25;
+
+fn safe_backing(p: Palette) -> bool {
+    // Restrict native composition to the audited palette. Custom themes can
+    // override any ink independently, including hover and disabled states.
+    if p != Preset::MirrorGlass.palette() {
+        return false;
+    }
+    let brightest = BACKING.mix(Rgb(0xffffff), TRANSMISSION);
+    [
+        p.foreground,
+        p.muted_foreground,
+        p.subtle_foreground,
+        p.faint_foreground,
+        p.primary,
+        p.danger,
+    ]
+    .into_iter()
+    .all(|ink| readable(ink, brightest))
+}
+
+pub fn native_enabled(cx: &App) -> bool {
+    cx.product().glass.as_ref().is_some_and(|g| g.native)
+}
+
+pub fn refresh_backdrop(cx: &mut App) {
+    let product = cx.global_mut::<super::ProductTheme>();
+    let Some(glass) = product.glass.as_mut() else {
+        return;
+    };
+    let p = product.palette;
+    glass.native = safe_backing(p) && imp::allowed();
+    let native = glass.native;
+    if native {
+        let reflection = product.wallpaper.reflection(&p);
+        glass.panel = linear_gradient(
+            152.,
+            linear_color_stop(ink(reflection).opacity(0.16), 0.),
+            linear_color_stop(ink(p.sidebar).opacity(0.05), 1.),
+        );
+    } else {
+        product.glass = Glass::resolve(product.preset, p, product.wallpaper);
+    }
+    // Only the window backing changes. Menus, controls and dialogs retain
+    // the ordinary opaque background token colour.
+    let theme = cx.global_mut::<gpui_component::theme::Theme>();
+    theme.tokens.background.background = if native {
+        ink(BACKING).opacity(1. - TRANSMISSION)
+    } else {
+        ink(p.background)
+    }
+    .into();
+}
+
 pub fn panel(cx: &App, fallback: Hsla) -> Background {
     cx.product()
         .glass
@@ -77,6 +156,14 @@ pub fn panel(cx: &App, fallback: Hsla) -> Background {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_backing_keeps_text_readable_over_white() {
+        let mut palette = Preset::MirrorGlass.palette();
+        assert!(safe_backing(palette));
+        palette.subtle_foreground = palette.background;
+        assert!(!safe_backing(palette));
+    }
 
     #[test]
     fn glass_is_opt_in_and_plain_stays_opaque() {

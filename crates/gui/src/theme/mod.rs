@@ -241,6 +241,7 @@ fn install_resolved(
     cx.set_global(ProductTheme::from_settings(
         settings, fit, metrics, loaded_at,
     ));
+    material::refresh_backdrop(cx);
 }
 
 /// Whether there is a `theme.json` worth polling at all.

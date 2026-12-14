@@ -53,6 +53,10 @@ fn review_settings() -> ThemeSettings {
         preset,
         palette: preset.palette(),
         message_scale,
+        wallpaper: std::env::var("VELO_REVIEW_WALLPAPER").map_or_else(
+            |_| Default::default(),
+            |id| id.parse().expect("review wallpaper"),
+        ),
         ..Default::default()
     }
 }
@@ -136,8 +140,15 @@ fn synthetic_desktop() {
         theme::init(cx);
         init_app_bindings(cx);
         theme::install(review_settings(), cx);
+        eprintln!(
+            "Native glass enabled: {}",
+            theme::material::native_enabled(cx)
+        );
         let width = std::env::var("VELO_REVIEW_WIDTH").map_or(1140., |v| v.parse().unwrap());
+        let passive = std::env::var_os("VELO_REVIEW_PASSIVE").is_some();
         let options = WindowOptions {
+            focus: !passive,
+            show: !passive,
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
                 size(px(width), px(704.)),
@@ -179,11 +190,15 @@ fn synthetic_desktop() {
             if std::env::var_os("VELO_REVIEW_PACING").is_some() {
                 sample_switches(window, app.clone(), Vec::with_capacity(120));
             }
-            window.activate_window();
+            if !passive {
+                window.activate_window();
+            }
             cx.new(|cx| gpui_component::Root::new(app, window, cx))
         })
         .expect("review window");
-        cx.activate(true);
+        if !passive {
+            cx.activate(true);
+        }
     });
 }
 

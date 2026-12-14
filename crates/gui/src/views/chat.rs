@@ -358,7 +358,9 @@ pub fn render_connected_view(
         .flex_1()
         .min_h_0()
         .min_w_0()
-        .bg(cx.theme().sidebar)
+        .when(!crate::theme::material::native_enabled(cx), |el| {
+            el.bg(cx.theme().sidebar)
+        })
         .when(layout.show_sidebar(), |el| {
             let sidebar = match status_list {
                 Some(props) => {
@@ -675,7 +677,9 @@ fn render_chat_area(
     base.flex()
         .flex_col()
         .h_full()
-        .bg(cx.theme().background)
+        .when(!crate::theme::material::native_enabled(cx), |el| {
+            el.bg(cx.theme().background)
+        })
         .map(|el| match selected_chat {
             // Centred by the same container the startup screens use, which
             // is also the one that does not clip what it centres: an empty

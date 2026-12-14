@@ -794,6 +794,7 @@ pub struct WhatsAppApp {
     /// The side rail shows labels as well as icons. Read from the theme
     /// file at start; Ctrl+B and the rail's own button change it.
     pub(crate) rail_expanded: bool,
+    native_glass: bool,
     pub(crate) rail_motion: crate::motion::LayoutSpring,
     pub(crate) shared_files_filter: crate::views::shared_files::Filter,
     pub(crate) shared_files_sort: crate::views::shared_files::Sort,
@@ -1714,6 +1715,7 @@ impl WhatsAppApp {
             phones: std::collections::HashMap::new(),
             sidebar_preference_rem: None,
             rail_expanded: crate::theme::config::load().rail_expanded,
+            native_glass: false,
             rail_motion: Default::default(),
             shared_files_filter: Default::default(),
             shared_files_sort: Default::default(),
@@ -2871,6 +2873,9 @@ impl WhatsAppApp {
                 return;
             }
             app.window_focused = focused;
+            if focused {
+                crate::theme::material::refresh_backdrop(cx);
+            }
             if let Some(client) = app.client.as_ref() {
                 client.set_online(focused);
             }
@@ -5354,6 +5359,16 @@ impl Render for WhatsAppApp {
         if crate::theme::fit_to_viewport(window.viewport_size(), cx) {
             // Frames already laid out against the previous scale are stale —
             // including the rem gpui-component's own controls resolve from.
+            window.refresh();
+        }
+        let blur = crate::theme::material::native_enabled(cx);
+        if self.native_glass != blur {
+            window.set_background_appearance(if blur {
+                gpui::WindowBackgroundAppearance::Blurred
+            } else {
+                gpui::WindowBackgroundAppearance::Opaque
+            });
+            self.native_glass = blur;
             window.refresh();
         }
         let entity = cx.entity();

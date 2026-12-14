@@ -881,6 +881,10 @@ pub const DISCORDDARK: Palette = themed(
 /// Blue slate with sea-glass accents. Leave headroom for reflected light
 /// under secondary text and for the warmer colours of Sunset and Ember.
 pub const MIRROR_GLASS: Palette = Palette {
+    muted_foreground: rgb(0xcfe0ef),
+    subtle_foreground: rgb(0xb3c8df),
+    faint_foreground: rgb(0x9bb2c9),
+    danger: rgb(0xffb2b9),
     ring: rgb(0x9dcaff),
     list_active: rgb(0x214559),
     ..themed(

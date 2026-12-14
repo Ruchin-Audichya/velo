@@ -70,6 +70,16 @@ pub fn render_message_list(
     let theme = cx.product();
     // The chat's wallpaper, as a layer under everything the list draws.
     let wallpaper = || {
+        // Classic can share the window backdrop. Explicit artwork keeps its
+        // original paint, and Plain always opts out of transparency.
+        if crate::theme::material::native_enabled(cx)
+            && theme.wallpaper == crate::theme::wallpaper::Wallpaper::Classic
+        {
+            return div()
+                .absolute()
+                .inset_0()
+                .bg(theme.hsla(theme.palette.background).opacity(0.025));
+        }
         theme
             .wallpaper
             .paint(&theme.palette, theme.preset)
