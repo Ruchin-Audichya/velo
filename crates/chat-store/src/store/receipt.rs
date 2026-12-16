@@ -59,6 +59,25 @@ pub(super) fn apply_receipt(
                 )
                 .set(schema::messages::status.eq(wa::web_message_info::Status::READ as i32))
                 .execute(conn)?;
+                // A view can arrive before the update it names: the offline
+                // queue drains at launch, and history is what brings the
+                // rows. Kept as pending evidence in the same bounded table
+                // outgoing receipts use, so the row is marked watched when
+                // it lands instead of counting against the badge for the
+                // update's whole life.
+                for msg_id in &message_ids {
+                    super::offline_receipts::retain(
+                        conn,
+                        device_id,
+                        &chat,
+                        msg_id,
+                        "",
+                        wa::web_message_info::Status::READ as i32,
+                        ts_ms,
+                    )?;
+                }
+                cs.retained_offline_receipts = true;
+                cs.pending_receipt_chats.insert(chat.clone());
                 if moved > 0 {
                     cs.message_chats.insert(chat);
                 }

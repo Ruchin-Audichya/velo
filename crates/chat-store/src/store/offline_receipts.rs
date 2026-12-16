@@ -1,5 +1,7 @@
-//! Receipts drained before their phone-sent messages. Evidence stays private
-//! until an outgoing row owns it, and survives writer batches and restarts.
+//! Receipts drained before their messages. Evidence stays private until a row
+//! owns it, and survives writer batches and restarts: an outgoing message a
+//! peer's receipt named first, or a status update this account watched on
+//! another device before history delivered it.
 use diesel::prelude::*;
 use diesel::sql_types::{BigInt, Integer};
 
@@ -8,6 +10,11 @@ use crate::schema::{messages, offline_receipts as pending};
 
 const MAX_PENDING: i64 = 4096;
 const RETENTION_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+/// The one chat whose rows are incoming updates rather than a conversation.
+/// A view of it is recorded in each row's own ack column, so its evidence is
+/// matched against incoming rows instead of the outgoing owner below.
+const STATUS_BROADCAST: &str = "status@broadcast";
 
 /// Check for deferred evidence before scanning affected chat components.
 pub(super) fn has_pending(conn: &mut SqliteConnection, device: i32) -> QueryResult<bool> {
@@ -93,6 +100,66 @@ pub(super) fn apply(
         .load::<(String, String, String, i32, i64, i64)>(conn)?;
     let cutoff = wacore::time::now_utc().timestamp_millis() - RETENTION_MS;
     for (wire_chat, id, user, status, timestamp, received) in rows {
+        // A status view names the broadcast, and the row it is about is
+        // incoming: "watched" lives in that row's ack column. The evidence is
+        // kept until history brings the row and dropped once the id is known,
+        // either way, or has lapsed.
+        if wire_chat == STATUS_BROADCAST {
+            if received >= cutoff {
+                let known = diesel::select(diesel::dsl::exists(
+                    messages::table
+                        .filter(messages::device_id.eq(device))
+                        .filter(messages::chat_jid.eq(&wire_chat))
+                        .filter(messages::msg_id.eq(&id)),
+                ))
+                .get_result::<bool>(conn)?;
+                if !known {
+                    // Not delivered yet: keep the evidence for the history
+                    // that will bring it.
+                    continue;
+                }
+                let watched: Option<i32> = messages::table
+                    .filter(messages::device_id.eq(device))
+                    .filter(messages::chat_jid.eq(&wire_chat))
+                    .filter(messages::msg_id.eq(&id))
+                    .filter(messages::from_me.eq(false))
+                    .select(messages::status)
+                    .first(conn)
+                    .optional()?;
+                if let Some(watched) = watched
+                    && watched < waproto::whatsapp::web_message_info::Status::READ as i32
+                {
+                    diesel::update(
+                        messages::table
+                            .filter(messages::device_id.eq(device))
+                            .filter(messages::chat_jid.eq(&wire_chat))
+                            .filter(messages::msg_id.eq(&id))
+                            .filter(messages::from_me.eq(false))
+                            .filter(
+                                messages::status
+                                    .lt(waproto::whatsapp::web_message_info::Status::READ as i32),
+                            ),
+                    )
+                    .set(
+                        messages::status
+                            .eq(waproto::whatsapp::web_message_info::Status::READ as i32),
+                    )
+                    .execute(conn)?;
+                    super::read_state::recount_unread(conn, device, &wire_chat, changes)?;
+                    changes.message_chats.insert(wire_chat.clone());
+                }
+            }
+            diesel::delete(
+                pending::table
+                    .filter(pending::device_id.eq(device))
+                    .filter(pending::chat_jid.eq(&wire_chat))
+                    .filter(pending::msg_id.eq(&id))
+                    .filter(pending::user_jid.eq(&user))
+                    .filter(pending::receipt_type.eq(status)),
+            )
+            .execute(conn)?;
+            continue;
+        }
         let owner = messages::table
             .filter(messages::device_id.eq(device))
             .filter(messages::chat_jid.eq_any(&keys))

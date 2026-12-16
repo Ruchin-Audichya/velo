@@ -813,6 +813,31 @@ fn apply_writer_msg(
             // replay is the only thing that heals a counter stranded by a
             // build that wrote the ack without recounting.
             crate::store::read_state::recount_unread(conn, device_id, &chat_str, cs)?;
+            // A view can name an update this store has not inserted yet: the
+            // phone's receipt is replayed at launch, before history, and a
+            // page can bring rows after the window already drew them. Kept as
+            // pending evidence so the row is marked watched when it lands;
+            // the batch consumes or prunes it.
+            let now = wacore::time::now_utc().timestamp_millis();
+            for id in msg_ids.as_slice() {
+                let stored =
+                    diesel::select(diesel::dsl::exists(message_row(device_id, &chat_str, id)))
+                        .get_result::<bool>(conn)?;
+                if stored {
+                    continue;
+                }
+                super::offline_receipts::retain(
+                    conn,
+                    device_id,
+                    &chat_str,
+                    id,
+                    "",
+                    wa::web_message_info::Status::READ as i32,
+                    now,
+                )?;
+                cs.retained_offline_receipts = true;
+                cs.pending_receipt_chats.insert(chat_str.clone());
+            }
             // Same rule as every other write here: an invalidation is a claim
             // that something changed, and re-watching an update changes
             // nothing.
