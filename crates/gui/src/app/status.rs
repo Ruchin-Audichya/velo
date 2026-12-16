@@ -394,6 +394,15 @@ impl WhatsAppApp {
         cx.notify();
     }
 
+    /// Stop hiding one contact's updates, on the server so the phone follows.
+    ///
+    /// The mute is app state every device is sent again on each sync, so the
+    /// only way out of it is a real mutation; the row this is called from is
+    /// in the muted list, which is the one place that can offer it.
+    pub fn unmute_status_author(&mut self, jid: String, cx: &mut Context<Self>) {
+        self.run_chat_action(jid, velo_ipc::ChatAction::UnmuteStatus, cx);
+    }
+
     /// Move within the open author's run.
     pub fn step_status(&mut self, forward: bool, cx: &mut Context<Self>) {
         let Some(author) = self.status_pane.author().map(str::to_string) else {

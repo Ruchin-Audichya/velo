@@ -1953,6 +1953,22 @@ impl ChatStore {
         Ok(authors)
     }
 
+    /// Every wire identity the account has proven for one address: the address
+    /// itself and each alias it is paired with.
+    ///
+    /// A mute is stored under whichever identity its mutation arrived on, and
+    /// the server can hold one under either half of a pair, so a write meant
+    /// to clear a person's mute has to be sent under all of them.
+    pub async fn chat_identities(&self, jid: &str) -> Result<Vec<String>> {
+        let device = self.device_id();
+        let jid = jid.to_string();
+        let identities = self
+            .db()
+            .read(move |conn| crate::lid::chat_key_candidates(conn, device, &jid).map_err(db_err))
+            .await?;
+        Ok(identities)
+    }
+
     /// Whether a snapshot replay of the muted-status list has completed at
     /// least once. Bookkeeping rather than a gate: the replay runs per launch
     /// regardless, because an unmute can arrive as a bare removal that

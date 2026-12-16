@@ -299,7 +299,9 @@ use std::path::PathBuf;
 /// Older daemons would read the entire stage into memory.
 /// 51 adds `DaemonMessage::Quit`, which tells a front end to go with the
 /// daemon instead of restarting it.
-pub const PROTOCOL_VERSION: u32 = 51;
+/// 52 adds `ChatAction::UnmuteStatus`, which clears a contact's status mute on
+/// the server so the phone stops showing it too.
+pub const PROTOCOL_VERSION: u32 = 52;
 
 /// Where the daemon's web bridge listens when nobody says otherwise.
 ///

@@ -336,6 +336,7 @@ catalog! {
     LoadMoreUpdates => ("Load more updates", "Carregar mais atualizações");
     Recent => ("Recent", "Recentes");
     MutedUpdates => ("Muted updates", "Atualizações silenciadas");
+    UnmuteUpdates => ("Unmute", "Reativar atualizações");
     PostingIsNotAvailableYet => ("Posting is not available yet", "Publicar ainda não está disponível");
     NoStatusUpdates => ("No status updates", "Nenhuma atualização de status");
     UpdatesFromYourContactsShowUpHereFor24Hours => ("Updates from your contacts show up here for 24 hours.", "As atualizações dos seus contatos ficam disponíveis aqui por 24 horas.");

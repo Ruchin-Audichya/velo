@@ -1097,7 +1097,8 @@ pub struct FileMatch {
     pub from_me: bool,
 }
 
-/// Actions on one chat, including private reads and group administration.
+/// Actions on one chat, including private reads and group administration, plus
+/// the one status-screen change that is the same kind of write.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ChatAction {
     Pin(bool),
@@ -1118,6 +1119,14 @@ pub enum ChatAction {
         participant: String,
         change: velo_core::ParticipantChange,
     },
+    /// Stop hiding `jid`'s status updates, on the phone too.
+    ///
+    /// A status mute is app state the account holds on the server, not a
+    /// preference of this window: every client, the phone included, is told
+    /// about it again on each sync until a mutation takes it away. So this is
+    /// the only way to clear one somebody no longer sees on their phone, and
+    /// `jid` is the contact whose updates were muted.
+    UnmuteStatus,
 }
 
 /// What a client asks the daemon to do.

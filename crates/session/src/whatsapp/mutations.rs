@@ -6,8 +6,11 @@
 //! synchronous constructor returning a [`Task`] that resolves once the network
 //! answered, with failures as strings a front end can display.
 
+use std::sync::Arc;
+
 use velo_chat_store::{MessageKind, MessageStatus};
 
+use whatsapp_rust::wacore::types::events::{Event, UserStatusMuteUpdate};
 use whatsapp_rust::wacore_binary::jid::{Jid, JidExt as _, observe_str};
 use whatsapp_rust::waproto::{buffa::MessageField, whatsapp as wa};
 
@@ -649,6 +652,63 @@ impl WhatsAppClient {
                 }
                 None => actions.mute_chat(&chat).await.map_err(|e| e.to_string()),
             }
+        })
+    }
+
+    /// Unmute one contact's status updates, on every device.
+    ///
+    /// A status mute is app state the account holds on the server, not a
+    /// preference of this window: the phone reads the same record, so a
+    /// contact it no longer shows as muted stays muted here until a mutation
+    /// takes the record away. This is that mutation.
+    ///
+    /// The store is told the same thing the mutation says, because the server
+    /// does not echo this device's own patch back: without it the muted list
+    /// would keep the contact until the next sync from somewhere else.
+    pub fn unmute_status_author(&self, jid: String) -> Task<Result<(), String>> {
+        let session = self.session.clone();
+        self.exec.spawn(async move {
+            let author: Jid = jid
+                .parse()
+                .map_err(|_| "not a contact address".to_string())?;
+            let Some(live) = session.lock().await.clone() else {
+                return Err("no session yet".to_string());
+            };
+            // A status mute is indexed by one wire spelling of a person, and
+            // the server may hold it under either half of a PN/LID pair: the
+            // mutes in one store were split between the two for the same
+            // contacts. Write the unmute under every proven identity, or the
+            // half left behind is replayed on the next sync and the contact
+            // comes back.
+            let identities = live
+                .chat_store
+                .chat_identities(&author.to_string())
+                .await
+                .map_err(|e| e.to_string())?;
+            for identity in identities {
+                let Ok(identity) = identity.parse::<Jid>() else {
+                    continue;
+                };
+                live.client
+                    .chat_actions()
+                    .set_user_status_mute(&identity, false)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            let mut action = wa::sync_action_value::UserStatusMuteAction::default();
+            action.muted = Some(false);
+            live.chat_store
+                .handler()
+                .handle_event(Arc::new(Event::UserStatusMuteUpdate(
+                    UserStatusMuteUpdate::builder()
+                        .jid(author)
+                        .muted(false)
+                        .timestamp(whatsapp_rust::wacore::time::now_utc())
+                        .action(Box::new(action))
+                        .from_full_sync(false)
+                        .build(),
+                )));
+            live.chat_store.flush().await.map_err(|e| e.to_string())
         })
     }
 

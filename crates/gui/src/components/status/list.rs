@@ -558,6 +558,10 @@ fn render_author_row(
     }
     let metrics = *layout.metrics();
     let jid = author.jid.clone();
+    // The unmute control is a button inside the row's button, so each needs
+    // its own handle on the entity and the address.
+    let unmute_entity = entity.clone();
+    let unmute_jid = jid.clone();
     let name: SharedString = author.name.clone().into();
     let subtitle: SharedString = subtitle.unwrap_or_else(|| {
         format!(
@@ -630,6 +634,27 @@ fn render_author_row(
                         .child(subtitle),
                 ),
         )
+        // A muted contact's updates are still watchable, so the row opens
+        // them like any other. What only this row can offer is the way back
+        // out of the mute, and it has to be a real one: the mute lives on the
+        // server and is re-sent to every client on each sync, so hiding it
+        // here would last until the next launch. The click stops at this
+        // button instead of also opening the reader underneath it.
+        .when(muted, |el| {
+            el.child(
+                Button::new(SharedString::from(format!("status-unmute-{unmute_jid}")))
+                    .debug_selector(|| format!("status-unmute-{unmute_jid}"))
+                    .ghost()
+                    .small()
+                    .child(crate::tr!(UnmuteUpdates))
+                    .on_click(move |_, _window, cx| {
+                        cx.stop_propagation();
+                        unmute_entity.update(cx, |app, cx| {
+                            app.unmute_status_author(unmute_jid.clone(), cx);
+                        });
+                    }),
+            )
+        })
 }
 
 /// "My status", with nothing behind it yet.

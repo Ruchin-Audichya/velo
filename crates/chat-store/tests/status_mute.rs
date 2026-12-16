@@ -33,6 +33,12 @@ async fn a_status_mute_persists_and_names_both_identities_of_one_person() {
     assert!(authors.contains(&PEER.to_string()), "{authors:?}");
     assert!(authors.contains(&PEER_LID.to_string()), "{authors:?}");
 
+    // The same pair, for a caller that has one address and needs every wire
+    // spelling a server-side write may be indexed under.
+    let identities = store.chat_identities(PEER).await.unwrap();
+    assert!(identities.contains(&PEER.to_string()), "{identities:?}");
+    assert!(identities.contains(&PEER_LID.to_string()), "{identities:?}");
+
     // The same rule on the way out: unmuting under the other identity clears
     // the setting rather than leaving a row nothing reads.
     feed(&store, [status_mute_event(jid(PEER_LID), false)]).await;
