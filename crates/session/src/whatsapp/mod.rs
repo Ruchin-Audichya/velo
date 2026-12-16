@@ -1431,6 +1431,10 @@ impl WhatsAppClient {
         // session before it began. This one is never sent on and never read —
         // holding it until `run_client` returns is the whole of its job.
         let (_session_over, stopping) = tokio::sync::watch::channel(());
+        // One nudge per burst, not one replay: the raw-removal lane signals
+        // this when it sees a change it cannot attribute, and the sync task
+        // coalesces whatever arrived while its last replay was running.
+        let status_mute_nudge = Arc::new(tokio::sync::Notify::new());
 
         let _call_advertisements = bot.client().acquire_raw_node_forwarding();
         bot.client().subscribe_handler(control_events).detach();
@@ -1444,6 +1448,7 @@ impl WhatsAppClient {
         bot.client().subscribe_handler(syncd_events).detach();
         {
             let chat_store = chat_store.clone();
+            let status_mute_nudge = status_mute_nudge.clone();
             let mut stopping = stopping.clone();
             crate::exec::spawn_owned(async move {
                 loop {
@@ -1451,7 +1456,12 @@ impl WhatsAppClient {
                         event = syncd_incoming.recv() => match event {
                             Ok(event) => {
                                 if let Event::RawNode(node) = &*event {
-                                    Self::handle_status_mute_removals(node, &chat_store).await;
+                                    Self::handle_status_mute_removals(
+                                        node,
+                                        &chat_store,
+                                        &status_mute_nudge,
+                                    )
+                                    .await;
                                 }
                             }
                             Err(_) => return,
@@ -1635,7 +1645,12 @@ impl WhatsAppClient {
         // behind a local read would delay every HistoryLoaded behind the
         // network. Connected asks for a full pass; live traffic asks per
         // sighted special chat; receipts and acks ask for nothing.
-        Self::spawn_status_mute_seed(bot.client(), chat_store.clone(), stopping.clone());
+        Self::spawn_status_mute_sync(
+            bot.client(),
+            chat_store.clone(),
+            status_mute_nudge,
+            stopping.clone(),
+        );
 
         Self::spawn_chat_name_resolver(
             bot.client(),

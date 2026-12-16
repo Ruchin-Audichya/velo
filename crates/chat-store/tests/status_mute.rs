@@ -121,6 +121,35 @@ async fn a_snapshot_replay_prunes_mutes_the_server_no_longer_sends() {
     );
 }
 
+/// An open window is not a delete. A replay that dies between its halves
+/// leaves every row unseen, and the store has to keep them: the retry opens
+/// the window again over the same rows, so a dropped connection costs one
+/// attempt and never the list.
+#[tokio::test]
+async fn an_unclosed_snapshot_window_deletes_nothing() {
+    let (_db, store) = test_store().await;
+    feed(&store, [status_mute_event(jid(PEER), true)]).await;
+
+    store.begin_status_mute_snapshot().unwrap();
+    store.flush().await.unwrap();
+    assert_eq!(
+        store.status_muted_authors().await.unwrap(),
+        vec![PEER.to_string()],
+        "opening the window marks the rows unseen; it drops nothing"
+    );
+
+    // The retry re-opens the window over those rows and sends the mute
+    // again, which is exactly what the first attempt was trying to do.
+    store.begin_status_mute_snapshot().unwrap();
+    feed(&store, [status_mute_event(jid(PEER), true)]).await;
+    store.end_status_mute_snapshot().unwrap();
+    store.flush().await.unwrap();
+    assert_eq!(
+        store.status_muted_authors().await.unwrap(),
+        vec![PEER.to_string()]
+    );
+}
+
 /// The device store wraps each sync key in a small proto; the material the
 /// session expands for MAC matching is its first field.
 #[tokio::test]

@@ -11,7 +11,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use log::{info, warn};
+use log::warn;
 use velo_chat_store::{ChatEntry, ChatStore, StoreChange};
 use whatsapp_rust::bot::Bot;
 use whatsapp_rust::client::Client;
@@ -19,21 +19,6 @@ use whatsapp_rust::wacore::types::events::{Event, UserStatusMuteUpdate};
 use whatsapp_rust::wacore_binary::jid::{Jid, observe_str};
 use whatsapp_rust::wacore_binary::node::OwnedNodeRef;
 use whatsapp_rust::waproto::whatsapp as wa;
-
-/// DIAGNOSTIC (temporary): append one line to `velo-mute-debug.log` in the
-/// temp directory. Same diary as the store's; remove with the fix it serves.
-fn mute_debug_line(line: String) {
-    use std::io::Write as _;
-    let stamp = wacore::time::now_millis();
-    let path = std::env::temp_dir().join("velo-mute-debug.log");
-    if let Ok(mut file) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-    {
-        let _ = writeln!(file, "{stamp} {line}");
-    }
-}
 
 use velo_core::{Chat, ChatMessage, UiEvent};
 
@@ -270,62 +255,67 @@ impl WhatsAppClient {
         });
     }
 
-    /// Replay the muted-status collection from a snapshot, once per account.
+    /// Keep the stored muted-status list equal to the server's.
     ///
-    /// App-state sends a collection's mutations in full only when this device
-    /// first syncs it (its persisted version is still zero). An account that
-    /// synced before Velo stored status mutes would therefore never be told
-    /// who is muted: the mute predates the table. The library replays at
-    /// sync-group granularity, so this replays the RegularHigh group (chat
-    /// mutes, stars, favorites and the rest) once, behind the store's marker.
-    /// Unmutes arrive as bare removals, which dispatch no event at all; those
-    /// are caught separately from the raw patch stanzas
-    /// (`handle_status_mute_removals`). Until a replay completes cleanly the
-    /// task keeps retrying while the session lives, so a dropped connection
-    /// does not strand it until the next launch.
-    pub(super) fn spawn_status_mute_seed(
+    /// An unmute reaches this client as a bare syncd removal: no action
+    /// payload, so the library dispatches no event, and the record names its
+    /// entry only by an index MAC. The index behind that MAC is not always one
+    /// this device can expand - the server picks the spelling, and a mute
+    /// written under a phone number can be removed under a form no row here
+    /// holds - so no local rule recovers who was unmuted. The snapshot is the
+    /// only place the answer exists: whatever the replay does not send again
+    /// is no longer muted on the server, and the store prunes it.
+    ///
+    /// So the collection is replayed once per launch, and again whenever the
+    /// raw-removal lane sees a removal it cannot attribute (`nudge`), which is
+    /// how an unmute made while the app is open lands without a restart. The
+    /// library replays at sync-group granularity, so this is the RegularHigh
+    /// group (chat mutes, stars, favorites and the rest), not one entry. Two
+    /// replays never sit closer together than
+    /// [`STATUS_MUTE_RECONCILE_SPACING`](Self::STATUS_MUTE_RECONCILE_SPACING),
+    /// and a replay that fails is retried rather than left until the next
+    /// launch.
+    pub(super) fn spawn_status_mute_sync(
         client: Arc<Client>,
         chat_store: Arc<ChatStore>,
+        nudge: Arc<tokio::sync::Notify>,
         stopping: tokio::sync::watch::Receiver<()>,
     ) {
         crate::exec::spawn_owned(async move {
             let mut stopping = stopping;
-            // DIAGNOSTIC (temporary): same diary file as the store's, so one
-            // file shows the whole attempt. Remove with the fix it serves.
-            let debug = |line: String| mute_debug_line(format!("session {line}"));
-            match chat_store.status_mute_seeded().await {
-                Ok(true) => return,
-                Ok(false) => {}
-                Err(error) => {
-                    warn!("could not check the muted-status seed marker: {error}");
-                    return;
-                }
-            }
-            let mut retried = false;
+            let mut backing_off = false;
             loop {
-                if retried {
+                if backing_off {
                     tokio::select! {
                         _ = stopping.changed() => return,
                         () = crate::exec::sleep(std::time::Duration::from_secs(30)) => {}
                     }
                 }
-                retried = true;
                 // The readiness wait, not the startup-sync one: this task is
                 // spawned before the first connection exists, and the
                 // startup-sync wait is scoped to the connection generation
-                // it was called on — which that first connect itself bumps,
+                // it was called on - which that first connect itself bumps,
                 // ending the wait with an error before anything synced.
                 let ready = client.wait_for_session_ready(std::time::Duration::from_secs(600));
                 tokio::select! {
                     _ = stopping.changed() => return,
                     ready = ready => {
                         if let Err(error) = ready {
-                            warn!(
-                                "muted-status replay waiting for a settled session: {error}"
-                            );
+                            warn!("muted-status replay waiting for a settled session: {error}");
+                            backing_off = true;
                             continue;
                         }
                     }
+                }
+                // The window opens before the replay: its events mark the rows
+                // the server still sends, and closing it drops the rest. A
+                // replay that fails never closes it, so nothing is pruned on a
+                // half answer - the rows stay, and the next attempt re-opens
+                // the window over them.
+                if let Err(error) = chat_store.begin_status_mute_snapshot() {
+                    warn!("could not open the muted-status snapshot window: {error}");
+                    backing_off = true;
+                    continue;
                 }
                 let replay =
                     client.resync_app_state_collection(whatsapp_rust::WAPatchName::RegularHigh);
@@ -340,34 +330,58 @@ impl WhatsAppClient {
                             "muted-status replay did not finish ({} still unsynced); retrying",
                             report.unsynced().count()
                         );
+                        backing_off = true;
                         continue;
                     }
                     Err(error) => {
                         warn!("muted-status replay failed, retrying: {error}");
+                        backing_off = true;
                         continue;
                     }
                 }
-                // The replay's events were dispatched ahead of its answer.
-                // The marker is written only once they are in the store, so a
-                // stop between the two replays again next launch instead of
-                // losing the list.
+                // The replay's events were dispatched ahead of its answer, so
+                // the window closes only after they are in the store.
                 if let Err(error) = chat_store.flush().await {
                     warn!("could not flush the muted-status replay: {error}");
+                    backing_off = true;
                     continue;
                 }
-                match chat_store.mark_status_mute_seeded().await {
-                    Ok(()) => {
-                        info!("muted-status list replayed from the server");
-                        return;
-                    }
-                    Err(error) => {
-                        warn!("could not mark the muted-status replay done: {error}");
-                        continue;
-                    }
+                if let Err(error) = chat_store.end_status_mute_snapshot() {
+                    warn!("could not close the muted-status snapshot window: {error}");
+                    backing_off = true;
+                    continue;
+                }
+                if let Err(error) = chat_store.flush().await {
+                    warn!("could not flush the muted-status prune: {error}");
+                    backing_off = true;
+                    continue;
+                }
+                // Bookkeeping only: nothing skips on it, and the next launch
+                // replays again because an unmute can happen while this one is
+                // not running.
+                if let Err(error) = chat_store.mark_status_mute_seeded().await {
+                    warn!("could not mark the muted-status replay done: {error}");
+                }
+                // The list matches the server as of that replay. A later
+                // undecodable removal nudges one more, spaced out so a burst of
+                // unrelated removals costs one replay and not one each.
+                backing_off = false;
+                tokio::select! {
+                    _ = stopping.changed() => return,
+                    _ = nudge.notified() => {}
+                }
+                tokio::select! {
+                    _ = stopping.changed() => return,
+                    () = crate::exec::sleep(Self::STATUS_MUTE_RECONCILE_SPACING) => {}
                 }
             }
         });
     }
+
+    /// Spacing between two muted-status replays that a nudge can buy. One
+    /// replay answers every removal seen up to it, so the wait is what turns a
+    /// burst into a single fetch instead of one per removal.
+    const STATUS_MUTE_RECONCILE_SPACING: std::time::Duration = std::time::Duration::from_secs(60);
 
     /// The index MAC one muted-status entry form carries in the server's
     /// syncd state: HMAC over the JSON index with the expanded key's index
@@ -399,9 +413,15 @@ impl WhatsAppClient {
     /// are read from there instead: each names its entry only by index MAC,
     /// matched back to a stored mute by computing the MACs of every form
     /// the store expanded that mute to, under every sync key held.
+    ///
+    /// A removal that matches nothing is not dropped: the server may spell the
+    /// entry in a form no row here holds, and the snapshot replay is the only
+    /// place that answer exists. `nudge` asks the sync task for one; the task
+    /// owns the fetch, so a burst of removals still costs a single replay.
     pub(super) async fn handle_status_mute_removals(
         node: &Arc<OwnedNodeRef>,
         chat_store: &Arc<ChatStore>,
+        nudge: &tokio::sync::Notify,
     ) {
         let Ok(lists) = wacore::appstate::patch_decode::parse_patch_lists_ref(node.get()) else {
             return;
@@ -413,12 +433,18 @@ impl WhatsAppClient {
             }
             for patch in &list.patches {
                 for mutation in &patch.mutations {
-                    if mutation
+                    let is_remove = mutation
                         .operation
-                        .is_some_and(|op| op == wa::syncd_mutation::SyncdOperation::REMOVE)
-                        && let Some(rec) = mutation.record.as_option()
-                        && let Some(index) = rec.index.as_option().and_then(|i| i.blob.as_deref())
-                    {
+                        .is_some_and(|op| op == wa::syncd_mutation::SyncdOperation::REMOVE);
+                    if !is_remove {
+                        continue;
+                    }
+                    let index = mutation
+                        .record
+                        .as_option()
+                        .and_then(|record| record.index.as_option())
+                        .and_then(|index| index.blob.as_deref());
+                    if let Some(index) = index {
                         removals.push(index.to_vec());
                     }
                 }
@@ -427,28 +453,11 @@ impl WhatsAppClient {
         if removals.is_empty() {
             return;
         }
-        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-        mute_debug_line(format!(
-            "raw removals in regular_high: {}",
-            removals
-                .iter()
-                .map(|mac| hex(mac))
-                .collect::<Vec<_>>()
-                .join(",")
-        ));
-        let forms = match chat_store.status_muted_authors().await {
-            Ok(forms) => forms,
-            Err(error) => {
-                mute_debug_line(format!("removal match skipped, forms unreadable: {error}"));
-                return;
-            }
+        let Ok(forms) = chat_store.status_muted_authors().await else {
+            return;
         };
-        let materials = match chat_store.app_state_sync_key_materials().await {
-            Ok(materials) => materials,
-            Err(error) => {
-                mute_debug_line(format!("removal match skipped, keys unreadable: {error}"));
-                return;
-            }
+        let Ok(materials) = chat_store.app_state_sync_key_materials().await else {
+            return;
         };
         let mut by_mac: std::collections::HashMap<Vec<u8>, String> =
             std::collections::HashMap::new();
@@ -462,24 +471,15 @@ impl WhatsAppClient {
                 }
             }
         }
-        mute_debug_line(format!(
-            "removal matching: forms={forms:?} keys={} candidate_macs={}",
-            materials.len(),
-            by_mac
-                .keys()
-                .map(|mac| hex(mac))
-                .collect::<Vec<_>>()
-                .join(",")
-        ));
+        let mut unmatched = false;
         for mac in &removals {
             let Some(form) = by_mac.get(mac) else {
-                mute_debug_line(format!("removal unmatched mac={}", hex(mac)));
+                unmatched = true;
                 continue;
             };
             let Ok(jid) = form.parse::<Jid>() else {
                 continue;
             };
-            mute_debug_line(format!("removal matched {form}"));
             let mut action = wa::sync_action_value::UserStatusMuteAction::default();
             action.muted = Some(false);
             chat_store
@@ -493,6 +493,9 @@ impl WhatsAppClient {
                         .from_full_sync(false)
                         .build(),
                 )));
+        }
+        if unmatched {
+            nudge.notify_one();
         }
     }
 
