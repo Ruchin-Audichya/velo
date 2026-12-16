@@ -278,3 +278,105 @@ async fn watching_nothing_is_a_no_op() {
         .unwrap();
     chat_store.flush().await.unwrap();
 }
+
+/// The badge is a number, not a ring. A view moves the update's own ack, and
+/// the chat's unseen count has to move with it or the status screen keeps
+/// counting an update the person just watched.
+#[tokio::test]
+async fn a_view_drops_the_broadcast_unseen_count() {
+    let (_store, chat_store) = test_store().await;
+    let status = jid(STATUS_BROADCAST);
+    feed(
+        &chat_store,
+        [
+            message_event(
+                wa::Message::text("one"),
+                incoming_info(STATUS_BROADCAST, PEER, "S1", 1_700_000_000),
+            ),
+            message_event(
+                wa::Message::text("two"),
+                incoming_info(STATUS_BROADCAST, PEER, "S2", 1_700_000_100),
+            ),
+        ],
+    )
+    .await;
+    let (_rows, unread) = chat_store
+        .page_with_unread(&status, None, 10)
+        .await
+        .unwrap();
+    assert_eq!(unread, 2, "both updates start unseen");
+
+    chat_store
+        .mark_status_watched(&status, vec!["S2".to_string()])
+        .unwrap();
+    chat_store.flush().await.unwrap();
+    let (_rows, unread) = chat_store
+        .page_with_unread(&status, None, 10)
+        .await
+        .unwrap();
+    assert_eq!(unread, 1, "the watched update leaves the badge");
+
+    chat_store
+        .mark_status_watched(&status, vec!["S1".to_string()])
+        .unwrap();
+    chat_store.flush().await.unwrap();
+    let (_rows, unread) = chat_store
+        .page_with_unread(&status, None, 10)
+        .await
+        .unwrap();
+    assert_eq!(unread, 0);
+}
+
+/// The shape an older build left behind: rows whose ack says Read, a chat
+/// whose counter never followed. A receipt replayed at launch names rows that
+/// are already Read, and the recount it forces is what clears the badge.
+#[tokio::test]
+async fn a_replayed_watch_heals_a_stranded_broadcast_count() {
+    let (store, chat_store) = test_store().await;
+    let status = jid(STATUS_BROADCAST);
+    feed(
+        &chat_store,
+        [
+            message_event(
+                wa::Message::text("one"),
+                incoming_info(STATUS_BROADCAST, PEER, "S1", 1_700_000_000),
+            ),
+            message_event(
+                wa::Message::text("two"),
+                incoming_info(STATUS_BROADCAST, PEER, "S2", 1_700_000_100),
+            ),
+        ],
+    )
+    .await;
+    store
+        .shared()
+        .run(|conn| {
+            diesel::sql_query("UPDATE messages SET status = 4 WHERE chat_jid = 'status@broadcast'")
+                .execute(conn)
+                .map_err(db_err)?;
+            diesel::sql_query("UPDATE chats SET unread_count = 2 WHERE jid = 'status@broadcast'")
+                .execute(conn)
+                .map_err(db_err)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let (_rows, unread) = chat_store
+        .page_with_unread(&status, None, 10)
+        .await
+        .unwrap();
+    assert_eq!(unread, 2, "the stranded counter is what the badge reads");
+
+    chat_store
+        .mark_status_watched(&status, vec!["S2".to_string()])
+        .unwrap();
+    chat_store.flush().await.unwrap();
+    let (_rows, unread) = chat_store
+        .page_with_unread(&status, None, 10)
+        .await
+        .unwrap();
+    assert_eq!(
+        unread, 0,
+        "the replay's recount clears what the rows say is read"
+    );
+}

@@ -806,6 +806,13 @@ fn apply_writer_msg(
             )
             .set(schema::messages::status.eq(wa::web_message_info::Status::READ as i32))
             .execute(conn)?;
+            // A watched update is the row's own ack, and the chat's badge is
+            // derived from rows: recount it here so the number moves in the
+            // same breath as the ring. Unconditional because a receipt
+            // replayed at launch can name rows that are already Read, and that
+            // replay is the only thing that heals a counter stranded by a
+            // build that wrote the ack without recounting.
+            crate::store::read_state::recount_unread(conn, device_id, &chat_str, cs)?;
             // Same rule as every other write here: an invalidation is a claim
             // that something changed, and re-watching an update changes
             // nothing.
