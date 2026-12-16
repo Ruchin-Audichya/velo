@@ -270,7 +270,8 @@ impl WhatsAppClient {
     /// raw-removal lane sees a removal it cannot attribute (`nudge`), which is
     /// how an unmute made while the app is open lands without a restart. The
     /// library replays at sync-group granularity, so this is the RegularHigh
-    /// group (chat mutes, stars, favorites and the rest), not one entry. Two
+    /// group (chat mutes, stars, favorites and the rest), not one entry. The
+    /// first nudge after a launch is answered at once; two nudge-driven
     /// replays never sit closer together than
     /// [`STATUS_MUTE_RECONCILE_SPACING`](Self::STATUS_MUTE_RECONCILE_SPACING),
     /// and a replay that fails is retried rather than left until the next
@@ -284,6 +285,10 @@ impl WhatsAppClient {
         crate::exec::spawn_owned(async move {
             let mut stopping = stopping;
             let mut backing_off = false;
+            // When the last nudge-driven replay ran. The launch replay does
+            // not set it: the first nudge after a launch is the one that has
+            // to feel instant, and only a second one inside the spacing waits.
+            let mut last_nudged: Option<wacore::time::Instant> = None;
             loop {
                 if backing_off {
                     tokio::select! {
@@ -363,25 +368,41 @@ impl WhatsAppClient {
                     warn!("could not mark the muted-status replay done: {error}");
                 }
                 // The list matches the server as of that replay. A later
-                // undecodable removal nudges one more, spaced out so a burst of
-                // unrelated removals costs one replay and not one each.
+                // undecodable removal asks for one more: the first ask after a
+                // launch is answered at once, and only a second ask inside the
+                // spacing waits it out, so a burst still costs one fetch.
                 backing_off = false;
                 tokio::select! {
                     _ = stopping.changed() => return,
                     _ = nudge.notified() => {}
                 }
+                if let Some(last) = last_nudged {
+                    let waited = last.elapsed();
+                    if waited < Self::STATUS_MUTE_RECONCILE_SPACING {
+                        tokio::select! {
+                            _ = stopping.changed() => return,
+                            () = crate::exec::sleep(Self::STATUS_MUTE_RECONCILE_SPACING - waited) => {}
+                        }
+                    }
+                }
+                // Let the rest of a burst arrive and join this fetch.
                 tokio::select! {
                     _ = stopping.changed() => return,
-                    () = crate::exec::sleep(Self::STATUS_MUTE_RECONCILE_SPACING) => {}
+                    () = crate::exec::sleep(Self::STATUS_MUTE_NUDGE_SETTLE) => {}
                 }
+                last_nudged = Some(wacore::time::Instant::now());
             }
         });
     }
 
-    /// Spacing between two muted-status replays that a nudge can buy. One
-    /// replay answers every removal seen up to it, so the wait is what turns a
-    /// burst into a single fetch instead of one per removal.
+    /// Spacing between two nudge-driven muted-status replays. One replay
+    /// answers every removal seen up to it, so the wait is what keeps a stream
+    /// of them from becoming one fetch each.
     const STATUS_MUTE_RECONCILE_SPACING: std::time::Duration = std::time::Duration::from_secs(60);
+
+    /// How long a nudge waits before its fetch, so a burst of removals
+    /// arriving together is answered by one replay instead of one each.
+    const STATUS_MUTE_NUDGE_SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
 
     /// The index MAC one muted-status entry form carries in the server's
     /// syncd state: HMAC over the JSON index with the expanded key's index
