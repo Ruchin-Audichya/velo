@@ -280,6 +280,7 @@ impl WhatsAppClient {
         client: Arc<Client>,
         chat_store: Arc<ChatStore>,
         nudge: Arc<tokio::sync::Notify>,
+        replaying: Arc<portable_atomic::AtomicBool>,
         stopping: tokio::sync::watch::Receiver<()>,
     ) {
         crate::exec::spawn_owned(async move {
@@ -322,12 +323,21 @@ impl WhatsAppClient {
                     backing_off = true;
                     continue;
                 }
+                // Every raw syncd node that arrives while our own replay runs
+                // is dropped by the subscriber: the response repeats historical
+                // removals, and treating those as live unmutes or as a request
+                // for another replay kept the reconcile loop running forever.
+                replaying.store(true, portable_atomic::Ordering::Release);
                 let replay =
                     client.resync_app_state_collection(whatsapp_rust::WAPatchName::RegularHigh);
                 let report = tokio::select! {
-                    _ = stopping.changed() => return,
+                    _ = stopping.changed() => {
+                        replaying.store(false, portable_atomic::Ordering::Release);
+                        return;
+                    }
                     report = replay => report,
                 };
+                replaying.store(false, portable_atomic::Ordering::Release);
                 match report {
                     Ok(report) if report.all_synced() => {}
                     Ok(report) => {
