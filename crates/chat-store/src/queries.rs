@@ -1934,6 +1934,7 @@ impl ChatStore {
             .read(move |conn| {
                 let stored: Vec<String> = schema::status_mutes::table
                     .filter(schema::status_mutes::device_id.eq(device))
+                    .filter(schema::status_mutes::muted.eq(1))
                     .select(schema::status_mutes::jid)
                     .load(conn)
                     .map_err(db_err)?;

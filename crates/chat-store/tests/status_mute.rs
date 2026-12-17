@@ -116,15 +116,138 @@ async fn a_snapshot_replay_prunes_mutes_the_server_no_longer_sends() {
     }
 
     // A mute that lands inside the window marked itself seen and survives
-    // the prune that follows it.
+    // the prune that follows it. Dated after the prune that turned the prior
+    // row into a tombstone, because the newest decision wins.
     store.begin_status_mute_snapshot().unwrap();
-    feed(&store, [status_mute_event(jid(PEER_LID), true)]).await;
+    feed(
+        &store,
+        [status_mute_event_at(
+            jid(PEER_LID),
+            true,
+            wacore::time::now_utc() + chrono::Duration::minutes(1),
+        )],
+    )
+    .await;
     store.end_status_mute_snapshot().unwrap();
     store.flush().await.unwrap();
     assert_eq!(
         store.status_muted_authors().await.unwrap(),
         vec![PEER_LID.to_string()]
     );
+}
+
+/// Replaying app-state can deliver an older mute under one identity after a
+/// newer unmute under the other. The decision order is what counts, not
+/// arrival order, and the unmute has to leave a tombstone so the older mute
+/// cannot put the contact back.
+#[tokio::test]
+async fn an_older_mute_cannot_overwrite_a_newer_unmute() {
+    let (db, store) = test_store().await;
+    add_lid_mapping(&db).await;
+
+    feed(
+        &store,
+        [
+            status_mute_event_at(jid(PEER_LID), false, ts(1_700_000_200)),
+            status_mute_event_at(jid(PEER), true, ts(1_700_000_100)),
+        ],
+    )
+    .await;
+    assert!(store.status_muted_authors().await.unwrap().is_empty());
+
+    // The tombstone survives a restart: a later replay of the old mute,
+    // before or after another sync, never resurrects it.
+    let reopened = ChatStore::new(&db).await.unwrap();
+    feed(
+        &reopened,
+        [status_mute_event_at(jid(PEER), true, ts(1_700_000_150))],
+    )
+    .await;
+    assert!(reopened.status_muted_authors().await.unwrap().is_empty());
+}
+
+/// The opposite ordering: a newer mute wins over an older unmute.
+#[tokio::test]
+async fn a_newer_mute_overwrites_an_older_unmute() {
+    let (db, store) = test_store().await;
+    add_lid_mapping(&db).await;
+
+    feed(
+        &store,
+        [
+            status_mute_event_at(jid(PEER), false, ts(1_700_000_100)),
+            status_mute_event_at(jid(PEER_LID), true, ts(1_700_000_200)),
+        ],
+    )
+    .await;
+    let authors = store.status_muted_authors().await.unwrap();
+    assert_eq!(authors.len(), 2, "{authors:?}");
+    assert!(authors.contains(&PEER.to_string()), "{authors:?}");
+    assert!(authors.contains(&PEER_LID.to_string()), "{authors:?}");
+}
+
+/// A carried action timestamp is the decision time; the event's fallback
+/// timestamp is not. A replay whose fallback looks newer must not beat a
+/// live mutation whose action timestamp is newer still.
+#[tokio::test]
+async fn the_action_timestamp_decides_which_mute_record_wins() {
+    let (db, store) = test_store().await;
+    add_lid_mapping(&db).await;
+
+    feed(
+        &store,
+        [
+            // Fallback timestamp looks newest, but the action itself is older.
+            status_mute_decision(jid(PEER), true, ts(1_700_000_900), ts(1_700_000_100)),
+            status_mute_decision(jid(PEER_LID), false, ts(1_700_000_150), ts(1_700_000_200)),
+        ],
+    )
+    .await;
+    assert!(store.status_muted_authors().await.unwrap().is_empty());
+}
+
+/// Snapshot pruning converts an unseen mute into an unmute tombstone rather
+/// than deleting the row. The tombstone is durable and keeps a replay of the
+/// old mute from resurrecting the contact.
+#[tokio::test]
+async fn a_pruned_mute_leaves_a_tombstone_that_rejects_the_old_mute() {
+    let (db, store) = test_store().await;
+    add_lid_mapping(&db).await;
+    feed(
+        &store,
+        [status_mute_event_at(jid(PEER), true, ts(1_700_000_100))],
+    )
+    .await;
+
+    store.begin_status_mute_snapshot().unwrap();
+    store.end_status_mute_snapshot().unwrap();
+    store.flush().await.unwrap();
+    assert!(store.status_muted_authors().await.unwrap().is_empty());
+
+    // The old mute is replayed after the prune and must stay ignored, even
+    // after a restart.
+    let reopened = ChatStore::new(&db).await.unwrap();
+    feed(
+        &reopened,
+        [status_mute_event_at(jid(PEER_LID), true, ts(1_700_000_100))],
+    )
+    .await;
+    assert!(reopened.status_muted_authors().await.unwrap().is_empty());
+
+    // A fresh mute with a newer decision still works.
+    feed(
+        &reopened,
+        [status_mute_event_at(
+            jid(PEER),
+            true,
+            wacore::time::now_utc() + chrono::Duration::minutes(1),
+        )],
+    )
+    .await;
+    let authors = reopened.status_muted_authors().await.unwrap();
+    assert_eq!(authors.len(), 2, "{authors:?}");
+    assert!(authors.contains(&PEER.to_string()), "{authors:?}");
+    assert!(authors.contains(&PEER_LID.to_string()), "{authors:?}");
 }
 
 /// An open window is not a delete. A replay that dies between its halves

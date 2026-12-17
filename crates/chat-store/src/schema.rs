@@ -158,6 +158,8 @@ diesel::table! {
         device_id -> Integer,
         jid -> Text,
         in_snapshot -> Integer,
+        muted -> Integer,
+        decided_at_ms -> BigInt,
     }
 }
 

@@ -731,19 +731,35 @@ fn apply_writer_msg(
                 // A snapshot replay is about to re-send every mute the
                 // server still holds. Everything stored starts unseen; the
                 // events it sends mark their rows again, and the closing
-                // half deletes what it did not send — which is how an
-                // unmute lands when the phone sent it as a bare removal
-                // that produced no event at all.
+                // half turns what it did not send back into an unmute
+                // tombstone — which is how an unmute that produced no event
+                // at all lands.
                 diesel::update(dsl::status_mutes.filter(dsl::device_id.eq(device_id)))
                     .set(dsl::in_snapshot.eq(0))
                     .execute(conn)?;
             } else {
-                let deleted = diesel::delete(
+                let removed = diesel::update(
                     dsl::status_mutes
-                        .filter(dsl::device_id.eq(device_id).and(dsl::in_snapshot.eq(0))),
+                        .filter(dsl::device_id.eq(device_id))
+                        .filter(dsl::in_snapshot.eq(0))
+                        .filter(dsl::muted.ne(0)),
                 )
+                .set((
+                    dsl::muted.eq(0),
+                    dsl::decided_at_ms.eq(wacore::time::now_utc().timestamp_millis()),
+                    dsl::in_snapshot.eq(1),
+                ))
                 .execute(conn)?;
-                if deleted > 0 {
+                // Unmute tombstones are decisions too: they are kept, and
+                // older mutes replaying over them stay ignored.
+                diesel::update(
+                    dsl::status_mutes
+                        .filter(dsl::device_id.eq(device_id))
+                        .filter(dsl::in_snapshot.eq(0)),
+                )
+                .set(dsl::in_snapshot.eq(1))
+                .execute(conn)?;
+                if removed > 0 {
                     cs.message_chats.insert("status@broadcast".to_string());
                 }
             }

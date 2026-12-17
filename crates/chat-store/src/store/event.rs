@@ -250,49 +250,58 @@ pub(super) fn apply_event(
             // written before the pair was known.
             let key = crate::lid::route_chat_key(conn, device_id, &update.jid.to_string(), cs)?;
             let candidates = crate::lid::chat_key_candidates(conn, device_id, &key)?;
-            let stored: Vec<String> = schema::status_mutes::table
+            // The newest decision is the one that counts: a replay can deliver
+            // an older mute after a newer unmute under the other identity, and
+            // an unmute can arrive as a bare removal the event stream never
+            // sends. Prefer the action's own timestamp; fall back to the event
+            // timestamp for synthetic unmutes and older payloads.
+            let decided_at_ms = update
+                .action_timestamp
+                .unwrap_or(update.timestamp)
+                .timestamp_millis();
+            let stored: Vec<(i32, i64)> = schema::status_mutes::table
                 .filter(schema::status_mutes::device_id.eq(device_id))
                 .filter(schema::status_mutes::jid.eq_any(&candidates))
-                .select(schema::status_mutes::jid)
+                .select((
+                    schema::status_mutes::muted,
+                    schema::status_mutes::decided_at_ms,
+                ))
                 .load(conn)?;
-            if update.muted {
-                // Seen by this replay (or this live change): the snapshot
-                // prune that ends a replay deletes only rows nothing has
-                // marked, which is how an unmute sent as a bare removal —
-                // an event this store never receives — still lands.
-                diesel::update(
-                    schema::status_mutes::table
-                        .filter(schema::status_mutes::device_id.eq(device_id))
-                        .filter(schema::status_mutes::jid.eq_any(&candidates)),
-                )
-                .set(schema::status_mutes::in_snapshot.eq(1))
-                .execute(conn)?;
-                // Already stored under the key this event routes to: the
-                // marking above is the whole change.
-                if stored.len() == 1 && stored[0] == key {
-                    return Ok(());
-                }
-            } else if stored.is_empty() {
+            if stored
+                .iter()
+                .map(|(_, at)| *at)
+                .max()
+                .is_some_and(|newest| decided_at_ms < newest)
+            {
+                // An older replay cannot overwrite a newer decision, whether
+                // it is a mute trying to resurrect an unmute or the reverse.
                 return Ok(());
             }
+            let was_muted = stored.iter().any(|(muted, _)| *muted != 0);
             diesel::delete(
                 schema::status_mutes::table
                     .filter(schema::status_mutes::device_id.eq(device_id))
                     .filter(schema::status_mutes::jid.eq_any(&candidates)),
             )
             .execute(conn)?;
-            if update.muted {
-                diesel::insert_into(schema::status_mutes::table)
-                    .values((
-                        schema::status_mutes::device_id.eq(device_id),
-                        schema::status_mutes::jid.eq(&key),
-                        schema::status_mutes::in_snapshot.eq(1),
-                    ))
-                    .execute(conn)?;
+            // Accepted decisions always keep a row, including unmutes: the
+            // unmute tombstone is what an older replay's mute is compared
+            // against, and it is never pruned. Marking it seen here keeps a
+            // mute the snapshot replayed alive through the closing prune.
+            diesel::insert_into(schema::status_mutes::table)
+                .values((
+                    schema::status_mutes::device_id.eq(device_id),
+                    schema::status_mutes::jid.eq(&key),
+                    schema::status_mutes::in_snapshot.eq(1),
+                    schema::status_mutes::muted.eq(if update.muted { 1 } else { 0 }),
+                    schema::status_mutes::decided_at_ms.eq(decided_at_ms),
+                ))
+                .execute(conn)?;
+            if was_muted != update.muted {
+                // The status screen is the only reader, and its rows are the
+                // broadcast's: reload that one chat instead of the whole list.
+                cs.message_chats.insert(STATUS_BROADCAST.to_string());
             }
-            // The status screen is the only reader, and its rows are the
-            // broadcast's: reload that one chat instead of the whole list.
-            cs.message_chats.insert(STATUS_BROADCAST.to_string());
             Ok(())
         }
         Event::ArchiveUpdate(update) => {

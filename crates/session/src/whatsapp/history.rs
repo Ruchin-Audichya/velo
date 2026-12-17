@@ -501,6 +501,7 @@ impl WhatsAppClient {
             let Ok(jid) = form.parse::<Jid>() else {
                 continue;
             };
+            let now = wacore::time::now_utc();
             let mut action = wa::sync_action_value::UserStatusMuteAction::default();
             action.muted = Some(false);
             chat_store
@@ -509,7 +510,8 @@ impl WhatsAppClient {
                     UserStatusMuteUpdate::builder()
                         .jid(jid)
                         .muted(false)
-                        .timestamp(wacore::time::now_utc())
+                        .timestamp(now)
+                        .maybe_action_timestamp(Some(now))
                         .action(Box::new(action))
                         .from_full_sync(false)
                         .build(),
