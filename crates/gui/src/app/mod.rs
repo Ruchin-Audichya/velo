@@ -51,6 +51,7 @@ mod status;
 pub(crate) mod sticker_hub;
 mod timeline_ctl;
 mod viewer;
+mod whats_new;
 
 pub use calls::CallCard;
 #[cfg(all(test, unix))]
@@ -362,6 +363,8 @@ actions!(
         ToggleContactInfo,
         /// Show or hide the open chat's shared files.
         ToggleSharedFiles,
+        /// Open the document chooser for the visible conversation.
+        AttachDocument,
         /// Open or close the search for messages in the open conversation.
         ToggleConversationSearch,
         /// Move one page through the open conversation.
@@ -732,6 +735,7 @@ pub fn init_app_bindings(cx: &mut gpui::App) {
         KeyBinding::new("alt-shift-down", NextUnreadChat, None),
         window_binding("secondary-shift-i", ToggleContactInfo, cx),
         window_binding("secondary-shift-d", ToggleSharedFiles, cx),
+        window_binding("secondary-o", AttachDocument, cx),
         // Scoped to the call so Enter and Escape keep their composer meaning
         // while nothing is ringing.
         KeyBinding::new("enter", AcceptCall, Some(CALL_CONTEXT)),
@@ -1195,6 +1199,7 @@ pub struct WhatsAppApp {
     /// When this window last lost focus, for the refresh on coming back.
     unfocused_at: Option<wacore::time::Instant>,
     /// The "Message info" panel, while it is up.
+    news: whats_new::State,
     message_info: Option<message_info::MessageInfoPanel>,
     /// A poll being written, while its composer is open.
     poll_composer: Option<poll_composer::PollComposer>,
@@ -1861,6 +1866,7 @@ impl WhatsAppApp {
             message_selection: Vec::new(),
             delete_confirmation: None,
             message_menu: None,
+            news: whats_new::State::initial(),
             message_info: None,
             poll_composer: None,
             photo_quality: Default::default(),
@@ -5407,6 +5413,21 @@ impl Render for WhatsAppApp {
             .on_action(cx.listener(|app, _: &ToggleContactInfo, _window, cx| {
                 app.toggle_contact_info(cx);
             }))
+            .on_action(cx.listener(|app, _: &AttachDocument, _window, cx| {
+                let surfaces = app.keyboard_surfaces;
+                if surfaces.composer
+                    && !surfaces.viewer
+                    && !surfaces.paste_preview
+                    && !surfaces.message_delete
+                    && !surfaces.call_card
+                    && !surfaces.message_edit
+                    && app.edit_draft.is_none()
+                    && app.message_selection.is_empty()
+                    && app.message_menu.is_none()
+                {
+                    app.attach_category(crate::platform::picker::AttachmentCategory::Document, cx);
+                }
+            }))
             .on_action(cx.listener(|app, _: &ToggleSharedFiles, _window, cx| {
                 if app.selected_chat.is_some() {
                     app.shared_files_open = !app.shared_files_open;
@@ -5686,6 +5707,18 @@ impl Render for WhatsAppApp {
         // The card is the one surface the root draws itself, so it is the
         // one the root answers for.
         let call_card = call_overlay.is_some();
+        // An incoming call, an existing dialog or a menu takes priority.
+        let news = (connected
+            && !modal_open
+            && !call_card
+            && message_menu.is_none()
+            && self.message_selection.is_empty()
+            && self.call_state(cx).stage().is_none()
+            && self
+                .news
+                .visible(matches!(self.app_state, AppState::Connected)))
+        .then(|| whats_new::render(self.news, entity.clone(), &self.message_delete_focus, cx));
+        let message_delete_open = message_delete_open || news.is_some();
 
         // Above the call card as well as the body: a notice raised by
         // something the call did is about the call, and a card that covered
@@ -5747,6 +5780,7 @@ impl Render for WhatsAppApp {
             // window, and the rise works by making its element relative.
             crate::motion::fade_in(div().absolute().inset_0().child(card), "call-card-in")
         }))
+        .children(news)
         .child(self.notices().clone())
         // Cached views report their surfaces in prepaint. Move focus after
         // drawing, when focus can schedule the frame that delivers blur/focus.

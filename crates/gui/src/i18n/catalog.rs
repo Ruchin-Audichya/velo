@@ -139,6 +139,15 @@ catalog! {
     Draft => ("Draft:", "Rascunho:");
     Previous => ("Previous", "Anterior");
     Next => ("Next", "Próximo");
+    QuickHint => ("@ chats   # unread   > commands", "@ conversas   # não lidas   > comandos");
+    QuickDocument => ("Attach a document", "Anexar documento");
+    QuickPalette => ("Command palette", "Paleta de comandos");
+    NewsTitle => ("What’s new in Velo", "Novidades do Velo");
+    NewsDocument => ("Send documents up to 2 GB, including APK files.", "Envie documentos de até 2 GB, incluindo arquivos APK.");
+    NewsSave => ("Save files straight to Downloads or choose a folder.", "Salve arquivos em Downloads ou escolha uma pasta.");
+    NewsGroup => ("Find someone in a group by searching their name.", "Encontre alguém no grupo pesquisando pelo nome.");
+    NewsTheme => ("Try Liquid Glass in light or dark mode in Appearance.", "Experimente o Liquid Glass claro ou escuro em Aparência.");
+    NewsContinue => ("Continue", "Continuar");
     KeepInVelo => ("Download to Velo", "Baixar no Velo");
     SaveToDownloads => ("Download", "Baixar");
     SaveAs => ("Save as…", "Salvar como…");

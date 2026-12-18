@@ -209,6 +209,9 @@ fn synthetic_desktop() {
                 app.destination = Destination::Chats;
                 app.set_modal_window(window.window_handle());
                 seed_chats(app);
+                if std::env::var_os("VELO_REVIEW_NEWS").is_some() {
+                    app.open_news(cx);
+                }
                 if std::env::var_os("VELO_REVIEW_GROUP").is_some() {
                     return review_group(app, window, cx);
                 }

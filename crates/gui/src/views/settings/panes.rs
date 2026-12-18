@@ -1034,6 +1034,14 @@ fn advanced(
         .flex()
         .flex_col()
         .gap(metrics.space_xxl())
+        .when(!cfg!(target_family = "wasm"), |el| {
+            el.child(
+                Button::new("review-whats-new")
+                    .outline()
+                    .label(crate::tr!(NewsTitle))
+                    .on_click(move |_, _, cx| entity.update(cx, |app, cx| app.open_news(cx))),
+            )
+        })
         .children(updates)
         .child(diagnostics)
         .child(group(
@@ -1066,6 +1074,8 @@ fn shortcuts() -> Vec<(String, String)> {
         ("Next unread chat", format!("{alt} Shift ↓")),
         ("Contact info", format!("{ctrl} Shift I")),
         ("Shared files", format!("{ctrl} Shift D")),
+        (crate::tr!(QuickDocument), format!("{ctrl} O")),
+        (crate::tr!(QuickPalette), format!("{ctrl} Shift P")),
         ("Settings", format!("{ctrl} ,")),
         ("Mute microphone in a call", format!("{ctrl} Shift M")),
         ("Return to the call", format!("{ctrl} Shift C")),

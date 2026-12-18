@@ -26,6 +26,7 @@ pub(super) enum PaletteCommand {
     NewChat,
     MediaHub,
     ToggleSidebar,
+    News,
 }
 
 pub(super) struct CommandPalette {
@@ -53,9 +54,7 @@ fn visible_chat(labs: &crate::labs::Labs, jid: &str) -> bool {
 
 impl WhatsAppApp {
     pub(super) fn open_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Type a command, a chat or a theme…")
-        });
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(crate::tr!(QuickHint)));
         cx.subscribe_in(
             &input,
             window,
@@ -193,6 +192,7 @@ impl WhatsAppApp {
                     cx,
                 );
             }
+            PaletteCommand::News => self.open_news(cx),
             PaletteCommand::NewChat => self.open_new_chat(window, cx),
             PaletteCommand::MediaHub => {
                 self.calls_open = false;
@@ -211,6 +211,17 @@ impl WhatsAppApp {
         &self,
         query: &str,
     ) -> Vec<(String, &'static str, PaletteCommand)> {
+        let query = query.trim();
+        // Scoped searches bypass the other index entirely. Keep the chat
+        // limit even for a bare prefix so opening recent chats stays cheap.
+        if let Some(name) = query.strip_prefix('@') {
+            return self.palette_chats(name.trim_start(), false).collect();
+        }
+        if let Some(name) = query.strip_prefix('#') {
+            return self.palette_chats(name.trim_start(), true).collect();
+        }
+        let commands_only = query.starts_with('>');
+        let query = query.strip_prefix('>').unwrap_or(query).trim_start();
         let mut out: Vec<(String, &'static str, PaletteCommand)> = Vec::new();
         let fixed: [(String, &'static str, PaletteCommand); 6] = [
             ("New chat".into(), "Action", PaletteCommand::NewChat),
@@ -237,6 +248,9 @@ impl WhatsAppApp {
             ),
         ];
         out.extend(fixed);
+        if !cfg!(target_family = "wasm") {
+            out.push((crate::tr!(NewsTitle).into(), "Velo", PaletteCommand::News));
+        }
         for section in SettingsSection::ALL {
             out.push((
                 format!("Settings: {}", section.label()),
@@ -251,7 +265,6 @@ impl WhatsAppApp {
                 PaletteCommand::Theme(preset),
             ));
         }
-        let query = query.trim();
         let mut matched: Vec<_> = out
             .into_iter()
             .filter(|(text, _, _)| fuzzy(text, query))
@@ -273,28 +286,38 @@ impl WhatsAppApp {
                 3
             }
         };
-        matched.sort_by_key(|(text, _, _)| rank(text));
+        if !query.is_empty() {
+            matched.sort_by_cached_key(|(text, _, _)| rank(text));
+        }
         // Chats last, and only once something is typed: the list of every
         // chat is what the chat list already is.
-        if !query.is_empty() {
-            let labs = crate::labs::current();
-            matched.extend(
-                self.chats
-                    .iter()
-                    .filter(|chat| visible_chat(&labs, &chat.jid))
-                    .filter(|chat| fuzzy(&chat.name, query))
-                    .take(15)
-                    .map(|chat| {
-                        (
-                            chat.name.clone(),
-                            if chat.is_group { "Group" } else { "Chat" },
-                            PaletteCommand::OpenChat(chat.jid.clone()),
-                        )
-                    }),
-            );
+        if !commands_only && !query.is_empty() && matched.len() < 40 {
+            matched.extend(self.palette_chats(query, false).take(40 - matched.len()));
         }
         matched.truncate(40);
         matched
+    }
+
+    fn palette_chats<'a>(
+        &'a self,
+        query: &'a str,
+        unread: bool,
+    ) -> impl Iterator<Item = (String, &'static str, PaletteCommand)> + 'a {
+        let labs = crate::labs::current();
+        self.chats
+            .iter()
+            .filter(move |chat| {
+                (!unread || chat.unread_count > 0) && visible_chat(&labs, &chat.jid)
+            })
+            .filter(move |chat| fuzzy(&chat.name, query))
+            .take(15)
+            .map(|chat| {
+                (
+                    chat.name.clone(),
+                    if chat.is_group { "Group" } else { "Chat" },
+                    PaletteCommand::OpenChat(chat.jid.clone()),
+                )
+            })
     }
 }
 
@@ -425,6 +448,28 @@ mod tests {
         assert!(super::visible_chat(&labs, "visible@example.invalid"));
         labs.enabled = false;
         assert!(super::visible_chat(&labs, "vault@example.invalid"));
+    }
+
+    #[gpui::test]
+    fn scoped_search_keeps_chats_and_actions_separate(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = super::super::body::tests::connected_app_fixture(cx);
+        cx.update(|_, cx| {
+            app.update(cx, |app, _| {
+                let mut chat = velo_core::Chat::new("studio@example.invalid".into());
+                chat.name = "Studio Eight".into();
+                chat.unread_count = 2;
+                app.chats.push(std::sync::Arc::new(chat));
+                assert_eq!(app.palette_commands("@std eig").len(), 1);
+                assert_eq!(app.palette_commands("#studio")[0].0, "Studio Eight");
+                assert!(app.palette_commands(">studio eight").is_empty());
+                assert!(
+                    app.palette_commands(">media hub")
+                        .iter()
+                        .any(|(_, _, action)| matches!(action, super::PaletteCommand::MediaHub))
+                );
+                assert!(app.palette_commands("#media hub").is_empty());
+            })
+        });
     }
 
     #[test]

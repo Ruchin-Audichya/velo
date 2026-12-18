@@ -138,6 +138,15 @@ hindi_catalog! {
     Draft => "ड्राफ़्ट:";
     Previous => "पिछला";
     Next => "अगला";
+    QuickHint => "@ चैट   # अपठित   > कमांड";
+    QuickDocument => "दस्तावेज़ जोड़ें";
+    QuickPalette => "कमांड पैलेट";
+    NewsTitle => "Velo में नया क्या है";
+    NewsDocument => "APK फ़ाइलों सहित 2 GB तक के दस्तावेज़ भेजें।";
+    NewsSave => "फ़ाइलें सीधे डाउनलोड में सहेजें या कोई फ़ोल्डर चुनें।";
+    NewsGroup => "ग्रुप में किसी को नाम से खोजें।";
+    NewsTheme => "दिखावट में Liquid Glass का हल्का या गहरा मोड आज़माएँ।";
+    NewsContinue => "जारी रखें";
     KeepInVelo => "Velo में डाउनलोड करें";
     SaveToDownloads => "डाउनलोड";
     SaveAs => "इस रूप में सहेजें…";
