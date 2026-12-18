@@ -24,7 +24,7 @@ static LOGO: LazyLock<Icon> = LazyLock::new(|| {
         .resize_exact(48, 48, image::imageops::FilterType::Lanczos3)
         .into_rgba8()
         .into_raw();
-    for pixel in data.chunks_exact_mut(4) {
+    for pixel in data.as_chunks_mut::<4>().0 {
         pixel.rotate_right(1); // SNI uses network-order ARGB.
     }
     Icon {
@@ -37,13 +37,13 @@ static LOGO: LazyLock<Icon> = LazyLock::new(|| {
 fn logo(state: &TrayState) -> Icon {
     let mut icon = LOGO.clone();
     if !state.connected {
-        for pixel in icon.data.chunks_exact_mut(4) {
+        for pixel in icon.data.as_chunks_mut::<4>().0 {
             let grey = (u16::from(pixel[1]) + 2 * u16::from(pixel[2]) + u16::from(pixel[3])) / 4;
             pixel[1..].fill(grey as u8);
         }
     } else if state.shown_unread() > 0 {
         // Keyline keeps the unread marker visible over a custom panel.
-        for (i, pixel) in icon.data.chunks_exact_mut(4).enumerate() {
+        for (i, pixel) in icon.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let dx = (i % 48) as i32 - 38;
             let dy = (i / 48) as i32 - 9;
             match dx * dx + dy * dy {
