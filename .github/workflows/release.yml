@@ -8,17 +8,94 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to build a release for
+        description: Existing tag or empty desktop draft tag
         required: true
         type: string
+      desktop_runs:
+        description: For a desktop draft only, enter successful CI, Windows, Linux and macOS run IDs separated by spaces
+        required: false
+        type: string
 
-# Read for everything by default; the publish job below raises its own to
-# `contents: write`, which is the only thing here that needs it.
+# Only the draft staging and publishing jobs write release assets.
 permissions:
   contents: read
 
 jobs:
+  stage-desktop:
+    if: inputs.desktop_runs != ''
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      RUNS: ${{ inputs.desktop_runs }}
+    steps:
+      - name: Verify CI, package origins, archive digests and all seven package hashes
+        shell: python
+        run: |
+          import hashlib, json, os, pathlib, re, subprocess, zipfile
+          def gh(*args):
+              return subprocess.check_output(['gh', *args])
+          def api(path):
+              return json.loads(gh('api', 'repos/' + os.environ['GH_REPO'] + '/' + path))
+          tag = os.environ['TAG']
+          if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', tag):
+              raise ValueError('Expected a stable version tag')
+          version = tag[1:]
+          draft = json.loads(gh('release', 'view', tag, '--json', 'isDraft,targetCommitish,assets'))
+          sha = draft['targetCommitish']
+          if not draft['isDraft'] or draft['assets'] or not re.fullmatch('[a-f0-9]{40}', sha):
+              raise ValueError('Expected an empty draft targeting a commit SHA')
+          out = pathlib.Path('packages')
+          out.mkdir()
+          platforms = {
+              'ci': [],
+              'windows-package': [f'Velo-Setup-{version}-x64.exe', f'Velo-{version}-x64-portable.zip', 'SHA256SUMS.txt'],
+              'linux-packages': [f'velo_{version}_amd64.deb', f'velo-{version}-1.x86_64.rpm', f'velo-{version}-linux-x86_64.tar.gz', 'SHA256SUMS-linux.txt'],
+              'macos-package': [f'Velo-{version}-macos-arm64.dmg', f'Velo-{version}-macos-arm64.zip', 'SHA256SUMS-macos.txt'],
+          }
+          for (workflow, files), run_id in zip(platforms.items(), os.environ['RUNS'].split(), strict=True):
+              if not run_id.isdecimal():
+                  raise ValueError('Expected numeric run ID')
+              path = 'actions/runs/' + run_id
+              run = api(path)
+              if (run['head_sha'] != sha or run['conclusion'] != 'success'
+                      or run['path'] != f'.github/workflows/{workflow}.yml'
+                      or run['head_repository']['full_name'] != os.environ['GH_REPO']):
+                  raise ValueError('Unexpected build origin or outcome for ' + run_id)
+              print(workflow, sha, run_id)
+              if not files:
+                  continue
+              [artifact] = api(path + '/artifacts')['artifacts']
+              archive = pathlib.Path(workflow + '.zip')
+              with archive.open('wb') as stream:
+                  subprocess.run(['gh', 'api', 'repos/' + os.environ['GH_REPO'] + '/actions/artifacts/' + str(artifact['id']) + '/zip'], stdout=stream, check=True)
+              if 'sha256:' + hashlib.sha256(archive.read_bytes()).hexdigest() != artifact['digest']:
+                  raise ValueError('Invalid artifact digest')
+              with zipfile.ZipFile(archive) as bundle:
+                  if sorted(bundle.namelist()) != sorted(files):
+                      raise ValueError(bundle.namelist())
+                  for name in files:
+                      if not 0 < bundle.getinfo(name).file_size < 256 * 1024 * 1024:
+                          raise ValueError('Invalid updater file size')
+                      (out / name).write_bytes(bundle.read(name))
+              sums = (out / files[-1]).read_text(encoding='utf-8-sig').splitlines()
+              for name in files:
+                  digest = hashlib.sha256((out / name).read_bytes()).hexdigest()
+                  if name != files[-1] and digest + '  ' + name not in sums:
+                      raise ValueError('Invalid checksum for ' + name)
+                  print(digest, name)
+      - name: Attach verified packages to the unpublished draft
+        run: |
+          set -euo pipefail
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          gh release upload "$TAG" packages/*
+
   build:
+    if: inputs.desktop_runs == ''
     uses: ./.github/workflows/build.yml
     with:
       version: ${{ inputs.tag || github.ref_name }}
@@ -36,12 +113,14 @@ jobs:
 
   # The client as a page, packaged so it can be hosted without being built.
   web:
+    if: inputs.desktop_runs == ''
     uses: ./.github/workflows/web-bundle.yml
     with:
       version: ${{ inputs.tag || github.ref_name }}
       ref: ${{ inputs.tag || github.ref_name }}
 
   publish:
+    if: inputs.desktop_runs == ''
     needs: [build, web]
     runs-on: ubuntu-latest
     permissions:
