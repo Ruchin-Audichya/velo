@@ -216,6 +216,33 @@ where
         .into_any_element()
 }
 
+/// A one-shot arrival uses the same analytic spring as interruptible controls.
+/// Sample elapsed time directly so dropped frames never extend the animation.
+/// Opacity is kept separate from the slight Expressive overshoot.
+fn arrival(mode: MotionLevel, t: f32) -> f32 {
+    if t >= 1. || mode == MotionLevel::Off {
+        return 1.;
+    }
+    if mode == MotionLevel::Minimal {
+        return 1. - (1. - t).powi(3);
+    }
+    let seconds = if mode == MotionLevel::Expressive {
+        0.30
+    } else {
+        0.23
+    };
+    response(mode)
+        .step(
+            gpui::SpringState {
+                position: 0.,
+                velocity: 0.,
+            },
+            1.,
+            t * seconds,
+        )
+        .position
+}
+
 /// Fade in while rising `distance` into place.
 pub fn rise_in<E>(element: E, id: impl Into<ElementId>, distance: Pixels) -> impl IntoElement
 where
@@ -225,12 +252,13 @@ where
         return element.into_any_element();
     }
     let distance = travel(distance);
+    let mode = level();
     element
-        .with_animation(
-            id,
-            Animation::new(duration(ARRIVE)).with_easing(ease_out_quint()),
-            move |el, t| el.relative().top(distance * (1.0 - t)).opacity(t),
-        )
+        .with_animation(id, Animation::new(duration(ARRIVE)), move |el, t| {
+            el.relative()
+                .top(distance * (1.0 - arrival(mode, t)))
+                .opacity((t * 2.).min(1.))
+        })
         .into_any_element()
 }
 
@@ -250,7 +278,8 @@ where
     }
     let distance = travel(distance);
     let each = duration(ARRIVE).as_secs_f32();
-    let delay = delay_seconds(index, level());
+    let mode = level();
+    let delay = delay_seconds(index, mode);
     let total = each + delay;
     element
         .with_animation(
@@ -262,8 +291,10 @@ where
                 } else {
                     ((t * total - delay) / each).clamp(0.0, 1.0)
                 };
-                let eased = 1.0 - (1.0 - local).powi(5);
-                el.relative().top(distance * (1.0 - eased)).opacity(eased)
+                let eased = arrival(mode, local);
+                el.relative()
+                    .top(distance * (1.0 - eased))
+                    .opacity(eased.min(1.))
             },
         )
         .into_any_element()
@@ -278,12 +309,13 @@ where
         return element.into_any_element();
     }
     let distance = travel(distance);
+    let mode = level();
     element
-        .with_animation(
-            id,
-            Animation::new(duration(ENTER)).with_easing(ease_out_quint()),
-            move |el, t| el.relative().left(distance * (1.0 - t)).opacity(t),
-        )
+        .with_animation(id, Animation::new(duration(ARRIVE)), move |el, t| {
+            el.relative()
+                .left(distance * (1.0 - arrival(mode, t)))
+                .opacity((t * 2.).min(1.))
+        })
         .into_any_element()
 }
 
@@ -361,6 +393,23 @@ mod tests {
         for mode in MotionLevel::ALL {
             assert!(delay_seconds(usize::MAX, mode) < 0.1);
             assert_eq!(delay_seconds(usize::MAX, mode), delay_seconds(4, mode));
+        }
+    }
+
+    #[test]
+    fn arrivals_settle_without_overshooting_in_balanced_mode() {
+        assert_eq!(arrival(MotionLevel::Off, 0.), 1.);
+        for mode in [MotionLevel::Balanced, MotionLevel::Expressive] {
+            assert_eq!(arrival(mode, 0.), 0.);
+            assert_eq!(arrival(mode, 1.), 1.);
+            let limit = if mode == MotionLevel::Expressive {
+                1.012
+            } else {
+                1.
+            };
+            for frame in 0..=240 {
+                assert!((0.0..=limit).contains(&arrival(mode, frame as f32 / 240.)));
+            }
         }
     }
 

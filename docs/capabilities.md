@@ -1,6 +1,6 @@
 # What Velo can do, honestly
 
-**1.5.2 is the released baseline.** Work on 1.6.0 is local and unreleased. The remaining sections record prior checks and do not certify a new installer. Lab features are experimental and can change with WhatsApp's network. Four marks:
+**1.6.0 verification record.** See the release page for published packages. The remaining sections record prior checks and do not certify a new installer. Lab features are experimental and can change with WhatsApp's network. Four marks:
 
 - ✅ **Done and tested.** Automated tests cover it, or it was tried in the running app.
 - 🟡 **Done, needs a real-world check.** It's built and compiles cleanly, but it depends on hardware, an account or a platform that the tests can't reach.
@@ -109,7 +109,7 @@
 | PIN for the hidden-chats list | ✅ | Salted hash; hiding is still not encryption |
 | Auto-reply | ⬜ | The `autoreply` example plugin does this today |
 | Anti-view-once, hide forwarded label | ⬜ | Not offered |
-| Theme gallery | ✅ | 24 themes, see Appearance |
+| Theme gallery | ✅ | 29 themes, see Appearance |
 
 ## Platforms
 

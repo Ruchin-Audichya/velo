@@ -147,7 +147,8 @@ catalog! {
     NewsDocument => ("Send documents up to 2 GB, including APK files.", "Envie documentos de até 2 GB, incluindo arquivos APK.");
     NewsSave => ("Save files straight to Downloads or choose a folder.", "Salve arquivos em Downloads ou escolha uma pasta.");
     NewsGroup => ("Find someone in a group by searching their name.", "Encontre alguém no grupo pesquisando pelo nome.");
-    NewsTheme => ("Try Liquid Glass in light or dark mode in Appearance.", "Experimente o Liquid Glass claro ou escuro em Aparência.");
+    NewsTheme => ("Try Liquid Clear in Appearance. Your wallpaper now spans the whole chat window.", "Experimente o Liquid Clear em Aparência. O papel de parede agora cobre toda a janela de conversas.");
+    NewsPalette => ("In the command palette, type @ for chats, # for unread chats or > for actions.", "Na paleta de comandos, digite @ para conversas, # para não lidas ou > para ações.");
     NewsContinue => ("Continue", "Continuar");
     KeepInVelo => ("Download to Velo", "Baixar no Velo");
     SaveToDownloads => ("Download", "Baixar");

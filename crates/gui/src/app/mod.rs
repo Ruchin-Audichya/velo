@@ -1701,7 +1701,21 @@ impl WhatsAppApp {
         if !cfg!(test) && crate::updates::SUPPORTED {
             cx.spawn(async move |entity: WeakEntity<Self>, cx| {
                 crate::platform::sleep(std::time::Duration::from_secs(20)).await;
-                let _ = entity.update(cx, |app, cx| app.check_for_updates(false, cx));
+                // A desktop client may stay in the tray for days. Keep a
+                // pending offer intact and never interrupt an installation.
+                loop {
+                    if entity
+                        .update(cx, |app, cx| {
+                            if app.update.available().is_none() {
+                                app.check_for_updates(false, cx);
+                            }
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                    crate::platform::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
+                }
             })
             .detach();
         }

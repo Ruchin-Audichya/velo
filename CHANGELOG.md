@@ -3,7 +3,17 @@
 Every release, newest first. The full notes, with downloads, are on the
 [releases page](https://github.com/Ruchin-Audichya/velo/releases).
 
-## 1.5.2 (unreleased)
+## 1.6.0
+
+- Added Liquid Glass and Liquid Clear in light and dark, Mirror Glass, Blue Tide and Golden Coast wallpapers, and independent message sizing. Windows desktop transparency depends on system effects. Plain wallpaper disables glass.
+- Added spring transitions for panels, messages and menus, with reduced motion support.
+- Stream large desktop documents up to 2 GB, including APK files. Track transfer stages and save to Downloads or another folder. Upload progress measures bytes read locally. Delivery is confirmed separately.
+- Find group members, review roles and manage supported group settings and invitations. Live group administration still needs a controlled account check.
+- Use Ctrl+O to attach a document and filter the command palette by chats, unread chats or actions.
+- Added a localized release card and daily update checks on Windows and Linux. Installation still requires confirmation.
+- Known limitations include incorrect ordering of some mixed-direction text on Windows, experimental calls and no automatic macOS installer.
+
+## 1.5.2
 
 ### Attachments
 

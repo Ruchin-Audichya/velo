@@ -123,15 +123,16 @@ pub(super) fn render(
     let close = app.clone();
     let advance = app.clone();
     let rows = [
+        (ProductIcon::Image, crate::tr!(NewsTheme)),
         (ProductIcon::Paperclip, crate::tr!(NewsDocument)),
         (ProductIcon::Download, crate::tr!(NewsSave)),
         (ProductIcon::Users, crate::tr!(NewsGroup)),
-        (ProductIcon::Image, crate::tr!(NewsTheme)),
+        (ProductIcon::Grid, crate::tr!(NewsPalette)),
     ];
     let card = div()
         .id("release-highlights")
         .w_full()
-        .max_w(m.scaled(438.))
+        .max_w(m.scaled(470.))
         .max_h_full()
         .rounded(m.radius_xl())
         .bg(t.sidebar)
@@ -201,8 +202,8 @@ pub(super) fn render(
                 .flex()
                 .flex_col()
                 .gap(m.space_lg())
-                .children(rows.into_iter().map(|(icon, text)| {
-                    div()
+                .children(rows.into_iter().enumerate().map(|(index, (icon, text))| {
+                    let row = div()
                         .flex()
                         .flex_shrink_0()
                         .items_center()
@@ -224,7 +225,8 @@ pub(super) fn render(
                                 .min_w_0()
                                 .text_size(m.text_body())
                                 .child(text),
-                        )
+                        );
+                    motion::stagger_in(row, ("news-item", index), index, m.space_sm())
                 })),
         )
         .child(
