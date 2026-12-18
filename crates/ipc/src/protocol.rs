@@ -2648,6 +2648,7 @@ mod tests {
                 ],
                 posting_blocked: None,
                 details: None,
+                posting_known: false,
             },
         };
         let line = serde_json::to_string(&answered).expect("an answer is writable");

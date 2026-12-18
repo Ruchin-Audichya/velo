@@ -19,16 +19,22 @@ pub struct GroupRoster {
     pub members: Vec<GroupMember>,
     /// Why this account cannot post here, when it cannot.
     ///
-    /// `None` both when posting is open and when nobody could find out: a
-    /// message box shown in a group that turns out to be closed fails the way
-    /// it always has, but one hidden in an open group is a chat the owner
-    /// cannot answer. Absent on the wire for the same reason.
+    /// Read together with [`posting_known`](Self::posting_known): `None` here
+    /// is open only when that is true, and unknown otherwise. Absent on the
+    /// wire for the same reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub posting_blocked: Option<PostingBlock>,
     /// Only present when the account could read the current group's metadata.
     /// Older daemons and cached rosters have no settings to report.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<Box<GroupSummary>>,
+    /// Whether the connection confirmed whether this account may post.
+    ///
+    /// Groups and channels hide the composer until this is true, so a cached
+    /// routing list or a failed metadata query cannot leave a message box in a
+    /// place where sending is refused. Absent on the wire means unconfirmed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub posting_known: bool,
 }
 
 /// Group information. Neither role flags nor these display values
@@ -256,6 +262,7 @@ mod tests {
                 locked: false,
                 protected_members: Vec::new(),
             })),
+            posting_known: true,
         };
         let review = |jid: &str, requested_at: Option<u64>| Review {
             jid: jid.into(),
@@ -324,6 +331,7 @@ mod tests {
                 locked: true,
                 protected_members: vec![owner.into()],
             })),
+            posting_known: true,
         };
         assert!(roster.permits_change(actor, participant, Promote));
         assert!(roster.permits_change(actor, participant, Remove));

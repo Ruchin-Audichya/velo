@@ -352,7 +352,7 @@ pub fn render_connected_view(
     // draws the name alone, as it did before there was anything to draw.
     let members = open_chat.as_deref().and_then(|jid| app.group_members(jid));
     // Why the message box would only fail here, when the daemon has said.
-    let posting_blocked = members.and_then(|roster| roster.posting_blocked);
+    let composer_access = composer_access(open_chat.as_deref(), members);
     // The two panes, whichever destination they belong to.
     let panes = div()
         .flex()
@@ -443,7 +443,7 @@ pub fn render_connected_view(
                         search_bar,
                         input_area,
                         can_send,
-                        posting_blocked,
+                        composer_access,
                         offline_recovery,
                         is_own_number,
                         plugin_actions,
@@ -628,6 +628,40 @@ pub fn render_call_overlay(
     )
 }
 
+/// What the composer's slot shows in the open conversation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ComposerAccess {
+    /// Ordinary conversation: show the composer.
+    Open,
+    /// A group or channel whose posting permission has not been confirmed.
+    Checking,
+    /// A group or channel where this account may not post.
+    Blocked(velo_core::PostingBlock),
+}
+
+/// Decide whether the composer belongs in this conversation.
+///
+/// Groups and channels stay closed until the daemon confirms permission, so a
+/// cached roster or a failed lookup cannot show a message box that only fails
+/// on send. Direct chats are not restricted and never wait on a roster.
+fn composer_access(jid: Option<&str>, roster: Option<&velo_core::GroupRoster>) -> ComposerAccess {
+    let Some(jid) = jid else {
+        return ComposerAccess::Open;
+    };
+    let restricted = jid.contains("@g.us") || jid.contains("@newsletter");
+    if !restricted {
+        return ComposerAccess::Open;
+    }
+    match roster {
+        Some(roster) => match roster.posting_blocked {
+            Some(block) => ComposerAccess::Blocked(block),
+            None if roster.posting_known => ComposerAccess::Open,
+            None => ComposerAccess::Checking,
+        },
+        None => ComposerAccess::Checking,
+    }
+}
+
 /// Everything the conversation pane draws, gathered by the caller so this
 /// stays a function of one frame's state.
 struct ChatAreaProps<'a> {
@@ -645,9 +679,8 @@ struct ChatAreaProps<'a> {
     scheduled: Option<(usize, i64)>,
     /// Whether anything can be sent from here at all.
     can_send: bool,
-    /// Why this account may not post in the open group or channel: the
-    /// message box gives way to a line saying so, as on the phone.
-    posting_blocked: Option<velo_core::PostingBlock>,
+    /// Whether the message box belongs here, and why not when it does not.
+    composer_access: ComposerAccess,
     offline_recovery: Option<OfflineRecovery>,
     /// Whether the open conversation is with this account's own number.
     is_own_number: bool,
@@ -680,7 +713,7 @@ fn render_chat_area(
         search_bar,
         input_area,
         can_send,
-        posting_blocked,
+        composer_access,
         offline_recovery,
         is_own_number,
         plugin_actions,
@@ -742,7 +775,7 @@ fn render_chat_area(
                 let floating = liquid_glass::active(cx)
                     && input_area.is_some()
                     && offline_recovery.is_none()
-                    && posting_blocked.is_none();
+                    && composer_access == ComposerAccess::Open;
                 let overlap = if floating && scheduled.is_none() && message_cache.is_some() {
                     layout.input_area_height() + metrics.space_sm()
                 } else {
@@ -867,30 +900,37 @@ fn render_chat_area(
                 .map(|el| {
                     if let Some(recovery) = offline_recovery {
                         el.child(render_offline_strip(entity.clone(), recovery, metrics, cx))
-                    } else if let Some(block) = posting_blocked {
-                        el.child(render_posting_strip(block, metrics, cx))
                     } else {
-                        el.children(scheduled.map(|(count, next)| {
-                            crate::app::scheduling::render_scheduled_strip(
-                                count,
-                                next,
-                                entity.clone(),
-                                cx,
-                            )
-                        }))
-                        .children(input_area.map(|input| {
-                            if floating {
-                                div()
-                                    .flex_shrink_0()
-                                    .mx(metrics.space_md())
-                                    .mb(metrics.space_sm())
-                                    .mt(-overlap)
-                                    .child(input)
-                                    .into_any_element()
-                            } else {
-                                input.into_any_element()
+                        match composer_access {
+                            ComposerAccess::Blocked(block) => {
+                                el.child(render_posting_strip(block, metrics, cx))
                             }
-                        }))
+                            ComposerAccess::Checking => {
+                                el.child(render_posting_checking_strip(metrics, cx))
+                            }
+                            ComposerAccess::Open => el
+                                .children(scheduled.map(|(count, next)| {
+                                    crate::app::scheduling::render_scheduled_strip(
+                                        count,
+                                        next,
+                                        entity.clone(),
+                                        cx,
+                                    )
+                                }))
+                                .children(input_area.map(|input| {
+                                    if floating {
+                                        div()
+                                            .flex_shrink_0()
+                                            .mx(metrics.space_md())
+                                            .mb(metrics.space_sm())
+                                            .mt(-overlap)
+                                            .child(input)
+                                            .into_any_element()
+                                    } else {
+                                        input.into_any_element()
+                                    }
+                                })),
+                        }
                     }
                 })
                 .on_drop({
@@ -1019,8 +1059,31 @@ fn render_posting_strip(
         PostingBlock::NotMember => crate::tr!(NoLongerAGroupMember),
         PostingBlock::ChannelFollower => crate::tr!(OnlyChannelAdminsCanPost),
     };
+    render_composer_notice("posting-blocked", line, metrics, cx)
+}
+
+/// What replaces the message box while posting permission is still unknown.
+///
+/// A neutral line rather than a block message: the answer may come back either
+/// way, and until it does the composer stays out of a chat where sending may be
+/// refused.
+fn render_posting_checking_strip(metrics: Metrics, cx: &App) -> impl IntoElement + use<> {
+    render_composer_notice(
+        "posting-checking",
+        crate::tr!(CheckingIfYouCanPostHere),
+        metrics,
+        cx,
+    )
+}
+
+fn render_composer_notice(
+    id: &'static str,
+    line: &'static str,
+    metrics: Metrics,
+    cx: &App,
+) -> impl IntoElement + use<> {
     div()
-        .id("posting-blocked")
+        .id(id)
         .flex_shrink_0()
         .flex()
         .justify_center()
@@ -1034,7 +1097,7 @@ fn render_posting_strip(
                 .text_size(metrics.text_small())
                 .text_color(cx.theme().muted_foreground)
                 .text_center()
-                .child(line),
+                .child(SharedString::from(line)),
         )
 }
 
@@ -1091,4 +1154,132 @@ fn render_return_banner(
                     entity.update(cx, |app, cx| app.return_to_call(cx));
                 }),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use velo_core::{GroupRoster, PostingBlock};
+
+    fn roster(
+        jid: &str,
+        posting_known: bool,
+        posting_blocked: Option<PostingBlock>,
+    ) -> GroupRoster {
+        GroupRoster {
+            jid: jid.to_string(),
+            members: Vec::new(),
+            posting_blocked,
+            details: None,
+            posting_known,
+        }
+    }
+
+    #[test]
+    fn direct_chats_never_wait_on_a_roster() {
+        assert_eq!(
+            composer_access(Some("559900000001@s.whatsapp.net"), None),
+            ComposerAccess::Open
+        );
+        assert_eq!(
+            composer_access(
+                Some("559900000001@s.whatsapp.net"),
+                Some(&roster("559900000001@s.whatsapp.net", false, None)),
+            ),
+            ComposerAccess::Open
+        );
+    }
+
+    #[test]
+    fn a_group_without_a_confirmed_roster_keeps_the_composer_out() {
+        assert_eq!(
+            composer_access(Some("120363000000000001@g.us"), None),
+            ComposerAccess::Checking
+        );
+        assert_eq!(
+            composer_access(
+                Some("120363000000000001@g.us"),
+                Some(&roster("120363000000000001@g.us", false, None)),
+            ),
+            ComposerAccess::Checking
+        );
+    }
+
+    #[test]
+    fn a_confirmed_open_group_gets_the_composer_back() {
+        assert_eq!(
+            composer_access(
+                Some("120363000000000001@g.us"),
+                Some(&roster("120363000000000001@g.us", true, None)),
+            ),
+            ComposerAccess::Open
+        );
+    }
+
+    #[test]
+    fn an_admins_only_group_blocks_a_non_admin() {
+        assert_eq!(
+            composer_access(
+                Some("120363000000000001@g.us"),
+                Some(&roster(
+                    "120363000000000001@g.us",
+                    true,
+                    Some(PostingBlock::AdminsOnly),
+                )),
+            ),
+            ComposerAccess::Blocked(PostingBlock::AdminsOnly)
+        );
+    }
+
+    #[test]
+    fn a_former_member_is_blocked_even_before_the_roster_is_confirmed() {
+        assert_eq!(
+            composer_access(
+                Some("120363000000000001@g.us"),
+                Some(&roster(
+                    "120363000000000001@g.us",
+                    false,
+                    Some(PostingBlock::NotMember),
+                )),
+            ),
+            ComposerAccess::Blocked(PostingBlock::NotMember)
+        );
+    }
+
+    #[test]
+    fn a_followed_channel_keeps_the_composer_out_until_its_role_is_known() {
+        assert_eq!(
+            composer_access(Some("120363000000000002@newsletter"), None),
+            ComposerAccess::Checking
+        );
+        assert_eq!(
+            composer_access(
+                Some("120363000000000002@newsletter"),
+                Some(&roster("120363000000000002@newsletter", false, None)),
+            ),
+            ComposerAccess::Checking
+        );
+        assert_eq!(
+            composer_access(
+                Some("120363000000000002@newsletter"),
+                Some(&roster(
+                    "120363000000000002@newsletter",
+                    true,
+                    Some(PostingBlock::ChannelFollower),
+                )),
+            ),
+            ComposerAccess::Blocked(PostingBlock::ChannelFollower)
+        );
+    }
+
+    #[test]
+    fn a_channel_admin_gets_the_composer_back() {
+        assert_eq!(
+            composer_access(
+                Some("120363000000000002@newsletter"),
+                Some(&roster("120363000000000002@newsletter", true, None)),
+            ),
+            ComposerAccess::Open
+        );
+    }
 }

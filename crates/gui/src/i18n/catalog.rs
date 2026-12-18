@@ -204,6 +204,7 @@ catalog! {
     OnlyAdminsCanSendMessages => ("Only admins can send messages.", "Somente admins podem enviar mensagens.");
     NoLongerAGroupMember => ("You can't send messages to this group because you're no longer a member.", "Você não pode enviar mensagens para este grupo porque não é mais um membro.");
     OnlyChannelAdminsCanPost => ("Only the channel's admins can post here.", "Somente os admins do canal podem publicar aqui.");
+    CheckingIfYouCanPostHere => ("Checking if you can post here...", "Verificando se você pode publicar aqui...");
     ReturnToCall => ("Return to call", "Voltar à chamada");
     BackToRetainedHistory => ("Back to retained history", "Voltar ao histórico salvo");
     LinkYourPhone => ("Link your phone", "Vincule seu celular");

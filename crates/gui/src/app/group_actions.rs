@@ -301,6 +301,7 @@ impl WhatsAppApp {
             roster.details = None;
             if left {
                 roster.posting_blocked = Some(PostingBlock::NotMember);
+                roster.posting_known = true;
                 roster.members.clear();
             }
         }
@@ -404,6 +405,7 @@ mod tests {
                             announce_only: false,
                             protected_members: vec![],
                         })),
+                        posting_known: true,
                     },
                 );
                 app.select_chat(jid.into(), ChatOpen::ToCompose, window, cx);
