@@ -1,0 +1,71 @@
+name: Windows package
+on:
+  workflow_dispatch:
+  push:
+    branches: ["release/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: "1.100.0"
+      - name: Install protoc (Windows)
+        shell: pwsh
+        run: |
+          $version = "36.2"
+          $zip = Join-Path $env:RUNNER_TEMP "protoc-$version-win64.zip"
+          Invoke-WebRequest -Uri "https://github.com/protocolbuffers/protobuf/releases/download/v$version/protoc-$version-win64.zip" -OutFile $zip
+          # Match the SHA-256 digest published for the pinned release asset.
+          $expectedHash = "f0c128dc0d8492eceece83bb459a4c0e316764b929ffbf1aa416357fd644edd3"
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expectedHash) {
+            throw "SHA-256 mismatch for protoc $version"
+          }
+          $dir = Join-Path $env:RUNNER_TEMP "protoc"
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          $bin = Join-Path $dir "bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+          & (Join-Path $bin "protoc.exe") --version
+
+      - name: Build installer and portable archive
+        shell: pwsh
+        run: ./packaging/windows/build-release.ps1
+
+      - name: Upgrade from 1.5.2 on the disposable runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $old = "$env:RUNNER_TEMP/Velo-Setup-1.5.2-x64.exe"
+          Invoke-WebRequest https://github.com/Ruchin-Audichya/velo/releases/download/v1.5.2/Velo-Setup-1.5.2-x64.exe -OutFile $old
+          if ((Get-FileHash $old).Hash -ne 'e2c5f204479ea60d111260b234109e946a28207e4f4ec5bd9f213e402fe266fd') { throw 'Unexpected previous installer' }
+          $installed = "$env:LOCALAPPDATA/Programs/Velo"
+          $probe = "$env:LOCALAPPDATA/velo/upgrade-probe.txt"
+          $previous = Start-Process -FilePath $old -ArgumentList '--quiet' -WindowStyle Hidden -Wait -PassThru
+          if ($previous.ExitCode -ne 0 -or !(Test-Path "$installed/velo.exe")) { throw 'Baseline installation failed' }
+          New-Item -ItemType Directory -Force (Split-Path $probe) | Out-Null
+          Set-Content $probe 'synthetic marker'
+          $setup = (Get-Item dist/Velo-Setup-*-x64.exe).FullName
+          $upgrade = Start-Process -FilePath $setup -ArgumentList '--quiet' -WindowStyle Hidden -Wait -PassThru
+          if ($upgrade.ExitCode -ne 0 -or (Get-Content $probe) -ne 'synthetic marker') { throw 'Upgrade failed' }
+          Expand-Archive -LiteralPath (Get-Item dist/*portable.zip).FullName -DestinationPath "$env:RUNNER_TEMP/portable"
+          foreach ($name in 'velo.exe','velod.exe','velo-cli.exe') {
+            $expected = (Get-FileHash "target/velo-payload/$name").Hash
+            foreach ($folder in $installed,"$env:RUNNER_TEMP/portable") {
+              if ((Get-FileHash "$folder/$name").Hash -ne $expected) { throw "Payload mismatch for $name" }
+            }
+          }
+          & "$installed/velo-cli.exe" --help
+          if ($LASTEXITCODE) { throw 'CLI smoke test failed' }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: velo-windows
+          path: dist/*
+          if-no-files-found: error

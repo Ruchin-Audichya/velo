@@ -36,7 +36,7 @@ pub fn run() {
     let quiet = args.iter().any(|a| a == "--quiet");
     if quiet {
         // Unattended: what a package manager or "Installed apps" asks for.
-        let _ = if uninstall {
+        let result = if uninstall {
             system::uninstall(false, &|_| {})
         } else {
             system::install(
@@ -47,6 +47,9 @@ pub fn run() {
                 &|_| {},
             )
         };
+        if result.is_err() {
+            std::process::exit(1);
+        }
         return;
     }
 
