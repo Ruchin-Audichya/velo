@@ -202,6 +202,7 @@ pub fn render_chat_header(
         .border_color(cx.theme().border)
         .when(
             liquid_glass::active(cx)
+                && !liquid_glass::clear(cx)
                 && crate::theme::ActiveProductTheme::product(cx)
                     .wallpaper
                     .image()

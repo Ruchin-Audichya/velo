@@ -23,6 +23,9 @@ pub(super) fn backing(preset: Preset, native: bool) -> Hsla {
     if !native {
         return ink(preset.palette().background);
     }
+    if preset.is_clear() {
+        return ink(BLACK).opacity(0.);
+    }
     if preset.is_dark() {
         ink(BLACK).opacity(0.75)
     } else {
@@ -38,9 +41,69 @@ fn wash(a: Rgb, b: Rgb, high: f32, low: f32) -> Background {
     )
 }
 
+/// Only open space is fully transparent. Bound transmission at both
+/// ends of each gradient against the worst possible desktop for these
+/// inks. Done once per palette/wallpaper change, never per message.
+fn clear_stop(base: Rgb, rear: Rgb, inks: &[Rgb]) -> f32 {
+    let mut low = 0.;
+    let mut high = 0.46;
+    for _ in 0..8 {
+        let transmission = (low + high) * 0.5;
+        let surface = base.mix(rear, transmission);
+        if inks
+            .iter()
+            .all(|&text| super::material::readable(text, surface))
+        {
+            low = transmission;
+        } else {
+            high = transmission;
+        }
+    }
+    (1.0_f32 - low + 0.025).min(1.)
+}
+
+pub fn clear(cx: &App) -> bool {
+    cx.product().preset.is_clear() && cx.product().glass.is_some()
+}
+
+fn clear_material(preset: Preset, p: Palette, wallpaper: Wallpaper) -> Glass {
+    let rear = if preset.is_dark() { WHITE } else { Rgb(0) };
+    let tint = wallpaper.reflection(&p);
+    let pane = |base: Rgb, inks: &[Rgb]| {
+        let a = base.mix(tint, 0.06).mix(WHITE, 0.025);
+        let b = base.mix(p.background, 0.25);
+        wash(
+            a,
+            b,
+            (clear_stop(a, rear, inks) + 0.045).min(1.),
+            clear_stop(b, rear, inks),
+        )
+    };
+    let text = [p.foreground, p.muted_foreground, p.subtle_foreground];
+    Glass {
+        native: false,
+        panel: pane(
+            p.sidebar,
+            &[
+                p.foreground,
+                p.muted_foreground,
+                p.subtle_foreground,
+                p.primary,
+                p.danger,
+            ],
+        ),
+        sent: pane(p.message_sent, &text),
+        received: pane(p.message_received, &text),
+        edge: ink(p.foreground).opacity(0.14),
+    }
+}
+
 pub(super) fn resolve(preset: Preset, p: Palette, wallpaper: Wallpaper) -> Option<Glass> {
     if !eligible(preset, p, wallpaper) {
         return None;
+    }
+    if preset.is_clear() {
+        return Some(clear_material(preset, p, wallpaper));
     }
     let tint = p.sidebar.mix(wallpaper.reflection(&p), 0.14);
     let panel = if wallpaper.image().is_some() {
@@ -117,6 +180,41 @@ pub fn glass_panel<T: Styled>(el: T, kind: Surface, cx: &App) -> T {
         p.foreground
     })
     .opacity(0.08);
+    // Opposing highlights borrow Glisse's rim lighting model. GPUI paints
+    // both as inset rounded quads so asymmetric bubble corners remain intact.
+    if product.preset.is_clear() {
+        let reflected = |alpha| BoxShadow::new(-line, -line, ink(WHITE).opacity(alpha)).inset();
+        let shine = if product.preset.is_dark() { 0.29 } else { 0.68 };
+        return match kind {
+            Surface::Bubble => el.shadow(vec![rim(shine * 0.7), reflected(shine * 0.35)]),
+            Surface::Chrome => el
+                .border_color(edge)
+                .shadow(vec![rim(shine), reflected(shine * 0.45)]),
+            Surface::Menu => el
+                .rounded(m.radius_lg())
+                .shadow(vec![rim(shine), reflected(shine * 0.55)]),
+            Surface::Composer | Surface::Popover | Surface::Date => {
+                let ambient = BoxShadow::new(
+                    gpui::Pixels::default(),
+                    m.space_sm(),
+                    ink(BLACK).opacity(0.19),
+                )
+                .blur_radius(m.space_lg());
+                let light = BoxShadow::new(line, line * 2., ink(WHITE).opacity(0.08))
+                    .blur_radius(m.space_sm())
+                    .inset();
+                let (top, bottom) = match kind {
+                    Surface::Composer => (0.91, 0.83),
+                    Surface::Date => (0.92, 0.85),
+                    _ => (0.98, 0.96),
+                };
+                el.bg(wash(p.elevated, p.sidebar, top, bottom))
+                    .border_1()
+                    .border_color(edge)
+                    .shadow(vec![ambient, light, rim(shine), reflected(shine * 0.65)])
+            }
+        };
+    }
     match kind {
         Surface::Bubble => el.shadow(vec![rim(0.18)]),
         Surface::Chrome => el.border_color(edge).shadow(vec![rim(0.35)]),
@@ -136,10 +234,99 @@ pub fn glass_panel<T: Styled>(el: T, kind: Surface, cx: &App) -> T {
     }
 }
 
+// Adapted from Glisse's rimMap (MIT, Kelvin Zhang, see packaging/release/LICENSE.txt).
+// The straight edges already have a continuous inset line. Add only the
+// diagonal excess at the two corners facing the light, fading at each seam.
+fn glint(x: f32, y: f32) -> u8 {
+    let distance = x.hypot(y);
+    let depth = 23.1 - distance;
+    if !(-0.125..1.6).contains(&depth) {
+        return 0;
+    }
+    let facing = (x + y) / distance;
+    let along = depth.max(0.) / (1.22 * facing.max(1.).sqrt());
+    let coverage = ((depth + 0.125) * 4.).clamp(0., 1.);
+    let diagonal = ((facing - 1.) / (std::f32::consts::SQRT_2 - 1.)).clamp(0., 1.);
+    (255. * diagonal * (1. - along.powf(1.5)).max(0.) * coverage).round() as u8
+}
+
+/// Two immutable alpha masks shared by every composer, independent of its
+/// width, text and attachment count. Only the GPUI quad scales with the rem.
+pub fn composer_glints(el: gpui::Div, cx: &App) -> gpui::Div {
+    use gpui::ParentElement as _;
+    use std::sync::{Arc, OnceLock};
+    if !clear(cx) {
+        return el;
+    }
+    static MASKS: OnceLock<[Arc<gpui::RenderImage>; 2]> = OnceLock::new();
+    let masks = MASKS.get_or_init(|| {
+        [false, true].map(|reverse| {
+            let coordinate = |i: u32| {
+                let t = (i as f32 + 0.5) / 92.;
+                23.1 * if reverse { t } else { 1. - t }
+            };
+            let pixels = image::RgbaImage::from_fn(92, 92, |x, y| {
+                image::Rgba([255, 255, 255, glint(coordinate(x), coordinate(y))])
+            });
+            Arc::new(gpui::RenderImage::new(smallvec::smallvec![
+                image::Frame::new(pixels)
+            ]))
+        })
+    });
+    let radius = cx.product().metrics.radius_xl() * 1.65;
+    el.relative()
+        .children(masks.iter().enumerate().map(|(i, mask)| {
+            let corner = gpui::img(mask.clone()).absolute().size(radius);
+            if i == 0 {
+                corner.top_0().left_0().opacity(0.52)
+            } else {
+                corner.bottom_0().right_0().opacity(0.36)
+            }
+        }))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn glints_fade_before_joining_straight_edges() {
+        assert_eq!(super::glint(0., 23.), 0);
+        assert_eq!(super::glint(23., 0.), 0);
+        assert_eq!(super::glint(0., 0.), 0);
+        assert_eq!(super::glint(23., 23.), 0);
+        assert!(super::glint(16., 16.) > 150);
+    }
+
     use super::super::material::readable;
     use super::*;
+
+    #[test]
+    fn clear_desktop_is_untinted_and_caption_contrast_is_bounded() {
+        for preset in [Preset::ClearDark, Preset::ClearLight] {
+            assert_eq!(preset.id().parse::<Preset>().unwrap(), preset);
+            assert_eq!(backing(preset, true).a, 0.);
+            assert_eq!(backing(preset, false).a, 1.);
+            let p = preset.palette();
+            let inks = [p.foreground, p.muted_foreground, p.subtle_foreground];
+            let worst = if preset.is_dark() { WHITE } else { Rgb(0) };
+            for wallpaper in Wallpaper::ALL {
+                for base in [p.sidebar, p.message_received, p.message_sent] {
+                    for stop in [
+                        base.mix(wallpaper.reflection(&p), 0.06).mix(WHITE, 0.025),
+                        base.mix(p.background, 0.25),
+                    ] {
+                        let opacity = clear_stop(stop, worst, &inks);
+                        assert!(opacity < 1.);
+                        for rear in [WHITE, Rgb(0), Rgb(0xff00ff), Rgb(0x00ffff)] {
+                            assert!(
+                                inks.iter()
+                                    .all(|&c| readable(c, stop.mix(rear, 1. - opacity)))
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn liquid_inks_survive_extreme_backdrops_and_presets_round_trip() {

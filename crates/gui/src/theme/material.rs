@@ -76,6 +76,7 @@ impl Glass {
 
 #[cfg(windows)]
 mod imp {
+    pub(super) const SYSTEM_EFFECTS: bool = true;
     use windows::UI::ViewManagement::{AccessibilitySettings, UISettings};
 
     pub(super) fn allowed() -> bool {
@@ -90,6 +91,7 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
+    pub(super) const SYSTEM_EFFECTS: bool = false;
     pub(super) fn allowed() -> bool {
         false
     }
@@ -120,7 +122,18 @@ fn safe_backing(p: Palette) -> bool {
 }
 
 pub fn appearance(cx: &App) -> gpui::WindowBackgroundAppearance {
-    if native_enabled(cx) {
+    let theme = cx.product();
+    appearance_for(theme.preset, theme.wallpaper, native_enabled(cx))
+}
+
+fn appearance_for(
+    preset: Preset,
+    wallpaper: Wallpaper,
+    native: bool,
+) -> gpui::WindowBackgroundAppearance {
+    if native && preset.is_clear() && wallpaper == Wallpaper::Classic {
+        gpui::WindowBackgroundAppearance::Transparent
+    } else if native {
         gpui::WindowBackgroundAppearance::Blurred
     } else {
         gpui::WindowBackgroundAppearance::Opaque
@@ -133,6 +146,27 @@ pub fn native_enabled(cx: &App) -> bool {
 
 pub fn refresh_backdrop(cx: &mut App) {
     let product = cx.global_mut::<super::ProductTheme>();
+    // Recheck on focus so switching high contrast on and off restores
+    // both the desktop and the in-app material without changing preferences.
+    if product.preset.is_clear() && imp::SYSTEM_EFFECTS {
+        let native = imp::allowed();
+        if !native {
+            product.glass = None;
+        } else if product.glass.is_none() {
+            product.glass = Glass::resolve(product.preset, product.palette, product.wallpaper);
+        }
+        let fill = if let Some(glass) = product.glass.as_mut() {
+            glass.native = true;
+            super::liquid_glass::backing(product.preset, true)
+        } else {
+            ink(product.palette.background)
+        };
+        cx.global_mut::<gpui_component::theme::Theme>()
+            .tokens
+            .background
+            .background = fill.into();
+        return;
+    }
     let Some(glass) = product.glass.as_mut() else {
         return;
     };
@@ -179,6 +213,26 @@ pub fn panel(cx: &App, fallback: Hsla) -> Background {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_clear_classic_requests_unfiltered_desktop_glass() {
+        use gpui::WindowBackgroundAppearance as A;
+        for preset in [Preset::ClearDark, Preset::ClearLight] {
+            assert_eq!(
+                appearance_for(preset, Wallpaper::Classic, true),
+                A::Transparent
+            );
+            assert_eq!(appearance_for(preset, Wallpaper::Classic, false), A::Opaque);
+            assert_eq!(
+                appearance_for(preset, Wallpaper::BlueTide, true),
+                A::Blurred
+            );
+        }
+        assert_eq!(
+            appearance_for(Preset::LiquidGlassDark, Wallpaper::Classic, true),
+            A::Blurred
+        );
+    }
 
     #[test]
     fn native_backing_keeps_text_readable_over_white() {

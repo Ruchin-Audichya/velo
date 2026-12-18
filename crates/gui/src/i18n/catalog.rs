@@ -139,6 +139,7 @@ catalog! {
     Draft => ("Draft:", "Rascunho:");
     Previous => ("Previous", "Anterior");
     Next => ("Next", "Próximo");
+    ClearHint => ("Choose Classic to see through to your desktop on supported Windows systems. Pick a wallpaper to show it across the window, or Plain to turn off glass.", "Escolha Classic para ver a área de trabalho em sistemas Windows compatíveis. Escolha um papel de parede para toda a janela ou Plain para desativar o vidro.");
     QuickHint => ("@ chats   # unread   > commands", "@ conversas   # não lidas   > comandos");
     QuickDocument => ("Attach a document", "Anexar documento");
     QuickPalette => ("Command palette", "Paleta de comandos");

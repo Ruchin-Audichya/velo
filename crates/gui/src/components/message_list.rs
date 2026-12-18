@@ -72,7 +72,9 @@ pub fn render_message_list(
     let theme = cx.product();
     // The chat's wallpaper, as a layer under everything the list draws.
     let wallpaper = || {
-        if theme.wallpaper.image().is_some() && liquid_glass::active(cx) {
+        if liquid_glass::clear(cx)
+            || (theme.wallpaper.image().is_some() && liquid_glass::active(cx))
+        {
             // The same scene spans both the header and timeline.
             return div().absolute().inset_0();
         }
@@ -108,19 +110,35 @@ pub fn render_message_list(
             .p(metrics.space_xxxl())
             .relative()
             .child(wallpaper())
-            .when(theme.wallpaper.image().is_some(), |el| {
-                el.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .bg(cx.theme().background.opacity(0.86)),
-                )
-            })
-            .child(
-                EmptyState::new(crate::tr!(NoMessagesYet))
-                    .icon(ProductIcon::MessageSquare)
-                    .description(crate::tr!(SaySomethingToStartThisConversation)),
+            .when(
+                !liquid_glass::clear(cx) && theme.wallpaper.image().is_some(),
+                |el| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .bg(cx.theme().background.opacity(0.86)),
+                    )
+                },
             )
+            .child({
+                let empty = EmptyState::new(crate::tr!(NoMessagesYet))
+                    .icon(ProductIcon::MessageSquare)
+                    .description(crate::tr!(SaySomethingToStartThisConversation));
+                if liquid_glass::clear(cx) {
+                    liquid_glass::glass_panel(
+                        div()
+                            .rounded(metrics.radius_xl())
+                            .p(metrics.space_xl())
+                            .child(empty),
+                        Surface::Popover,
+                        cx,
+                    )
+                    .into_any_element()
+                } else {
+                    empty.into_any_element()
+                }
+            })
             .into_any_element();
     }
 
@@ -521,11 +539,14 @@ fn render_typing(
                             .font_features(crate::components::parts::tabular())
                             .text_size(metrics.text_micro())
                             .text_color(subtle)
-                            .when(cx.product().wallpaper.image().is_some(), |el| {
-                                el.bg(cx.theme().secondary)
-                                    .rounded(metrics.radius_md())
-                                    .px(metrics.space_sm())
-                            })
+                            .when(
+                                liquid_glass::clear(cx) || cx.product().wallpaper.image().is_some(),
+                                |el| {
+                                    el.bg(cx.theme().secondary)
+                                        .rounded(metrics.radius_md())
+                                        .px(metrics.space_sm())
+                                },
+                            )
                             .child(label),
                     )
                 })

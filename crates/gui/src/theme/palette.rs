@@ -263,11 +263,13 @@ pub enum Preset {
     MirrorGlass,
     LiquidGlassDark,
     LiquidGlassLight,
+    ClearDark,
+    ClearLight,
 }
 
 impl Preset {
     /// Every preset, in the order Settings offers them.
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 29] = [
         Self::ClassicDark,
         Self::ClassicLight,
         Self::UltramarineDark,
@@ -295,6 +297,8 @@ impl Preset {
         Self::MirrorGlass,
         Self::LiquidGlassDark,
         Self::LiquidGlassLight,
+        Self::ClearDark,
+        Self::ClearLight,
     ];
 
     /// The value written to `extends`.
@@ -327,6 +331,8 @@ impl Preset {
             Self::MirrorGlass => "mirror-glass",
             Self::LiquidGlassDark => "liquid-glass-dark",
             Self::LiquidGlassLight => "liquid-glass-light",
+            Self::ClearDark => "liquid-clear-dark",
+            Self::ClearLight => "liquid-clear-light",
         }
     }
 
@@ -359,17 +365,24 @@ impl Preset {
             Self::MirrorGlass => "Mirror Glass",
             Self::LiquidGlassDark => "Liquid Glass Dark",
             Self::LiquidGlassLight => "Liquid Glass Light",
+            Self::ClearDark => "Liquid Clear Dark",
+            Self::ClearLight => "Liquid Clear Light",
         }
     }
 
     pub fn is_liquid(self) -> bool {
-        matches!(self, Self::LiquidGlassDark | Self::LiquidGlassLight)
+        self.is_clear() || matches!(self, Self::LiquidGlassDark | Self::LiquidGlassLight)
+    }
+
+    pub fn is_clear(self) -> bool {
+        matches!(self, Self::ClearDark | Self::ClearLight)
     }
 
     pub fn is_dark(self) -> bool {
         !matches!(
             self,
             Self::LiquidGlassLight
+                | Self::ClearLight
                 | Self::TokyoNightLight
                 | Self::UltramarineLight
                 | Self::ClassicLight
@@ -406,6 +419,25 @@ impl Preset {
             Self::MidnightBlue => MIDNIGHTBLUE,
             Self::DiscordDark => DISCORDDARK,
             Self::MirrorGlass => MIRROR_GLASS,
+            Self::ClearDark => Palette {
+                background: rgb(0x090e18),
+                sidebar: rgb(0x0b1220),
+                secondary: rgb(0x182436),
+                elevated: rgb(0x1c283b),
+                message_sent: rgb(0x06365e),
+                message_received: rgb(0x101d2d),
+                primary: rgb(0x9cdaff),
+                ring: rgb(0x87d6ff),
+                list_active: rgb(0x183f61),
+                ..MIRROR_GLASS
+            },
+            Self::ClearLight => Palette {
+                sidebar: rgb(0xf8fbff),
+                elevated: rgb(0xf5f9ff),
+                message_sent: rgb(0xd4edff),
+                message_received: rgb(0xf9fcff),
+                ..Self::LiquidGlassLight.palette()
+            },
             Self::LiquidGlassDark => Palette {
                 primary: rgb(0x83caff),
                 message_sent: rgb(0x0c355b),

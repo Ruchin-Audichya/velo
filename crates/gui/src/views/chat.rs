@@ -359,9 +359,10 @@ pub fn render_connected_view(
         .flex_1()
         .min_h_0()
         .min_w_0()
-        .when(!crate::theme::material::native_enabled(cx), |el| {
-            el.bg(cx.theme().sidebar)
-        })
+        .when(
+            !crate::theme::material::native_enabled(cx) && !liquid_glass::clear(cx),
+            |el| el.bg(cx.theme().sidebar),
+        )
         .when(layout.show_sidebar(), |el| {
             let sidebar = match status_list {
                 Some(props) => {
@@ -543,7 +544,26 @@ pub fn render_connected_view(
         div().flex().size_full().child(rail).child(panes)
     };
 
-    div().relative().size_full().child(shell).children(viewer)
+    // Clear uses one continuous scene under the rail, list, timeline
+    // and details pane. On Classic, desktop composition supplies the scene.
+    let theme = cx.product();
+    let show_scene = liquid_glass::clear(cx)
+        && (theme.wallpaper != crate::theme::wallpaper::Wallpaper::Classic
+            || !crate::theme::material::native_enabled(cx));
+    div()
+        .relative()
+        .size_full()
+        .when(show_scene, |root| {
+            root.child(
+                theme
+                    .wallpaper
+                    .paint(&theme.palette, theme.preset)
+                    .absolute()
+                    .inset_0(),
+            )
+        })
+        .child(shell)
+        .children(viewer)
 }
 
 /// The floating call card, for whichever screen the window is on.
@@ -678,9 +698,10 @@ fn render_chat_area(
     base.flex()
         .flex_col()
         .h_full()
-        .when(!crate::theme::material::native_enabled(cx), |el| {
-            el.bg(cx.theme().background)
-        })
+        .when(
+            !crate::theme::material::native_enabled(cx) && !liquid_glass::clear(cx),
+            |el| el.bg(cx.theme().background),
+        )
         .map(|el| match selected_chat {
             // Centred by the same container the startup screens use, which
             // is also the one that does not clip what it centres: an empty
@@ -688,7 +709,11 @@ fn render_chat_area(
             None => el.child(crate::motion::fade_in(
                 div().size_full().child(
                     super::centered_view("empty-conversation", metrics.space_xxxl())
-                        .surface(cx.theme().background)
+                        .surface(if liquid_glass::clear(cx) {
+                            cx.theme().background.opacity(0.85)
+                        } else {
+                            cx.theme().background
+                        })
                         .child(
                             EmptyState::new(crate::tr!(PickAConversation))
                                 .icon(ProductIcon::VeloMark)
@@ -724,7 +749,9 @@ fn render_chat_area(
                     gpui::Pixels::default()
                 };
                 el.when(
-                    liquid_glass::active(cx) && cx.product().wallpaper.image().is_some(),
+                    liquid_glass::active(cx)
+                        && !liquid_glass::clear(cx)
+                        && cx.product().wallpaper.image().is_some(),
                     |el| {
                         let theme = cx.product();
                         el.relative().child(
@@ -1029,6 +1056,9 @@ fn render_return_banner(
         .px(metrics.space_xl())
         .py(metrics.space_md())
         .bg(cx.theme().primary.opacity(0.12))
+        .when(liquid_glass::clear(cx), |el| {
+            el.bg(crate::theme::material::panel(cx, cx.theme().sidebar))
+        })
         .border_b_1()
         .border_color(cx.theme().primary.opacity(0.35))
         .child(

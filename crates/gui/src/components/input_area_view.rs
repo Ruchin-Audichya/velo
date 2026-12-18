@@ -599,7 +599,8 @@ impl Render for InputAreaView {
             .border_color(cx.theme().border)
             .when(liquid_glass::active(cx), |el| {
                 liquid_glass::glass_panel(
-                    el.occlude()
+                    liquid_glass::composer_glints(el, cx)
+                        .occlude()
                         .rounded(metrics.radius_xl() * 1.65)
                         .px(metrics.space_md()),
                     Surface::Composer,
@@ -1109,7 +1110,9 @@ impl InputAreaView {
                     // focus is; a coloured ring around the whole field
                     // shouted it on every keystroke.
                     .rounded(metrics.radius_xl())
-                    .bg(cx.theme().secondary.opacity(if liquid_glass::active(cx) {
+                    .bg(cx.theme().secondary.opacity(if liquid_glass::clear(cx) {
+                        0.23
+                    } else if liquid_glass::active(cx) {
                         0.42
                     } else {
                         1.

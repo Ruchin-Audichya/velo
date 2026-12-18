@@ -39,6 +39,14 @@ pub fn render(
             crate::app::settings::is_classic(settings.draft.preset),
             |el| el.child(render_accents(settings, entity.clone(), metrics, cx)),
         )
+        .when(settings.draft.preset.is_clear(), |el| {
+            el.child(
+                div()
+                    .text_size(metrics.text_small())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(crate::tr!(ClearHint)),
+            )
+        })
         .child(render_wallpapers(settings, entity.clone(), metrics, cx))
         // Each control group gets the reading column. Translated descriptions
         // must wrap within it instead of sizing a neighbouring flex column.
@@ -439,6 +447,13 @@ fn render_swatch(preset: Preset, metrics: Metrics, cx: &App) -> impl IntoElement
         .border_1()
         .border_color(hsla(palette.border))
         .bg(hsla(palette.background))
+        .when(preset.is_clear(), |el| {
+            el.bg(gpui::linear_gradient(
+                125.,
+                gpui::linear_color_stop(hsla(palette.ring), 0.),
+                gpui::linear_color_stop(hsla(palette.background), 1.),
+            ))
+        })
         .child(
             div().w(gpui::relative(0.32)).h_full().bg(glass
                 .as_ref()

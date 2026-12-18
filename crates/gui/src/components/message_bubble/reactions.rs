@@ -450,11 +450,26 @@ pub fn render_hover_actions(
         .gap(metrics.space_xxs())
         .items_center()
         .when(
-            crate::theme::ActiveProductTheme::product(cx)
-                .wallpaper
-                .image()
-                .is_some(),
-            |el| el.rounded_full().bg(cx.theme().popover),
+            crate::theme::liquid_glass::clear(cx)
+                || crate::theme::ActiveProductTheme::product(cx)
+                    .wallpaper
+                    .image()
+                    .is_some(),
+            |el| {
+                let strip = el.rounded_full().bg(cx.theme().popover);
+                if liquid_glass::clear(cx) {
+                    // Redistribute the gaps to pad the end icons without
+                    // widening the action gutter on narrow conversations.
+                    let pad = metrics.space_xxs() * if has_text { 1. } else { 0.5 };
+                    liquid_glass::glass_panel(
+                        strip.gap(gpui::Pixels::default()).px(pad),
+                        Surface::Bubble,
+                        cx,
+                    )
+                } else {
+                    strip
+                }
+            },
         )
         .child(
             // Opens the quick-react strip under this bubble, drawn inline
