@@ -84,7 +84,7 @@ impl WhatsAppApp {
         if self.chat_confirmation.is_some() || self.delete_confirmation.is_some() {
             return;
         }
-        let Some(client) = self.client.as_ref() else {
+        let Some(client) = self.client.clone() else {
             // No session yet: hold the link and open it when connected.
             self.pending_invite_link = Some(match &invite {
                 WhatsAppInvite::Channel(code) => {
@@ -116,9 +116,14 @@ impl WhatsAppApp {
                                     prompt.count = Some(preview.subscriber_count);
                                 }
                             }
-                            Ok(Err(error)) | Err(_) => {
+                            Ok(Err(error)) => {
                                 if let Some(prompt) = app.invite_prompt.as_mut() {
                                     prompt.error = Some(error);
+                                }
+                            }
+                            Err(_) => {
+                                if let Some(prompt) = app.invite_prompt.as_mut() {
+                                    prompt.error = Some("Failed to load invite preview".to_string());
                                 }
                             }
                         }
@@ -144,9 +149,14 @@ impl WhatsAppApp {
                                     prompt.count = Some(preview.participant_count as u64);
                                 }
                             }
-                            Ok(Err(error)) | Err(_) => {
+                            Ok(Err(error)) => {
                                 if let Some(prompt) = app.invite_prompt.as_mut() {
                                     prompt.error = Some(error);
+                                }
+                            }
+                            Err(_) => {
+                                if let Some(prompt) = app.invite_prompt.as_mut() {
+                                    prompt.error = Some("Failed to load invite preview".to_string());
                                 }
                             }
                         }
@@ -225,7 +235,7 @@ impl WhatsAppApp {
             cx.notify();
             return;
         }
-        let Some(client) = self.client.as_ref() else {
+        let Some(client) = self.client.clone() else {
             return;
         };
         if let Some(prompt) = self.invite_prompt.as_mut() {
