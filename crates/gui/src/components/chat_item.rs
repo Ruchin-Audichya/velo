@@ -24,7 +24,7 @@ use crate::app::{ChatOpen, ChatRow, Preview, PreviewGlyph, Unread, WhatsAppApp};
 use crate::components::parts;
 use crate::components::{ProductIcon, status_ticks};
 use crate::responsive::ResponsiveLayout;
-use crate::theme::ActiveProductTheme as _;
+use crate::theme::{ActiveProductTheme as _, Rgb};
 use crate::utils::format_list_time;
 
 use super::Avatar;
@@ -59,6 +59,14 @@ pub fn render_chat_item(
         cx.theme().list_active
     } else {
         cx.theme().sidebar
+    };
+    // The tick's surface is the same row ground, in palette form so the read
+    // colour can be measured against it.
+    let palette = &cx.product().palette;
+    let tick_ground = if is_selected {
+        palette.list_active
+    } else {
+        palette.sidebar
     };
 
     div()
@@ -136,7 +144,13 @@ pub fn render_chat_item(
                 // A community header is a title, not a conversation: WhatsApp
                 // draws its name alone, without an empty preview line.
                 .when(!row.synthetic_community, |el| {
-                    el.child(render_preview_row(&row, has_unread, metrics, cx))
+                    el.child(render_preview_row(
+                        &row,
+                        has_unread,
+                        tick_ground,
+                        metrics,
+                        cx,
+                    ))
                 }),
         )
         // WhatsApp's chat menu, in its order. Every item is reachable without
@@ -333,6 +347,7 @@ fn render_name_row(
 fn render_preview_row(
     row: &ChatRow,
     has_unread: bool,
+    ground: Rgb,
     metrics: crate::theme::Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
@@ -343,7 +358,13 @@ fn render_preview_row(
         .min_w_0()
         // No kind tag: groups carry a badge on their avatar, and channels
         // and communities are listed under their own section.
-        .child(render_preview(&row.preview, row.is_group, metrics, cx))
+        .child(render_preview(
+            &row.preview,
+            row.is_group,
+            ground,
+            metrics,
+            cx,
+        ))
         .children(render_unread(
             &row.jid,
             &row.unread,
@@ -356,6 +377,7 @@ fn render_preview_row(
 fn render_preview(
     preview: &Preview,
     is_group: bool,
+    ground: Rgb,
     metrics: crate::theme::Metrics,
     cx: &App,
 ) -> AnyElement {
@@ -407,15 +429,7 @@ fn render_preview(
             status,
         } => line()
             .text_color(cx.theme().muted_foreground)
-            .children(status.map(|status| {
-                let palette = &cx.product().palette;
-                let ground = if is_selected {
-                    palette.list_active
-                } else {
-                    palette.sidebar
-                };
-                status_ticks(status, metrics.icon_small(), ground, cx)
-            }))
+            .children(status.map(|status| status_ticks(status, metrics.icon_small(), ground, cx)))
             // Not `flex_shrink_0`: the prefix is a person's name and comes
             // from the peer, so a row that refuses to shrink it is a row
             // where the preview is squeezed to nothing and the message
