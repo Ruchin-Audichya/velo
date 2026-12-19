@@ -65,7 +65,66 @@ pub async fn open_call_audio() -> Result<(
         tokio::task::spawn_blocking(|| -> Result<_> { Ok((spawn_mic()?, spawn_speaker()?)) })
             .await
             .map_err(|e| anyhow!("audio setup task failed: {e}"))??;
-    Ok((mic, speaker, crate::call_ending::CallAudioFacts::default()))
+    Ok((
+        routed_mic(mic),
+        speaker,
+        crate::call_ending::CallAudioFacts::default(),
+    ))
+}
+
+type Mic = async_channel::Receiver<Vec<i16>>;
+type Switch = tokio::sync::mpsc::Sender<Mic>;
+
+// A prepared replacement belongs only to the call that requested it. Dropping
+// the engine receiver closes its route even if a device is still starting.
+static LIVE_INPUT: std::sync::Mutex<Option<Switch>> = std::sync::Mutex::new(None);
+
+fn routed_mic(input: Mic) -> Mic {
+    let (switch, changes) = tokio::sync::mpsc::channel(1);
+    *LIVE_INPUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(switch);
+    let (out, frames) = async_channel::bounded(2);
+    tokio::spawn(forward_input(input, changes, out));
+    frames
+}
+
+async fn forward_input(
+    mut input: Mic,
+    mut changes: tokio::sync::mpsc::Receiver<Mic>,
+    out: async_channel::Sender<Vec<i16>>,
+) {
+    loop {
+        tokio::select! {
+            biased;
+            () = out.closed() => break,
+            Some(next) = changes.recv(), if !changes.is_closed() || !changes.is_empty() => input = next,
+            frame = input.recv() => {
+                let Ok(frame) = frame else { break };
+                if out.send(frame).await.is_err() { break; }
+            }
+        }
+    }
+}
+
+/// Called on the daemon's blocking preference worker. Open first, then commit
+/// only after persistence succeeds. A failed open leaves the old stream live.
+pub(crate) fn prepare_microphone(id: Option<&str>) -> Result<impl FnOnce() + use<>> {
+    let route = LIVE_INPUT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let pending = if let Some(route) = route.filter(|s| !s.is_closed())
+        && crate::devices::call_preferences().microphone.as_deref() != id
+    {
+        let permit = route
+            .try_reserve_owned()
+            .map_err(|_| anyhow!("Microphone switch already pending"))?;
+        let stream = mic_from_device(crate::devices::select(id, true)?)?;
+        Some((permit, stream))
+    } else {
+        None
+    };
+    Ok(move || {
+        if let Some((permit, stream)) = pending {
+            permit.send(stream);
+        }
+    })
 }
 
 /// Open the default input device and stream 960-sample 16 kHz mono i16 frames over a channel.
@@ -97,6 +156,10 @@ pub fn spawn_mic() -> Result<async_channel::Receiver<Vec<i16>>> {
                 .ok_or_else(|| anyhow!("WA_INPUT_DEVICE did not match an input device"))?
         }
     };
+    mic_from_device(device)
+}
+
+fn mic_from_device(device: cpal::Device) -> Result<Mic> {
     let (config, format) = default_config(&device, true)?;
     let src_rate = config.sample_rate;
     let channels = config.channels as usize;
@@ -653,5 +716,28 @@ mod tests {
         rs.process(&tone(1_000.0, WA_RATE, 1_600), &mut out);
         assert!(out.len() > 4_000, "expected ~3x samples, got {}", out.len());
         assert!(rms(&out) > 5_000.0);
+    }
+}
+
+#[cfg(test)]
+mod input_route_tests {
+    use super::*;
+    #[tokio::test]
+    async fn switching_releases_old_input_and_hangup_releases_new_input() {
+        let (a, first) = async_channel::bounded(1);
+        let (b, next) = async_channel::bounded(1);
+        let (switch, changes) = tokio::sync::mpsc::channel(1);
+        let (output, engine) = async_channel::bounded(1);
+        let task = tokio::spawn(forward_input(first, changes, output));
+        a.send(vec![1]).await.unwrap();
+        assert_eq!(engine.recv().await.unwrap(), [1]);
+        switch.send(next).await.unwrap();
+        b.send(vec![2]).await.unwrap();
+        assert_eq!(engine.recv().await.unwrap(), [2]);
+        assert!(a.is_closed());
+        drop(engine);
+        task.await.unwrap();
+        assert!(b.is_closed());
+        assert!(switch.is_closed());
     }
 }

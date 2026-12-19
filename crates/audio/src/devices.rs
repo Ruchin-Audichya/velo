@@ -3,8 +3,8 @@ use anyhow::Result;
 use velo_core::{CallDevice, Ringtone};
 
 pub use imp::{
-    RingtonePlayback, enumerate_audio_devices, open_test_microphone, play_clip, start_ringtone,
-    start_ringtone_cancellable,
+    RingtonePlayback, enumerate_audio_devices, open_test_microphone, play_clip, prepare_microphone,
+    start_ringtone, start_ringtone_cancellable,
 };
 
 /// The samples of a 16-bit PCM WAV, mixed down to mono, and its rate.
@@ -375,6 +375,10 @@ fn struck(voice: &Voice, note: &Note, age: f64) -> f64 {
 #[cfg(not(target_family = "wasm"))]
 mod imp {
     use super::*;
+    /// Stage a native microphone replacement before committing call preferences.
+    pub fn prepare_microphone(id: Option<&str>) -> Result<impl FnOnce() + use<>> {
+        crate::call_device::prepare_microphone(id)
+    }
     use anyhow::anyhow;
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use portable_atomic::AtomicU64;
@@ -851,6 +855,10 @@ mod imp {
 mod imp {
     use super::*;
     pub struct RingtonePlayback;
+    /// This backend has no selectable microphone inventory.
+    pub fn prepare_microphone(_: Option<&str>) -> Result<impl FnOnce() + use<>> {
+        Ok(|| ())
+    }
     pub async fn open_test_microphone() -> Result<async_channel::Receiver<Vec<i16>>> {
         anyhow::bail!("Microphone testing is unavailable from this browser connection")
     }

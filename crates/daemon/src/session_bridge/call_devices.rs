@@ -410,8 +410,12 @@ async fn handle_for_runtime(
             quality(&preferences).checked().map_err(|e| e.to_string())?;
             velo_session::unblock(move || {
                 let _guard = PREFERENCE_WRITE.lock().unwrap_or_else(|e| e.into_inner());
+                let switch =
+                    velo_audio::devices::prepare_microphone(preferences.microphone.as_deref())
+                        .map_err(|error| error.to_string())?;
                 persist(&preferences)?;
                 apply(preferences, true)?;
+                switch();
                 *PREFERENCE_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 Ok::<(), String>(())
             })
