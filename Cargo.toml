@@ -115,6 +115,8 @@ whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", branch = "m
 whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rust", branch = "main", default-features = false }
 
 [patch.crates-io]
+# Local Apache-2.0 D3D11 extension. See vendor/gpui-fast-windows/LOCAL_CHANGES.md.
+gpui-fast-windows = { path = "vendor/gpui-fast-windows" }
 # Validate immutable phone metadata during the build, not the first label.
 # See vendor/phonenumber/LOCAL_CHANGES.md.
 phonenumber = { path = "vendor/phonenumber" }

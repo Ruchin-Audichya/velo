@@ -203,6 +203,11 @@ fn synthetic_desktop() {
                 );
                 cx.global_mut::<gpui_component::theme::Theme>().font_family = family.into();
             }
+            if let Ok(phase) = std::env::var("VELO_REVIEW_GRID") {
+                let phase = phase.parse::<u8>().expect("grid phase");
+                let grid = cx.new(|_| PrismGrid(phase));
+                return cx.new(|cx| gpui_component::Root::new(grid, window, cx));
+            }
             let app = cx.new(WhatsAppApp::new);
             app.update(cx, |app, cx| {
                 app.app_state = AppState::Connected;
@@ -312,4 +317,59 @@ fn sample_switches(
         }
         sample_switches(window, app, samples, scroll);
     });
+}
+
+/// Render the same five placements with and without the renderer extension.
+/// Advance the grid independently of the foreground using VELO_REVIEW_GRID.
+struct PrismGrid(u8);
+
+impl Render for PrismGrid {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use crate::theme::{
+            ActiveProductTheme as _,
+            liquid_glass::{Surface, glass_panel},
+        };
+        use gpui_component::ActiveTheme as _;
+        let m = cx.product().metrics;
+        let phase = self.0 as f32;
+        let ink = cx.theme().foreground;
+        let base = cx.product().hsla(cx.product().palette.background);
+        let mut scene = div().relative().size_full().bg(base).overflow_hidden();
+        for i in -1..64 {
+            let at = i as f32 * 20.;
+            let line = div().absolute().bg(ink);
+            scene = scene
+                .child(line.left(m.scaled(at + phase)).w(m.scaled(2.)).h_full())
+                .child(
+                    div()
+                        .absolute()
+                        .bg(ink)
+                        .top(m.scaled(at + phase * 0.5))
+                        .h(m.scaled(2.))
+                        .w_full(),
+                );
+        }
+        for (x, y, w, h, label, role) in [
+            (24., 24., 216., 482., "Chats", Surface::Popover),
+            (260., 24., 580., 74., "Header", Surface::Popover),
+            (260., 432., 480., 74., "Type a message", Surface::Composer),
+            (550., 144., 290., 234., "Message options", Surface::Popover),
+            (766., 432., 74., 74., "Send", Surface::Composer),
+        ] {
+            let card = div()
+                .absolute()
+                .left(m.scaled(x))
+                .top(m.scaled(y))
+                .w(m.scaled(w))
+                .h(m.scaled(h))
+                .rounded(m.scaled(34.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(ink)
+                .child(label);
+            scene = scene.child(glass_panel(card, role, cx));
+        }
+        scene
+    }
 }

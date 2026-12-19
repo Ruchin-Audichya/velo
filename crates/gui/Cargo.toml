@@ -16,6 +16,9 @@ repository.workspace = true
 name = "velo"
 path = "src/main.rs"
 
+[features]
+prism = ["dep:prism_windows"]
+
 [build-dependencies]
 embed-resource = "3.0.12"
 
@@ -106,6 +109,7 @@ ureq = "3.5.0"
 velo-platform = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
+prism_windows = { package = "gpui-fast-windows", version = "=0.1.13", optional = true, default-features = false, features = ["prism"] }
 raw-window-handle = "0.6.2"
 # The taskbar badge: `ITaskbarList3` is COM, which `windows-sys` leaves out.
 windows = { version = "0.62.2", features = [

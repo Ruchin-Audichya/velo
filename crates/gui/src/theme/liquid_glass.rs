@@ -37,6 +37,20 @@ pub(super) fn backing(preset: Preset, native: bool) -> Hsla {
     }
 }
 
+#[cfg(all(windows, feature = "prism"))]
+mod imp {
+    pub(super) fn optical(base: gpui::Background) -> gpui::Background {
+        prism_windows::prism::register(base)
+    }
+}
+
+#[cfg(not(all(windows, feature = "prism")))]
+mod imp {
+    pub(super) fn optical(base: gpui::Background) -> gpui::Background {
+        base
+    }
+}
+
 fn wash(a: Rgb, b: Rgb, high: f32, low: f32) -> Background {
     linear_gradient(
         149.,
@@ -212,10 +226,15 @@ pub fn glass_panel<T: Styled>(el: T, kind: Surface, cx: &App) -> T {
                     Surface::Date => (0.92, 0.85),
                     _ => (0.98, 0.96),
                 };
-                el.bg(wash(p.elevated, p.sidebar, top, bottom))
-                    .border_1()
-                    .border_color(edge)
-                    .shadow(vec![ambient, light, rim(shine), reflected(shine * 0.65)])
+                let fill = wash(p.elevated, p.sidebar, top, bottom);
+                el.bg(if matches!(kind, Surface::Composer | Surface::Popover) {
+                    imp::optical(fill)
+                } else {
+                    fill
+                })
+                .border_1()
+                .border_color(edge)
+                .shadow(vec![ambient, light, rim(shine), reflected(shine * 0.65)])
             }
         };
     }
