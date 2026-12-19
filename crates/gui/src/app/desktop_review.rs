@@ -62,7 +62,31 @@ fn review_settings() -> ThemeSettings {
     }
 }
 
+/// Deterministic JPEG payloads exercise the ordinary media cache and decoder.
+/// All generated before the measured scroll, without any remote media keys.
+fn review_images() -> Vec<Arc<Vec<u8>>> {
+    use image::ImageEncoder as _;
+    (0..16u8)
+        .map(|seed| {
+            let pixels = image::RgbImage::from_fn(320, 180, |x, y| {
+                image::Rgb([
+                    ((x * 255 / 320) as u8).wrapping_add(seed * 8),
+                    (y * 255 / 180) as u8,
+                    seed * 16,
+                ])
+            });
+            let mut bytes = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new(&mut bytes)
+                .write_image(pixels.as_raw(), 320, 180, image::ExtendedColorType::Rgb8)
+                .expect("fixture JPEG");
+            Arc::new(bytes)
+        })
+        .collect()
+}
+
 fn seed_chats(app: &mut WhatsAppApp) {
+    let stress = std::env::var_os("VELO_REVIEW_10K").is_some();
+    let images = stress.then(review_images);
     let now = wacore::time::now_utc();
     let conversation = if std::env::var("VELO_REVIEW_MIXED").as_deref() == Ok("1") {
         MIXED
@@ -79,11 +103,13 @@ fn seed_chats(app: &mut WhatsAppApp) {
         } else {
             1
         };
+        let long = stress && i == 0;
+        let history = if long { 9999 } else { preceding.len() * copies };
         let texts = preceding
             .iter()
             .copied()
             .cycle()
-            .take(preceding.len() * copies)
+            .take(history)
             .chain(std::iter::once(last));
         for (j, body) in texts.enumerate() {
             let id = format!("review-{i}-{j}");
@@ -96,6 +122,34 @@ fn seed_chats(app: &mut WhatsAppApp) {
                 - chrono::TimeDelta::minutes(
                     8 + (copies as i64 - 1) * 6 + i as i64 * 15 - j as i64,
                 );
+            if long && j < history {
+                msg.timestamp = velo_core::fixtures::at(j as i64 * 20);
+                let images = images.as_ref().unwrap();
+                let index = j / 16 % images.len();
+                msg.media = match j % 16 {
+                    2 => Some(velo_core::MediaContent::image(
+                        images[index].clone(),
+                        "image/jpeg".into(),
+                        false,
+                    )),
+                    8 => Some(velo_core::MediaContent::document(
+                        "application/pdf".into(),
+                        Some(format!("Study-{j}.pdf")),
+                    )),
+                    13 => Some(velo_core::MediaContent::video(
+                        images[index].clone(),
+                        Some(12),
+                    )),
+                    _ => None,
+                };
+                // Synthetic history is already sorted and unique. Avoid 50M
+                // live redelivery checks while preparing the test window.
+                chat.messages.push(msg);
+                continue;
+            }
+            if long {
+                msg.timestamp = velo_core::fixtures::at(j as i64 * 20);
+            }
             if i == 0 && j == 4 && std::env::var_os("VELO_REVIEW_DOCUMENT").is_some() {
                 let name = "Studio preview.apk";
                 let mime = crate::platform::picker::mime_for_name(name);
@@ -115,6 +169,13 @@ fn seed_chats(app: &mut WhatsAppApp) {
                 msg.media = Some(media);
             }
             chat.add_message(msg);
+        }
+        if long {
+            assert_eq!(chat.messages.len(), 10_000);
+            assert_eq!(
+                chat.messages.iter().filter(|m| m.media.is_some()).count(),
+                1875
+            );
         }
         chat.unread_count = if i == 1 || i == 4 { 2 } else { 0 };
         app.chats.push(Arc::new(chat));
@@ -281,12 +342,21 @@ fn sample_switches(
         let n = samples.len();
         if n == 120 {
             let measured = &mut samples[20..];
+            std::fs::write(
+                std::env::temp_dir().join("velo-review-callbacks-us.csv"),
+                measured
+                    .iter()
+                    .map(u128::to_string)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+            .expect("write raw samples");
             measured.sort_unstable();
             std::fs::write(
                 std::env::temp_dir().join("velo-review-pacing.txt"),
                 format!(
-                    "100 frame callbacks in microseconds, median {} p95 {} worst {}",
-                    measured[49], measured[94], measured[99]
+                    "100 frame callbacks in microseconds, median {} p95 {} p99 {} worst {}",
+                    measured[49], measured[94], measured[98], measured[99]
                 ),
             )
             .expect("write pacing report");
