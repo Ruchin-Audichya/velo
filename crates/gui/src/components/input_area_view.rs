@@ -202,8 +202,8 @@ pub struct InputAreaView {
     edit_pending: bool,
     /// When the current recording started, for the elapsed counter.
     recording_started_at: Option<Instant>,
-    /// Most recent input level, 0..=1, for the live meter.
-    level: f32,
+    /// Last 3.2 seconds of measured microphone levels at 10 Hz.
+    levels: [f32; 32],
     /// The message being replied to, if any.
     reply: Option<ReplyDraft>,
     /// The slot height the layout allotted. `None` before the first layout
@@ -277,7 +277,7 @@ impl InputAreaView {
             editing: false,
             edit_pending: false,
             recording_started_at: None,
-            level: 0.0,
+            levels: [0.; 32],
             reply: None,
             height: None,
             touch_target: None,
@@ -503,7 +503,7 @@ impl InputAreaView {
     /// Abandon the recording without sending it.
     fn cancel_recording(&mut self, cx: &mut Context<Self>) {
         self.recording_started_at = None;
-        self.level = 0.0;
+        self.levels.fill(0.);
         cx.emit(InputAreaEvent::CancelRecording);
     }
 
@@ -528,14 +528,15 @@ impl InputAreaView {
         self.is_recording = is_recording;
         self.recording_started_at = is_recording.then(Instant::now);
         if !is_recording {
-            self.level = 0.0;
+            self.levels.fill(0.);
         }
         cx.notify();
     }
 
     /// The live input level, 0..=1.
     pub fn set_level(&mut self, level: f32, cx: &mut Context<Self>) {
-        self.level = level.clamp(0.0, 1.0);
+        self.levels.rotate_left(1);
+        self.levels[31] = level.clamp(0., 1.);
         cx.notify();
     }
 
@@ -584,6 +585,25 @@ impl Render for InputAreaView {
         let height = self.height.unwrap_or_else(|| metrics.composer_height());
         let control = self.touch_target.unwrap_or_else(|| metrics.icon_button());
 
+        if is_recording {
+            return div()
+                .relative()
+                .h(height)
+                .flex_shrink_0()
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .flex()
+                        .justify_center()
+                        .px(metrics.space_md())
+                        .pb(metrics.space_sm())
+                        .child(self.render_recording(control, metrics, cx)),
+                )
+                .into_any_element();
+        }
         div()
             // A floor, not a ceiling: the layout's slot is what an empty
             // composer occupies, and the field grows the strip from there.
@@ -690,13 +710,8 @@ impl Render for InputAreaView {
                     ),
                 )
             })
-            .child(if is_recording {
-                self.render_recording(control, metrics, cx)
-                    .into_any_element()
-            } else {
-                self.render_composer(control, metrics, cx)
-                    .into_any_element()
-            })
+            .child(self.render_composer(control, metrics, cx))
+            .into_any_element()
     }
 }
 
@@ -1457,25 +1472,27 @@ impl InputAreaView {
         metrics: Metrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let entity = cx.entity().clone();
-        let cancel_entity = entity.clone();
-
-        div()
+        use crate::components::voice_effects::VoiceEffect;
+        let chosen = crate::labs::current().voice_effect;
+        let entity = cx.entity();
+        let cancel = entity.clone();
+        let primary = cx.theme().primary;
+        let ink = cx.theme().foreground;
+        let quiet = cx.theme().muted_foreground;
+        let panel = div()
+            .occlude()
+            .w_full()
+            .min_w_0()
+            .max_w(metrics.scaled(480.))
             .flex()
-            .items_center()
-            .gap(metrics.space_lg())
-            .child(
-                parts::icon_button(
-                    "cancel-recording",
-                    Icon::new(ProductIcon::Trash),
-                    crate::tr!(DiscardRecording),
-                    control,
-                )
-                .cursor_pointer()
-                .on_click(move |_, _window, cx| {
-                    cancel_entity.update(cx, |view, cx| view.cancel_recording(cx));
-                }),
-            )
+            .flex_col()
+            .gap(metrics.space_md())
+            .p(metrics.space_lg())
+            .rounded(metrics.radius_xl())
+            .bg(cx.theme().popover)
+            .border_1()
+            .border_color(cx.theme().border)
+            .shadow_lg()
             .child(
                 div()
                     .flex()
@@ -1489,92 +1506,142 @@ impl InputAreaView {
                     )
                     .child(
                         div()
-                            .font_features(crate::components::parts::tabular())
-                            .text_size(metrics.text_meta())
-                            .text_color(cx.theme().foreground)
+                            .text_size(metrics.text_secondary())
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(ink)
+                            .child(crate::tr!(Recording)),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .font_features(parts::tabular())
+                            .text_color(ink)
                             .child(self.recording_elapsed()),
                     ),
             )
-            .child(render_level(self.level, metrics, cx))
-            .child({
-                // The voice effect, chosen here and shown here: a note is
-                // never changed without it being on screen.
-                let chosen = crate::labs::current().voice_effect;
-                let primary = cx.theme().primary;
-                let border = cx.theme().border;
-                div()
-                    .id("voice-effects")
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .gap(metrics.space_xs())
-                    .overflow_x_scroll()
-                    .children(
-                        crate::components::voice_effects::VoiceEffect::ALL
-                            .into_iter()
-                            .map(move |effect| {
-                                let on = effect == chosen;
-                                div()
-                                    .id(gpui::SharedString::from(format!(
-                                        "effect-{}",
-                                        effect.label()
-                                    )))
-                                    .flex_shrink_0()
-                                    .px(metrics.space_md())
-                                    .py(metrics.space_xxs())
-                                    .rounded_full()
-                                    .cursor_pointer()
-                                    .text_size(metrics.text_small())
-                                    .border_1()
-                                    .border_color(if on { primary } else { border })
-                                    .when(on, |el| el.bg(primary.opacity(0.16)).text_color(primary))
-                                    .child(effect.label())
-                                    .on_click(move |_, _, cx| {
-                                        let _ = crate::labs::update(move |labs| {
-                                            labs.voice_effect = effect
-                                        });
-                                        cx.refresh_windows();
-                                    })
-                            }),
-                    )
-            })
+            .child(render_level(self.levels, metrics, cx))
             .child(
-                Button::new("send-recording")
-                    .icon(IconName::ArrowRight)
-                    .primary()
-                    .tooltip(crate::tr!(SendVoiceMessage))
-                    .w(control)
-                    .h(control)
-                    .cursor_pointer()
-                    .on_click(move |_, _window, cx| {
-                        entity.update(cx, |view, cx| view.toggle_recording(cx));
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .text_size(metrics.text_small())
+                    .text_color(quiet)
+                    .child(crate::tr!(VoiceChanger))
+                    .child(div().text_color(primary).child(chosen.label())),
+            )
+            .children(
+                VoiceEffect::ALL
+                    .chunks(3)
+                    .enumerate()
+                    .map(|(row, effects)| {
+                        div().flex().w_full().gap(metrics.space_sm()).children(
+                            effects.iter().copied().enumerate().map(|(col, effect)| {
+                                let active = effect == chosen;
+                                let tint = [
+                                    cx.theme().primary,
+                                    cx.theme().danger,
+                                    cx.theme().warning,
+                                    cx.theme().info,
+                                    cx.theme().success,
+                                ][(row * 3 + col) % 5];
+                                Button::new(("voice-effect", row * 3 + col))
+                                    .ghost()
+                                    .small()
+                                    .label(effect.label())
+                                    .accessibility_label(effect.label())
+                                    .toggled(active)
+                                    .flex_1()
+                                    .min_w_0()
+                                    .rounded(metrics.radius_md())
+                                    .border_1()
+                                    .border_color(if active { primary } else { cx.theme().border })
+                                    .bg(if active {
+                                        tint.opacity(0.26)
+                                    } else {
+                                        tint.opacity(0.14)
+                                    })
+                                    .text_color(ink)
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |_, _, _, cx| {
+                                        if crate::labs::update(move |labs| {
+                                            labs.voice_effect = effect
+                                        })
+                                        .is_err()
+                                        {
+                                            log::warn!(
+                                                "Voice effect changed for this session only"
+                                            );
+                                        }
+                                        cx.notify();
+                                    }))
+                            }),
+                        )
                     }),
             )
+            .child(
+                div()
+                    .text_size(metrics.text_meta())
+                    .text_color(quiet)
+                    .child(crate::tr!(VoiceEffectHint)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(metrics.space_lg())
+                    .child(
+                        parts::icon_button(
+                            "cancel-recording",
+                            Icon::new(ProductIcon::Trash),
+                            crate::tr!(DiscardRecording),
+                            control,
+                        )
+                        .text_color(cx.theme().danger)
+                        .cursor_pointer()
+                        .on_click(move |_, _, cx| {
+                            cancel.update(cx, |view, cx| view.cancel_recording(cx))
+                        }),
+                    )
+                    .child(
+                        Button::new("send-recording")
+                            .primary()
+                            .flex_1()
+                            .rounded_full()
+                            .label(crate::tr!(SendVoiceMessage))
+                            .icon(IconName::ArrowRight)
+                            .h(control)
+                            .cursor_pointer()
+                            .on_click(move |_, _, cx| {
+                                entity.update(cx, |view, cx| view.toggle_recording(cx))
+                            }),
+                    ),
+            );
+        liquid_glass::glass_panel(panel, Surface::Popover, cx)
     }
 }
 
-/// The live input level while recording.
-fn render_level(level: f32, metrics: Metrics, cx: &App) -> impl IntoElement + use<> {
-    const BARS: usize = 16;
+fn render_level(levels: [f32; 32], metrics: Metrics, cx: &App) -> impl IntoElement + use<> {
     let full = metrics.waveform_height();
-    let level = level.clamp(0.0, 1.0);
-
+    let palette = cx.product().palette;
+    let colours = [palette.ring, palette.success, palette.primary];
     div()
-        .flex_1()
+        .w_full()
         .h(full)
         .flex()
         .items_center()
         .gap(metrics.waveform_bar_gap())
-        .children((0..BARS).map(move |ix| {
-            // A fixed envelope scaled by the live level, so the bars move with
-            // the voice without flickering randomly between frames.
-            let position = (ix as f32 + 0.5) / BARS as f32;
-            let envelope = 0.35 + 0.65 * (position * std::f32::consts::PI).sin();
+        .children(levels.into_iter().enumerate().map(move |(i, level)| {
             div()
-                .w(metrics.waveform_bar_width())
-                .h((full * envelope * level).max(metrics.bar_thin()))
+                .flex_1()
+                .min_w_0()
+                .h((full * level.sqrt()).max(metrics.bar_thin()))
                 .rounded_full()
-                .bg(cx.theme().primary)
+                .bg(cx.product().hsla(if i < 16 {
+                    colours[0].mix(colours[1], i as f32 / 16.)
+                } else {
+                    colours[1].mix(colours[2], (i - 16) as f32 / 15.)
+                }))
         }))
 }
 

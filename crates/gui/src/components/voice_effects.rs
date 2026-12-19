@@ -38,15 +38,15 @@ impl VoiceEffect {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Original => "Original",
-            Self::Robot => "Robot",
-            Self::Deep => "Deep",
-            Self::Chipmunk => "Chipmunk",
-            Self::Echo => "Echo",
-            Self::Slow => "Slow",
-            Self::Fast => "Fast",
-            Self::Underwater => "Underwater",
-            Self::Helium => "Helium",
+            Self::Original => crate::tr!(VoiceFxOriginal),
+            Self::Robot => crate::tr!(VoiceFxRobot),
+            Self::Deep => crate::tr!(VoiceFxDeep),
+            Self::Chipmunk => crate::tr!(VoiceFxChipmunk),
+            Self::Echo => crate::tr!(VoiceFxEcho),
+            Self::Slow => crate::tr!(VoiceFxSlow),
+            Self::Fast => crate::tr!(VoiceFxFast),
+            Self::Underwater => crate::tr!(VoiceFxUnderwater),
+            Self::Helium => crate::tr!(VoiceFxHelium),
         }
     }
 }

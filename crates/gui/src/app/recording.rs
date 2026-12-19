@@ -23,6 +23,19 @@ use super::*;
 /// it is nothing next to the audio callback already running.
 const RECORDING_TICK_MS: u64 = 100;
 
+/// Both codecs consume the same transformed samples and envelope.
+fn prepare_voice(
+    mut captured: velo_audio::RecordedAudio,
+    effect: crate::components::voice_effects::VoiceEffect,
+) -> velo_audio::PreparedNote {
+    use crate::components::voice_effects::{self, VoiceEffect};
+    if effect != VoiceEffect::Original && !captured.samples.is_empty() && captured.sample_rate > 0 {
+        captured.samples = voice_effects::apply(effect, &captured.samples, captured.sample_rate);
+        captured.duration_secs = (captured.samples.len() / captured.sample_rate as usize) as u32;
+    }
+    captured.prepare()
+}
+
 /// What closing the microphone produced.
 pub(super) enum Stopped {
     /// Nothing was bound to it, so there is nothing to send. Already
@@ -357,29 +370,7 @@ impl WhatsAppApp {
         // was started for is still the current one.
         let effect = crate::labs::current().voice_effect;
         cx.spawn(async move |entity: WeakEntity<Self>, cx| {
-            // The effect chosen in the strip, applied before encoding, off
-            // the UI thread. Original leaves the recording as it was.
-            let recording = match recording {
-                velo_audio::Recording::Samples(mut audio)
-                    if effect != crate::components::voice_effects::VoiceEffect::Original =>
-                {
-                    let audio = cx
-                        .background_spawn(async move {
-                            audio.samples = crate::components::voice_effects::apply(
-                                effect,
-                                &audio.samples,
-                                audio.sample_rate,
-                            );
-                            audio.duration_secs =
-                                (audio.samples.len() as u32) / audio.sample_rate.max(1);
-                            audio
-                        })
-                        .await;
-                    velo_audio::Recording::Samples(audio)
-                }
-                other => other,
-            };
-            let encoded = Self::finish(cx, recording).await;
+            let encoded = Self::finish(cx, recording, effect).await;
             let _ = entity.update(cx, |app, cx| {
                 // A disconnect, a logout or a plain cancel while the encoder
                 // ran makes this note something nobody is waiting for. Sending
@@ -420,13 +411,14 @@ impl WhatsAppApp {
     async fn finish(
         cx: &mut gpui::AsyncApp,
         recording: velo_audio::Recording,
+        effect: crate::components::voice_effects::VoiceEffect,
     ) -> Result<(Vec<u8>, Vec<u8>, u32), String> {
         use gpui::AppContext as _;
 
         let (bytes, waveform, duration_secs) = match recording {
             velo_audio::Recording::Samples(captured) => {
                 cx.background_spawn(async move {
-                    let prepared = captured.prepare();
+                    let prepared = prepare_voice(captured, effect);
                     encode_to_opus_ogg(&prepared)
                         .map(|ogg| (ogg, prepared.waveform, prepared.duration_secs))
                         .map_err(|error| error.to_string())
@@ -438,7 +430,9 @@ impl WhatsAppApp {
                 prepared,
                 note,
             } => {
-                let ready = cx.background_spawn(async move { captured.prepare() }).await;
+                let ready = cx
+                    .background_spawn(async move { prepare_voice(captured, effect) })
+                    .await;
                 // The recorder's task is gone only if the page is; nothing
                 // else drops that receiver. Said rather than swallowed,
                 // because the person watched themselves record this.
@@ -600,6 +594,21 @@ mod tests {
     /// A [`Recorder`] with no window behind it. The device is not opened by
     /// any of this: what the tests below drive is the state machine that
     /// decides whether an encode is still wanted.
+    #[test]
+    fn both_codecs_prepare_the_selected_effect_before_measuring_duration() {
+        use crate::components::voice_effects::VoiceEffect;
+        let audio = || velo_audio::RecordedAudio {
+            samples: (0..32000).map(|i| (i as f32 * 0.1).sin() * 0.5).collect(),
+            sample_rate: 16000,
+            duration_secs: 2,
+        };
+        let original = super::prepare_voice(audio(), VoiceEffect::Original);
+        let fast = super::prepare_voice(audio(), VoiceEffect::Fast);
+        assert!(fast.samples.len() < original.samples.len());
+        assert_eq!(fast.duration_secs, (fast.samples.len() / 16000) as u32);
+        assert!(fast.waveform.iter().any(|v| *v > 0));
+    }
+
     fn recorder() -> Recorder {
         Recorder::new()
     }
