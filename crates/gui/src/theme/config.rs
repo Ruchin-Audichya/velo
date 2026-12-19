@@ -59,6 +59,8 @@ pub struct ThemeFile {
     pub wallpaper: Option<String>,
     /// `off`, `minimal`, `balanced` or `expressive`.
     pub motion: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reduce_transparency: Option<bool>,
     /// `compact` (icons) or `expanded` (icons and labels).
     pub rail: Option<String>,
     pub favourites: Vec<String>,
@@ -76,6 +78,7 @@ pub struct ThemeSettings {
     pub language: crate::i18n::Language,
     pub wallpaper: super::wallpaper::Wallpaper,
     pub motion: crate::motion::MotionLevel,
+    pub reduce_transparency: bool,
     /// The side rail shows labels beside its icons.
     pub rail_expanded: bool,
     pub favourites: Vec<Preset>,
@@ -97,6 +100,7 @@ impl Default for ThemeSettings {
             language: crate::i18n::Language::default(),
             wallpaper: super::wallpaper::Wallpaper::default(),
             motion: crate::motion::MotionLevel::default(),
+            reduce_transparency: false,
             rail_expanded: false,
             favourites: Vec::new(),
             recent: Vec::new(),
@@ -229,6 +233,7 @@ impl ThemeSettings {
                 .unwrap_or_default(),
             wallpaper,
             motion,
+            reduce_transparency: file.reduce_transparency.unwrap_or_default(),
             rail_expanded,
             favourites: known_presets(&file.favourites, Preset::ALL.len()),
             recent: known_presets(&file.recent, 5),
@@ -262,6 +267,7 @@ impl ThemeSettings {
             language: Some(self.language.code().to_string()),
             wallpaper: Some(self.wallpaper.id().to_string()),
             motion: Some(self.motion.id().to_string()),
+            reduce_transparency: self.reduce_transparency.then_some(true),
             rail: Some(
                 if self.rail_expanded {
                     "expanded"
@@ -547,6 +553,7 @@ mod tests {
             language: crate::i18n::Language::Portuguese,
             wallpaper: crate::theme::wallpaper::Wallpaper::Ocean,
             motion: crate::motion::MotionLevel::Expressive,
+            reduce_transparency: true,
             rail_expanded: true,
             favourites: vec![Preset::ClassicDark],
             recent: vec![Preset::TokyoNightStorm],
@@ -556,6 +563,7 @@ mod tests {
 
         let json = serde_json::to_string(&settings.to_file()).unwrap();
         let reloaded = parse(&json);
+        assert!(reloaded.reduce_transparency);
 
         assert!(reloaded.problems.is_empty(), "{:?}", reloaded.problems);
         assert_eq!(reloaded.favourites, settings.favourites);

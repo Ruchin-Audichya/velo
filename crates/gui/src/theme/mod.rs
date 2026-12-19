@@ -60,6 +60,7 @@ pub struct ProductTheme {
     pub wallpaper: wallpaper::Wallpaper,
     /// How much the interface moves.
     pub motion: crate::motion::MotionLevel,
+    pub reduce_transparency: bool,
     /// The side rail's saved width, carried so a Settings save keeps it.
     rail_expanded: bool,
     /// Whatever the config file asked for that could not be honoured. Empty
@@ -92,12 +93,17 @@ impl ProductTheme {
             language: settings.language,
             fit,
             palette: settings.palette,
-            glass: material::Glass::resolve(settings.preset, settings.palette, settings.wallpaper),
+            glass: if settings.reduce_transparency {
+                None
+            } else {
+                material::Glass::resolve(settings.preset, settings.palette, settings.wallpaper)
+            },
             preset: settings.preset,
             favourites: settings.favourites,
             recent: settings.recent,
             wallpaper: settings.wallpaper,
             motion: settings.motion,
+            reduce_transparency: settings.reduce_transparency,
             rail_expanded: settings.rail_expanded,
             problems: settings.problems,
             location,
@@ -119,6 +125,7 @@ impl ProductTheme {
             language: self.language,
             wallpaper: self.wallpaper,
             motion: self.motion,
+            reduce_transparency: self.reduce_transparency,
             rail_expanded: self.rail_expanded,
             problems: self.problems.clone(),
         }

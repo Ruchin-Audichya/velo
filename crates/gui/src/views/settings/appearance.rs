@@ -636,24 +636,43 @@ fn render_motion(
     cx: &App,
 ) -> impl IntoElement + use<> {
     let active = settings.draft.motion;
+    let toggle = entity.clone();
     group(
-        label("Motion", metrics, cx),
-        div().flex().flex_wrap().gap(metrics.space_md()).children(
-            crate::motion::MotionLevel::ALL.into_iter().map(|level| {
-                let entity = entity.clone();
-                Button::new(SharedString::from(format!("motion-{}", level.id())))
-                    .label(level.label())
-                    .map(|b| super::panes::chosen(b, level == active))
-                    .px(metrics.space_xl())
-                    .py(metrics.space_md())
-                    .rounded(metrics.radius_md())
-                    .text_size(metrics.text_small())
+        label(crate::tr!(GraphicsMotion), metrics, cx),
+        div()
+            .flex()
+            .flex_col()
+            .gap(metrics.space_md())
+            .child(
+                gpui_component::switch::Switch::new("reduce-transparency")
+                    .label(crate::tr!(ReduceTransparency))
+                    .accessibility_label(crate::tr!(ReduceTransparency))
+                    .large()
+                    .checked(settings.draft.reduce_transparency)
                     .cursor_pointer()
-                    .on_click(move |_, window, cx| {
-                        entity.update(cx, |app, cx| app.set_theme_motion(level, window, cx));
-                    })
-            }),
-        ),
+                    .on_click(move |reduce, window, cx| {
+                        toggle.update(cx, |app, cx| {
+                            app.set_reduce_transparency(*reduce, window, cx)
+                        });
+                    }),
+            )
+            .child(label(crate::tr!(MotionTitle), metrics, cx))
+            .child(div().flex().flex_wrap().gap(metrics.space_md()).children(
+                crate::motion::MotionLevel::ALL.into_iter().map(|level| {
+                    let entity = entity.clone();
+                    Button::new(SharedString::from(format!("motion-{}", level.id())))
+                        .label(level.label())
+                        .map(|b| super::panes::chosen(b, level == active))
+                        .px(metrics.space_xl())
+                        .py(metrics.space_md())
+                        .rounded(metrics.radius_md())
+                        .text_size(metrics.text_small())
+                        .cursor_pointer()
+                        .on_click(move |_, window, cx| {
+                            entity.update(cx, |app, cx| app.set_theme_motion(level, window, cx));
+                        })
+                }),
+            )),
         metrics,
     )
 }

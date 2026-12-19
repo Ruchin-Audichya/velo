@@ -651,7 +651,18 @@ impl WhatsAppApp {
             .update(cx, |settings, cx| settings.set_accent(accent, window, cx));
     }
 
-    /// Choose how much the interface moves.
+    /// Preview an opaque interface without changing the saved wallpaper.
+    pub fn set_reduce_transparency(
+        &mut self,
+        reduce: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.update(cx, |settings, cx| {
+            settings.set_reduce_transparency(reduce, window, cx)
+        });
+    }
+
     pub fn set_theme_motion(
         &mut self,
         motion: crate::motion::MotionLevel,

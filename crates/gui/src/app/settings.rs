@@ -106,6 +106,9 @@ impl SettingsState {
             || self.draft.font_size != self.original.font_size
             || self.draft.message_scale != self.original.message_scale
             || self.draft.language != self.original.language
+            || self.draft.wallpaper != self.original.wallpaper
+            || self.draft.motion != self.original.motion
+            || self.draft.reduce_transparency != self.original.reduce_transparency
     }
 
     /// Where the theme document is kept, for the pane that names it.
@@ -395,6 +398,18 @@ impl Settings {
     ) {
         if let Some(settings) = &mut self.open {
             settings.draft.density = density;
+        }
+        self.apply_draft(window, cx);
+    }
+
+    pub(super) fn set_reduce_transparency(
+        &mut self,
+        reduce: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(settings) = &mut self.open {
+            settings.draft.reduce_transparency = reduce;
         }
         self.apply_draft(window, cx);
     }
@@ -809,6 +824,9 @@ mod tests {
         for mutate in [
             (|s: &mut SettingsState| s.draft.density = Density::Compact) as fn(&mut SettingsState),
             |s: &mut SettingsState| s.draft.font_size = 18.0,
+            |s: &mut SettingsState| s.draft.motion = crate::motion::MotionLevel::Off,
+            |s: &mut SettingsState| s.draft.wallpaper = crate::theme::wallpaper::Wallpaper::Plain,
+            |s: &mut SettingsState| s.draft.reduce_transparency = true,
             |s: &mut SettingsState| s.draft.message_scale = 110,
             |s: &mut SettingsState| s.draft.language = crate::i18n::Language::Portuguese,
             |s: &mut SettingsState| s.draft.preset = Preset::TokyoNightLight,

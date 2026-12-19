@@ -139,6 +139,10 @@ pub fn native_enabled(cx: &App) -> bool {
 
 pub fn refresh_backdrop(cx: &mut App) {
     let product = cx.global_mut::<super::ProductTheme>();
+    // Re-focusing a Clear window must never undo the saved accessibility choice.
+    if product.reduce_transparency {
+        return;
+    }
     // Recheck on focus so switching high contrast on and off restores
     // both the desktop and the in-app material without changing preferences.
     if product.preset.is_clear() && imp::SYSTEM_EFFECTS {

@@ -53,6 +53,7 @@ fn review_settings() -> ThemeSettings {
         preset,
         palette: preset.palette(),
         message_scale,
+        reduce_transparency: std::env::var_os("VELO_REVIEW_OPAQUE").is_some(),
         wallpaper: std::env::var("VELO_REVIEW_WALLPAPER").map_or_else(
             |_| Default::default(),
             |id| id.parse().expect("review wallpaper"),
@@ -203,6 +204,15 @@ fn synthetic_desktop() {
                 );
                 cx.global_mut::<gpui_component::theme::Theme>().font_family = family.into();
             }
+            if std::env::var_os("VELO_REVIEW_OPAQUE").is_some() {
+                theme::material::refresh_backdrop(cx);
+                assert_eq!(
+                    theme::material::appearance(cx),
+                    gpui::WindowBackgroundAppearance::Opaque
+                );
+                assert!(cx.product().glass.is_none());
+                assert!(cx.product().settings().reduce_transparency);
+            }
             if let Ok(phase) = std::env::var("VELO_REVIEW_GRID") {
                 let phase = phase.parse::<u8>().expect("grid phase");
                 let grid = cx.new(|_| PrismGrid(phase));
@@ -335,7 +345,7 @@ impl Render for PrismGrid {
         let ink = cx.theme().foreground;
         let base = cx.product().hsla(cx.product().palette.background);
         let mut scene = div().relative().size_full().bg(base).overflow_hidden();
-        for i in -1..64 {
+        for i in -1..96 {
             let at = i as f32 * 20.;
             let line = div().absolute().bg(ink);
             scene = scene

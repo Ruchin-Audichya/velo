@@ -34,10 +34,10 @@ impl MotionLevel {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Off => "Off",
-            Self::Minimal => "Minimal",
-            Self::Balanced => "Balanced",
-            Self::Expressive => "Expressive",
+            Self::Off => crate::tr!(MotionOff),
+            Self::Minimal => crate::tr!(MotionMinimal),
+            Self::Balanced => crate::tr!(MotionBalanced),
+            Self::Expressive => crate::tr!(MotionExpressive),
         }
     }
 

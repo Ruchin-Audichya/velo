@@ -138,7 +138,14 @@ hindi_catalog! {
     Draft => "ड्राफ़्ट:";
     Previous => "पिछला";
     Next => "अगला";
-    ClearHint => "समर्थित Windows पर डेस्कटॉप देखने के लिए Classic चुनें। पूरी विंडो में वॉलपेपर दिखाने के लिए कोई चित्र चुनें या पारदर्शिता बंद करने के लिए Plain चुनें।";
+    GraphicsMotion => "ग्राफ़िक्स और गति";
+    ReduceTransparency => "पारदर्शिता कम करें";
+    MotionTitle => "गति";
+    MotionOff => "बंद";
+    MotionMinimal => "न्यूनतम";
+    MotionBalanced => "संतुलित";
+    MotionExpressive => "अभिव्यंजक";
+    ClearHint => "समर्थित Windows पर Classic चैट के पीछे का डेस्कटॉप धुंधला करता है। Plain से ग्लास बंद होता है।";
     QuickHint => "@ चैट   # अपठित   > कमांड";
     QuickDocument => "दस्तावेज़ जोड़ें";
     QuickPalette => "कमांड पैलेट";
