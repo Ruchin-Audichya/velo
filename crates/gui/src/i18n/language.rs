@@ -1,4 +1,5 @@
 //! Compiled UI messages. No parsing, allocation or I/O for static text.
+#[cfg(not(test))]
 use std::sync::atomic::{AtomicU8, Ordering};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -11,6 +12,14 @@ pub enum Language {
     Hindi,
 }
 
+// Each parallel UI fixture owns a different application. Changing the
+// language in one must not change strings midway through another test.
+#[cfg(test)]
+thread_local! {
+    static TEST_LANGUAGE: std::cell::Cell<Language> = const {std::cell::Cell::new(Language::English)};
+}
+
+#[cfg(not(test))]
 static LANGUAGE: AtomicU8 = AtomicU8::new(Language::English as u8);
 
 impl Language {
@@ -43,6 +52,11 @@ impl Language {
         }
     }
     pub fn current() -> Self {
+        #[cfg(test)]
+        {
+            TEST_LANGUAGE.get()
+        }
+        #[cfg(not(test))]
         match LANGUAGE.load(Ordering::Relaxed) {
             1 => Self::Portuguese,
             2 => Self::Hindi,
@@ -50,6 +64,9 @@ impl Language {
         }
     }
     pub fn activate(self) {
+        #[cfg(test)]
+        TEST_LANGUAGE.set(self);
+        #[cfg(not(test))]
         LANGUAGE.store(self as u8, Ordering::Relaxed);
     }
 }
