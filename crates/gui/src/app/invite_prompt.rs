@@ -79,7 +79,7 @@ impl WhatsAppApp {
     pub(super) fn begin_invite_prompt(
         &mut self,
         invite: WhatsAppInvite,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.chat_confirmation.is_some() || self.delete_confirmation.is_some() {
@@ -101,39 +101,35 @@ impl WhatsAppApp {
         let Some(client) = self.client.as_ref() else {
             return;
         };
-        let handle = window.window_handle();
         if invite.is_channel() {
             let answer = client.preview_channel_invite(code);
             cx.spawn(async move |entity, cx| {
                 let result = answer.await;
-                let _ = handle.update(cx, |_, _, cx| {
-                    let _ = entity.update(cx, |app, cx| {
-                        if app.invite_generation != generation {
-                            return;
-                        }
-                        match result {
-                            Ok(Ok(preview)) => {
-                                if let Some(prompt) = app.invite_prompt.as_mut() {
-                                    prompt.jid = Some(preview.jid);
-                                    prompt.name = preview.name;
-                                    prompt.description = preview.description;
-                                    prompt.count = Some(preview.subscriber_count);
-                                }
-                            }
-                            Ok(Err(error)) => {
-                                if let Some(prompt) = app.invite_prompt.as_mut() {
-                                    prompt.error = Some(error);
-                                }
-                            }
-                            Err(_) => {
-                                if let Some(prompt) = app.invite_prompt.as_mut() {
-                                    prompt.error =
-                                        Some("Failed to load invite preview".to_string());
-                                }
+                let _ = entity.update(cx, |app, cx| {
+                    if app.invite_generation != generation {
+                        return;
+                    }
+                    match result {
+                        Ok(Ok(preview)) => {
+                            if let Some(prompt) = app.invite_prompt.as_mut() {
+                                prompt.jid = Some(preview.jid);
+                                prompt.name = preview.name;
+                                prompt.description = preview.description;
+                                prompt.count = Some(preview.subscriber_count);
                             }
                         }
-                        cx.notify();
-                    });
+                        Ok(Err(error)) => {
+                            if let Some(prompt) = app.invite_prompt.as_mut() {
+                                prompt.error = Some(error);
+                            }
+                        }
+                        Err(_) => {
+                            if let Some(prompt) = app.invite_prompt.as_mut() {
+                                prompt.error = Some("Failed to load invite preview".to_string());
+                            }
+                        }
+                    }
+                    cx.notify();
                 });
             })
             .detach();
@@ -141,34 +137,31 @@ impl WhatsAppApp {
             let answer = client.preview_group_invite(code);
             cx.spawn(async move |entity, cx| {
                 let result = answer.await;
-                let _ = handle.update(cx, |_, _, cx| {
-                    let _ = entity.update(cx, |app, cx| {
-                        if app.invite_generation != generation {
-                            return;
-                        }
-                        match result {
-                            Ok(Ok(preview)) => {
-                                if let Some(prompt) = app.invite_prompt.as_mut() {
-                                    prompt.jid = Some(preview.jid);
-                                    prompt.name = preview.name;
-                                    prompt.description = preview.description;
-                                    prompt.count = Some(preview.participant_count as u64);
-                                }
-                            }
-                            Ok(Err(error)) => {
-                                if let Some(prompt) = app.invite_prompt.as_mut() {
-                                    prompt.error = Some(error);
-                                }
-                            }
-                            Err(_) => {
-                                if let Some(prompt) = app.invite_prompt.as_mut() {
-                                    prompt.error =
-                                        Some("Failed to load invite preview".to_string());
-                                }
+                let _ = entity.update(cx, |app, cx| {
+                    if app.invite_generation != generation {
+                        return;
+                    }
+                    match result {
+                        Ok(Ok(preview)) => {
+                            if let Some(prompt) = app.invite_prompt.as_mut() {
+                                prompt.jid = Some(preview.jid);
+                                prompt.name = preview.name;
+                                prompt.description = preview.description;
+                                prompt.count = Some(preview.participant_count as u64);
                             }
                         }
-                        cx.notify();
-                    });
+                        Ok(Err(error)) => {
+                            if let Some(prompt) = app.invite_prompt.as_mut() {
+                                prompt.error = Some(error);
+                            }
+                        }
+                        Err(_) => {
+                            if let Some(prompt) = app.invite_prompt.as_mut() {
+                                prompt.error = Some("Failed to load invite preview".to_string());
+                            }
+                        }
+                    }
+                    cx.notify();
                 });
             })
             .detach();
