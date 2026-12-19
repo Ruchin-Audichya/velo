@@ -24,6 +24,7 @@ use crate::app::{ChatOpen, ChatRow, Preview, PreviewGlyph, Unread, WhatsAppApp};
 use crate::components::parts;
 use crate::components::{ProductIcon, status_ticks};
 use crate::responsive::ResponsiveLayout;
+use crate::theme::ActiveProductTheme as _;
 use crate::utils::format_list_time;
 
 use super::Avatar;
@@ -406,7 +407,15 @@ fn render_preview(
             status,
         } => line()
             .text_color(cx.theme().muted_foreground)
-            .children(status.map(|status| status_ticks(status, metrics.icon_small(), cx)))
+            .children(status.map(|status| {
+                let palette = &cx.product().palette;
+                let ground = if is_selected {
+                    palette.list_active
+                } else {
+                    palette.sidebar
+                };
+                status_ticks(status, metrics.icon_small(), ground, cx)
+            }))
             // Not `flex_shrink_0`: the prefix is a person's name and comes
             // from the peer, so a row that refuses to shrink it is a row
             // where the preview is squeezed to nothing and the message

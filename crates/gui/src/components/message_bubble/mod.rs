@@ -900,12 +900,7 @@ fn render_meta(
     let colour = if is_from_me && product.glass.is_some() {
         product.hsla(product.palette.muted_foreground)
     } else if is_from_me {
-        product.hsla(
-            product
-                .palette
-                .message_sent
-                .mix(product.palette.foreground, 0.55),
-        )
+        product.hsla(product.palette.bubble_tick())
     } else {
         parts::subtle(cx)
     };

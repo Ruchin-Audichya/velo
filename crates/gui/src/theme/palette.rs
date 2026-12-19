@@ -57,6 +57,28 @@ impl Rgb {
         };
         0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
     }
+
+    /// The WCAG 2.1 contrast ratio between two colours.
+    pub fn contrast(self, other: Self) -> f32 {
+        let (a, b) = (self.luminance(), other.luminance());
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// How far apart two colours are in sRGB, as the straight distance
+    /// between their channel values.
+    ///
+    /// Luminance contrast alone would call a blue and a grey of the same
+    /// lightness identical, which is the wrong answer for two small icons
+    /// whose only difference is hue.
+    pub fn distance(self, other: Self) -> f32 {
+        let channel = |shift: u32| {
+            let a = ((self.0 >> shift) & 0xff) as f32;
+            let b = ((other.0 >> shift) & 0xff) as f32;
+            a - b
+        };
+        let (r, g, b) = (channel(16), channel(8), channel(0));
+        (r * r + g * g + b * b).sqrt()
+    }
 }
 
 impl fmt::Display for Rgb {
@@ -185,7 +207,96 @@ pub struct Palette {
     pub speakers: [Rgb; 7],
 }
 
+/// Contrast a read tick must clear against the surface it sits on. WCAG AA
+/// for text; the ticks are small enough that the 3:1 graphics floor leaves
+/// them hard to pick out.
+const READ_TICK_CONTRAST: f32 = 4.5;
+
+/// How far, in sRGB channel distance, a read tick has to sit from the
+/// delivered tick. Both are double ticks, so at icon size the colour is the
+/// only thing separating "delivered" from "read".
+const READ_TICK_SEPARATION: f32 = 60.0;
+
 impl Palette {
+    /// The quiet ink a tick uses on an outgoing bubble: the bubble colour
+    /// lifted toward the body ink so it reads on it. Shared by the bubble's
+    /// timestamp and its delivered ticks.
+    pub fn bubble_tick(&self) -> Rgb {
+        self.message_sent.mix(self.foreground, 0.55)
+    }
+
+    /// The ink for a read (double) tick drawn on `ground`.
+    ///
+    /// Read and delivered are both double ticks, so the step to read is told
+    /// by colour alone. `delivered` is the ink the same tick was drawn in
+    /// before, passed in so the choice is measured against what the eye saw.
+    /// A candidate from `info`, `ring` or `primary` is taken as authored when
+    /// it clears both floors; otherwise it, or the clearest lifted candidate,
+    /// is mixed toward [`Self::on`]'s ink until it does. That is what turns
+    /// the blue tick pale on a blue sent bubble and deep blue on a pale one,
+    /// without introducing a colour outside the palette.
+    pub fn read_tick(&self, ground: Rgb, delivered: Rgb) -> Rgb {
+        let candidates = [self.info, self.ring, self.primary];
+        for candidate in candidates {
+            if candidate.contrast(ground) >= READ_TICK_CONTRAST
+                && candidate.distance(delivered) >= READ_TICK_SEPARATION
+            {
+                return candidate;
+            }
+        }
+
+        let target = self.on(ground);
+        let lift = |colour: Rgb| {
+            if colour.contrast(ground) >= READ_TICK_CONTRAST
+                || target.contrast(ground) < READ_TICK_CONTRAST
+            {
+                return colour;
+            }
+            let mut low = 0.0_f32;
+            let mut high = 1.0_f32;
+            for _ in 0..16 {
+                let mid = (low + high) * 0.5;
+                if colour.mix(target, mid).contrast(ground) >= READ_TICK_CONTRAST {
+                    high = mid;
+                } else {
+                    low = mid;
+                }
+            }
+            colour.mix(target, high)
+        };
+
+        let lifted = candidates.map(lift);
+        let mut best = lifted[0];
+        let mut best_clear = best.distance(delivered) >= READ_TICK_SEPARATION;
+        for &colour in &lifted[1..] {
+            let clear = colour.distance(delivered) >= READ_TICK_SEPARATION;
+            let better = if clear == best_clear {
+                colour.distance(delivered) > best.distance(delivered)
+            } else {
+                clear
+            };
+            if better {
+                best = colour;
+                best_clear = clear;
+            }
+        }
+        if best_clear {
+            return best;
+        }
+
+        // No candidate cleared the separation floor even at the contrast
+        // floor, so keep pushing the clearest one toward the readable ink.
+        for step in 1..=64 {
+            let colour = best.mix(target, step as f32 / 64.0);
+            if colour.contrast(ground) >= READ_TICK_CONTRAST
+                && colour.distance(delivered) >= READ_TICK_SEPARATION
+            {
+                return colour;
+            }
+        }
+        target
+    }
+
     /// The foreground that reads on `surface`, chosen by *measuring* both
     /// candidates rather than by guessing from the surface alone.
     ///
@@ -1052,6 +1163,40 @@ mod tests {
                         preset.id(),
                     );
                 }
+            }
+        }
+    }
+
+    /// The read tick is the only thing separating "seen" from "delivered" on
+    /// a double tick, so every preset must clear the same two floors on every
+    /// surface a tick is drawn on: AA contrast against that surface, and a
+    /// clear colour gap from the delivered ink it replaces.
+    #[test]
+    fn every_read_tick_is_legible_and_apart_from_delivered() {
+        for preset in Preset::ALL {
+            let p = preset.palette();
+            let grounds = [
+                ("sent bubble", p.message_sent, p.bubble_tick()),
+                ("background", p.background, p.subtle_foreground),
+                ("sidebar", p.sidebar, p.subtle_foreground),
+                ("secondary", p.secondary, p.subtle_foreground),
+                ("elevated", p.elevated, p.subtle_foreground),
+                ("selected row", p.list_active, p.subtle_foreground),
+            ];
+            for (surface, ground, delivered) in grounds {
+                let tick = p.read_tick(ground, delivered);
+                let contrast = tick.contrast(ground);
+                assert!(
+                    contrast >= READ_TICK_CONTRAST,
+                    "{}: read tick {tick} on {surface} is {contrast:.2}:1, below {READ_TICK_CONTRAST}:1",
+                    preset.id(),
+                );
+                let separation = tick.distance(delivered);
+                assert!(
+                    separation >= READ_TICK_SEPARATION,
+                    "{}: read tick {tick} on {surface} is only {separation:.1} from delivered {delivered}",
+                    preset.id(),
+                );
             }
         }
     }
