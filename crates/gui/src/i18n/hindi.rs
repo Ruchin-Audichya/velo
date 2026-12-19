@@ -174,7 +174,9 @@ hindi_catalog! {
     LoadingImage => "तस्वीर लोड हो रही है...";
     Edited => "बदला गया";
     LoadingFullQuality => "पूरी क्वालिटी लोड हो रही है…";
-    TapToPreview => "झलक देखें";
+    CopyImage => "इमेज कॉपी करें";
+    CopyCaption => "कैप्शन कॉपी करें";
+    CopyLink => "लिंक कॉपी करें";
     ThisFileCannotBeShownHere => "यह फ़ाइल यहाँ नहीं दिखाई जा सकती।";
     NoMessagesYet => "अभी कोई संदेश नहीं";
     SaySomethingToStartThisConversation => "बातचीत शुरू करने के लिए कुछ लिखें।";

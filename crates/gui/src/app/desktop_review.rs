@@ -150,6 +150,17 @@ fn seed_chats(app: &mut WhatsAppApp) {
             if long {
                 msg.timestamp = velo_core::fixtures::at(j as i64 * 20);
             }
+            if i == 0 && j == 4 && std::env::var_os("VELO_REVIEW_PHOTO").is_some() {
+                let mut photo = velo_core::MediaContent::image(
+                    Arc::new(include_bytes!("../../assets/wallpapers/sunset-coast.jpg").to_vec()),
+                    "image/jpeg".into(),
+                    false,
+                );
+                photo.width = Some(1600);
+                photo.height = Some(1000);
+                photo.caption = Some(msg.content.clone());
+                msg.media = Some(photo);
+            }
             if i == 0 && j == 4 && std::env::var_os("VELO_REVIEW_DOCUMENT").is_some() {
                 let name = "Studio preview.apk";
                 let mime = crate::platform::picker::mime_for_name(name);
@@ -282,6 +293,27 @@ fn synthetic_desktop() {
             }
             let app = cx.new(WhatsAppApp::new);
             app.update(cx, |app, cx| {
+                if let Ok(stage) = std::env::var("VELO_REVIEW_START") {
+                    app.app_state = match stage.as_str() {
+                        "sync" => AppState::Syncing,
+                        "connect" => AppState::Connecting,
+                        "link" => {
+                            let data = "Synthetic Velo layout sample".to_owned();
+                            let png_bytes =
+                                Arc::new(crate::views::pairing::generate_qr_png(&data).unwrap());
+                            AppState::WaitingForPairing {
+                                qr_code: Some(velo_core::Issued::new(
+                                    velo_core::CachedQrCode { data, png_bytes },
+                                    60,
+                                    wacore::time::now_utc(),
+                                )),
+                                pair_code: None,
+                            }
+                        }
+                        _ => AppState::Loading,
+                    };
+                    return;
+                }
                 app.app_state = AppState::Connected;
                 app.destination = Destination::Chats;
                 app.set_modal_window(window.window_handle());
@@ -311,6 +343,14 @@ fn synthetic_desktop() {
                     window,
                     cx,
                 );
+                if std::env::var_os("VELO_REVIEW_VIEWER").is_some()
+                    && let Some(id) = app
+                        .find_chat("fixture0@example.invalid")
+                        .and_then(|c| c.messages.iter().find(|m| m.media.is_some()))
+                        .map(|m| m.id.clone())
+                {
+                    app.open_media_viewer(&id, window, cx);
+                }
             });
             if let Ok(mode) = std::env::var("VELO_REVIEW_CALL_MENU") {
                 app.update(cx, |app, cx| {

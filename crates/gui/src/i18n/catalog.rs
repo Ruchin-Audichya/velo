@@ -176,7 +176,9 @@ catalog! {
     LoadingImage => ("Loading image...", "Carregando imagem...");
     Edited => ("edited", "editada");
     LoadingFullQuality => ("Loading full quality…", "Carregando em qualidade total…");
-    TapToPreview => ("Preview", "Visualizar");
+    CopyImage => ("Copy image", "Copiar imagem");
+    CopyCaption => ("Copy caption", "Copiar legenda");
+    CopyLink => ("Copy link", "Copiar link");
     ThisFileCannotBeShownHere => ("This file cannot be shown here.", "Não é possível exibir este arquivo aqui.");
     NoMessagesYet => ("No messages yet", "Ainda não há mensagens");
     SaySomethingToStartThisConversation => ("Say something to start this conversation.", "Envie uma mensagem para iniciar esta conversa.");

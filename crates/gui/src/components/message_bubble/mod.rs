@@ -286,6 +286,17 @@ pub fn render_message_bubble(
                 }),
                 !menu_can_copy,
             );
+            if menu_has_media
+                && let Some(text) = crate::components::media_viewer::caption_text(&message)
+            {
+                menu = menu.menu_with_icon(
+                    crate::tr!(CopyCaption),
+                    Icon::new(IconName::Copy),
+                    Box::new(crate::app::CopyLiteral {
+                        text: text.to_owned().into(),
+                    }),
+                );
+            }
             if crate::app::editing::can_edit_text(&message, wacore::time::now_millis()) {
                 menu = menu.menu_with_icon(
                     crate::tr!(Edit),
@@ -422,13 +433,25 @@ pub fn render_message_bubble(
             // ranges answer only the pointer, and a menu item is activatable
             // once the menu is open, which those ranges never are.
             for target in links.iter() {
-                menu = menu.menu_with_icon(
-                    crate::tr!(open_target, target),
-                    Icon::new(IconName::ExternalLink),
-                    Box::new(OpenMessageLink {
-                        url: target.clone(),
-                    }),
-                );
+                menu = menu
+                    .menu_with_icon(
+                        crate::tr!(open_target, target),
+                        Icon::new(IconName::ExternalLink),
+                        Box::new(OpenMessageLink {
+                            url: target.clone(),
+                        }),
+                    )
+                    .menu_with_icon(
+                        if links.len() == 1 {
+                            crate::tr!(CopyLink).to_owned()
+                        } else {
+                            format!("{} · {target}", crate::tr!(CopyLink))
+                        },
+                        Icon::new(IconName::Copy),
+                        Box::new(crate::app::CopyLiteral {
+                            text: target.clone(),
+                        }),
+                    );
             }
             // One Delete line: whether "for everyone" is on offer is the
             // confirmation's question, answered there from the same rules.

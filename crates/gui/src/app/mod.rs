@@ -383,6 +383,9 @@ actions!(
         ViewerPrev,
         /// The next picture in the fullscreen viewer.
         ViewerNext,
+        ViewerCopy,
+        ViewerDownload,
+        ViewerSaveAs,
     ]
 );
 
@@ -410,6 +413,12 @@ pub struct ReplyToMessage {
 pub struct CopyMessage {
     pub jid: gpui::SharedString,
     pub id: gpui::SharedString,
+}
+
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = message, no_json)]
+pub struct CopyLiteral {
+    pub text: gpui::SharedString,
 }
 
 /// Open one of a message's links.
@@ -699,6 +708,19 @@ pub fn init_app_bindings(cx: &mut gpui::App) {
         KeyBinding::load(keys, Box::new(action), None, false, None, cx)
             .expect("valid application shortcut")
     }
+    fn viewer_binding(keys: &'static str, action: impl gpui::Action, cx: &gpui::App) -> KeyBinding {
+        let context =
+            gpui::KeyBindingContextPredicate::parse(VIEWER_CONTEXT).expect("valid viewer context");
+        KeyBinding::load(
+            keys,
+            Box::new(action),
+            Some(context.into()),
+            false,
+            None,
+            cx,
+        )
+        .expect("valid viewer shortcut")
+    }
     let bindings = [
         KeyBinding::new("up", SelectUp, Some(CHAT_LIST_CONTEXT)),
         KeyBinding::new("down", SelectDown, Some(CHAT_LIST_CONTEXT)),
@@ -751,6 +773,9 @@ pub fn init_app_bindings(cx: &mut gpui::App) {
         // arrow keys belong to the composer's caret everywhere else.
         KeyBinding::new("left", ViewerPrev, Some(VIEWER_CONTEXT)),
         KeyBinding::new("right", ViewerNext, Some(VIEWER_CONTEXT)),
+        viewer_binding("secondary-c", ViewerCopy, cx),
+        viewer_binding("secondary-s", ViewerDownload, cx),
+        viewer_binding("secondary-shift-s", ViewerSaveAs, cx),
         // Dismissing the topmost surface is a window-level command; each
         // overlay decides in turn whether it is the one that closes.
         KeyBinding::new("escape", CloseOverlay, None),
@@ -5563,6 +5588,9 @@ impl Render for WhatsAppApp {
             .on_action(cx.listener(|app, delete: &DeleteMessage, _window, cx| {
                 app.begin_message_delete_choice(&delete.jid, &delete.id, cx);
             }))
+            .on_action(|item: &CopyLiteral, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(item.text.to_string()));
+            })
             .on_action(|link: &OpenMessageLink, _window, cx| {
                 cx.open_url(&link.url);
             });

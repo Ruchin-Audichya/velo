@@ -45,6 +45,71 @@ pub struct ViewerProps {
     pub author: SharedString,
 }
 
+pub(super) fn caption_text(message: &ChatMessage) -> Option<&str> {
+    if crate::labs::hidden_by_delete(message) {
+        return None;
+    }
+    message
+        .media
+        .as_ref()?
+        .caption
+        .as_deref()
+        .filter(|v| !v.is_empty())
+        .or_else(|| (!message.content.is_empty()).then_some(message.content.as_str()))
+}
+
+fn image_format(message: &ChatMessage) -> Option<gpui::ImageFormat> {
+    let media = message.media.as_ref()?;
+    if crate::labs::hidden_by_delete(message)
+        || media.media_type != MediaType::Image
+        || media.data_is_preview
+        || media.data.is_empty()
+    {
+        return None;
+    }
+    crate::utils::mime_to_image_format(&media.mime_type)
+}
+
+enum Operation {
+    Copy,
+    Download,
+    SaveAs,
+}
+
+fn perform(entity: &Entity<WhatsAppApp>, op: Operation, cx: &mut App) {
+    entity.update(cx, |app, cx| {
+        let Some(message) = app
+            .media_viewer_message(cx)
+            .filter(|m| !crate::labs::hidden_by_delete(m))
+        else {
+            return;
+        };
+        let Some(media) = message
+            .media
+            .as_ref()
+            .filter(|m| !m.data_is_preview && !m.data.is_empty())
+        else {
+            return;
+        };
+        let id = message.id.clone();
+        match op {
+            Operation::Copy => {
+                if let Some(format) = image_format(message) {
+                    cx.write_to_clipboard(gpui::ClipboardItem {
+                        entries: vec![gpui::ClipboardEntry::Image(gpui::Image {
+                            format,
+                            bytes: (*media.data).clone(),
+                            id: 0,
+                        })],
+                    });
+                }
+            }
+            Operation::Download => app.download_media(&id, cx),
+            Operation::SaveAs => app.save_media_as(&id, cx),
+        }
+    });
+}
+
 pub fn render_media_viewer(
     viewer: &MediaViewer,
     props: ViewerProps,
@@ -59,6 +124,9 @@ pub fn render_media_viewer(
     let prev_entity = entity.clone();
     let next_entity = entity.clone();
     let close_entity = entity.clone();
+    let key_copy = entity.clone();
+    let key_download = entity.clone();
+    let key_saveas = entity.clone();
     let save_entity = entity;
     let message_id = props.message.id.clone();
     let fade_key = message_id.clone();
@@ -69,14 +137,7 @@ pub fn render_media_viewer(
         .media
         .as_ref()
         .is_some_and(|media| media.media_type == MediaType::Video);
-    let caption: Option<SharedString> = props
-        .message
-        .media
-        .as_ref()
-        .and_then(|media| media.caption.clone())
-        .filter(|caption| !caption.is_empty())
-        .or_else(|| Some(props.message.content.clone()).filter(|content| !content.is_empty()))
-        .map(Into::into);
+    let caption: Option<SharedString> = caption_text(&props.message).map(|v| v.to_owned().into());
     let when: SharedString = format_list_time(&props.message.timestamp).into();
 
     div()
@@ -106,6 +167,18 @@ pub fn render_media_viewer(
         .on_action(move |_: &ViewerNext, _window, cx| {
             key_next_entity.update(cx, |app, cx| app.step_media_viewer(true, cx));
         })
+        .on_action(move |_: &crate::app::ViewerCopy, _, cx| {
+            cx.stop_propagation();
+            perform(&key_copy, Operation::Copy, cx);
+        })
+        .on_action(move |_: &crate::app::ViewerDownload, _, cx| {
+            cx.stop_propagation();
+            perform(&key_download, Operation::Download, cx);
+        })
+        .on_action(move |_: &crate::app::ViewerSaveAs, _, cx| {
+            cx.stop_propagation();
+            perform(&key_saveas, Operation::SaveAs, cx);
+        })
         .absolute()
         .inset_0()
         .flex()
@@ -128,7 +201,7 @@ pub fn render_media_viewer(
                 .is_some_and(|media| !media.data.is_empty() && !media.data_is_preview),
             close_entity,
             save_entity,
-            message_id,
+            image_format(&props.message).is_some(),
             metrics,
             cx,
         ))
@@ -226,7 +299,18 @@ pub fn render_media_viewer(
                         .max_w(metrics.reading_width())
                         .text_size(metrics.text_secondary())
                         .text_color(parts::on_scrim(cx))
-                        .child(caption),
+                        .child(caption.clone()),
+                )
+                .child(
+                    Button::new("viewer-caption-copy")
+                        .ghost()
+                        .icon(Icon::new(IconName::Copy).text_color(parts::on_scrim(cx)))
+                        .tooltip(crate::tr!(CopyCaption))
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                caption.to_string(),
+                            ))
+                        }),
                 )
         }))
         // And the same for the keyboard: Tab inside a modal cycles its own
@@ -245,7 +329,7 @@ fn render_bar(
     can_save: bool,
     close_entity: Entity<WhatsAppApp>,
     save_entity: Entity<WhatsAppApp>,
-    message_id: String,
+    can_copy: bool,
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
@@ -259,8 +343,8 @@ fn render_bar(
         .flex_shrink_0()
         .flex()
         .items_center()
-        .gap(metrics.space_lg())
-        .px(metrics.space_xxl())
+        .gap(metrics.space_sm())
+        .px(metrics.space_lg())
         .py(metrics.space_lg())
         .child(
             parts::detail_stack()
@@ -289,37 +373,36 @@ fn render_bar(
                 .text_color(on_scrim.opacity(0.7))
                 .child(position)
         }))
+        .when(can_copy, |bar| {
+            let entity = save_entity.clone();
+            bar.child(
+                Button::new("viewer-copy")
+                    .ghost()
+                    .icon(Icon::new(IconName::Copy).text_color(on_scrim))
+                    .tooltip(crate::tr!(CopyImage))
+                    .on_click(move |_, _, cx| perform(&entity, Operation::Copy, cx)),
+            )
+        })
         .child({
-            let download_entity = save_entity.clone();
-            let download_id = message_id.clone();
+            let entity = save_entity.clone();
             Button::new("viewer-download")
-                .icon(Icon::new(crate::components::ProductIcon::Download))
                 .ghost()
+                .icon(Icon::new(ProductIcon::Download).text_color(on_scrim))
                 .disabled(!can_save)
-                .tooltip("Save to Downloads")
-                .when(can_save, |button| button.cursor_pointer())
-                .on_click(move |_, _window, cx| {
-                    download_entity.update(cx, |app, cx| app.download_media(&download_id, cx));
-                })
+                .tooltip(crate::tr!(DownloadToFolder))
+                .on_click(move |_, _, cx| perform(&entity, Operation::Download, cx))
         })
         .child(
             Button::new("viewer-save")
-                .icon(Icon::new(IconName::ArrowDown))
                 .ghost()
+                .icon(Icon::new(IconName::FolderOpen).text_color(on_scrim))
                 .disabled(!can_save)
-                .tooltip(if can_save {
-                    crate::tr!(SaveAs)
-                } else {
-                    crate::tr!(NothingToSaveThisFileCouldNotBeRead)
-                })
-                .when(can_save, |button| button.cursor_pointer())
-                .on_click(move |_, _window, cx| {
-                    save_entity.update(cx, |app, cx| app.save_media_as(&message_id, cx));
-                }),
+                .tooltip(crate::tr!(SaveAs))
+                .on_click(move |_, _, cx| perform(&save_entity, Operation::SaveAs, cx)),
         )
         .child(
             Button::new("viewer-close")
-                .icon(Icon::new(IconName::Close))
+                .icon(Icon::new(IconName::Close).text_color(on_scrim))
                 .ghost()
                 .tooltip(crate::tr!(Close))
                 .cursor_pointer()
@@ -479,6 +562,27 @@ mod tests {
     use super::*;
     use crate::theme::ActiveProductTheme as _;
     use gpui::{Context, Render, Window};
+
+    #[test]
+    fn copy_separates_original_image_from_caption() {
+        let mut message = velo_core::fixtures::message("a", "fixture", "fallback");
+        let mut media =
+            velo_core::MediaContent::image(Arc::new(vec![1, 2]), "image/jpeg".into(), false);
+        media.caption = Some("  नमस्ते\n🌿 مرحبا".into());
+        media.data_is_preview = true;
+        message.media = Some(media);
+        assert_eq!(caption_text(&message), Some("  नमस्ते\n🌿 مرحبا"));
+        assert!(image_format(&message).is_none());
+        let media = message.media.as_mut().unwrap();
+        media.data_is_preview = false;
+        media.caption = Some(String::new());
+        assert!(image_format(&message).is_some());
+        assert_eq!(caption_text(&message), Some("fallback"));
+        message.media.as_mut().unwrap().data = Arc::new(Vec::new());
+        assert!(image_format(&message).is_none());
+        message.revoked = true;
+        assert!(caption_text(&message).is_none());
+    }
 
     struct Fixture {
         loading: bool,

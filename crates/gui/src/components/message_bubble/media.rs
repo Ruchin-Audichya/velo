@@ -92,75 +92,86 @@ pub(super) fn render_media_content(
                         true,
                     ),
                 };
-                if media_content.data_is_preview
-                    && let Some(dl) = media_content.downloadable.clone()
-                {
-                    // Only the fallback thumbnail is local. Tapping it opens
-                    // the viewer on that thumbnail and fetches the full
-                    // picture into memory behind it: a preview, not a save.
-                    let _ = chat_jid;
-                    let preview_id: SharedString = format!("img-preview-{}", message_id).into();
-                    let size = format_bytes(dl.file_length);
-                    let metrics = cx.product().metrics;
-                    el.child(
-                        div()
-                            .id(preview_id)
-                            .relative()
-                            .cursor_pointer()
-                            .on_click(move |_, window, cx| {
-                                let msg_id = message_id.clone();
-                                entity.update(cx, |app, cx| {
-                                    app.open_media_viewer(&msg_id, window, cx);
-                                });
-                            })
-                            .child(image)
-                            .child(
-                                // What a tap does and what it costs, on the
-                                // picture itself.
+                // The photo and its export button are siblings. A download
+                // click must never bubble up into the viewer.
+                let m = cx.product().metrics;
+                let open = entity.clone();
+                let open_id = message_id.clone();
+                let can_export =
+                    !media_content.data_is_preview || media_content.downloadable.is_some();
+                let file_size = media_content
+                    .downloadable
+                    .as_ref()
+                    .and_then(|d| format_bytes(d.file_length));
+                let tip = file_size.map_or_else(
+                    || crate::tr!(DownloadToFolder).to_owned(),
+                    |size| format!("{} · {size}", crate::tr!(DownloadToFolder)),
+                );
+                el.child(
+                    div()
+                        .relative()
+                        .w(px(display_w))
+                        .h(px(display_h))
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("img-open-{message_id}")))
+                                .size_full()
+                                .cursor_pointer()
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    open.update(cx, |app, cx| {
+                                        app.open_media_viewer(&open_id, window, cx)
+                                    });
+                                })
+                                .child(image),
+                        )
+                        .when(can_export, |card| {
+                            card.child(
                                 div()
                                     .absolute()
-                                    .bottom(metrics.space_sm())
-                                    .left(metrics.space_sm())
-                                    .flex()
-                                    .items_center()
-                                    .gap(metrics.space_xs())
-                                    .px(metrics.space_sm())
-                                    .py(metrics.space_xxs())
+                                    .top(m.space_sm())
+                                    .right(m.space_sm())
                                     .rounded_full()
-                                    .bg(parts::scrim(cx).opacity(0.6))
-                                    .text_size(metrics.text_micro())
-                                    .text_color(parts::on_scrim(cx))
+                                    .bg(parts::scrim(cx).opacity(0.78))
+                                    .border_1()
+                                    .border_color(parts::on_scrim(cx).opacity(0.32))
+                                    .shadow_sm()
                                     .child(
-                                        Icon::new(IconName::Eye)
-                                            .size(metrics.icon_small())
+                                        parts::icon_button(
+                                            SharedString::from(format!(
+                                                "img-download-{message_id}"
+                                            )),
+                                            (if is_downloading {
+                                                Icon::new(IconName::LoaderCircle)
+                                            } else {
+                                                Icon::new(crate::components::ProductIcon::Download)
+                                            })
+                                            .size(m.icon_small())
                                             .text_color(parts::on_scrim(cx)),
-                                    )
-                                    .child(crate::tr!(TapToPreview))
-                                    .children(size.map(|size| {
-                                        div()
-                                            .font_features(crate::components::parts::tabular())
-                                            .opacity(0.8)
-                                            .child(size)
-                                    })),
-                            ),
-                    )
-                } else {
-                    // The bytes are real, so the picture can be looked at.
-                    // A bubble is a thumbnail of a photo; this is the photo.
-                    let open_id: SharedString = format!("img-open-{message_id}").into();
-                    el.child(
-                        div()
-                            .id(open_id)
-                            .cursor_pointer()
-                            .on_click(move |_, window, cx| {
-                                let msg_id = message_id.clone();
-                                entity.update(cx, |app, cx| {
-                                    app.open_media_viewer(&msg_id, window, cx)
-                                });
-                            })
-                            .child(image),
-                    )
-                }
+                                            if is_downloading {
+                                                crate::tr!(Downloading).to_string()
+                                            } else {
+                                                tip
+                                            },
+                                            m.icon_button(),
+                                        )
+                                        .rounded_full()
+                                        .disabled(is_downloading)
+                                        .when(!is_downloading, |b| b.cursor_pointer())
+                                        .on_click(
+                                            move |_, _, cx| {
+                                                cx.stop_propagation();
+                                                if !is_downloading {
+                                                    entity.update(cx, |app, cx| {
+                                                        app.download_media(&message_id, cx)
+                                                    });
+                                                }
+                                            },
+                                        ),
+                                    ),
+                            )
+                        }),
+                )
             } else if let Some(dl) = media_content.downloadable.clone() {
                 // Eager download failed but the metadata survived: keep the
                 // image fetchable on tap, like audio/video already are.
