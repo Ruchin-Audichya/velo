@@ -265,6 +265,74 @@ pub(super) async fn handle_request(
             )
             .await
         }
+        ClientRequest::PreviewGroupInvite { invite_code } => {
+            let id = match addressed(id, "a group preview needs an id to answer under") {
+                Ok(id) => id,
+                Err(answer) => return answer,
+            };
+            out_of_band(
+                hub,
+                commands,
+                id,
+                Action::PreviewGroupInvite {
+                    id,
+                    invite_code,
+                    answer_to: outbox.clone(),
+                },
+            )
+            .await
+        }
+        ClientRequest::PreviewChannelInvite { invite_code } => {
+            let id = match addressed(id, "a channel preview needs an id to answer under") {
+                Ok(id) => id,
+                Err(answer) => return answer,
+            };
+            out_of_band(
+                hub,
+                commands,
+                id,
+                Action::PreviewChannelInvite {
+                    id,
+                    invite_code,
+                    answer_to: outbox.clone(),
+                },
+            )
+            .await
+        }
+        ClientRequest::JoinGroupInvite { invite_code } => {
+            let id = match addressed(id, "joining a group needs an id to answer under") {
+                Ok(id) => id,
+                Err(answer) => return answer,
+            };
+            out_of_band(
+                hub,
+                commands,
+                id,
+                Action::JoinGroupInvite {
+                    id,
+                    invite_code,
+                    answer_to: outbox.clone(),
+                },
+            )
+            .await
+        }
+        ClientRequest::JoinChannel { channel_jid } => {
+            let id = match addressed(id, "following a channel needs an id to answer under") {
+                Ok(id) => id,
+                Err(answer) => return answer,
+            };
+            out_of_band(
+                hub,
+                commands,
+                id,
+                Action::JoinChannelInvite {
+                    id,
+                    channel_jid,
+                    answer_to: outbox.clone(),
+                },
+            )
+            .await
+        }
         ClientRequest::FindChat { jid } => {
             let id = match addressed(id, "finding a chat needs an id to answer under") {
                 Ok(id) => id,
@@ -1126,6 +1194,29 @@ pub(super) async fn handle_wire_request(
                 ),
             }
         }
+        WireRequest::DeliverLink { url } => {
+            // A second launch handed this process a link a window is
+            // already open for. Only an invite link crosses this door,
+            // and only when a window exists to take it: Acked means the
+            // extra process can go away, refused means it should open
+            // its own window and show the link there.
+            if velo_core::parse_whatsapp_invite(&url).is_none() {
+                wire_err(
+                    id,
+                    velo_wire::error::ApiError::permission_denied(
+                        "not a WhatsApp invite link".to_string(),
+                    ),
+                )
+            } else if hub.windows_attached() {
+                hub.signal(&velo_ipc::DaemonMessage::OpenLink { url });
+                wire_ok(id, WireResponse::Ack)
+            } else {
+                wire_err(
+                    id,
+                    velo_wire::error::ApiError::permission_denied("no window is open".to_string()),
+                )
+            }
+        }
         WireRequest::Shutdown => Answer {
             frame: serde_json::to_string(&velo_wire::envelope::ResponseEnvelope {
                 id: Some(id),
@@ -1172,6 +1263,8 @@ pub(super) async fn handle_wire_request(
         | WireRequest::SetGroupDescription { .. }
         | WireRequest::ManageGroupParticipant { .. }
         | WireRequest::GetGroupInviteLink { .. }
+        | WireRequest::PreviewGroupInvite { .. }
+        | WireRequest::PreviewChannelInvite { .. }
         | WireRequest::JoinGroup { .. }
         | WireRequest::LeaveGroup { .. }
         | WireRequest::SetGroupPermissions { .. }

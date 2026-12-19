@@ -782,6 +782,27 @@ impl WhatsAppClient {
         })
     }
 
+    /// Channel metadata behind an invite code, without following it.
+    /// Writes no mute state and no chat row: the account has not joined.
+    pub fn preview_channel_invite(
+        &self,
+        invite_code: String,
+    ) -> Task<Result<ChannelView, String>> {
+        let session = self.session.clone();
+        self.exec.spawn(async move {
+            let Some(live) = session.lock().await.clone() else {
+                return Err("no session yet".to_string());
+            };
+            let meta = live
+                .client
+                .newsletter()
+                .get_metadata_by_invite(&invite_code)
+                .await
+                .map_err(|_| "this invite link is invalid or has expired".to_string())?;
+            Ok(channel_view_of(meta))
+        })
+    }
+
     /// Follow a channel.
     pub fn join_channel(&self, channel_jid: String) -> Task<Result<ChannelView, String>> {
         let session = self.session.clone();

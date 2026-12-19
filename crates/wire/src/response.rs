@@ -76,6 +76,7 @@ pub enum DaemonResponse {
         jid: String,
         pending_approval: bool,
     },
+    GroupInvitePreview(GroupDto),
     GroupJoinRequests {
         requests: Vec<GroupJoinRequestDto>,
     },
@@ -91,6 +92,7 @@ pub enum DaemonResponse {
         channels: Vec<ChannelDto>,
     },
     Channel(ChannelDto),
+    ChannelInvitePreview(ChannelDto),
 
     // --- Maintenance ---
     MediaBackfilled {

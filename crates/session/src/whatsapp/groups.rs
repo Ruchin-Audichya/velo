@@ -552,6 +552,35 @@ impl WhatsAppClient {
         })
     }
 
+    /// Group metadata behind an invite code, without joining.
+    pub fn preview_group_invite(
+        &self,
+        invite_code: String,
+    ) -> Task<Result<GroupDetails, String>> {
+        let session = self.session.clone();
+        self.exec.spawn(async move {
+            let Some(live) = session.lock().await.clone() else {
+                return Err("no session yet".to_string());
+            };
+            let meta = live
+                .client
+                .groups()
+                .get_invite_info(&invite_code)
+                .await
+                .map_err(|_| "this invite link is invalid or has expired".to_string())?;
+            Ok(GroupDetails {
+                jid: meta.id.to_string(),
+                subject: meta.subject.unwrap_or_default(),
+                description: meta.description,
+                owner_jid: meta.creator.map(|j| j.to_string()),
+                participant_count: meta.participants.len(),
+                participants: Vec::new(),
+                announce_only: meta.is_announcement,
+                locked: meta.is_locked,
+            })
+        })
+    }
+
     /// Join a group through its invite code.
     pub fn join_group(&self, invite_code: String) -> Task<Result<JoinGroupView, String>> {
         use whatsapp_rust::wacore::iq::groups::JoinGroupResult;

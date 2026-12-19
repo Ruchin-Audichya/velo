@@ -175,6 +175,26 @@ impl<'a> Frames<'a> {
                     let _ = tx.send(result);
                 }
             }
+            DaemonMessage::GroupInvitePreview { id, result } => {
+                if let Some(Awaiting::GroupInvitePreview(tx)) = take_pending(self.pending, id) {
+                    let _ = tx.send(result);
+                }
+            }
+            DaemonMessage::ChannelInvitePreview { id, result } => {
+                if let Some(Awaiting::ChannelInvitePreview(tx)) =
+                    take_pending(self.pending, id)
+                {
+                    let _ = tx.send(result);
+                }
+            }
+            DaemonMessage::OpenLink { url } => {
+                self.publish(FromDaemon::OpenLink(url))?;
+            }
+            DaemonMessage::InviteJoined { id, result } => {
+                if let Some(Awaiting::InviteJoined(tx)) = take_pending(self.pending, id) {
+                    let _ = tx.send(result);
+                }
+            }
             DaemonMessage::MessageInfo { id, result } => {
                 if let Some(Awaiting::MessageInfo(tx)) = take_pending(self.pending, id) {
                     let _ = tx.send(result);

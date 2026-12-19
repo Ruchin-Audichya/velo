@@ -195,6 +195,106 @@ impl Bridge {
                 });
                 None
             }
+            Action::PreviewGroupInvite {
+                id,
+                invite_code,
+                answer_to,
+            } => {
+                let Some(permit) = self.permit() else {
+                    let _ = reply.send(too_busy());
+                    return None;
+                };
+                let task = client.preview_group_invite(invite_code);
+                velo_session::spawn(async move {
+                    let result = task.await.map(|group| velo_ipc::GroupInvitePreview {
+                        jid: group.jid,
+                        name: group.subject,
+                        description: group.description,
+                        participant_count: group.participant_count,
+                    });
+                    answer_now(
+                        &answer_to,
+                        answered(id, Ok(DaemonMessage::GroupInvitePreview { id, result })),
+                    );
+                    let _ = reply.send(CommandOutcome::Accepted);
+                    drop(permit);
+                });
+                None
+            }
+            Action::PreviewChannelInvite {
+                id,
+                invite_code,
+                answer_to,
+            } => {
+                let Some(permit) = self.permit() else {
+                    let _ = reply.send(too_busy());
+                    return None;
+                };
+                let task = client.preview_channel_invite(invite_code);
+                velo_session::spawn(async move {
+                    let result = task.await.map(|channel| velo_ipc::ChannelInvitePreview {
+                        jid: channel.jid,
+                        name: channel.name,
+                        description: channel.description,
+                        subscriber_count: channel.subscriber_count,
+                    });
+                    answer_now(
+                        &answer_to,
+                        answered(id, Ok(DaemonMessage::ChannelInvitePreview { id, result })),
+                    );
+                    let _ = reply.send(CommandOutcome::Accepted);
+                    drop(permit);
+                });
+                None
+            }
+            Action::JoinGroupInvite {
+                id,
+                invite_code,
+                answer_to,
+            } => {
+                let Some(permit) = self.permit() else {
+                    let _ = reply.send(too_busy());
+                    return None;
+                };
+                let task = client.join_group(invite_code);
+                velo_session::spawn(async move {
+                    let result = task.await.map(|joined| velo_ipc::JoinedInvite {
+                        jid: joined.jid,
+                        pending_approval: joined.pending_approval,
+                    });
+                    answer_now(
+                        &answer_to,
+                        answered(id, Ok(DaemonMessage::InviteJoined { id, result })),
+                    );
+                    let _ = reply.send(CommandOutcome::Accepted);
+                    drop(permit);
+                });
+                None
+            }
+            Action::JoinChannelInvite {
+                id,
+                channel_jid,
+                answer_to,
+            } => {
+                let Some(permit) = self.permit() else {
+                    let _ = reply.send(too_busy());
+                    return None;
+                };
+                let task = client.join_channel(channel_jid);
+                velo_session::spawn(async move {
+                    let result = task.await.map(|channel| velo_ipc::JoinedInvite {
+                        jid: channel.jid,
+                        pending_approval: false,
+                    });
+                    answer_now(
+                        &answer_to,
+                        answered(id, Ok(DaemonMessage::InviteJoined { id, result })),
+                    );
+                    let _ = reply.send(CommandOutcome::Accepted);
+                    drop(permit);
+                });
+                None
+            }
             Action::MessageInfo {
                 id,
                 request:
@@ -1491,6 +1591,12 @@ impl Bridge {
                     DaemonResponse::GroupInviteLink { link }
                 });
             }
+            WireRequest::PreviewGroupInvite { invite_code } => {
+                let task = client.preview_group_invite(invite_code);
+                run_wire(answer_to.clone(), id, reply, permit, task, |group| {
+                    DaemonResponse::GroupInvitePreview(group_details_to_dto(group))
+                });
+            }
             WireRequest::JoinGroup { invite_code } => {
                 let task = client.join_group(invite_code);
                 run_wire(answer_to.clone(), id, reply, permit, task, |joined| {
@@ -1546,6 +1652,12 @@ impl Bridge {
                     DaemonResponse::Channels {
                         channels: channels.into_iter().map(channel_view_to_dto).collect(),
                     }
+                });
+            }
+            WireRequest::PreviewChannelInvite { invite_code } => {
+                let task = client.preview_channel_invite(invite_code);
+                run_wire(answer_to.clone(), id, reply, permit, task, |channel| {
+                    DaemonResponse::ChannelInvitePreview(channel_view_to_dto(channel))
                 });
             }
             WireRequest::GetChannelInfo { channel_jid } => {
@@ -2061,6 +2173,10 @@ impl Bridge {
             | Action::ListContacts { .. }
             | Action::MessageInfo { .. }
             | Action::FindChat { .. }
+            | Action::PreviewGroupInvite { .. }
+            | Action::PreviewChannelInvite { .. }
+            | Action::JoinGroupInvite { .. }
+            | Action::JoinChannelInvite { .. }
             | Action::ResolvePhone { .. }
             | Action::SaveContact { .. }
             | Action::LoadPinnedMessage { .. }

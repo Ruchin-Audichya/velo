@@ -813,8 +813,17 @@ pub fn render_message_bubble(
                                 .xsmall()
                                 .tooltip(crate::tr!(open_target, target))
                                 .cursor_pointer()
-                                .on_click(move |_, _, cx| {
-                                    cx.open_url(&url);
+                                .on_click(move |_, window, cx| {
+                                    if velo_core::parse_whatsapp_invite(&url).is_some() {
+                                        window.dispatch_action(
+                                            Box::new(crate::app::OpenMessageLink {
+                                                url: url.clone().into(),
+                                            }),
+                                            cx,
+                                        );
+                                    } else {
+                                        cx.open_url(&url);
+                                    }
                                 })
                             })),
                     )

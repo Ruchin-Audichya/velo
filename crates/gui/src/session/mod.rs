@@ -162,6 +162,8 @@ pub enum FromDaemon {
     Plugins(Vec<velo_core::PluginSurface>),
     /// Somebody asked for a front end to come forward.
     ShowWindow,
+    /// A WhatsApp invite link handed over by a second launch.
+    OpenLink(String),
     /// A notification for this chat was clicked.
     OpenChat(String),
     /// Somebody asked for the front end to go away — the tray's Hide, or
@@ -333,6 +335,9 @@ enum Awaiting {
     Contacts(oneshot::Sender<Result<Vec<velo_ipc::ContactSummary>, String>>),
     MessageInfo(oneshot::Sender<Result<velo_core::MessageInfo, String>>),
     ChatFound(oneshot::Sender<Result<Option<String>, String>>),
+    GroupInvitePreview(oneshot::Sender<Result<velo_ipc::GroupInvitePreview, String>>),
+    ChannelInvitePreview(oneshot::Sender<Result<velo_ipc::ChannelInvitePreview, String>>),
+    InviteJoined(oneshot::Sender<Result<velo_ipc::JoinedInvite, String>>),
     PinnedMessageContext(oneshot::Sender<Result<Vec<velo_core::ChatMessage>, String>>),
     FileMatches(oneshot::Sender<Result<Vec<velo_ipc::FileMatch>, String>>),
     /// The scheduled messages, after an add, a cancel or a listing.
@@ -418,6 +423,9 @@ impl Awaiting {
             Self::Contacts(tx) => tx.is_closed(),
             Self::MessageInfo(tx) => tx.is_closed(),
             Self::ChatFound(tx) => tx.is_closed(),
+            Self::GroupInvitePreview(tx) => tx.is_closed(),
+            Self::ChannelInvitePreview(tx) => tx.is_closed(),
+            Self::InviteJoined(tx) => tx.is_closed(),
             Self::PinnedMessageContext(tx) => tx.is_closed(),
             Self::FileMatches(tx) => tx.is_closed(),
             Self::Scheduled(tx) => tx.is_closed(),
@@ -476,6 +484,15 @@ impl Awaiting {
                 let _ = tx.send(Err(detail.to_string()));
             }
             Self::ChatFound(tx) => {
+                let _ = tx.send(Err(detail.to_string()));
+            }
+            Self::GroupInvitePreview(tx) => {
+                let _ = tx.send(Err(detail.to_string()));
+            }
+            Self::ChannelInvitePreview(tx) => {
+                let _ = tx.send(Err(detail.to_string()));
+            }
+            Self::InviteJoined(tx) => {
                 let _ = tx.send(Err(detail.to_string()));
             }
             Self::PinnedMessageContext(tx) => {
@@ -2011,6 +2028,58 @@ impl SessionHandle {
     pub fn find_chat(&self, jid: String) -> oneshot::Receiver<Result<Option<String>, String>> {
         let (tx, rx) = oneshot::channel();
         self.ask(ClientRequest::FindChat { jid }, Awaiting::ChatFound(tx));
+        rx
+    }
+
+    /// The group behind an invite code, without joining it.
+    pub fn preview_group_invite(
+        &self,
+        invite_code: String,
+    ) -> oneshot::Receiver<Result<velo_ipc::GroupInvitePreview, String>> {
+        let (tx, rx) = oneshot::channel();
+        self.ask(
+            ClientRequest::PreviewGroupInvite { invite_code },
+            Awaiting::GroupInvitePreview(tx),
+        );
+        rx
+    }
+
+    /// The channel behind an invite code, without following it.
+    pub fn preview_channel_invite(
+        &self,
+        invite_code: String,
+    ) -> oneshot::Receiver<Result<velo_ipc::ChannelInvitePreview, String>> {
+        let (tx, rx) = oneshot::channel();
+        self.ask(
+            ClientRequest::PreviewChannelInvite { invite_code },
+            Awaiting::ChannelInvitePreview(tx),
+        );
+        rx
+    }
+
+    /// Join the group behind an invite code.
+    pub fn join_group_invite(
+        &self,
+        invite_code: String,
+    ) -> oneshot::Receiver<Result<velo_ipc::JoinedInvite, String>> {
+        let (tx, rx) = oneshot::channel();
+        self.ask(
+            ClientRequest::JoinGroupInvite { invite_code },
+            Awaiting::InviteJoined(tx),
+        );
+        rx
+    }
+
+    /// Follow a channel by its JID.
+    pub fn join_channel(
+        &self,
+        channel_jid: String,
+    ) -> oneshot::Receiver<Result<velo_ipc::JoinedInvite, String>> {
+        let (tx, rx) = oneshot::channel();
+        self.ask(
+            ClientRequest::JoinChannel { channel_jid },
+            Awaiting::InviteJoined(tx),
+        );
         rx
     }
 

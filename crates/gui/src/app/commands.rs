@@ -429,6 +429,7 @@ impl WhatsAppApp {
             || self.close_schedule_picker(cx)
             || self.close_scheduled_list(cx)
             || self.cancel_chat_confirmation(cx)
+            || self.cancel_invite_prompt(cx)
             || self.cancel_forward_picker(cx)
         {
             return;

@@ -62,7 +62,34 @@ fn main() {
     // a desktop is nothing and in a page is the emoji face: a font that lands
     // before the first frame avoids initial fallback. Later installations are
     // supported through add_fonts plus a window refresh. See `platform::fonts`.
+    // A WhatsApp invite link handed over by the operating system: give
+    // it to the window that is already open when there is one, and go
+    // away quietly. With no window open it is queued for the one this
+    // process is about to create.
+    #[cfg(not(target_family = "wasm"))]
+    if let Some(link) = crate::platform::startup_link() {
+        if crate::forward_invite_link(&link) {
+            return;
+        }
+        crate::platform::deep_link::queue(&link);
+    }
+    crate::platform::install_url_handler();
     crate::platform::with_downloaded_fonts(open_the_window);
+}
+
+/// Hand `url` to the daemon for whichever window already holds it.
+/// One bare connect attempt: starting a daemon for this would open a
+/// window's worth of machinery to deliver a link to nobody.
+#[cfg(not(target_family = "wasm"))]
+fn forward_invite_link(url: &str) -> bool {
+    let Ok(mut client) = velo_ipc::IpcClient::connect() else {
+        return false;
+    };
+    client
+        .request(velo_ipc::wire::request::ClientRequest::DeliverLink {
+            url: url.to_string(),
+        })
+        .is_ok()
 }
 
 fn open_the_window() {

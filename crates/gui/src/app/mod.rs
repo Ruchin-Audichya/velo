@@ -29,6 +29,7 @@ pub(crate) mod command_palette;
 mod frame_cost;
 pub(crate) mod global_search;
 pub(crate) mod group_actions;
+pub(crate) mod invite_prompt;
 mod media;
 pub(crate) mod media_ctl;
 mod media_materialization;
@@ -1263,6 +1264,12 @@ pub struct WhatsAppApp {
     )>,
     /// A chat clear or delete waiting on the user's word.
     chat_confirmation: Option<chat_actions::ChatConfirmation>,
+    /// A WhatsApp invite preview waiting on the user's word.
+    invite_prompt: Option<invite_prompt::InvitePrompt>,
+    /// A WhatsApp invite link that arrived before this window could show
+    /// it (a cold OS launch): opened once the session answers.
+    pending_invite_link: Option<String>,
+    invite_generation: u64,
     /// The forward picker, while one message waits for a destination.
     forward_picker: Option<forward::ForwardPicker>,
     pending_message_actions: HashSet<(String, String)>,
@@ -1719,6 +1726,21 @@ impl WhatsAppApp {
                         });
                         Ok(())
                     }
+                    // A second launch handed this window a WhatsApp invite
+                    // link: raise it, then show the invite prompt here.
+                    FromDaemon::OpenLink(url) => {
+                        cx.update(|cx| {
+                            for target in cx.windows() {
+                                let _ = target.update(cx, |_, window, cx| {
+                                    window.activate_window();
+                                    let _ = entity.update(cx, |app, cx| {
+                                        app.open_link_url(&url, window, cx);
+                                    });
+                                });
+                            }
+                        });
+                        Ok(())
+                    }
                     // The tray's Hide, its icon clicked over this window, or
                     // its Quit. What going away means is a platform question —
                     // on a desktop the window is the process — and it is
@@ -1948,6 +1970,9 @@ impl WhatsAppApp {
             unfocused_at: None,
             update: crate::updates::UpdateState::default(),
             chat_confirmation: None,
+            invite_prompt: None,
+            pending_invite_link: None,
+            invite_generation: 0,
             forward_picker: None,
             pending_message_actions: HashSet::new(),
             #[cfg(test)]
@@ -1975,6 +2000,7 @@ impl WhatsAppApp {
     pub fn start(&mut self, cx: &mut Context<Self>) {
         self.retry_connection(cx);
         self.pump_notification_activations(cx);
+        self.pump_queued_links(cx);
     }
 
     /// Deliver web-notification clicks to the conversation they name.
@@ -5620,9 +5646,12 @@ impl Render for WhatsAppApp {
             .on_action(|item: &CopyLiteral, _, cx| {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(item.text.to_string()));
             })
-            .on_action(|link: &OpenMessageLink, _window, cx| {
-                cx.open_url(&link.url);
-            });
+            .on_action(cx.listener(|app, link: &OpenMessageLink, window, cx| {
+                let url = link.url.clone();
+                if !app.open_link_url(&url, window, cx) {
+                    cx.open_url(&url);
+                }
+            }));
         let root = Self::register_chat_action_handlers(root, cx);
 
         // Whether this frame draws the app rather than a screen on the way to
@@ -5631,6 +5660,9 @@ impl Render for WhatsAppApp {
             self.app_state,
             AppState::Connected | AppState::Offline | AppState::OfflineLoggedOut { .. }
         );
+        if connected && self.pending_invite_link.is_some() && self.client.is_some() {
+            self.open_queued_invite_link(window, cx);
+        }
 
         let paste_preview = self.paste_preview.as_ref().map(|preview| {
             render_paste_preview(
@@ -5668,6 +5700,19 @@ impl Render for WhatsAppApp {
                 self.chat_confirmation.as_ref().map(|confirmation| {
                     chat_actions::render_chat_confirmation(
                         confirmation,
+                        cx.entity().clone(),
+                        &self.message_delete_focus,
+                        cx,
+                    )
+                    .into_any_element()
+                })
+            })
+            .or_else(|| {
+                // Same modal surface and focus rules as the confirmations
+                // above; an invite prompt never shows beside them.
+                self.invite_prompt.as_ref().map(|prompt| {
+                    invite_prompt::render_invite_prompt(
+                        prompt,
                         cx.entity().clone(),
                         &self.message_delete_focus,
                         cx,

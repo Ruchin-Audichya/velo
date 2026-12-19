@@ -955,7 +955,17 @@ impl Element for SelectableRichText {
             }
             TextSelection::end(window, cx);
             cx.stop_propagation();
-            cx.open_url(&targets[link_ix]);
+            let target = &targets[link_ix];
+            if velo_core::parse_whatsapp_invite(target).is_some() {
+                window.dispatch_action(
+                    Box::new(crate::app::OpenMessageLink {
+                        url: target.clone().into(),
+                    }),
+                    cx,
+                );
+            } else {
+                cx.open_url(target);
+            }
         });
     }
 }

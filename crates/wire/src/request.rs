@@ -269,6 +269,9 @@ pub enum ClientRequest {
     JoinGroup {
         invite_code: String,
     },
+    PreviewGroupInvite {
+        invite_code: String,
+    },
     LeaveGroup {
         group_jid: String,
     },
@@ -313,6 +316,14 @@ pub enum ClientRequest {
     },
     JoinChannel {
         channel_jid: String,
+    },
+    PreviewChannelInvite {
+        invite_code: String,
+    },
+    /// Hand a WhatsApp invite link to the window that is already open, if
+    /// there is one. Answered `Ack` only when a window took it.
+    DeliverLink {
+        url: String,
     },
     LeaveChannel {
         channel_jid: String,
@@ -412,7 +423,10 @@ impl ClientRequest {
             | Self::GetBusinessProfile { .. }
             | Self::ListPolls { .. }
             | Self::GetPoll { .. }
+            | Self::DeliverLink { .. }
+            | Self::PreviewGroupInvite { .. }
             | Self::ListChannels
+            | Self::PreviewChannelInvite { .. }
             | Self::GetChannelInfo { .. }
             | Self::ListCalls { .. }
             | Self::HistoryCoverage { .. }

@@ -74,6 +74,30 @@ pub enum Action {
         jid: String,
         answer_to: Outbox,
     },
+    /// The group behind an invite code, without joining.
+    PreviewGroupInvite {
+        id: RequestId,
+        invite_code: String,
+        answer_to: Outbox,
+    },
+    /// The channel behind an invite code, without following it.
+    PreviewChannelInvite {
+        id: RequestId,
+        invite_code: String,
+        answer_to: Outbox,
+    },
+    /// Join the group behind an invite code.
+    JoinGroupInvite {
+        id: RequestId,
+        invite_code: String,
+        answer_to: Outbox,
+    },
+    /// Follow a channel by JID.
+    JoinChannelInvite {
+        id: RequestId,
+        channel_jid: String,
+        answer_to: Outbox,
+    },
     /// The phone number behind `jid`, answered on `answer_to`.
     ResolvePhone {
         id: RequestId,
@@ -327,6 +351,10 @@ impl Action {
                     | Self::ListContacts { .. }
                     | Self::MessageInfo { .. }
                     | Self::FindChat { .. }
+                    | Self::PreviewGroupInvite { .. }
+                    | Self::PreviewChannelInvite { .. }
+                    | Self::JoinGroupInvite { .. }
+                    | Self::JoinChannelInvite { .. }
                     | Self::ResolvePhone { .. }
                     | Self::LoadPinnedMessage { .. }
                     | Self::SearchFiles { .. }
@@ -397,6 +425,9 @@ fn wire_needs_network(request: &velo_wire::request::ClientRequest) -> bool {
         | R::SetGroupDescription { .. }
         | R::ManageGroupParticipant { .. }
         | R::GetGroupInviteLink { .. }
+        | R::DeliverLink { .. }
+        | R::PreviewGroupInvite { .. }
+        | R::PreviewChannelInvite { .. }
         | R::JoinGroup { .. }
         | R::LeaveGroup { .. }
         | R::SetGroupPermissions { .. }

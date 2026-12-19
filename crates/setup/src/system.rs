@@ -157,6 +157,7 @@ pub fn install(options: Options, progress: &dyn Fn(Step)) -> Result<(), String> 
     progress(Step::Registering);
     set_start_at_sign_in(options.start_at_sign_in, &dir.join(DAEMON_EXE))?;
     register_uninstaller(&dir, &entries)?;
+    register_whatsapp_handler(&dir);
     // Before the first toast: Settings lists Velo by name and logo, and the
     // first notification is not a blank square.
     let _ = velo_platform::windows_desktop::register_identity();
@@ -232,6 +233,7 @@ pub fn uninstall(remove_data: bool, progress: &dyn Fn(Step)) -> Result<(), Strin
         let _ = key.remove_value(RUN_NAME);
     }
     let _ = CURRENT_USER.remove_tree(UNINSTALL_KEY);
+    unregister_whatsapp_handler();
     // Every file but the one running this; a short-lived helper takes the
     // directory, with this program in it, once this has exited.
     if let Ok(read) = std::fs::read_dir(&dir) {
@@ -409,6 +411,54 @@ fn register_uninstaller(dir: &Path, entries: &[payload::Entry]) -> Result<(), St
     let _ = key.set_u32("NoModify", 1);
     let _ = key.set_u32("NoRepair", 1);
     Ok(())
+}
+
+/// Velo's own ProgID for `whatsapp:` links. WhatsApp's registration
+/// under `Software\Classes\whatsapp` is never written: this only adds
+/// Velo as a choice beside it, in Default Apps and in the browser's
+/// protocol prompt, and changes nothing about which app is default.
+const WHATSAPP_PROGID: &str = "Velo.whatsapp";
+const REGISTERED_APPS: &str = r"Software\RegisteredApplications";
+
+/// Register Velo for `whatsapp:` links, under its own ProgID and its
+/// own capabilities entry. Failures are silent: no link handler is a
+/// working install, a refused one is not its problem to report.
+fn register_whatsapp_handler(dir: &Path) {
+    let exe = dir.join(WINDOW_EXE);
+    let open = format!("\"{}\" \"%1\"", exe.display());
+    let classes = format!(r"Software\Classes\{WHATSAPP_PROGID}");
+    if let Ok(key) = CURRENT_USER.create(&classes) {
+        let _ = key.set_string("", "Velo WhatsApp Link");
+        let _ = key.set_string("URL Protocol", String::new());
+        let _ = key.set_string("Application Name", "Velo");
+        let _ = key.set_string("Application Icon", format!("{},0", exe.display()));
+    }
+    if let Ok(key) = CURRENT_USER.create(format!(r"{classes}\shell\open\command")) {
+        let _ = key.set_string("", open);
+    }
+    let capabilities = format!(r"Software\Velo\Capabilities");
+    if let Ok(key) = CURRENT_USER.create(&capabilities) {
+        let _ = key.set_string("ApplicationName", "Velo");
+        let _ = key.set_string("ApplicationDescription", "WhatsApp client");
+    }
+    if let Ok(key) = CURRENT_USER.create(format!(r"{capabilities}\UrlAssociations")) {
+        let _ = key.set_string("whatsapp", WHATSAPP_PROGID);
+    }
+    if let Ok(key) = CURRENT_USER.create(REGISTERED_APPS) {
+        let _ = key.set_string("Velo", capabilities);
+    }
+}
+
+/// Remove only what [`register_whatsapp_handler`] wrote, and only the
+/// RegisteredApplications value while it still points at Velo.
+fn unregister_whatsapp_handler() {
+    let _ = CURRENT_USER.remove_tree(format!(r"Software\Classes\{WHATSAPP_PROGID}"));
+    let _ = CURRENT_USER.remove_tree(r"Software\Velo\Capabilities");
+    if let Ok(key) = CURRENT_USER.create(REGISTERED_APPS)
+        && key.get_string("Velo").is_ok_and(|value| value.contains(r"Software\Velo\Capabilities"))
+    {
+        let _ = key.remove_value("Velo");
+    }
 }
 
 fn start_menu_link() -> PathBuf {

@@ -74,6 +74,19 @@ cat > "$app/Contents/Info.plist" <<EOF
 	<string>public.app-category.social-networking</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>io.github.RuchinAudichya.Velo.whatsapp</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>whatsapp</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Velo uses the microphone so you can be heard on calls and record voice messages.</string>
 	<key>NSCameraUsageDescription</key>

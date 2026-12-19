@@ -545,6 +545,28 @@ pub enum DaemonMessage {
         id: RequestId,
         result: Result<Option<String>, String>,
     },
+    /// The answer to [`ClientRequest::PreviewGroupInvite`].
+    GroupInvitePreview {
+        id: RequestId,
+        result: Result<GroupInvitePreview, String>,
+    },
+    /// The answer to [`ClientRequest::PreviewChannelInvite`].
+    ChannelInvitePreview {
+        id: RequestId,
+        result: Result<ChannelInvitePreview, String>,
+    },
+    /// The answer to [`ClientRequest::JoinGroupInvite`] and
+    /// [`ClientRequest::JoinChannel`].
+    InviteJoined {
+        id: RequestId,
+        result: Result<JoinedInvite, String>,
+    },
+    /// A WhatsApp invite link handed to whichever window is open, by a
+    /// second launch or an OS protocol handler. Broadcast like
+    /// [`DaemonMessage::ShowWindow`]: one window, so there is one to raise.
+    OpenLink {
+        url: String,
+    },
     /// The answer to [`ClientRequest::MessageInfo`], addressed to the
     /// window that asked like a page.
     MessageInfo {
@@ -1070,6 +1092,32 @@ pub struct GroupMembers {
     pub jid: String,
 }
 
+/// A group behind an invite code, before joining it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupInvitePreview {
+    pub jid: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub participant_count: usize,
+}
+
+/// A channel behind an invite code, before following it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChannelInvitePreview {
+    pub jid: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub subscriber_count: u64,
+}
+
+/// What an invite join produced: the conversation joined, and whether
+/// joining now waits on a group's admins.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JoinedInvite {
+    pub jid: String,
+    pub pending_approval: bool,
+}
+
 pub use velo_core::AvatarDemand;
 
 /// Ask the daemon/session to ensure profile pictures for the given chats.
@@ -1430,6 +1478,26 @@ pub enum ClientRequest {
     /// [`DaemonMessage::ChatFound`].
     FindChat {
         jid: String,
+    },
+    /// Preview the group behind an invite code, without joining.
+    /// Answered with [`DaemonMessage::GroupInvitePreview`].
+    PreviewGroupInvite {
+        invite_code: String,
+    },
+    /// Preview the channel behind an invite code, without following it.
+    /// Answered with [`DaemonMessage::ChannelInvitePreview`].
+    PreviewChannelInvite {
+        invite_code: String,
+    },
+    /// Join the group behind an invite code.
+    /// Answered with [`DaemonMessage::InviteJoined`].
+    JoinGroupInvite {
+        invite_code: String,
+    },
+    /// Follow a channel by its JID, as shown in a preview.
+    /// Answered with [`DaemonMessage::InviteJoined`].
+    JoinChannel {
+        channel_jid: String,
     },
     /// Ask what this account is taking up on disk.
     ///
