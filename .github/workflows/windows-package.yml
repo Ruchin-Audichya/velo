@@ -38,6 +38,28 @@ jobs:
         shell: pwsh
         run: ./packaging/windows/build-release.ps1
 
+      # A separate process named velo.exe reproduces the parent/child
+      # relationship of a running client with an unresponsive shutdown pipe.
+      - name: Prepare a running client for the in-app upgrade test
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          Add-Type -OutputAssembly "$env:RUNNER_TEMP/velo.exe" -OutputType ConsoleApplication -TypeDefinition @'
+          using System.Diagnostics;
+          using System.IO;
+          public class UpdateParent {
+            public static void Main(string[] args) {
+              var info = new ProcessStartInfo(args[0], "--quiet");
+              info.UseShellExecute = false;
+              info.CreateNoWindow = true;
+              using (var setup = Process.Start(info)) {
+                File.WriteAllText(args[1], setup.Id.ToString());
+                setup.WaitForExit();
+              }
+            }
+          }
+          '@
+
       - name: Upgrade from 1.6.0 on the disposable runner
         shell: pwsh
         run: |
@@ -52,8 +74,16 @@ jobs:
           New-Item -ItemType Directory -Force (Split-Path $probe) | Out-Null
           Set-Content $probe 'synthetic marker'
           $setup = (Get-Item dist/Velo-Setup-*-x64.exe).FullName
-          $upgrade = Start-Process -FilePath $setup -ArgumentList '--quiet' -WindowStyle Hidden -Wait -PassThru
-          if ($upgrade.ExitCode -ne 0 -or (Get-Content $probe) -ne 'synthetic marker') { throw 'Upgrade failed' }
+          $pidFile = "$env:RUNNER_TEMP/upgrade.pid"
+          $arguments = '"{0}" "{1}"' -f $setup,$pidFile
+          $parent = Start-Process -FilePath "$env:RUNNER_TEMP/velo.exe" -ArgumentList $arguments -WindowStyle Hidden -PassThru
+          for ($i=0; $i -lt 200 -and !(Test-Path -LiteralPath $pidFile); $i++) { Start-Sleep -Milliseconds 50 }
+          $upgrade = Get-Process -Id ([int](Get-Content -LiteralPath $pidFile -Raw))
+          $null = $upgrade.Handle
+          if ($upgrade.Path -ne $setup) { throw 'Unexpected installer process' }
+          if (!$parent.WaitForExit(30000)) { throw 'Setup did not close the client' }
+          if (!$upgrade.WaitForExit(120000) -or $upgrade.ExitCode -ne 0) { throw 'Setup did not survive closing the client' }
+          if ((Get-Content $probe) -ne 'synthetic marker') { throw 'Upgrade lost the marker' }
           Expand-Archive -LiteralPath (Get-Item dist/*portable.zip).FullName -DestinationPath "$env:RUNNER_TEMP/portable"
           foreach ($name in 'velo.exe','velod.exe','velo-cli.exe') {
             $expected = (Get-FileHash "target/velo-payload/$name").Hash

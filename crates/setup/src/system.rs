@@ -95,7 +95,7 @@ pub fn install(options: Options, progress: &dyn Fn(Step)) -> Result<(), String> 
         return Err("This copy of Velo Setup was built without Velo inside it.".into());
     }
     progress(Step::Stopping);
-    stop_velo();
+    stop_velo()?;
     // With nothing of 1.0 running to hold a file open: its data folder (the
     // sign-in and chats), downloads folder and registry values take Velo's
     // names now, so the new version starts signed in. What it did is not
@@ -121,7 +121,9 @@ pub fn install(options: Options, progress: &dyn Fn(Step)) -> Result<(), String> 
             return Err(format!("Could not write {}: {e}", entry.name));
         }
     }
-    if velo_is_running() {
+    // A new window could have started while the payload was unpacking.
+    let running = velo_is_running().inspect_err(|_| payload::discard(&dir, &names))?;
+    if running {
         payload::discard(&dir, &names);
         return Err("Velo is still running. Quit it from its tray icon and try again.".into());
     }
@@ -215,7 +217,7 @@ fn is_velo_data_folder(name: &str, holds_store: impl Fn() -> bool) -> bool {
 
 pub fn uninstall(remove_data: bool, progress: &dyn Fn(Step)) -> Result<(), String> {
     progress(Step::Stopping);
-    stop_velo();
+    stop_velo()?;
     progress(Step::Removing);
     let dir = install_dir();
     remove_link_into(&start_menu_link(), &dir);
@@ -292,7 +294,7 @@ pub fn launch() {
 /// Ask a running Velo to stop, the way its own tray does, and close the
 /// window. Only if it does not answer is it ended outright: the store is
 /// SQLite in WAL mode, which survives that, but a clean stop is kinder.
-fn stop_velo() {
+fn stop_velo() -> Result<(), String> {
     use velo_wire::request::ClientRequest;
     if let Ok(mut client) = velo_ipc::IpcClient::connect() {
         let hello = ClientRequest::Hello {
@@ -314,32 +316,53 @@ fn stop_velo() {
             std::thread::sleep(Duration::from_millis(250));
         }
     }
-    // 1.0's programs listen on a pipe of their old name, which the request
-    // above cannot reach; they are ended outright, once.
+    // Losing the pipe doesn't mean the window has finished exiting. Give
+    // it time to release the executable before falling back to taskkill.
+    if wait_for_exit()? {
+        return Ok(());
+    }
+    // An in-app update launches Setup as a child of velo.exe. Never use
+    // /T here: terminating the tree also terminates this installer.
+    // Include the 1.0 images that still listen on the old pipe.
     for image in [WINDOW_EXE, DAEMON_EXE, LEGACY_EXES[0], LEGACY_EXES[1]] {
         let _ = std::process::Command::new("taskkill")
-            .args(["/F", "/T", "/IM", image])
+            .args(["/F", "/IM", image])
             .creation_flags(CREATE_NO_WINDOW)
             .output();
     }
-    std::thread::sleep(Duration::from_millis(400));
+    if wait_for_exit()? {
+        Ok(())
+    } else {
+        Err("Velo is still running. Quit it from its tray icon and try again.".into())
+    }
+}
+
+fn wait_for_exit() -> Result<bool, String> {
+    for _ in 0..8 {
+        if !velo_is_running()? {
+            return Ok(true);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    Ok(!velo_is_running()?)
 }
 
 /// Whether a Velo window or daemon is still running, from any copy: the swap
 /// must not start while one can hold a file or answer on the pipe.
-fn velo_is_running() -> bool {
+fn velo_is_running() -> Result<bool, String> {
     let names = [WINDOW_EXE, DAEMON_EXE, LEGACY_EXES[0], LEGACY_EXES[1]];
-    std::process::Command::new("tasklist")
+    let out = std::process::Command::new("tasklist")
         .args(["/FO", "CSV", "/NH"])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map(|out| {
-            let listing = String::from_utf8_lossy(&out.stdout).to_lowercase();
-            names
-                .iter()
-                .any(|name| listing.contains(&format!("\"{}\"", name.to_lowercase())))
-        })
-        .unwrap_or(false)
+        .map_err(|e| format!("Could not check whether Velo closed: {e}"))?;
+    if !out.status.success() {
+        return Err("Windows could not check whether Velo closed. Please try again.".into());
+    }
+    let listing = String::from_utf8_lossy(&out.stdout).to_lowercase();
+    Ok(names
+        .iter()
+        .any(|name| listing.contains(&format!("\"{name}\""))))
 }
 
 fn set_start_at_sign_in(enabled: bool, daemon: &Path) -> Result<(), String> {
