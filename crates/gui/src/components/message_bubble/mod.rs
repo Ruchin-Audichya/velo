@@ -223,8 +223,15 @@ pub fn render_message_bubble(
     let menu_media_in_hand = message.media.as_ref().is_some_and(|media| {
         !crate::labs::hidden_by_delete(&message) && !media.data_is_preview && !media.data.is_empty()
     });
-    let menu_can_copy =
-        !menu_text.is_empty() || menu_media_in_hand || props.saved_document_path.is_some();
+    let menu_can_copy = !menu_text.is_empty()
+        || menu_media_in_hand
+        || props.saved_document_path.is_some()
+        || (menu_has_media
+            && crate::platform::download::SUPPORTS_SAVED_FILE_ACTIONS
+            && message
+                .media
+                .as_ref()
+                .is_some_and(|m| m.downloadable.is_some()));
     // Download is offered only while there is a file to fetch: a text
     // message has none, and one already saved has nothing left to fetch.
     let menu_download = menu_has_media && props.saved_document_path.is_none();
@@ -483,7 +490,7 @@ pub fn render_message_bubble(
                     .child(render_hover_actions(
                         &ids,
                         message_id.clone(),
-                        message.content.clone(),
+                        menu_can_copy,
                         entity.clone(),
                         metrics,
                         cx,
@@ -836,7 +843,7 @@ pub fn render_message_bubble(
                     .child(render_hover_actions(
                         &ids,
                         message_id.clone(),
-                        message.content.clone(),
+                        menu_can_copy,
                         entity,
                         metrics,
                         cx,

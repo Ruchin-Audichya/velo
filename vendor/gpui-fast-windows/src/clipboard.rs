@@ -78,6 +78,11 @@ pub(crate) fn write_to_clipboard(item: ClipboardItem) {
             match entry {
                 ClipboardEntry::String(string) => write_string(string)?,
                 ClipboardEntry::Image(image) => write_image(image)?,
+                // Velo: publish actual files for Explorer and other paste targets.
+                ClipboardEntry::ExternalPaths(paths) if !paths.paths().is_empty() => {
+                    let bytes = file_list::drop_files(paths.paths()).map_err(anyhow::Error::msg)?;
+                    set_clipboard_bytes(&bytes, CF_HDROP.0 as u32)?;
+                }
                 ClipboardEntry::ExternalPaths(_) => {}
             }
         }
@@ -146,6 +151,9 @@ where
         }
     }
 }
+
+#[path = "file_list.rs"]
+mod file_list;
 
 fn set_clipboard_bytes<T>(data: &[T], format: u32) -> Result<()> {
     unsafe {
@@ -344,7 +352,9 @@ struct ClipboardGuard;
 
 impl ClipboardGuard {
     fn open() -> Option<Self> {
-        match unsafe { OpenClipboard(None) } {
+        // Use the input thread's active HWND so EmptyClipboard has an owner.
+        let owner = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow() };
+        match unsafe { OpenClipboard((!owner.is_invalid()).then_some(owner)) } {
             Ok(()) => Some(Self),
             Err(e) => {
                 log::error!("Failed to open clipboard: {e}");

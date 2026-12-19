@@ -724,7 +724,8 @@ fn render_document_placeholder(
             let save_id = message_id.clone();
             let desktop = crate::platform::download::SUPPORTS_SAVED_FILE_ACTIONS;
             let cached = desktop && saved_document_path.is_some();
-            let mut row = row;
+            let details = row;
+            let mut row = div().w_full().flex().justify_end().gap(metrics.space_xs());
             if !cached {
                 row = row.child(
                     parts::icon_button(
@@ -775,6 +776,12 @@ fn render_document_placeholder(
                         target.update(cx, |app, cx| run(app, &id, cx));
                     })
                 };
+                row = row.child(action(
+                    "copy-file",
+                    Icon::new(IconName::Copy),
+                    crate::tr!(Copy),
+                    WhatsAppApp::copy_current_message,
+                ));
                 if cached {
                     row = row.child(action(
                         "open",
@@ -797,7 +804,32 @@ fn render_document_placeholder(
                         WhatsAppApp::save_media_as,
                     ));
             }
-            row.into_any_element()
+            div()
+                .flex()
+                .flex_col()
+                .gap(metrics.space_xs())
+                .child(details)
+                .child(row)
+                .into_any_element()
+        }
+        None if crate::platform::download::SUPPORTS_SAVED_FILE_ACTIONS
+            && (saved_document_path.is_some()
+                || (!media_content.data_is_preview && !media_content.data.is_empty())) =>
+        {
+            row.child(
+                parts::icon_button(
+                    SharedString::from(format!("copy-file-{message_id}")),
+                    Icon::new(IconName::Copy).size(metrics.icon_small()),
+                    crate::tr!(Copy),
+                    metrics.icon_button(),
+                )
+                .disabled(is_downloading)
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    entity.update(cx, |app, cx| app.copy_current_message(&message_id, cx));
+                }),
+            )
+            .into_any_element()
         }
         None => row.into_any_element(),
     }

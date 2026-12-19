@@ -123,11 +123,29 @@ impl WhatsAppApp {
         .detach();
     }
 
+    pub(super) fn copy_file_paths(paths: Vec<std::path::PathBuf>, text: String, cx: &mut App) {
+        let mut entries = vec![gpui::ClipboardEntry::ExternalPaths(gpui::ExternalPaths(
+            paths.into_iter().collect(),
+        ))];
+        if !text.is_empty() {
+            entries.push(gpui::ClipboardEntry::String(gpui::ClipboardString::new(
+                text,
+            )));
+        }
+        cx.write_to_clipboard(gpui::ClipboardItem { entries });
+    }
+
     /// Put one message on the clipboard, the way WhatsApp does: a picture
     /// travels as picture bytes, a file that has been downloaded travels as
     /// that file, and a file whose bytes are here but unwritten is written
     /// into the download cache first so the clipboard has a path to offer.
     /// Text, including a caption, rides along in every case.
+    pub(crate) fn copy_current_message(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(jid) = self.selected_chat.clone() {
+            self.copy_message(&jid, id, cx);
+        }
+    }
+
     pub(super) fn copy_message(&mut self, jid: &str, id: &str, cx: &mut Context<Self>) {
         let Some(message) = self
             .find_chat(jid)
@@ -143,10 +161,24 @@ impl WhatsAppApp {
             .business
             .as_ref()
             .map_or_else(|| message.content.clone(), |business| business.summary());
-        if let Some(path) = self.saved_document_path(id).filter(|path| path.is_file()) {
-            let mut entries = vec![gpui::ClipboardEntry::ExternalPaths(gpui::ExternalPaths(
-                vec![path].into_iter().collect(),
-            ))];
+        if self.selected_chat.as_deref() == Some(jid)
+            && let Some(path) = self.saved_document_path(id).filter(|path| path.is_file())
+        {
+            Self::copy_file_paths(vec![path], text, cx);
+            return;
+        }
+        let media = message
+            .media
+            .clone()
+            .filter(|media| !media.data_is_preview && !media.data.is_empty());
+        if let Some(media) = media
+            && let Some(format) = mime_to_image_format(&media.mime_type)
+        {
+            let mut entries = vec![gpui::ClipboardEntry::Image(gpui::Image {
+                format,
+                bytes: (*media.data).clone(),
+                id: 0,
+            })];
             if !text.is_empty() {
                 entries.push(gpui::ClipboardEntry::String(gpui::ClipboardString::new(
                     text,
@@ -155,69 +187,14 @@ impl WhatsAppApp {
             cx.write_to_clipboard(gpui::ClipboardItem { entries });
             return;
         }
-        let media = message
-            .media
-            .clone()
-            .filter(|media| !media.data_is_preview && !media.data.is_empty());
-        if let Some(media) = media {
-            if let Some(format) = mime_to_image_format(&media.mime_type) {
-                let mut entries = vec![gpui::ClipboardEntry::Image(gpui::Image {
-                    format,
-                    bytes: (*media.data).clone(),
-                    id: 0,
-                })];
-                if !text.is_empty() {
-                    entries.push(gpui::ClipboardEntry::String(gpui::ClipboardString::new(
-                        text,
-                    )));
-                }
-                cx.write_to_clipboard(gpui::ClipboardItem { entries });
-                return;
-            }
-            if crate::platform::download::SUPPORTS_SAVED_FILE_ACTIONS {
-                let mime = media
-                    .downloadable
-                    .as_ref()
-                    .map_or(media.mime_type.as_str(), |media| &media.mime_type);
-                let file_name = media
-                    .file_name
-                    .clone()
-                    .unwrap_or_else(|| default_media_name(id, mime));
-                let data = Arc::clone(&media.data);
-                cx.spawn(async move |entity: gpui::WeakEntity<Self>, cx| {
-                    let saved = if crate::platform::download::SAVES_OFF_THREAD {
-                        cx.background_spawn(async move {
-                            crate::platform::download::save(&file_name, &data)
-                        })
-                        .await
-                    } else {
-                        crate::platform::download::save(&file_name, &data)
-                    };
-                    let _ = entity.update(cx, |app, cx| match saved {
-                        Ok(crate::platform::download::DownloadOutcome::NativeFile(path)) => {
-                            let mut entries = vec![gpui::ClipboardEntry::ExternalPaths(
-                                gpui::ExternalPaths(vec![path].into_iter().collect()),
-                            )];
-                            if !text.is_empty() {
-                                entries.push(gpui::ClipboardEntry::String(
-                                    gpui::ClipboardString::new(text),
-                                ));
-                            }
-                            cx.write_to_clipboard(gpui::ClipboardItem { entries });
-                        }
-                        Ok(
-                            crate::platform::download::DownloadOutcome::BrowserDownloadRequested(_),
-                        ) => {}
-                        Err(error) => app.notify_user(
-                            crate::tr!(could_not_save_file, error),
-                            notices::Tone::Problem,
-                            cx,
-                        ),
-                    });
-                })
-                .detach();
-                return;
-            }
+        if crate::platform::download::SUPPORTS_SAVED_FILE_ACTIONS
+            && self.selected_chat.as_deref() == Some(jid)
+            && message.media.as_ref().is_some_and(|m| {
+                (!m.data_is_preview && !m.data.is_empty()) || m.downloadable.is_some()
+            })
+        {
+            self.copy_media_file(id, cx);
+            return;
         }
         if !text.is_empty() {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
@@ -498,7 +475,9 @@ impl WhatsAppApp {
             .map(|chat| {
                 chat.messages
                     .iter()
-                    .filter(|message| selected.contains(&message.id))
+                    .filter(|message| {
+                        selected.contains(&message.id) && !crate::labs::hidden_by_delete(message)
+                    })
                     .map(|message| {
                         message
                             .business
@@ -509,7 +488,21 @@ impl WhatsAppApp {
                     .collect()
             })
             .unwrap_or_default();
-        if !texts.is_empty() {
+        let paths: Vec<_> = self
+            .find_chat(&jid)
+            .into_iter()
+            .flat_map(|chat| chat.messages.iter())
+            .filter(|m| {
+                selected.contains(&m.id)
+                    && !crate::labs::hidden_by_delete(m)
+                    && self.selected_chat.as_deref() == Some(jid.as_str())
+            })
+            .filter_map(|m| self.saved_document_path(&m.id))
+            .filter(|p| p.is_file())
+            .collect();
+        if !paths.is_empty() {
+            Self::copy_file_paths(paths, texts.join("\n\n"), cx);
+        } else if !texts.is_empty() {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(texts.join("\n\n")));
         }
         self.message_selection.clear();

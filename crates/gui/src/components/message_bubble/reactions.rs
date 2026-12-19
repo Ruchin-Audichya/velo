@@ -430,16 +430,17 @@ pub fn render_full_reaction_picker(
 pub fn render_hover_actions(
     ids: &BubbleIds,
     message_id: String,
-    content: String,
+    can_copy: bool,
     entity: Entity<WhatsAppApp>,
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
     let reply_id = message_id.clone();
     let reply_entity = entity.clone();
+    let copy_id = message_id.clone();
+    let copy_entity = entity.clone();
     let picker_id = message_id;
     let picker_entity = entity;
-    let has_text = !content.is_empty();
 
     let action = |id: SharedString, icon: Icon, tip: &'static str| {
         parts::icon_button(id, icon, tip, metrics.icon_button()).xsmall()
@@ -460,7 +461,7 @@ pub fn render_hover_actions(
                 if liquid_glass::clear(cx) {
                     // Redistribute the gaps to pad the end icons without
                     // widening the action gutter on narrow conversations.
-                    let pad = metrics.space_xxs() * if has_text { 1. } else { 0.5 };
+                    let pad = metrics.space_xxs() * if can_copy { 1. } else { 0.5 };
                     liquid_glass::glass_panel(
                         strip.gap(gpui::Pixels::default()).px(pad),
                         Surface::Bubble,
@@ -496,8 +497,19 @@ pub fn render_hover_actions(
                 reply_entity.update(cx, |app, cx| app.begin_reply(&reply_id, window, cx));
             }),
         )
-        .when(has_text, |el| {
-            el.child(gpui_component::clipboard::Clipboard::new(ids.copy.clone()).value(content))
+        .when(can_copy, |el| {
+            el.child(
+                action(
+                    ids.copy.clone(),
+                    Icon::new(IconName::Copy),
+                    crate::tr!(Copy),
+                )
+                .cursor_pointer()
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    copy_entity.update(cx, |app, cx| app.copy_current_message(&copy_id, cx));
+                }),
+            )
         })
 }
 

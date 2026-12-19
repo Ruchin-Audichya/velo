@@ -18,3 +18,7 @@ allocation failures and requests above the 8 MiB scratch budget use ordinary
 GPUI shading. Replace the registration table when GPUI provides a first-class
 ordered backdrop primitive. Revalidate shader slot assignments, rounded clip
 generation, target formats, device reset and replay before any upgrade.
+
+Windows file copy uses a window owner and CF_HDROP for ExternalPaths. The
+file_list tests use DragQueryFileW on synthetic paths in memory. Recheck
+Explorer paste and combined text and file formats when upgrading GPUI.

@@ -14,6 +14,7 @@ enum DestinationForFile {
     Cache,
     Downloads,
     SaveAs,
+    Clipboard,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1292,6 +1293,22 @@ impl WhatsAppApp {
                                     cx,
                                 );
                             }
+                            DestinationForFile::Clipboard => {
+                                if app.selected_chat.as_deref() == Some(scope.1.as_str())
+                                    && let Some(message) =
+                                        app.find_chat(&scope.1).and_then(|chat| {
+                                            chat.messages.iter().find(|m| {
+                                                m.id == scope.2 && !crate::labs::hidden_by_delete(m)
+                                            })
+                                        })
+                                {
+                                    Self::copy_file_paths(
+                                        vec![path.clone()],
+                                        message.content.clone(),
+                                        cx,
+                                    );
+                                }
+                            }
                             DestinationForFile::Cache => {}
                         }
                         app.saved_documents.insert(key, path);
@@ -1677,6 +1694,10 @@ impl WhatsAppApp {
     /// Distinct from `download_document`, which fetches first: by the time
     /// the viewer can show a picture its bytes are local, and re-fetching
     /// them to save them would cost a round trip for nothing.
+    pub(super) fn copy_media_file(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.save_media_for(id, DestinationForFile::Clipboard, cx);
+    }
+
     fn save_media_for(
         &mut self,
         message_id: &str,
@@ -2804,7 +2825,11 @@ mod document_scope_tests {
     #[test]
     fn a_failure_never_arms_the_next_download() {
         let scope = document_scope_key("account", "chat", "test");
-        for intent in [DestinationForFile::SaveAs, DestinationForFile::Downloads] {
+        for intent in [
+            DestinationForFile::SaveAs,
+            DestinationForFile::Downloads,
+            DestinationForFile::Clipboard,
+        ] {
             let mut transfers = DocumentTransfers::default();
             let (old, _) = transfers.begin(&scope, intent).unwrap();
             assert!(transfers.begin(&scope, DestinationForFile::Cache).is_none());
