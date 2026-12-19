@@ -143,13 +143,7 @@ pub fn render_chat_item(
                 // A community header is a title, not a conversation: WhatsApp
                 // draws its name alone, without an empty preview line.
                 .when(!row.synthetic_community, |el| {
-                    el.child(render_preview_row(
-                        &row,
-                        has_unread,
-                        ticks,
-                        metrics,
-                        cx,
-                    ))
+                    el.child(render_preview_row(&row, has_unread, ticks, metrics, cx))
                 }),
         )
         // WhatsApp's chat menu, in its order. Every item is reachable without

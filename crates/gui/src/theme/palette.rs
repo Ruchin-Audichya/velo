@@ -246,9 +246,7 @@ fn saturate(colour: Rgb, amount: f32) -> Rgb {
     let channel = |shift: u32| ((colour.0 >> shift) & 0xff) as f32;
     let (r, g, b) = (channel(16), channel(8), channel(0));
     let mean = (r + g + b) / 3.0;
-    let adjust = |c: f32| {
-        (mean + (c - mean) * amount).round().clamp(0.0, 255.0) as u32
-    };
+    let adjust = |c: f32| (mean + (c - mean) * amount).round().clamp(0.0, 255.0) as u32;
     Rgb((adjust(r) << 16) | (adjust(g) << 8) | adjust(b))
 }
 
