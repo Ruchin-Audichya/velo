@@ -3,6 +3,13 @@
 Every release, newest first. The full notes, with downloads, are on the
 [releases page](https://github.com/Ruchin-Audichya/velo/releases).
 
+## 1.6.1
+
+- Choose from ten new offline wallpapers. Liquid Glass extends the artwork across the window while keeping controls readable. Theme, accent and wallpaper choices save immediately.
+- Record voice notes in a floating panel with a live waveform and nine voice options. The effect is applied when you send.
+- Hover over the microphone or select its arrow to change input devices during voice and video calls.
+- Copy documents from chat and paste them into apps that accept files. Windows can now put files and captions on the clipboard together.
+
 ## 1.6.0
 
 - Added Liquid Glass and Liquid Clear in light and dark, Mirror Glass, Blue Tide and Golden Coast wallpapers, and independent message sizing. Windows desktop transparency depends on system effects. Plain wallpaper disables glass.

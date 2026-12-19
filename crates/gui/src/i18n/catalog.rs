@@ -162,11 +162,11 @@ catalog! {
     QuickDocument => ("Attach a document", "Anexar documento");
     QuickPalette => ("Command palette", "Paleta de comandos");
     NewsTitle => ("What’s new in Velo", "Novidades do Velo");
-    NewsDocument => ("Send documents up to 2 GB, including APK files.", "Envie documentos de até 2 GB, incluindo arquivos APK.");
-    NewsSave => ("Save files straight to Downloads or choose a folder.", "Salve arquivos em Downloads ou escolha uma pasta.");
-    NewsGroup => ("Find someone in a group by searching their name.", "Encontre alguém no grupo pesquisando pelo nome.");
-    NewsTheme => ("Try Liquid Clear in Appearance. Your wallpaper now spans the whole chat window.", "Experimente o Liquid Clear em Aparência. O papel de parede agora cobre toda a janela de conversas.");
-    NewsPalette => ("In the command palette, type @ for chats, # for unread chats or > for actions.", "Na paleta de comandos, digite @ para conversas, # para não lidas ou > para ações.");
+    NewsDocument => ("Copy documents directly from chat to paste into other apps.", "Copie documentos da conversa e cole em outros aplicativos.");
+    NewsSave => ("Choose a voice effect while recording a voice message.", "Escolha um efeito de voz enquanto grava uma mensagem de áudio.");
+    NewsGroup => ("Switch microphones during calls using the arrow beside the mic.", "Troque de microfone durante a chamada pela seta ao lado do microfone.");
+    NewsTheme => ("Liquid Glass now carries your wallpaper to every edge of the window.", "O papel de parede agora cobre toda a janela no Liquid Glass.");
+    NewsPalette => ("Try ten new wallpapers. Theme and wallpaper choices save automatically.", "Experimente dez novos papéis de parede. O tema e o papel de parede são salvos automaticamente.");
     NewsContinue => ("Continue", "Continuar");
     KeepInVelo => ("Download to Velo", "Baixar no Velo");
     SaveToDownloads => ("Download", "Baixar");

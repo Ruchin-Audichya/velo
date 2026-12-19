@@ -38,13 +38,13 @@ jobs:
         shell: pwsh
         run: ./packaging/windows/build-release.ps1
 
-      - name: Upgrade from 1.5.2 on the disposable runner
+      - name: Upgrade from 1.6.0 on the disposable runner
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $old = "$env:RUNNER_TEMP/Velo-Setup-1.5.2-x64.exe"
-          Invoke-WebRequest https://github.com/Ruchin-Audichya/velo/releases/download/v1.5.2/Velo-Setup-1.5.2-x64.exe -OutFile $old
-          if ((Get-FileHash $old).Hash -ne 'e2c5f204479ea60d111260b234109e946a28207e4f4ec5bd9f213e402fe266fd') { throw 'Unexpected previous installer' }
+          $old = "$env:RUNNER_TEMP/Velo-Setup-1.6.0-x64.exe"
+          Invoke-WebRequest https://github.com/Ruchin-Audichya/velo/releases/download/v1.6.0/Velo-Setup-1.6.0-x64.exe -OutFile $old
+          if ((Get-FileHash $old).Hash -ne '80c5d8ad48a8b13033cff29b2975e902d5c501f04ea9fd24961418186748d6fb') { throw 'Unexpected previous installer' }
           $installed = "$env:LOCALAPPDATA/Programs/Velo"
           $probe = "$env:LOCALAPPDATA/velo/upgrade-probe.txt"
           $previous = Start-Process -FilePath $old -ArgumentList '--quiet' -WindowStyle Hidden -Wait -PassThru

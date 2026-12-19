@@ -20,13 +20,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-Setup-1.6.0-x64.exe"><b>⬇ Windows</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-Setup-1.6.1-x64.exe"><b>⬇ Windows</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo_1.6.0_amd64.deb"><b>⬇ Ubuntu / Debian</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo_1.6.1_amd64.deb"><b>⬇ Ubuntu / Debian</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo-1.6.0-1.x86_64.rpm"><b>⬇ Fedora</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo-1.6.1-1.x86_64.rpm"><b>⬇ Fedora</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-1.6.0-macos-arm64.dmg"><b>⬇ Mac (Apple Silicon)</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-1.6.1-macos-arm64.dmg"><b>⬇ Mac (Apple Silicon)</b></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/Ruchin-Audichya/velo/releases/latest">All downloads</a>
   <br><sub>Free and open source · Windows 10 &amp; 11 · Ubuntu 22.04+, Debian 12+, Fedora · macOS 12+ on Apple Silicon</sub>
@@ -34,11 +34,12 @@
 
 ---
 
-## ✨ New in Velo 1.6.0
+## ✨ New in Velo 1.6.1
 
-- Choose Liquid Clear or Liquid Glass in Appearance. Try Blue Tide or Golden Coast across the entire chat window, or choose Plain for opaque surfaces.
-- Attach documents up to 2 GB, including APK files. Save downloads directly or choose a folder.
-- Find members by name in group info. Open the command palette with **Ctrl+Shift+P** and type **@** for chats, **#** for unread chats or **>** for actions.
+- Choose from ten new offline wallpapers. Liquid Glass extends the artwork across the window while keeping controls readable. Theme, accent and wallpaper choices save immediately.
+- Record voice notes in a floating panel with a live waveform and nine voice options. The effect is applied when you send.
+- Hover over the microphone or select its arrow to change input devices during voice and video calls.
+- Copy documents from chat and paste them into apps that accept files. Windows can now put files and captions on the clipboard together.
 - Replay **What’s new** in Advanced settings. Windows and Linux check for updates after startup and daily while running. You choose when to install.
 
 ## Highlights
@@ -278,7 +279,7 @@ Record and play on whatever microphone and speakers actually work, your choice i
 
 ### Windows
 
-1. Download **[Velo-Setup-1.6.0-x64.exe](https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-Setup-1.6.0-x64.exe)** and run it. It installs just for you, with no administrator prompt.
+1. Download **[Velo-Setup-1.6.1-x64.exe](https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-Setup-1.6.1-x64.exe)** and run it. It installs just for you, with no administrator prompt.
 2. Open Velo, then on your phone go to **WhatsApp → Settings → Linked devices → Link a device** and scan the QR code.
 
 That's it: your chats appear and you're in. Prefer no installer? Use the **portable zip** from the [release page](https://github.com/Ruchin-Audichya/velo/releases/latest) and run `velo.exe`.
@@ -291,20 +292,20 @@ Tested on **Ubuntu 22.04 and 24.04, Debian 12 and Fedora**, with in-app updates,
 
 ```bash
 # Ubuntu, Debian, Linux Mint, Pop!_OS
-wget https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo_1.6.0_amd64.deb
-sudo apt install ./velo_1.6.0_amd64.deb
+wget https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo_1.6.1_amd64.deb
+sudo apt install ./velo_1.6.1_amd64.deb
 ```
 
 ```bash
 # Fedora
-sudo dnf install https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo-1.6.0-1.x86_64.rpm
+sudo dnf install https://github.com/Ruchin-Audichya/velo/releases/latest/download/velo-1.6.1-1.x86_64.rpm
 ```
 
-Then open **Velo** from your app menu and scan the QR code. On another distribution, extract `velo-1.6.0-linux-x86_64.tar.gz` and run `./velo` (`./install-desktop.sh` adds it to your menu).
+Then open **Velo** from your app menu and scan the QR code. On another distribution, extract `velo-1.6.1-linux-x86_64.tar.gz` and run `./velo` (`./install-desktop.sh` adds it to your menu).
 
 ### Mac (Apple Silicon)
 
-Download **[Velo-1.6.0-macos-arm64.dmg](https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-1.6.0-macos-arm64.dmg)**, open it and drag **Velo** to Applications. It's built natively for M1 and later, with no Rosetta.
+Download **[Velo-1.6.1-macos-arm64.dmg](https://github.com/Ruchin-Audichya/velo/releases/latest/download/Velo-1.6.1-macos-arm64.dmg)**, open it and drag **Velo** to Applications. It's built natively for M1 and later, with no Rosetta.
 
 > Velo isn't notarised by Apple yet, so the first time, **right-click Velo → Open** and confirm. After that it opens normally.
 
