@@ -623,6 +623,7 @@ mod tests {
             members,
             posting_blocked: None,
             details: None,
+            posting_known: false,
         }
     }
 

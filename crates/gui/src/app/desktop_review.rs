@@ -146,6 +146,7 @@ fn review_group(app: &mut WhatsAppApp, window: &mut Window, cx: &mut Context<Wha
                 locked: true,
                 protected_members: Vec::new(),
             })),
+            posting_known: true,
         },
     );
     app.select_chat(jid.into(), ChatOpen::ToCompose, window, cx);

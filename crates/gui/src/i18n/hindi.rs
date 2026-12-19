@@ -195,6 +195,7 @@ hindi_catalog! {
     OnlyAdminsCanSendMessages => "केवल एडमिन संदेश भेज सकते हैं।";
     NoLongerAGroupMember => "आप इस ग्रुप में संदेश नहीं भेज सकते क्योंकि अब आप इसके सदस्य नहीं हैं।";
     OnlyChannelAdminsCanPost => "यहाँ केवल चैनल के एडमिन पोस्ट कर सकते हैं।";
+    CheckingIfYouCanPostHere => "जाँच रहे हैं कि आप यहाँ पोस्ट कर सकते हैं...";
     ReturnToCall => "कॉल पर वापस जाएँ";
     LinkYourPhone => "अपना फ़ोन लिंक करें";
     ThisDeviceStaysLinkedUntilYouUnlinkIt => "यह डिवाइस तब तक लिंक रहेगा जब तक आप इसे अनलिंक नहीं करते।";

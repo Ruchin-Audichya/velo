@@ -1612,9 +1612,15 @@ impl WhatsAppApp {
                     }),
                     // Released rather than remembered as a failure: the next
                     // time this conversation is opened is the next time the
-                    // line is worth asking for.
+                    // line is worth asking for. The members this window
+                    // already had stay for the header, but their posting
+                    // answer is no longer confirmed: the composer stays out
+                    // until a new answer lands.
                     FromDaemon::MembersLost { jid } => entity.update(cx, |app, cx| {
                         app.rosters_in_flight.remove(&jid);
+                        if let Some(roster) = app.group_rosters.get_mut(&jid) {
+                            roster.posting_known = false;
+                        }
                         cx.notify();
                     }),
                     // A stream, not an event: the newest picture replaces
@@ -3169,6 +3175,16 @@ impl WhatsAppApp {
         // Clear cached sidebar rows as well as the header's live registry.
         self.presence = PresenceRegistry::new();
         self.invalidate_chat_cache();
+        // Posting permission was true of the connection that has just ended
+        // too. A roster ask that was in flight when the line dropped will
+        // never be answered, so it is released here rather than left to block
+        // the retry the next connection makes; and what the old connection
+        // confirmed is no longer confirmed, so the composer waits for the new
+        // answer instead of trusting a stale one.
+        self.rosters_in_flight.clear();
+        for roster in self.group_rosters.values_mut() {
+            roster.posting_known = false;
+        }
         // The composer may have said this window was typing. `composing_chat`
         // names a chat in the account being left, and the view's own timeout
         // would send its `paused` down whatever session comes next — after

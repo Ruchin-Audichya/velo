@@ -239,6 +239,12 @@ impl WhatsAppApp {
                 if let Some(client) = self.client.as_ref() {
                     client.set_online(self.window_focused);
                 }
+                // A roster ask that failed while the connection was down is
+                // not retried on its own. The conversation on screen is the
+                // one worth asking about again now that sending works.
+                if let Some(jid) = self.selected_chat.clone() {
+                    self.request_group_members(&jid);
+                }
                 cx.notify();
             }
             UiEvent::LoggedOut(message) => {

@@ -494,6 +494,7 @@ pub(super) mod tests {
                             locked: false,
                             protected_members: Vec::new(),
                         })),
+                        posting_known: true,
                     },
                 );
                 app.select_chat(jid.into(), ChatOpen::ToCompose, window, cx);

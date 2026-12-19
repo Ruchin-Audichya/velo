@@ -756,6 +756,7 @@ mod tests {
                             announce_only: false,
                             protected_members: Vec::new(),
                         })),
+                        posting_known: true,
                     },
                 );
                 app.show_members(window, cx);
