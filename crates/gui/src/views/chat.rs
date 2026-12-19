@@ -544,12 +544,9 @@ pub fn render_connected_view(
         div().flex().size_full().child(rail).child(panes)
     };
 
-    // Clear uses one continuous scene under the rail, list, timeline
-    // and details pane. On Classic, desktop composition supplies the scene.
+    // One app-owned scene under the rail, list, timeline and details pane.
     let theme = cx.product();
-    let show_scene = liquid_glass::clear(cx)
-        && (theme.wallpaper != crate::theme::wallpaper::Wallpaper::Classic
-            || !crate::theme::material::native_enabled(cx));
+    let show_scene = liquid_glass::clear(cx);
     div()
         .relative()
         .size_full()

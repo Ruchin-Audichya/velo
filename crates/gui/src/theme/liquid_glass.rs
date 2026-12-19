@@ -112,7 +112,7 @@ fn clear_material(preset: Preset, p: Palette, wallpaper: Wallpaper) -> Glass {
         ),
         sent: pane(p.message_sent, &text),
         received: pane(p.message_received, &text),
-        edge: ink(p.foreground).opacity(0.14),
+        edge: ink(p.foreground).opacity(0.23),
     }
 }
 
@@ -142,7 +142,7 @@ pub(super) fn resolve(preset: Preset, p: Palette, wallpaper: Wallpaper) -> Optio
         } else {
             p.foreground
         })
-        .opacity(0.10),
+        .opacity(0.19),
     })
 }
 
@@ -181,6 +181,28 @@ pub trait LiquidSurface: Styled + Sized {
 }
 impl<T: Styled> LiquidSurface for T {}
 
+/// Floating composer controls have a stronger directional rim than the pane.
+/// The opaque accent remains behind the send icon to protect its contrast.
+pub fn command<T: Styled>(el: T, primary: bool, cx: &App) -> T {
+    if !active(cx) {
+        return el;
+    }
+    let p = cx.product().palette;
+    let line = cx.product().metrics.hairline();
+    let fill = if primary {
+        wash(p.primary.mix(WHITE, 0.07), p.primary, 1., 1.)
+    } else {
+        wash(p.elevated.mix(p.primary, 0.18), p.sidebar, 0.95, 0.86)
+    };
+    el.bg(imp::optical(fill))
+        .border_1()
+        .border_color(ink(p.primary).opacity(0.48))
+        .shadow(vec![
+            BoxShadow::new(line, line, ink(WHITE).opacity(0.54)).inset(),
+            BoxShadow::new(-line, -line, ink(p.ring).opacity(0.22)).inset(),
+        ])
+}
+
 /// Inset shadows follow asymmetric corners without inserting another hit target.
 /// Keep wide shadows off scrolling bubble rows.
 pub fn glass_panel<T: Styled>(el: T, kind: Surface, cx: &App) -> T {
@@ -197,18 +219,20 @@ pub fn glass_panel<T: Styled>(el: T, kind: Surface, cx: &App) -> T {
     } else {
         p.foreground
     })
-    .opacity(0.08);
+    .opacity(if product.preset.is_dark() { 0.24 } else { 0.18 });
     // Opposing highlights borrow Glisse's rim lighting model. GPUI paints
     // both as inset rounded quads so asymmetric bubble corners remain intact.
     if product.preset.is_clear() {
         let reflected = |alpha| BoxShadow::new(-line, -line, ink(WHITE).opacity(alpha)).inset();
-        let shine = if product.preset.is_dark() { 0.29 } else { 0.68 };
+        let shine = if product.preset.is_dark() { 0.38 } else { 0.80 };
         return match kind {
             Surface::Bubble => el.shadow(vec![rim(shine * 0.7), reflected(shine * 0.35)]),
             Surface::Chrome => el
                 .border_color(edge)
                 .shadow(vec![rim(shine), reflected(shine * 0.45)]),
             Surface::Menu => el
+                .border_1()
+                .border_color(edge)
                 .rounded(m.radius_lg())
                 .shadow(vec![rim(shine), reflected(shine * 0.55)]),
             Surface::Composer | Surface::Popover | Surface::Date => {
@@ -226,7 +250,16 @@ pub fn glass_panel<T: Styled>(el: T, kind: Surface, cx: &App) -> T {
                     Surface::Date => (0.92, 0.85),
                     _ => (0.98, 0.96),
                 };
-                let fill = wash(p.elevated, p.sidebar, top, bottom);
+                let fill = if matches!(kind, Surface::Popover) {
+                    wash(
+                        p.elevated.mix(p.ring, 0.09),
+                        p.sidebar.mix(p.primary, 0.06),
+                        1.,
+                        0.99,
+                    )
+                } else {
+                    wash(p.elevated, p.sidebar, top, bottom)
+                };
                 el.bg(if matches!(kind, Surface::Composer | Surface::Popover) {
                     imp::optical(fill)
                 } else {
@@ -239,9 +272,16 @@ pub fn glass_panel<T: Styled>(el: T, kind: Surface, cx: &App) -> T {
         };
     }
     match kind {
-        Surface::Bubble => el.shadow(vec![rim(0.18)]),
+        Surface::Bubble => el.shadow(vec![
+            rim(0.27),
+            BoxShadow::new(-line, -line, ink(p.ring).opacity(0.16)).inset(),
+        ]),
         Surface::Chrome => el.border_color(edge).shadow(vec![rim(0.35)]),
-        Surface::Menu => el.rounded(m.radius_md()).shadow(vec![rim(0.42)]),
+        Surface::Menu => el
+            .border_1()
+            .border_color(edge)
+            .rounded(m.radius_md())
+            .shadow(vec![rim(0.42)]),
         Surface::Composer | Surface::Popover | Surface::Date => {
             let ambient = BoxShadow::new(
                 gpui::Pixels::default(),
@@ -249,10 +289,15 @@ pub fn glass_panel<T: Styled>(el: T, kind: Surface, cx: &App) -> T {
                 ink(p.scrim).opacity(if product.preset.is_dark() { 0.26 } else { 0.12 }),
             )
             .blur_radius(m.space_md());
-            el.bg(wash(p.elevated.mix(WHITE, 0.035), p.sidebar, 0.96, 0.91))
-                .border_1()
-                .border_color(edge)
-                .shadow(vec![ambient, rim(0.42)])
+            let fill = wash(p.elevated.mix(WHITE, 0.035), p.sidebar, 0.96, 0.91);
+            el.bg(if matches!(kind, Surface::Date) {
+                fill
+            } else {
+                imp::optical(fill)
+            })
+            .border_1()
+            .border_color(edge)
+            .shadow(vec![ambient, rim(0.42)])
         }
     }
 }

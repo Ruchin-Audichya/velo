@@ -36,6 +36,11 @@ impl RenderOnce for CommandButton {
                     .border_color(cx.theme().foreground.opacity(0.12))
                     .shadow_sm()
             });
+        let button = if self.enabled {
+            crate::theme::liquid_glass::command(button, self.primary, cx)
+        } else {
+            button
+        };
         if !self.enabled || !crate::motion::continuous(crate::motion::level()) || cx.reduce_motion()
         {
             return button.child(self.icon.size(glyph)).into_any_element();

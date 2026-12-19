@@ -17,6 +17,7 @@ name = "velo"
 path = "src/main.rs"
 
 [features]
+default = ["prism"]
 prism = ["dep:prism_windows"]
 
 [build-dependencies]

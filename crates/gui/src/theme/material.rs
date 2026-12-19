@@ -143,21 +143,16 @@ pub fn refresh_backdrop(cx: &mut App) {
     if product.reduce_transparency {
         return;
     }
-    // Recheck on focus so switching high contrast on and off restores
-    // both the desktop and the in-app material without changing preferences.
-    if product.preset.is_clear() && imp::SYSTEM_EFFECTS {
-        let native = imp::allowed();
-        if !native {
+    // Liquid surfaces sample our wallpaper, never other applications.
+    // Keep the window opaque even when the OS allows transparency.
+    if product.preset.is_liquid() {
+        let p = product.palette;
+        if imp::SYSTEM_EFFECTS && !imp::allowed() {
             product.glass = None;
         } else if product.glass.is_none() {
-            product.glass = Glass::resolve(product.preset, product.palette, product.wallpaper);
+            product.glass = Glass::resolve(product.preset, p, product.wallpaper);
         }
-        let fill = if let Some(glass) = product.glass.as_mut() {
-            glass.native = true;
-            super::liquid_glass::backing(product.preset, true)
-        } else {
-            ink(product.palette.background)
-        };
+        let fill = super::liquid_glass::backing(product.preset, false);
         cx.global_mut::<gpui_component::theme::Theme>()
             .tokens
             .background
@@ -168,15 +163,6 @@ pub fn refresh_backdrop(cx: &mut App) {
         return;
     };
     let p = product.palette;
-    if product.preset.is_liquid() {
-        glass.native = imp::allowed();
-        let fill = super::liquid_glass::backing(product.preset, glass.native);
-        cx.global_mut::<gpui_component::theme::Theme>()
-            .tokens
-            .background
-            .background = fill.into();
-        return;
-    }
     glass.native = safe_backing(p) && imp::allowed();
     let native = glass.native;
     if native {
