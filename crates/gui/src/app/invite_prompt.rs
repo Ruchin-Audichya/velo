@@ -123,7 +123,8 @@ impl WhatsAppApp {
                             }
                             Err(_) => {
                                 if let Some(prompt) = app.invite_prompt.as_mut() {
-                                    prompt.error = Some("Failed to load invite preview".to_string());
+                                    prompt.error =
+                                        Some("Failed to load invite preview".to_string());
                                 }
                             }
                         }
@@ -156,7 +157,8 @@ impl WhatsAppApp {
                             }
                             Err(_) => {
                                 if let Some(prompt) = app.invite_prompt.as_mut() {
-                                    prompt.error = Some("Failed to load invite preview".to_string());
+                                    prompt.error =
+                                        Some("Failed to load invite preview".to_string());
                                 }
                             }
                         }
