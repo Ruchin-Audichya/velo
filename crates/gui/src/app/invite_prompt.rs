@@ -84,7 +84,7 @@ impl WhatsAppApp {
         if self.chat_confirmation.is_some() || self.delete_confirmation.is_some() {
             return;
         }
-        let Some(client) = self.client.clone() else {
+        if self.client.is_none() {
             // No session yet: hold the link and open it when connected.
             self.pending_invite_link = Some(match &invite {
                 WhatsAppInvite::Channel(code) => {
@@ -93,10 +93,13 @@ impl WhatsAppApp {
                 WhatsAppInvite::Group(code) => format!("https://chat.whatsapp.com/{code}"),
             });
             return;
-        };
+        }
         let code = invite.code().to_string();
         let generation = self.next_invite_generation();
         self.invite_prompt = Some(InvitePrompt::new(invite.clone()));
+        let Some(client) = self.client.as_ref() else {
+            return;
+        };
         let handle = window.window_handle();
         if invite.is_channel() {
             let answer = client.preview_channel_invite(code);
@@ -237,13 +240,16 @@ impl WhatsAppApp {
             cx.notify();
             return;
         }
-        let Some(client) = self.client.clone() else {
+        if self.client.is_none() {
             return;
-        };
+        }
         if let Some(prompt) = self.invite_prompt.as_mut() {
             prompt.joining = true;
             prompt.error = None;
         }
+        let Some(client) = self.client.as_ref() else {
+            return;
+        };
         let answer = if is_channel {
             client.join_channel(jid)
         } else {
