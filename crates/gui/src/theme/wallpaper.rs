@@ -60,6 +60,16 @@ pub enum Wallpaper {
     /// Neutral slate grey.
     Graphite,
     BlueTide,
+    AuroraVeil,
+    OceanGlass,
+    LiquidMercury,
+    MidnightBlue,
+    SunsetCoast,
+    NorthernLights,
+    SoftMesh,
+    DeepSpace,
+    FrostedPeaks,
+    LiquidRibbons,
     GoldenCoast,
 }
 
@@ -68,11 +78,21 @@ const SUNSET: (u32, u32) = (0xfb923c, 0xec4899);
 
 impl Wallpaper {
     /// In the order Settings offers them.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 28] = [
         Self::Classic,
         Self::Mist,
         Self::Plain,
         Self::BlueTide,
+        Self::AuroraVeil,
+        Self::OceanGlass,
+        Self::LiquidMercury,
+        Self::MidnightBlue,
+        Self::SunsetCoast,
+        Self::NorthernLights,
+        Self::SoftMesh,
+        Self::DeepSpace,
+        Self::FrostedPeaks,
+        Self::LiquidRibbons,
         Self::GoldenCoast,
         Self::Dots,
         Self::Aurora,
@@ -109,6 +129,16 @@ impl Wallpaper {
             Self::Midnight => "midnight",
             Self::Graphite => "graphite",
             Self::BlueTide => "blue-tide",
+            Self::AuroraVeil => "aurora-veil",
+            Self::OceanGlass => "ocean-glass",
+            Self::LiquidMercury => "liquid-mercury",
+            Self::MidnightBlue => "midnight-blue",
+            Self::SunsetCoast => "sunset-coast",
+            Self::NorthernLights => "northern-lights",
+            Self::SoftMesh => "soft-mesh",
+            Self::DeepSpace => "deep-space",
+            Self::FrostedPeaks => "frosted-peaks",
+            Self::LiquidRibbons => "liquid-ribbons",
             Self::GoldenCoast => "golden-coast",
         }
     }
@@ -132,6 +162,16 @@ impl Wallpaper {
             Self::Midnight => "Midnight",
             Self::Graphite => "Graphite",
             Self::BlueTide => "Blue Tide",
+            Self::AuroraVeil => "Aurora Veil",
+            Self::OceanGlass => "Ocean Glass",
+            Self::LiquidMercury => "Liquid Mercury",
+            Self::MidnightBlue => "Midnight Blue",
+            Self::SunsetCoast => "Sunset Coast",
+            Self::NorthernLights => "Northern Lights",
+            Self::SoftMesh => "Soft Mesh",
+            Self::DeepSpace => "Deep Space",
+            Self::FrostedPeaks => "Frosted Peaks",
+            Self::LiquidRibbons => "Liquid Ribbons",
             Self::GoldenCoast => "Golden Coast",
         }
     }
@@ -139,6 +179,16 @@ impl Wallpaper {
     pub fn image(self) -> Option<&'static str> {
         match self {
             Self::BlueTide => Some("wallpapers/blue-tide.jpg"),
+            Self::AuroraVeil => Some("wallpapers/aurora-veil.jpg"),
+            Self::OceanGlass => Some("wallpapers/ocean-glass.jpg"),
+            Self::LiquidMercury => Some("wallpapers/liquid-mercury.jpg"),
+            Self::MidnightBlue => Some("wallpapers/midnight-blue.jpg"),
+            Self::SunsetCoast => Some("wallpapers/sunset-coast.jpg"),
+            Self::NorthernLights => Some("wallpapers/northern-lights.jpg"),
+            Self::SoftMesh => Some("wallpapers/soft-mesh.jpg"),
+            Self::DeepSpace => Some("wallpapers/deep-space.jpg"),
+            Self::FrostedPeaks => Some("wallpapers/frosted-peaks.jpg"),
+            Self::LiquidRibbons => Some("wallpapers/liquid-ribbons.jpg"),
             Self::GoldenCoast => Some("wallpapers/golden-coast.jpg"),
             _ => None,
         }
@@ -155,6 +205,16 @@ impl Wallpaper {
             | Self::Sunset
             | Self::Dots
             | Self::BlueTide
+            | Self::AuroraVeil
+            | Self::OceanGlass
+            | Self::LiquidMercury
+            | Self::MidnightBlue
+            | Self::SunsetCoast
+            | Self::NorthernLights
+            | Self::SoftMesh
+            | Self::DeepSpace
+            | Self::FrostedPeaks
+            | Self::LiquidRibbons
             | Self::GoldenCoast => {
                 return None;
             }
@@ -180,6 +240,16 @@ impl Wallpaper {
             Self::Aurora => palette.background.mix(Rgb(AURORA.0), 0.20),
             Self::Sunset => palette.background.mix(Rgb(SUNSET.0), 0.20),
             Self::BlueTide => Rgb(0x249adf),
+            Self::AuroraVeil => Rgb(0x976ded),
+            Self::OceanGlass => Rgb(0x069fda),
+            Self::LiquidMercury => Rgb(0x999ab0),
+            Self::MidnightBlue => Rgb(0x3164ca),
+            Self::SunsetCoast => Rgb(0xf08e75),
+            Self::NorthernLights => Rgb(0x42cbac),
+            Self::SoftMesh => Rgb(0xd985b4),
+            Self::DeepSpace => Rgb(0x7646bb),
+            Self::FrostedPeaks => Rgb(0x999dd4),
+            Self::LiquidRibbons => Rgb(0xe2458d),
             Self::GoldenCoast => Rgb(0xf98a46),
             Self::Mist => palette.background.mix(palette.ring, 0.16),
             _ => self.tint(true).unwrap_or(palette.background),
@@ -292,6 +362,18 @@ impl Wallpaper {
     /// A small swatch of this wallpaper for the picker: the same paint, at
     /// whatever size the caller gives the box.
     pub fn swatch(self, palette: &Palette, preset: Preset) -> Div {
+        if let Some(path) = self
+            .image()
+            .filter(|_| !matches!(self, Self::GoldenCoast | Self::BlueTide))
+        {
+            return div().size_full().overflow_hidden().child(
+                gpui::img(gpui::SharedString::from(
+                    path.replace("wallpapers/", "wallpapers/previews/"),
+                ))
+                .size_full()
+                .object_fit(gpui::ObjectFit::Cover),
+            );
+        }
         self.paint(palette, preset)
     }
 }

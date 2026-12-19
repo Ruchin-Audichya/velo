@@ -89,6 +89,39 @@ pub struct SettingsState {
 }
 
 impl SettingsState {
+    fn save_theme(&mut self, write: impl FnOnce(&ThemeSettings) -> Result<String, String>) {
+        self.save_choice(
+            |saved, draft| {
+                saved.preset = draft.preset;
+                saved.palette = draft.palette;
+            },
+            write,
+        );
+    }
+
+    // Persist just the clicked appearance choice. Revert must still undo
+    // unrelated edits, and a failed write must leave a retryable draft.
+    fn save_choice(
+        &mut self,
+        change: impl FnOnce(&mut ThemeSettings, &ThemeSettings),
+        write: impl FnOnce(&ThemeSettings) -> Result<String, String>,
+    ) {
+        let mut saved = self.original.clone();
+        change(&mut saved, &self.draft);
+        if saved.preset != self.original.preset {
+            saved.remember_preset();
+        }
+        match write(&saved) {
+            Ok(_) => {
+                saved.problems.clear();
+                self.draft.problems.clear();
+                self.draft.recent.clone_from(&saved.recent);
+                self.original = saved;
+            }
+            Err(err) => self.draft.problems = vec![crate::tr!(save_failed, err)],
+        }
+    }
+
     pub fn new(current: ThemeSettings) -> Self {
         Self {
             section: SettingsSection::default(),
@@ -361,6 +394,7 @@ impl Settings {
             if let Some(accent) = carried.filter(|_| is_classic(preset)) {
                 accent.apply(&mut settings.draft.palette, preset.is_dark());
             }
+            settings.save_theme(crate::theme::config::save);
         }
         self.apply_draft(window, cx);
     }
@@ -374,6 +408,7 @@ impl Settings {
         if let Some(settings) = &mut self.open {
             let dark = settings.draft.preset.is_dark();
             accent.apply(&mut settings.draft.palette, dark);
+            settings.save_theme(crate::theme::config::save);
         }
         self.apply_draft(window, cx);
     }
@@ -434,6 +469,10 @@ impl Settings {
     ) {
         if let Some(settings) = &mut self.open {
             settings.draft.wallpaper = wallpaper;
+            settings.save_choice(
+                |saved, draft| saved.wallpaper = draft.wallpaper,
+                crate::theme::config::save,
+            );
         }
         self.apply_draft(window, cx);
     }
@@ -812,6 +851,46 @@ mod tests {
 
         assert!(settings.storage().is_none());
         assert_ne!(settings.epoch(), epoch);
+    }
+
+    #[test]
+    fn theme_click_roundtrips_palette_and_recent_without_saving_text_size() {
+        let mut state = SettingsState::new(ThemeSettings::default());
+        let font = state.original.font_size;
+        state.draft.font_size += 2.;
+        state.draft.preset = Preset::TokyoNightLight;
+        state.draft.palette = state.draft.preset.palette();
+        state.save_theme(|saved| {
+            let restored = ThemeSettings::resolve(&saved.to_file());
+            assert_eq!(restored.preset, Preset::TokyoNightLight);
+            assert_eq!(restored.palette, Preset::TokyoNightLight.palette());
+            assert_eq!(restored.font_size, font);
+            assert_eq!(restored.recent.first(), Some(&Preset::TokyoNightLight));
+            Ok("memory".into())
+        });
+        state.draft.font_size = font;
+        assert!(!state.is_dirty());
+    }
+
+    #[test]
+    fn wallpaper_click_preserves_other_drafts_and_retries_failed_writes() {
+        let mut state = SettingsState::new(ThemeSettings::default());
+        let initial = state.original.wallpaper;
+        state.draft.font_size += 2.;
+        state.draft.wallpaper = crate::theme::wallpaper::Wallpaper::BlueTide;
+        let change =
+            |saved: &mut ThemeSettings, draft: &ThemeSettings| saved.wallpaper = draft.wallpaper;
+        state.save_choice(change, |_| Err("read only".into()));
+        assert_eq!(state.original.wallpaper, initial);
+        assert!(!state.draft.problems.is_empty());
+        let font = state.original.font_size;
+        state.save_choice(change, |saved| {
+            assert_eq!(saved.font_size, font);
+            Ok("memory".into())
+        });
+        assert_eq!(state.original.wallpaper, state.draft.wallpaper);
+        assert!(state.draft.problems.is_empty());
+        assert!(state.is_dirty());
     }
 
     #[test]

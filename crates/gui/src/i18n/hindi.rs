@@ -1,6 +1,17 @@
 // Hindi (हिन्दी). A string not listed here falls back to English, so a new
 // message never shows up blank: translate it here when there is time.
 hindi_catalog! {
+    VoiceChanger => "आवाज़ बदलें";
+    VoiceEffectHint => "चुना गया असर भेजते समय लागू होगा।";
+    VoiceFxOriginal => "मूल";
+    VoiceFxRobot => "रोबोट";
+    VoiceFxDeep => "गहरी";
+    VoiceFxChipmunk => "गिलहरी";
+    VoiceFxEcho => "गूँज";
+    VoiceFxSlow => "धीमी";
+    VoiceFxFast => "तेज़";
+    VoiceFxUnderwater => "पानी में";
+    VoiceFxHelium => "हीलियम";
     DownloadToFolder => "डाउनलोड में सहेजें";
     RevealInFolder => "फ़ोल्डर में दिखाएँ";
     DismissTransfer => "हटाएँ";
@@ -145,7 +156,7 @@ hindi_catalog! {
     MotionMinimal => "न्यूनतम";
     MotionBalanced => "संतुलित";
     MotionExpressive => "अभिव्यंजक";
-    ClearHint => "समर्थित Windows पर Classic चैट के पीछे का डेस्कटॉप धुंधला करता है। Plain से ग्लास बंद होता है।";
+    ClearHint => "ग्लास के पीछे आपका वॉलपेपर रहता है। ग्लास बंद करने के लिए Plain चुनें।";
     QuickHint => "@ चैट   # अपठित   > कमांड";
     QuickDocument => "दस्तावेज़ जोड़ें";
     QuickPalette => "कमांड पैलेट";
@@ -272,6 +283,7 @@ hindi_catalog! {
     NotSentRetry => "नहीं भेजा गया · फिर कोशिश करें";
     SendThisMessageAgain => "यह संदेश फिर से भेजें";
     Edit => "बदलें";
+    AppearanceAutoSave => "थीम और वॉलपेपर अपने आप सेव होते हैं।";
     Copy => "कॉपी करें";
     CopyText => "टेक्स्ट कॉपी करें";
     Forward => "फ़ॉरवर्ड करें";

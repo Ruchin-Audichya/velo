@@ -26,7 +26,89 @@ struct ComponentIcons;
 
 // Serve fixed resource names through GPUI's image cache on every target.
 // include_bytes keeps debug builds independent of the launch directory too.
-const WALLPAPERS: [(&str, &[u8]); 2] = [
+const PREVIEWS: [(&str, &[u8]); 10] = [
+    (
+        "wallpapers/previews/aurora-veil.jpg",
+        include_bytes!("../assets/wallpapers/previews/aurora-veil.jpg"),
+    ),
+    (
+        "wallpapers/previews/ocean-glass.jpg",
+        include_bytes!("../assets/wallpapers/previews/ocean-glass.jpg"),
+    ),
+    (
+        "wallpapers/previews/liquid-mercury.jpg",
+        include_bytes!("../assets/wallpapers/previews/liquid-mercury.jpg"),
+    ),
+    (
+        "wallpapers/previews/midnight-blue.jpg",
+        include_bytes!("../assets/wallpapers/previews/midnight-blue.jpg"),
+    ),
+    (
+        "wallpapers/previews/sunset-coast.jpg",
+        include_bytes!("../assets/wallpapers/previews/sunset-coast.jpg"),
+    ),
+    (
+        "wallpapers/previews/northern-lights.jpg",
+        include_bytes!("../assets/wallpapers/previews/northern-lights.jpg"),
+    ),
+    (
+        "wallpapers/previews/soft-mesh.jpg",
+        include_bytes!("../assets/wallpapers/previews/soft-mesh.jpg"),
+    ),
+    (
+        "wallpapers/previews/deep-space.jpg",
+        include_bytes!("../assets/wallpapers/previews/deep-space.jpg"),
+    ),
+    (
+        "wallpapers/previews/frosted-peaks.jpg",
+        include_bytes!("../assets/wallpapers/previews/frosted-peaks.jpg"),
+    ),
+    (
+        "wallpapers/previews/liquid-ribbons.jpg",
+        include_bytes!("../assets/wallpapers/previews/liquid-ribbons.jpg"),
+    ),
+];
+const WALLPAPERS: [(&str, &[u8]); 12] = [
+    (
+        "wallpapers/aurora-veil.jpg",
+        include_bytes!("../assets/wallpapers/aurora-veil.jpg"),
+    ),
+    (
+        "wallpapers/ocean-glass.jpg",
+        include_bytes!("../assets/wallpapers/ocean-glass.jpg"),
+    ),
+    (
+        "wallpapers/liquid-mercury.jpg",
+        include_bytes!("../assets/wallpapers/liquid-mercury.jpg"),
+    ),
+    (
+        "wallpapers/midnight-blue.jpg",
+        include_bytes!("../assets/wallpapers/midnight-blue.jpg"),
+    ),
+    (
+        "wallpapers/sunset-coast.jpg",
+        include_bytes!("../assets/wallpapers/sunset-coast.jpg"),
+    ),
+    (
+        "wallpapers/northern-lights.jpg",
+        include_bytes!("../assets/wallpapers/northern-lights.jpg"),
+    ),
+    (
+        "wallpapers/soft-mesh.jpg",
+        include_bytes!("../assets/wallpapers/soft-mesh.jpg"),
+    ),
+    (
+        "wallpapers/deep-space.jpg",
+        include_bytes!("../assets/wallpapers/deep-space.jpg"),
+    ),
+    (
+        "wallpapers/frosted-peaks.jpg",
+        include_bytes!("../assets/wallpapers/frosted-peaks.jpg"),
+    ),
+    (
+        "wallpapers/liquid-ribbons.jpg",
+        include_bytes!("../assets/wallpapers/liquid-ribbons.jpg"),
+    ),
     (
         "wallpapers/blue-tide.jpg",
         include_bytes!("../assets/wallpapers/blue-tide.jpg"),
@@ -70,7 +152,11 @@ impl AssetSource for Assets {
             return Ok(None);
         }
 
-        if let Some((_, data)) = WALLPAPERS.iter().find(|(name, _)| *name == path) {
+        if let Some((_, data)) = WALLPAPERS
+            .iter()
+            .chain(&PREVIEWS)
+            .find(|(name, _)| *name == path)
+        {
             return Ok(Some(Cow::Borrowed(*data)));
         }
         // First try our custom icons
@@ -91,6 +177,7 @@ impl AssetSource for Assets {
         items.extend(
             WALLPAPERS
                 .iter()
+                .chain(&PREVIEWS)
                 .filter(|(name, _)| name.starts_with(path))
                 .map(|(name, _)| SharedString::from(*name)),
         );
@@ -118,6 +205,12 @@ mod tests {
             .filter_map(|w| w.image())
             .collect();
         assert_eq!(paths.len(), WALLPAPERS.len());
+        for (preview, _) in PREVIEWS {
+            assert!(paths.contains(&preview.replace("previews/", "").as_str()));
+            let data = Assets.load(preview).unwrap().unwrap();
+            let image = image::load_from_memory(&data).unwrap();
+            assert_eq!((image.width(), image.height()), (240, 150));
+        }
         for path in paths {
             assert!(listed.iter().any(|entry| entry.as_ref() == path));
             let data = Assets.load(path).unwrap().unwrap();

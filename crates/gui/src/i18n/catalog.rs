@@ -1,5 +1,16 @@
 // Keep both translations together so additions are reviewed as a pair.
 catalog! {
+    VoiceChanger => ("Voice changer", "Modificador de voz");
+    VoiceEffectHint => ("The selected effect is applied when you send.", "O efeito escolhido é aplicado ao enviar.");
+    VoiceFxOriginal => ("Original", "Original");
+    VoiceFxRobot => ("Robot", "Robô");
+    VoiceFxDeep => ("Deep", "Grave");
+    VoiceFxChipmunk => ("Chipmunk", "Esquilo");
+    VoiceFxEcho => ("Echo", "Eco");
+    VoiceFxSlow => ("Slow", "Lenta");
+    VoiceFxFast => ("Fast", "Rápida");
+    VoiceFxUnderwater => ("Underwater", "Submersa");
+    VoiceFxHelium => ("Helium", "Hélio");
     DownloadToFolder => ("Save to Downloads", "Salvar em Downloads");
     RevealInFolder => ("Show in folder", "Mostrar na pasta");
     DismissTransfer => ("Dismiss", "Dispensar");
@@ -146,7 +157,7 @@ catalog! {
     MotionMinimal => ("Minimal", "Mínimo");
     MotionBalanced => ("Balanced", "Equilibrado");
     MotionExpressive => ("Expressive", "Expressivo");
-    ClearHint => ("Classic softens the desktop behind your chats on supported Windows systems. Plain turns off glass.", "O modo Classic suaviza a área de trabalho atrás das conversas em sistemas Windows compatíveis. Plain desativa o vidro.");
+    ClearHint => ("Your wallpaper stays behind the glass. Choose Plain to turn off glass.", "O papel de parede fica atrás do vidro. Escolha Plain para desativar o vidro.");
     QuickHint => ("@ chats   # unread   > commands", "@ conversas   # não lidas   > comandos");
     QuickDocument => ("Attach a document", "Anexar documento");
     QuickPalette => ("Command palette", "Paleta de comandos");
@@ -298,6 +309,7 @@ catalog! {
     NotSentRetry => ("Not sent · retry", "Não enviada · tentar novamente");
     SendThisMessageAgain => ("Send this message again", "Enviar esta mensagem novamente");
     Edit => ("Edit", "Editar");
+    AppearanceAutoSave => ("Theme and wallpaper choices save automatically.", "O tema e o papel de parede são salvos automaticamente.");
     Copy => ("Copy", "Copiar");
     CopyText => ("Copy text", "Copiar texto");
     Forward => ("Forward", "Encaminhar");

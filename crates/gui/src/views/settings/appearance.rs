@@ -119,6 +119,13 @@ fn render_presets(
             .flex()
             .flex_wrap()
             .gap(metrics.space_lg())
+            .child(
+                div()
+                    .w_full()
+                    .text_size(metrics.text_small())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(crate::tr!(AppearanceAutoSave)),
+            )
             .child(div().w_full().child(chips))
             .children(
                 (if filter == 4 {
@@ -357,7 +364,7 @@ fn render_wallpapers(
                 Button::new(SharedString::from(format!("wallpaper-{}", wallpaper.id())))
                     .ghost()
                     .selected(selected)
-                    .w(metrics.preset_card_width() * 0.75)
+                    .w(metrics.preset_card_width())
                     .h_auto()
                     .p(metrics.space_sm())
                     .rounded(metrics.radius_lg())
