@@ -290,6 +290,7 @@ impl WhatsAppApp {
 
 pub(super) fn render_invite_prompt(
     prompt: &InvitePrompt,
+    already_joined: bool,
     app: Entity<WhatsAppApp>,
     focus: &FocusHandle,
     cx: &App,
@@ -326,10 +327,6 @@ pub(super) fn render_invite_prompt(
                 "Group".to_string()
             }
         });
-    let already_joined = prompt
-        .jid
-        .as_deref()
-        .is_some_and(|jid| app.read(cx).find_chat(jid).is_some());
     let confirm_label = if already_joined {
         "Open"
     } else if prompt.joining {

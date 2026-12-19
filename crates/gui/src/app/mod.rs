@@ -5711,8 +5711,13 @@ impl Render for WhatsAppApp {
                 // Same modal surface and focus rules as the confirmations
                 // above; an invite prompt never shows beside them.
                 self.invite_prompt.as_ref().map(|prompt| {
+                    let already_joined = prompt
+                        .jid
+                        .as_deref()
+                        .is_some_and(|jid| self.find_chat(jid).is_some());
                     invite_prompt::render_invite_prompt(
                         prompt,
+                        already_joined,
                         cx.entity().clone(),
                         &self.message_delete_focus,
                         cx,
