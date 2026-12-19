@@ -790,12 +790,15 @@ impl WhatsAppClient {
             let Some(live) = session.lock().await.clone() else {
                 return Err("no session yet".to_string());
             };
-            let meta = live
-                .client
-                .newsletter()
-                .get_metadata_by_invite(&invite_code)
-                .await
-                .map_err(|_| "this invite link is invalid or has expired".to_string())?;
+            let meta = tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                live.client
+                    .newsletter()
+                    .get_metadata_by_invite(&invite_code),
+            )
+            .await
+            .map_err(|_| "channel invite preview timed out".to_string())?
+            .map_err(|e| format!("invite preview failed: {e}"))?;
             Ok(channel_view_of(meta))
         })
     }
