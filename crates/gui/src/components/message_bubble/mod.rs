@@ -818,7 +818,7 @@ pub fn render_message_bubble(
                                         if velo_core::parse_whatsapp_invite(&url).is_some() {
                                             window.dispatch_action(
                                                 Box::new(crate::app::OpenMessageLink {
-                                                    url: url.clone().into(),
+                                                    url: url.clone(),
                                                 }),
                                                 cx,
                                             );

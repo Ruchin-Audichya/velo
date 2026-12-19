@@ -959,7 +959,7 @@ impl Element for SelectableRichText {
             if velo_core::parse_whatsapp_invite(target).is_some() {
                 window.dispatch_action(
                     Box::new(crate::app::OpenMessageLink {
-                        url: target.clone().into(),
+                        url: target.clone(),
                     }),
                     cx,
                 );

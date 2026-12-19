@@ -62,6 +62,7 @@ impl WhatsAppApp {
 
     /// A link that arrived before a window could show it (a cold launch):
     /// held until the app is connected, then opened like any other.
+    #[allow(dead_code)]
     pub(crate) fn queue_invite_link(&mut self, url: String, cx: &mut Context<Self>) {
         self.pending_invite_link = Some(url);
         cx.notify();
@@ -134,7 +135,8 @@ impl WhatsAppApp {
                         cx.notify();
                     });
                 });
-            });
+            })
+            .detach();
         } else {
             let answer = client.preview_group_invite(code);
             cx.spawn(async move |entity, cx| {
@@ -168,7 +170,8 @@ impl WhatsAppApp {
                         cx.notify();
                     });
                 });
-            });
+            })
+            .detach();
         }
         cx.notify();
     }
@@ -206,7 +209,8 @@ impl WhatsAppApp {
                     break;
                 }
             }
-        });
+        })
+        .detach();
     }
 
     pub(super) fn next_invite_generation(&mut self) -> u64 {
@@ -285,7 +289,8 @@ impl WhatsAppApp {
                     cx.notify();
                 });
             });
-        });
+        })
+        .detach();
         cx.notify();
     }
 }
