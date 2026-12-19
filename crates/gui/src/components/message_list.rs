@@ -72,9 +72,7 @@ pub fn render_message_list(
     let theme = cx.product();
     // The chat's wallpaper, as a layer under everything the list draws.
     let wallpaper = || {
-        if liquid_glass::clear(cx)
-            || (theme.wallpaper.image().is_some() && liquid_glass::active(cx))
-        {
+        if liquid_glass::active(cx) {
             // The same scene spans both the header and timeline.
             return div().absolute().inset_0();
         }
@@ -111,7 +109,7 @@ pub fn render_message_list(
             .relative()
             .child(wallpaper())
             .when(
-                !liquid_glass::clear(cx) && theme.wallpaper.image().is_some(),
+                !liquid_glass::active(cx) && theme.wallpaper.image().is_some(),
                 |el| {
                     el.child(
                         div()
@@ -125,7 +123,7 @@ pub fn render_message_list(
                 let empty = EmptyState::new(crate::tr!(NoMessagesYet))
                     .icon(ProductIcon::MessageSquare)
                     .description(crate::tr!(SaySomethingToStartThisConversation));
-                if liquid_glass::clear(cx) {
+                if liquid_glass::active(cx) {
                     liquid_glass::glass_panel(
                         div()
                             .rounded(metrics.radius_xl())

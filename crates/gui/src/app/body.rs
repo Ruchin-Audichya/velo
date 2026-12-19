@@ -728,6 +728,53 @@ pub(super) mod tests {
     }
 
     #[gpui::test]
+    fn glass_wallpaper_tracks_the_whole_window_across_resizes(cx: &mut gpui::TestAppContext) {
+        use crate::theme::{Preset, ThemeSettings, wallpaper::Wallpaper};
+        let (mut visual, _app) = connected_app_fixture(cx);
+        for (preset, wallpaper, opaque) in [
+            (Preset::ClearDark, Wallpaper::AuroraVeil, false),
+            (Preset::LiquidGlassLight, Wallpaper::Mist, false),
+            (Preset::ClearLight, Wallpaper::Plain, false),
+            (Preset::LiquidGlassDark, Wallpaper::OceanGlass, true),
+        ] {
+            visual.update(|_, cx| {
+                crate::theme::install(
+                    ThemeSettings {
+                        preset,
+                        palette: preset.palette(),
+                        wallpaper,
+                        reduce_transparency: opaque,
+                        ..Default::default()
+                    },
+                    cx,
+                )
+            });
+            for (w, h) in [(1200., 720.), (420., 840.)] {
+                visual.simulate_resize(gpui::size(gpui::px(w), gpui::px(h)));
+                let (viewport, active) = visual.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                    (
+                        window.viewport_size(),
+                        crate::theme::liquid_glass::active(cx),
+                    )
+                });
+                let scene = visual.debug_bounds("window-wallpaper");
+                if opaque || wallpaper == Wallpaper::Plain {
+                    assert!(!active);
+                }
+                if active {
+                    let bounds = scene.expect("the root owns the wallpaper");
+                    assert_eq!(bounds.origin, gpui::Point::default());
+                    assert_eq!(bounds.size, viewport);
+                } else {
+                    assert!(scene.is_none());
+                }
+            }
+        }
+    }
+
+    #[gpui::test]
     fn microphone_hover_reaches_the_picker_and_leaving_the_card_closes_it(
         cx: &mut gpui::TestAppContext,
     ) {

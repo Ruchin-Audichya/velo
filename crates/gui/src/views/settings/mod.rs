@@ -52,12 +52,15 @@ pub fn render_settings_view(
     div()
         .size_full()
         .flex()
-        .bg(cx.theme().background)
+        .when(!crate::theme::liquid_glass::active(cx), |el| {
+            el.bg(cx.theme().background)
+        })
         .when(!is_mobile, |el| {
             el.child(render_nav(section, account, entity.clone(), metrics, cx))
         })
         .child(
             parts::detail_stack()
+                .glass_pane(cx.theme().background, cx)
                 .child(render_header(
                     section,
                     is_mobile,

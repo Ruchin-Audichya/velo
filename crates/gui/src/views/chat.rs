@@ -19,7 +19,7 @@ use crate::components::{
     render_message_list, render_nav_rail, render_status_list, render_status_view,
 };
 use crate::responsive::ResponsiveLayout;
-use crate::theme::{ActiveProductTheme as _, Metrics};
+use crate::theme::Metrics;
 
 use velo_core::{CallState, Chat};
 
@@ -360,7 +360,7 @@ pub fn render_connected_view(
         .min_h_0()
         .min_w_0()
         .when(
-            !crate::theme::material::native_enabled(cx) && !liquid_glass::clear(cx),
+            !crate::theme::material::native_enabled(cx) && !liquid_glass::active(cx),
             |el| el.bg(cx.theme().sidebar),
         )
         .when(layout.show_sidebar(), |el| {
@@ -544,23 +544,7 @@ pub fn render_connected_view(
         div().flex().size_full().child(rail).child(panes)
     };
 
-    // One app-owned scene under the rail, list, timeline and details pane.
-    let theme = cx.product();
-    let show_scene = liquid_glass::clear(cx);
-    div()
-        .relative()
-        .size_full()
-        .when(show_scene, |root| {
-            root.child(
-                theme
-                    .wallpaper
-                    .paint(&theme.palette, theme.preset)
-                    .absolute()
-                    .inset_0(),
-            )
-        })
-        .child(shell)
-        .children(viewer)
+    div().relative().size_full().child(shell).children(viewer)
 }
 
 /// The floating call card, for whichever screen the window is on.
@@ -696,7 +680,7 @@ fn render_chat_area(
         .flex_col()
         .h_full()
         .when(
-            !crate::theme::material::native_enabled(cx) && !liquid_glass::clear(cx),
+            !crate::theme::material::native_enabled(cx) && !liquid_glass::active(cx),
             |el| el.bg(cx.theme().background),
         )
         .map(|el| match selected_chat {
@@ -706,7 +690,7 @@ fn render_chat_area(
             None => el.child(crate::motion::fade_in(
                 div().size_full().child(
                     super::centered_view("empty-conversation", metrics.space_xxxl())
-                        .surface(if liquid_glass::clear(cx) {
+                        .surface(if liquid_glass::active(cx) {
                             cx.theme().background.opacity(0.85)
                         } else {
                             cx.theme().background
@@ -745,22 +729,7 @@ fn render_chat_area(
                 } else {
                     gpui::Pixels::default()
                 };
-                el.when(
-                    liquid_glass::active(cx)
-                        && !liquid_glass::clear(cx)
-                        && cx.product().wallpaper.image().is_some(),
-                    |el| {
-                        let theme = cx.product();
-                        el.relative().child(
-                            theme
-                                .wallpaper
-                                .paint(&theme.palette, theme.preset)
-                                .absolute()
-                                .inset_0(),
-                        )
-                    },
-                )
-                .child(render_chat_header(
+                el.child(render_chat_header(
                     chat,
                     typing,
                     availability,

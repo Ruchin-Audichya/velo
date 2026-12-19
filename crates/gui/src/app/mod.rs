@@ -5755,6 +5755,19 @@ impl Render for WhatsAppApp {
         let window_bar = Some(crate::components::render_window_bar(cx));
         #[cfg(target_family = "wasm")]
         let window_bar: Option<gpui::Empty> = None;
+        // Keep a single cover crop in window coordinates. The cached body,
+        // title bar and floating controls all see the same artwork, even
+        // while the sidebar or composer changes size.
+        let scene = (connected && crate::theme::liquid_glass::active(cx)).then(|| {
+            let theme = cx.product();
+            theme
+                .wallpaper
+                .paint(&theme.palette, theme.preset)
+                .debug_selector(|| "window-wallpaper".into())
+                .absolute()
+                .inset_0()
+        });
+        let root = root.children(scene);
         root.child(
             div()
                 .size_full()

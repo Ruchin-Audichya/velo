@@ -116,6 +116,27 @@ fn clear_material(preset: Preset, p: Palette, wallpaper: Wallpaper) -> Glass {
     }
 }
 
+fn frosted_stops(preset: Preset, p: Palette, wallpaper: Wallpaper) -> [(Rgb, f32); 2] {
+    let rear = if preset.is_dark() { WHITE } else { Rgb(0) };
+    let inks = [
+        p.foreground,
+        p.muted_foreground,
+        p.subtle_foreground,
+        p.primary,
+        p.danger,
+    ];
+    let tint = wallpaper.reflection(&p);
+    [p.sidebar.mix(tint, 0.045), p.sidebar.mix(p.background, 0.2)].map(|base| {
+        let opacity = clear_stop(base, rear, &inks).max(0.92);
+        (base, opacity)
+    })
+}
+
+fn frosted_panel(preset: Preset, p: Palette, wallpaper: Wallpaper) -> Background {
+    let [(a, top), (b, bottom)] = frosted_stops(preset, p, wallpaper);
+    wash(a, b, top, bottom)
+}
+
 pub(super) fn resolve(preset: Preset, p: Palette, wallpaper: Wallpaper) -> Option<Glass> {
     if !eligible(preset, p, wallpaper) {
         return None;
@@ -123,14 +144,10 @@ pub(super) fn resolve(preset: Preset, p: Palette, wallpaper: Wallpaper) -> Optio
     if preset.is_clear() {
         return Some(clear_material(preset, p, wallpaper));
     }
-    let tint = p.sidebar.mix(wallpaper.reflection(&p), 0.14);
-    let panel = if wallpaper.image().is_some() {
-        // A diffuse reflection of the artwork, without decoding another image
-        // or copying the pixels under the navigation and search controls.
-        wash(p.sidebar.mix(p.ring, 0.13), tint, 0.62, 0.55)
-    } else {
-        wash(tint, p.sidebar, 0.24, 0.09)
-    };
+    // Frosted panels now sit over real artwork all the way to the
+    // window edges. Bound their transmission against the brightest or
+    // darkest possible crop, independent of the wallpaper's average tint.
+    let panel = frosted_panel(preset, p, wallpaper);
     let bubble = |base: Rgb| wash(base.mix(WHITE, 0.04), base, 0.96, 0.91);
     Some(Glass {
         native: false,
@@ -388,6 +405,31 @@ mod tests {
                             assert!(
                                 inks.iter()
                                     .all(|&c| readable(c, stop.mix(rear, 1. - opacity)))
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn frosted_panels_keep_controls_readable_across_wallpaper_crops() {
+        for preset in [Preset::LiquidGlassDark, Preset::LiquidGlassLight] {
+            let p = preset.palette();
+            for wallpaper in Wallpaper::ALL {
+                for (stop, alpha) in frosted_stops(preset, p, wallpaper) {
+                    for rear in [WHITE, Rgb(0)] {
+                        for ink in [
+                            p.foreground,
+                            p.muted_foreground,
+                            p.subtle_foreground,
+                            p.primary,
+                            p.danger,
+                        ] {
+                            assert!(
+                                readable(ink, stop.mix(rear, 1. - alpha)),
+                                "{preset:?} {wallpaper:?} {ink} over {stop} at {alpha}"
                             );
                         }
                     }
