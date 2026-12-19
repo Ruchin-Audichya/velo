@@ -233,6 +233,9 @@ impl WhatsAppApp {
         let code = prompt.invite.code().to_string();
         if self.find_chat(&jid).is_some() {
             self.invite_prompt = None;
+            if is_channel {
+                self.set_destination(Destination::Channels, window, cx);
+            }
             self.select_chat(jid, ChatOpen::ToPreview, window, cx);
             cx.notify();
             return;
@@ -276,6 +279,9 @@ impl WhatsAppApp {
                     } else {
                         if let Some(client) = app.client.as_ref() {
                             client.load_chats(None, false);
+                        }
+                        if is_channel {
+                            app.set_destination(Destination::Channels, window, cx);
                         }
                         app.select_chat(joined.jid, ChatOpen::ToPreview, window, cx);
                     }
