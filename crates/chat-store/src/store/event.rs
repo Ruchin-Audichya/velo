@@ -29,6 +29,10 @@ use crate::store::read_state::{
 use crate::store::receipt::apply_receipt;
 use crate::store::writer::{ChangeSet, route_chat};
 
+/// The address every status update is addressed to. Named here because a
+/// status mute invalidates that screen rather than a conversation.
+const STATUS_BROADCAST: &str = "status@broadcast";
+
 pub(super) fn apply_event(
     conn: &mut SqliteConnection,
     device_id: i32,
@@ -235,6 +239,68 @@ pub(super) fn apply_event(
             // directly so the tray and existing windows receive the change.
             if stored != muted_until || !seen {
                 cs.message_chats.insert(chat);
+            }
+            Ok(())
+        }
+        Event::UserStatusMuteUpdate(update) => {
+            // A mute names a person, and a person is one chat with two wire
+            // identities. Both the read and the write go through every
+            // identity the pair has proven, so a mute set on the phone under
+            // either address is found again under the other — including one
+            // written before the pair was known.
+            let key = crate::lid::route_chat_key(conn, device_id, &update.jid.to_string(), cs)?;
+            let candidates = crate::lid::chat_key_candidates(conn, device_id, &key)?;
+            // The newest decision is the one that counts: a replay can deliver
+            // an older mute after a newer unmute under the other identity, and
+            // an unmute can arrive as a bare removal the event stream never
+            // sends. Prefer the action's own timestamp; fall back to the event
+            // timestamp for synthetic unmutes and older payloads.
+            let decided_at_ms = update
+                .action_timestamp
+                .unwrap_or(update.timestamp)
+                .timestamp_millis();
+            let stored: Vec<(i32, i64)> = schema::status_mutes::table
+                .filter(schema::status_mutes::device_id.eq(device_id))
+                .filter(schema::status_mutes::jid.eq_any(&candidates))
+                .select((
+                    schema::status_mutes::muted,
+                    schema::status_mutes::decided_at_ms,
+                ))
+                .load(conn)?;
+            if stored
+                .iter()
+                .map(|(_, at)| *at)
+                .max()
+                .is_some_and(|newest| decided_at_ms < newest)
+            {
+                // An older replay cannot overwrite a newer decision, whether
+                // it is a mute trying to resurrect an unmute or the reverse.
+                return Ok(());
+            }
+            let was_muted = stored.iter().any(|(muted, _)| *muted != 0);
+            diesel::delete(
+                schema::status_mutes::table
+                    .filter(schema::status_mutes::device_id.eq(device_id))
+                    .filter(schema::status_mutes::jid.eq_any(&candidates)),
+            )
+            .execute(conn)?;
+            // Accepted decisions always keep a row, including unmutes: the
+            // unmute tombstone is what an older replay's mute is compared
+            // against, and it is never pruned. Marking it seen here keeps a
+            // mute the snapshot replayed alive through the closing prune.
+            diesel::insert_into(schema::status_mutes::table)
+                .values((
+                    schema::status_mutes::device_id.eq(device_id),
+                    schema::status_mutes::jid.eq(&key),
+                    schema::status_mutes::in_snapshot.eq(1),
+                    schema::status_mutes::muted.eq(if update.muted { 1 } else { 0 }),
+                    schema::status_mutes::decided_at_ms.eq(decided_at_ms),
+                ))
+                .execute(conn)?;
+            if was_muted != update.muted {
+                // The status screen is the only reader, and its rows are the
+                // broadcast's: reload that one chat instead of the whole list.
+                cs.message_chats.insert(STATUS_BROADCAST.to_string());
             }
             Ok(())
         }

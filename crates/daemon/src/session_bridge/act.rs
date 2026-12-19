@@ -427,6 +427,7 @@ impl Bridge {
                     Do::MarkUnread => client.mark_chat_unread(jid),
                     Do::Clear => client.clear_chat(jid),
                     Do::Delete => client.delete_chat(jid),
+                    Do::UnmuteStatus => client.unmute_status_author(jid),
                     Do::ManageMember {
                         actor,
                         participant,

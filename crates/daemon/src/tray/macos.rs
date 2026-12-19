@@ -88,7 +88,7 @@ impl MacTray {
                 // what it would do.
                 OPEN_ID => hub.show(),
                 HIDE_ID => hub.hide(),
-                QUIT_ID => crate::shutdown::request("tray menu"),
+                QUIT_ID => hub.quit(),
                 _ => {}
             }
         }

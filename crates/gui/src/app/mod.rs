@@ -1260,6 +1260,10 @@ pub struct WhatsAppApp {
     /// The broadcast grouped by author, against the message count it was
     /// built from.
     status_feed_cache: RefCell<Option<(usize, velo_core::StatusFeed)>>,
+    /// Whether the "Muted updates" list at the foot of the Status screen is
+    /// open. Collapsed by default, because the point of muting someone is not
+    /// being shown their updates.
+    pub(crate) status_muted_expanded: bool,
     /// Redraws the status feed when its next update lapses. A status is the
     /// one thing that changes with nothing happening.
     #[allow(dead_code)]
@@ -1608,9 +1612,15 @@ impl WhatsAppApp {
                     }),
                     // Released rather than remembered as a failure: the next
                     // time this conversation is opened is the next time the
-                    // line is worth asking for.
+                    // line is worth asking for. The members this window
+                    // already had stay for the header, but their posting
+                    // answer is no longer confirmed: the composer stays out
+                    // until a new answer lands.
                     FromDaemon::MembersLost { jid } => entity.update(cx, |app, cx| {
                         app.rosters_in_flight.remove(&jid);
+                        if let Some(roster) = app.group_rosters.get_mut(&jid) {
+                            roster.posting_known = false;
+                        }
                         cx.notify();
                     }),
                     // A stream, not an event: the newest picture replaces
@@ -1677,11 +1687,14 @@ impl WhatsAppApp {
                         });
                         Ok(())
                     }
-                    // The tray's Hide, or its icon clicked over this window.
-                    // What going away means is a platform question — on a
-                    // desktop the window is the process — and it is answered
-                    // beneath `platform/` like every other one.
-                    FromDaemon::HideWindow => {
+                    // The tray's Hide, its icon clicked over this window, or
+                    // its Quit. What going away means is a platform question —
+                    // on a desktop the window is the process — and it is
+                    // answered beneath `platform/` like every other one. Quit
+                    // gets the same answer because leaving *is* ending here;
+                    // the daemon drops behind it rather than waiting to be
+                    // raised again.
+                    FromDaemon::HideWindow | FromDaemon::Quit => {
                         cx.update(crate::platform::leave);
                         Ok(())
                     }
@@ -1864,6 +1877,7 @@ impl WhatsAppApp {
             destination_selections: HashMap::new(),
             status_pane: StatusPane::default(),
             status_feed_cache: RefCell::new(None),
+            status_muted_expanded: false,
             mobile_panel: MobilePanel::default(),
             chat_filter: ChatFilter::default(),
             collapsed_communities: std::collections::HashSet::new(),
@@ -2323,6 +2337,7 @@ impl WhatsAppApp {
         let demands: Vec<crate::session::avatar::ChatDemand> = feed
             .authors()
             .iter()
+            .chain(feed.muted_authors())
             .filter_map(|author| self.find_chat(&author.jid))
             .take(MAX)
             .map(|chat| crate::session::avatar::ChatDemand {
@@ -3160,6 +3175,16 @@ impl WhatsAppApp {
         // Clear cached sidebar rows as well as the header's live registry.
         self.presence = PresenceRegistry::new();
         self.invalidate_chat_cache();
+        // Posting permission was true of the connection that has just ended
+        // too. A roster ask that was in flight when the line dropped will
+        // never be answered, so it is released here rather than left to block
+        // the retry the next connection makes; and what the old connection
+        // confirmed is no longer confirmed, so the composer waits for the new
+        // answer instead of trusting a stale one.
+        self.rosters_in_flight.clear();
+        for roster in self.group_rosters.values_mut() {
+            roster.posting_known = false;
+        }
         // The composer may have said this window was typing. `composing_chat`
         // names a chat in the account being left, and the view's own timeout
         // would send its `paused` down whatever session comes next — after

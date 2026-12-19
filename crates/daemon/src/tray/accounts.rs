@@ -65,6 +65,14 @@ impl TrayHub {
             crate::window::hide(&hub);
         }
     }
+    /// Quit: the front ends close, and the daemon stops once they have.
+    ///
+    /// Not [`TrayHub::hide`] with a stop after it: the two answer different
+    /// questions, and the difference is whether a window comes back. See
+    /// `crate::window::quit_every`.
+    pub fn quit(&self) {
+        crate::window::quit_every(self.hubs(), "tray menu");
+    }
 
     fn publish(&self) {
         let values: Vec<_> = self

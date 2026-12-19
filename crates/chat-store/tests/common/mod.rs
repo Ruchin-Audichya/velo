@@ -295,6 +295,50 @@ pub fn range_up_to(ts_secs: i64) -> MessageField<wa::sync_action_value::SyncActi
     })
 }
 
+/// A contact's status updates were muted (or unmuted) on another device.
+pub fn status_mute_event(who: Jid, muted: bool) -> Event {
+    status_mute_event_at(who, muted, ts(1_700_000_000))
+}
+
+/// A status mute decision whose event time is explicit, for replay ordering.
+pub fn status_mute_event_at(who: Jid, muted: bool, at: DateTime<Utc>) -> Event {
+    status_mute_event_with_times(who, muted, at, None)
+}
+
+/// A status mute decision whose fallback timestamp and carried action
+/// timestamp differ: replayed sync payloads can carry a real action time
+/// while the event's fallback is unrelated to it.
+pub fn status_mute_decision(
+    who: Jid,
+    muted: bool,
+    timestamp: DateTime<Utc>,
+    action_timestamp: DateTime<Utc>,
+) -> Event {
+    status_mute_event_with_times(who, muted, timestamp, Some(action_timestamp))
+}
+
+fn status_mute_event_with_times(
+    who: Jid,
+    muted: bool,
+    timestamp: DateTime<Utc>,
+    action_timestamp: Option<DateTime<Utc>>,
+) -> Event {
+    Event::UserStatusMuteUpdate(
+        wacore::types::events::UserStatusMuteUpdate::builder()
+            .jid(who)
+            .muted(muted)
+            .timestamp(timestamp)
+            .maybe_action_timestamp(action_timestamp)
+            .action(Box::new({
+                let mut action: wa::sync_action_value::UserStatusMuteAction = Default::default();
+                action.muted = Some(muted);
+                action
+            }))
+            .from_full_sync(false)
+            .build(),
+    )
+}
+
 /// The whole-chat mark-read (or mark-unread) another device performed.
 pub fn mark_read_event(chat: &str, read: bool, ts_secs: i64) -> Event {
     Event::MarkChatAsReadUpdate(

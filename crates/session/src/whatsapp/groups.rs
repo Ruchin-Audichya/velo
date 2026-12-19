@@ -13,6 +13,7 @@
 
 mod administration;
 
+use whatsapp_rust::features::NewsletterRole;
 use whatsapp_rust::wacore_binary::jid::{Jid, JidExt as _};
 
 use velo_core::{GroupMember, GroupRoster, GroupSummary, PostingBlock};
@@ -39,31 +40,51 @@ fn posting_block(announce_only: bool, in_group: bool, self_admin: bool) -> Optio
     }
 }
 
+/// Confirmed posting state from metadata that answered.
+fn posting_state(
+    announce_only: bool,
+    in_group: bool,
+    self_admin: bool,
+) -> (bool, Option<PostingBlock>) {
+    (true, posting_block(announce_only, in_group, self_admin))
+}
+
+/// Posting state that nobody has confirmed yet. The window treats this as
+/// "checking" and keeps the composer hidden.
+fn unknown_posting_state() -> (bool, Option<PostingBlock>) {
+    (false, None)
+}
+
+/// A channel's posting state from the role the server reported.
+fn channel_posting_state(role: Option<NewsletterRole>) -> (bool, Option<PostingBlock>) {
+    match role {
+        Some(NewsletterRole::Owner | NewsletterRole::Admin) => (true, None),
+        _ => (true, Some(PostingBlock::ChannelFollower)),
+    }
+}
+
 /// A channel has no member list to give, only this account's role in it.
 async fn channel_roster(
     client: &std::sync::Arc<whatsapp_rust::Client>,
     channel: Jid,
     source: RosterRead,
 ) -> GroupRoster {
-    use whatsapp_rust::features::NewsletterRole;
-    let posting_blocked = match source {
+    let (posting_known, posting_blocked) = match source {
         RosterRead::AllowNetwork => match client.newsletter().get_metadata(&channel).await {
-            Ok(meta) => match meta.role {
-                Some(NewsletterRole::Owner | NewsletterRole::Admin) => None,
-                _ => Some(PostingBlock::ChannelFollower),
-            },
+            Ok(meta) => channel_posting_state(meta.role),
             Err(error) => {
                 log::debug!("this account's role in a channel is unknown: {error}");
-                None
+                unknown_posting_state()
             }
         },
-        RosterRead::CacheOnly => None,
+        RosterRead::CacheOnly => unknown_posting_state(),
     };
     GroupRoster {
         jid: channel.to_string(),
         members: Vec::new(),
         details: None,
         posting_blocked,
+        posting_known,
     }
 }
 
@@ -113,10 +134,12 @@ async fn live_roster(
     }
     let in_group = members.iter().any(|m| m.is_self);
     let self_admin = members.iter().any(|m| m.is_self && m.is_admin);
+    let (posting_known, posting_blocked) =
+        posting_state(meta.is_announcement, in_group, self_admin);
     Ok(GroupRoster {
         jid: group.to_string(),
         members,
-        posting_blocked: posting_block(meta.is_announcement, in_group, self_admin),
+        posting_blocked,
         details: in_group.then(|| {
             Box::new(GroupSummary {
                 description: meta.description,
@@ -125,6 +148,7 @@ async fn live_roster(
                 protected_members,
             })
         }),
+        posting_known,
     })
 }
 
@@ -224,11 +248,16 @@ impl WhatsAppClient {
                     is_admin: false,
                 });
             }
+            // The routing list says who is in the group, never who may post,
+            // and it is all that is left when the authoritative metadata
+            // could not be read: the answer stays unknown rather than
+            // pretending posting is open.
             Ok(GroupRoster {
                 jid: group.to_string(),
                 members,
                 posting_blocked: None,
                 details: None,
+                posting_known: false,
             })
         })
     }
@@ -735,23 +764,52 @@ mod tests {
     #[test]
     fn only_admins_post_in_an_announcement_group() {
         assert_eq!(
-            posting_block(true, true, false),
-            Some(PostingBlock::AdminsOnly)
+            posting_state(true, true, false),
+            (true, Some(PostingBlock::AdminsOnly))
         );
-        assert_eq!(posting_block(true, true, true), None);
-        assert_eq!(posting_block(false, true, false), None);
+        assert_eq!(posting_state(true, true, true), (true, None));
+        assert_eq!(posting_state(false, true, false), (true, None));
     }
 
     #[test]
     fn a_former_member_is_told_so_before_anything_about_admins() {
         assert_eq!(
-            posting_block(true, false, false),
-            Some(PostingBlock::NotMember)
+            posting_state(true, false, false),
+            (true, Some(PostingBlock::NotMember))
         );
         assert_eq!(
-            posting_block(false, false, false),
-            Some(PostingBlock::NotMember)
+            posting_state(false, false, false),
+            (true, Some(PostingBlock::NotMember))
         );
+    }
+
+    #[test]
+    fn channel_admins_post_and_followers_are_blocked() {
+        assert_eq!(
+            channel_posting_state(Some(NewsletterRole::Owner)),
+            (true, None)
+        );
+        assert_eq!(
+            channel_posting_state(Some(NewsletterRole::Admin)),
+            (true, None)
+        );
+        assert_eq!(
+            channel_posting_state(Some(NewsletterRole::Subscriber)),
+            (true, Some(PostingBlock::ChannelFollower))
+        );
+        assert_eq!(
+            channel_posting_state(Some(NewsletterRole::Guest)),
+            (true, Some(PostingBlock::ChannelFollower))
+        );
+        assert_eq!(
+            channel_posting_state(None),
+            (true, Some(PostingBlock::ChannelFollower))
+        );
+    }
+
+    #[test]
+    fn unconfirmed_posting_permission_stays_unknown() {
+        assert_eq!(unknown_posting_state(), (false, None));
     }
 
     #[test]
@@ -842,6 +900,15 @@ mod local_roster_tests {
             .unwrap();
         assert_eq!(roster.members.len(), 1);
         assert_eq!(roster.members[0].jid, member.to_string());
+        assert!(!roster.posting_known);
+        assert_eq!(roster.posting_blocked, None);
+        let channel = client
+            .cached_group_roster("120363000000000002@newsletter".into())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!channel.posting_known);
+        assert_eq!(channel.posting_blocked, None);
         let missing = client
             .cached_group_roster("999001@g.us".into())
             .await

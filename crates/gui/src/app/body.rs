@@ -494,6 +494,7 @@ pub(super) mod tests {
                             locked: false,
                             protected_members: Vec::new(),
                         })),
+                        posting_known: true,
                     },
                 );
                 app.select_chat(jid.into(), ChatOpen::ToCompose, window, cx);
@@ -661,8 +662,8 @@ pub(super) mod tests {
     #[cfg(not(target_family = "wasm"))]
     #[gpui::test]
     fn localized_settings_controls_stay_inside_the_viewport(cx: &mut gpui::TestAppContext) {
-        // Locale is process-wide. Exercise both languages in a child so the
-        // suite's other tests keep their own default-language assumptions.
+        // Exercise each locale in a child without sharing the theme file
+        // with concurrent test processes or the user's installed app.
         const CHILD: &str = "OXIDE_SETTINGS_LAYOUT_CHILD";
         if std::env::var(CHILD).as_deref() != Ok("1") {
             let result = std::process::Command::new(std::env::current_exe().unwrap())
@@ -673,6 +674,9 @@ pub(super) mod tests {
                     "--nocapture",
                 ])
                 .env(CHILD, "1")
+                .env_remove("LOCALAPPDATA")
+                .env_remove("XDG_CONFIG_HOME")
+                .env_remove("HOME")
                 .output()
                 .unwrap();
             assert!(
@@ -698,8 +702,13 @@ pub(super) mod tests {
                     app.update(cx, |app, cx| {
                         app.close_settings(cx);
                         app.open_settings(window, cx);
-                        // Show Revert as well as Reload and Save.
-                        app.set_theme_preset(crate::theme::Preset::TokyoNightStorm, window, cx);
+                        // Show Revert with an unsaved edit. Selecting a preset
+                        // saves immediately and would also change the locale on disk.
+                        app.toggle_theme_favourite(
+                            crate::theme::Preset::TokyoNightStorm,
+                            window,
+                            cx,
+                        );
                     });
                 });
                 visual.run_until_parked();

@@ -167,6 +167,14 @@ pub enum FromDaemon {
     /// Somebody asked for the front end to go away — the tray's Hide, or
     /// its icon clicked while this window is up.
     HideWindow,
+    /// The daemon is ending, and the front end is meant to end with it: the
+    /// tray's Quit rather than its Hide.
+    ///
+    /// The window leaves exactly as it does for [`FromDaemon::HideWindow`],
+    /// because on a desktop leaving *is* the process ending. What differs is
+    /// what happens behind it: nothing restarts, so this is not the moment to
+    /// reconnect.
+    Quit,
     /// This connection is over, and why — in terms the screen can draw
     /// rather than one line of prose for three different endings.
     Ended(Fault),

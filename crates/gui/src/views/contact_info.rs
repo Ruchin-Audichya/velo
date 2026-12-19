@@ -981,6 +981,7 @@ mod tests {
             members,
             posting_blocked: None,
             details: None,
+            posting_known: false,
         };
         let all = member_order(&roster, "   ");
         assert_eq!(all.len(), 352);
@@ -1008,6 +1009,7 @@ mod tests {
                 locked: false,
                 protected_members: vec![],
             })),
+            posting_known: true,
         };
         for invalid in [
             "12025550123",

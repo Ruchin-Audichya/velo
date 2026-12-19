@@ -15,6 +15,13 @@ use crate::store::writer::ChangeSet;
 /// Manually-marked-unread sentinel for `chats.unread_count` (WA Web convention).
 pub(super) const UNREAD_MARKER: i32 = -1;
 
+/// The status broadcast, where an incoming row's own ack is the watched mark.
+///
+/// Status receipts name one update and never move a chat-level read cursor, so
+/// the watermark alone cannot say which updates were watched. The row's ack
+/// can: watching writes it, and nothing else ever moves an incoming row there.
+const STATUS_BROADCAST: &str = "status@broadcast";
+
 /// A sync action's message range. The wire boundary is unix SECONDS while
 /// rows store milliseconds, so the boundary covers its WHOLE second; when the
 /// action lists explicit boundary messages (WA Web fills `messages` exactly to
@@ -273,11 +280,46 @@ pub(super) fn count_unread(
                 .and(dsl::timestamp_ms.gt(state.watermark_ms)),
         )
         .into_boxed();
+    // The broadcast's rows carry the watched fact themselves, so an ack at
+    // Read rules a row out even when the watermark does not reach it. Without
+    // this a watched update stayed in the badge until some later read moved
+    // the cursor past it, which on this chat may never happen.
+    if chat == STATUS_BROADCAST {
+        query = query.filter(dsl::status.lt(wa::web_message_info::Status::READ as i32));
+    }
     if !state.extra_ids.is_empty() {
         query = query.filter(dsl::msg_id.ne_all(&state.extra_ids));
     }
     let unread: i64 = query.count().get_result(conn)?;
     Ok(unread.min(i32::MAX as i64) as i32)
+}
+
+/// Recount a chat's badge after its rows moved, naming that chat for a reload
+/// only when the number actually changed.
+///
+/// The chat-scoped twin of [`set_unread_count`]: a write that already knows
+/// which conversation it moved has no reason to buy the whole-list load a
+/// flag on `ChangeSet::chats` costs. The named invalidation is what carries
+/// the new number to the one page that reads it back.
+pub(super) fn recount_unread(
+    conn: &mut SqliteConnection,
+    device_id: i32,
+    chat: &str,
+    cs: &mut ChangeSet,
+) -> QueryResult<()> {
+    let state = read_state(conn, device_id, chat)?;
+    let unread = count_unread(conn, device_id, chat, &state)?;
+    let changed =
+        diesel::update(chat_row(device_id, chat).filter(schema::chats::unread_count.ne(unread)))
+            .set((
+                schema::chats::unread_count.eq(unread),
+                schema::chats::unread_initialized.eq(true),
+            ))
+            .execute(conn)?;
+    if changed > 0 {
+        cs.message_chats.insert(chat.to_string());
+    }
+    Ok(())
 }
 
 /// Incoming rows NOT covered by `bound`: strictly newer than the boundary

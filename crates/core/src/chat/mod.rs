@@ -140,6 +140,11 @@ pub struct Chat {
     /// talk to.
     #[serde(default)]
     pub is_status: bool,
+    /// Who the account muted on the status screen, by every identity each of
+    /// them may post under. Only filled for the status broadcast; the store
+    /// owns the list and hydration restores it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub status_muted_authors: Vec<String>,
     /// WhatsApp's own id for the current picture.
     ///
     /// This is what a conditional lookup compares against, and what the local
@@ -240,6 +245,7 @@ impl Chat {
             is_group,
             group_hierarchy: None,
             is_status,
+            status_muted_authors: Vec::new(),
             avatar_picture_id: None,
             avatar_cache_key: None,
             avatar_loaded: false,

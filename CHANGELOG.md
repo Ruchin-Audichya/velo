@@ -5,6 +5,7 @@ Every release, newest first. The full notes, with downloads, are on the
 
 ## 1.6.1
 
+- Quitting from the tray closes the window. Status views and mute choices sync with your phone. Groups and channels wait for posting permission before showing the composer.
 - Choose from ten new offline wallpapers. Liquid Glass extends the artwork across the window while keeping controls readable. Theme, accent and wallpaper choices save immediately.
 - Record voice notes in a floating panel with a live waveform and nine voice options. The effect is applied when you send.
 - Hover over the microphone or select its arrow to change input devices during voice and video calls.

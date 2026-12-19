@@ -620,6 +620,17 @@ pub enum DaemonMessage {
     /// does, and the daemon keeps the account exactly as it does then. A
     /// client with nothing on screen ignores it, as it does the other.
     HideWindow,
+    /// Velo is being asked to stop, and the window that reads this is meant to
+    /// stop with it: the tray's Quit item, or another client's
+    /// [`ClientRequest::Shutdown`].
+    ///
+    /// Versionless like its neighbours. What separates it from
+    /// [`DaemonMessage::HideWindow`] is what comes next: a hidden window is
+    /// what Open raises again, and a window left standing over a daemon that
+    /// really ended is a front end that reads the closed socket as a daemon
+    /// gone away — so it starts one over the process somebody asked it to
+    /// end, and what they quit comes back wearing the reconnect screen.
+    Quit,
     /// A notification for this conversation was clicked: bring the window
     /// forward with it open. Versionless like [`DaemonMessage::ShowWindow`],
     /// and ignored the same way by a client with no window.
@@ -1086,7 +1097,8 @@ pub struct FileMatch {
     pub from_me: bool,
 }
 
-/// Actions on one chat, including private reads and group administration.
+/// Actions on one chat, including private reads and group administration, plus
+/// the one status-screen change that is the same kind of write.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ChatAction {
     Pin(bool),
@@ -1107,6 +1119,14 @@ pub enum ChatAction {
         participant: String,
         change: velo_core::ParticipantChange,
     },
+    /// Stop hiding `jid`'s status updates, on the phone too.
+    ///
+    /// A status mute is app state the account holds on the server, not a
+    /// preference of this window: every client, the phone included, is told
+    /// about it again on each sync until a mutation takes it away. So this is
+    /// the only way to clear one somebody no longer sees on their phone, and
+    /// `jid` is the contact whose updates were muted.
+    UnmuteStatus,
 }
 
 /// What a client asks the daemon to do.
@@ -1321,8 +1341,10 @@ pub enum ClientRequest {
     /// was watched dies with the front end, and the next one to attach put the
     /// ring back on everything.
     ///
-    /// Nothing is sent to anyone. A status read receipt is a privacy setting
-    /// the library does not expose.
+    /// The daemon records the view durably and sends the status read receipt
+    /// WhatsApp itself spells: the broadcast as the address, the post's author
+    /// as the participant. A view made on another of the account's devices
+    /// comes back as a self receipt and lands in the same column.
     MarkStatusWatched(MarkStatusWatched),
     /// Vote on a poll by option index.
     ///
@@ -2176,6 +2198,7 @@ mod tests {
         for (frame, bytes) in [
             (DaemonMessage::ShowWindow, r#"{"type":"show_window"}"#),
             (DaemonMessage::HideWindow, r#"{"type":"hide_window"}"#),
+            (DaemonMessage::Quit, r#"{"type":"quit"}"#),
         ] {
             let line = serde_json::to_string(&frame).unwrap();
             assert_eq!(line, bytes);
@@ -2648,6 +2671,7 @@ mod tests {
                 ],
                 posting_blocked: None,
                 details: None,
+                posting_known: false,
             },
         };
         let line = serde_json::to_string(&answered).expect("an answer is writable");

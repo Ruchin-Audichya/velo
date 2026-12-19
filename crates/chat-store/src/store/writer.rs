@@ -725,6 +725,46 @@ fn apply_writer_msg(
             }
             Ok(())
         }
+        WriterMsg::StatusMuteSnapshot(begin) => {
+            use schema::status_mutes::dsl;
+            if *begin {
+                // A snapshot replay is about to re-send every mute the
+                // server still holds. Everything stored starts unseen; the
+                // events it sends mark their rows again, and the closing
+                // half turns what it did not send back into an unmute
+                // tombstone — which is how an unmute that produced no event
+                // at all lands.
+                diesel::update(dsl::status_mutes.filter(dsl::device_id.eq(device_id)))
+                    .set(dsl::in_snapshot.eq(0))
+                    .execute(conn)?;
+            } else {
+                let removed = diesel::update(
+                    dsl::status_mutes
+                        .filter(dsl::device_id.eq(device_id))
+                        .filter(dsl::in_snapshot.eq(0))
+                        .filter(dsl::muted.ne(0)),
+                )
+                .set((
+                    dsl::muted.eq(0),
+                    dsl::decided_at_ms.eq(wacore::time::now_utc().timestamp_millis()),
+                    dsl::in_snapshot.eq(1),
+                ))
+                .execute(conn)?;
+                // Unmute tombstones are decisions too: they are kept, and
+                // older mutes replaying over them stay ignored.
+                diesel::update(
+                    dsl::status_mutes
+                        .filter(dsl::device_id.eq(device_id))
+                        .filter(dsl::in_snapshot.eq(0)),
+                )
+                .set(dsl::in_snapshot.eq(1))
+                .execute(conn)?;
+                if removed > 0 {
+                    cs.message_chats.insert("status@broadcast".to_string());
+                }
+            }
+            Ok(())
+        }
         WriterMsg::ChatNames(names) => {
             crate::store::chat_names::apply_chat_names(conn, device_id, names, cs)
         }
@@ -782,6 +822,38 @@ fn apply_writer_msg(
             )
             .set(schema::messages::status.eq(wa::web_message_info::Status::READ as i32))
             .execute(conn)?;
+            // A watched update is the row's own ack, and the chat's badge is
+            // derived from rows: recount it here so the number moves in the
+            // same breath as the ring. Unconditional because a receipt
+            // replayed at launch can name rows that are already Read, and that
+            // replay is the only thing that heals a counter stranded by a
+            // build that wrote the ack without recounting.
+            crate::store::read_state::recount_unread(conn, device_id, &chat_str, cs)?;
+            // A view can name an update this store has not inserted yet: the
+            // phone's receipt is replayed at launch, before history, and a
+            // page can bring rows after the window already drew them. Kept as
+            // pending evidence so the row is marked watched when it lands;
+            // the batch consumes or prunes it.
+            let now = wacore::time::now_utc().timestamp_millis();
+            for id in msg_ids.as_slice() {
+                let stored =
+                    diesel::select(diesel::dsl::exists(message_row(device_id, &chat_str, id)))
+                        .get_result::<bool>(conn)?;
+                if stored {
+                    continue;
+                }
+                super::offline_receipts::retain(
+                    conn,
+                    device_id,
+                    &chat_str,
+                    id,
+                    "",
+                    wa::web_message_info::Status::READ as i32,
+                    now,
+                )?;
+                cs.retained_offline_receipts = true;
+                cs.pending_receipt_chats.insert(chat_str.clone());
+            }
             // Same rule as every other write here: an invalidation is a claim
             // that something changed, and re-watching an update changes
             // nothing.

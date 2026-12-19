@@ -15,7 +15,10 @@ use log::warn;
 use velo_chat_store::{ChatEntry, ChatStore, StoreChange};
 use whatsapp_rust::bot::Bot;
 use whatsapp_rust::client::Client;
+use whatsapp_rust::wacore::types::events::{Event, UserStatusMuteUpdate};
 use whatsapp_rust::wacore_binary::jid::{Jid, observe_str};
+use whatsapp_rust::wacore_binary::node::OwnedNodeRef;
+use whatsapp_rust::waproto::whatsapp as wa;
 
 use velo_core::{Chat, ChatMessage, UiEvent};
 
@@ -250,6 +253,283 @@ impl WhatsAppClient {
                 }
             }
         });
+    }
+
+    /// Keep the stored muted-status list equal to the server's.
+    ///
+    /// An unmute reaches this client as a bare syncd removal: no action
+    /// payload, so the library dispatches no event, and the record names its
+    /// entry only by an index MAC. The index behind that MAC is not always one
+    /// this device can expand - the server picks the spelling, and a mute
+    /// written under a phone number can be removed under a form no row here
+    /// holds - so no local rule recovers who was unmuted. The snapshot is the
+    /// only place the answer exists: whatever the replay does not send again
+    /// is no longer muted on the server, and the store prunes it.
+    ///
+    /// So the collection is replayed once per launch, and again whenever the
+    /// raw-removal lane sees a removal it cannot attribute (`nudge`), which is
+    /// how an unmute made while the app is open lands without a restart. The
+    /// library replays at sync-group granularity, so this is the RegularHigh
+    /// group (chat mutes, stars, favorites and the rest), not one entry. The
+    /// first nudge after a launch is answered at once; two nudge-driven
+    /// replays never sit closer together than
+    /// [`STATUS_MUTE_RECONCILE_SPACING`](Self::STATUS_MUTE_RECONCILE_SPACING),
+    /// and a replay that fails is retried rather than left until the next
+    /// launch.
+    pub(super) fn spawn_status_mute_sync(
+        client: Arc<Client>,
+        chat_store: Arc<ChatStore>,
+        nudge: Arc<tokio::sync::Notify>,
+        replaying: Arc<portable_atomic::AtomicBool>,
+        stopping: tokio::sync::watch::Receiver<()>,
+    ) {
+        crate::exec::spawn_owned(async move {
+            let mut stopping = stopping;
+            let mut backing_off = false;
+            // When the last nudge-driven replay ran. The launch replay does
+            // not set it: the first nudge after a launch is the one that has
+            // to feel instant, and only a second one inside the spacing waits.
+            let mut last_nudged: Option<wacore::time::Instant> = None;
+            loop {
+                if backing_off {
+                    tokio::select! {
+                        _ = stopping.changed() => return,
+                        () = crate::exec::sleep(std::time::Duration::from_secs(30)) => {}
+                    }
+                }
+                // The readiness wait, not the startup-sync one: this task is
+                // spawned before the first connection exists, and the
+                // startup-sync wait is scoped to the connection generation
+                // it was called on - which that first connect itself bumps,
+                // ending the wait with an error before anything synced.
+                let ready = client.wait_for_session_ready(std::time::Duration::from_secs(600));
+                tokio::select! {
+                    _ = stopping.changed() => return,
+                    ready = ready => {
+                        if let Err(error) = ready {
+                            warn!("muted-status replay waiting for a settled session: {error}");
+                            backing_off = true;
+                            continue;
+                        }
+                    }
+                }
+                // The window opens before the replay: its events mark the rows
+                // the server still sends, and closing it drops the rest. A
+                // replay that fails never closes it, so nothing is pruned on a
+                // half answer - the rows stay, and the next attempt re-opens
+                // the window over them.
+                if let Err(error) = chat_store.begin_status_mute_snapshot() {
+                    warn!("could not open the muted-status snapshot window: {error}");
+                    backing_off = true;
+                    continue;
+                }
+                // Every raw syncd node that arrives while our own replay runs
+                // is dropped by the subscriber: the response repeats historical
+                // removals, and treating those as live unmutes or as a request
+                // for another replay kept the reconcile loop running forever.
+                replaying.store(true, portable_atomic::Ordering::Release);
+                let replay =
+                    client.resync_app_state_collection(whatsapp_rust::WAPatchName::RegularHigh);
+                let report = tokio::select! {
+                    _ = stopping.changed() => {
+                        replaying.store(false, portable_atomic::Ordering::Release);
+                        return;
+                    }
+                    report = replay => report,
+                };
+                replaying.store(false, portable_atomic::Ordering::Release);
+                match report {
+                    Ok(report) if report.all_synced() => {}
+                    Ok(report) => {
+                        warn!(
+                            "muted-status replay did not finish ({} still unsynced); retrying",
+                            report.unsynced().count()
+                        );
+                        backing_off = true;
+                        continue;
+                    }
+                    Err(error) => {
+                        warn!("muted-status replay failed, retrying: {error}");
+                        backing_off = true;
+                        continue;
+                    }
+                }
+                // The replay's events were dispatched ahead of its answer, so
+                // the window closes only after they are in the store.
+                if let Err(error) = chat_store.flush().await {
+                    warn!("could not flush the muted-status replay: {error}");
+                    backing_off = true;
+                    continue;
+                }
+                if let Err(error) = chat_store.end_status_mute_snapshot() {
+                    warn!("could not close the muted-status snapshot window: {error}");
+                    backing_off = true;
+                    continue;
+                }
+                if let Err(error) = chat_store.flush().await {
+                    warn!("could not flush the muted-status prune: {error}");
+                    backing_off = true;
+                    continue;
+                }
+                // Bookkeeping only: nothing skips on it, and the next launch
+                // replays again because an unmute can happen while this one is
+                // not running.
+                if let Err(error) = chat_store.mark_status_mute_seeded().await {
+                    warn!("could not mark the muted-status replay done: {error}");
+                }
+                // The list matches the server as of that replay. A later
+                // undecodable removal asks for one more: the first ask after a
+                // launch is answered at once, and only a second ask inside the
+                // spacing waits it out, so a burst still costs one fetch.
+                backing_off = false;
+                tokio::select! {
+                    _ = stopping.changed() => return,
+                    _ = nudge.notified() => {}
+                }
+                if let Some(last) = last_nudged {
+                    let waited = last.elapsed();
+                    if waited < Self::STATUS_MUTE_RECONCILE_SPACING {
+                        tokio::select! {
+                            _ = stopping.changed() => return,
+                            () = crate::exec::sleep(Self::STATUS_MUTE_RECONCILE_SPACING - waited) => {}
+                        }
+                    }
+                }
+                // Let the rest of a burst arrive and join this fetch.
+                tokio::select! {
+                    _ = stopping.changed() => return,
+                    () = crate::exec::sleep(Self::STATUS_MUTE_NUDGE_SETTLE) => {}
+                }
+                last_nudged = Some(wacore::time::Instant::now());
+            }
+        });
+    }
+
+    /// Spacing between two nudge-driven muted-status replays. One replay
+    /// answers every removal seen up to it, so the wait is what keeps a stream
+    /// of them from becoming one fetch each.
+    const STATUS_MUTE_RECONCILE_SPACING: std::time::Duration = std::time::Duration::from_secs(60);
+
+    /// How long a nudge waits before its fetch, so a burst of removals
+    /// arriving together is answered by one replay instead of one each.
+    const STATUS_MUTE_NUDGE_SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
+
+    /// The index MAC one muted-status entry form carries in the server's
+    /// syncd state: HMAC over the JSON index with the expanded key's index
+    /// subkey. A removal names its entry only by this MAC, so this is also
+    /// how a removal is matched back to a person.
+    pub(super) fn status_mute_index_mac(form: &str, material: &[u8]) -> Vec<u8> {
+        let index = serde_json::to_vec(&["userStatusMute", form]).unwrap_or_default();
+        let keys = wacore::appstate::keys::expand_app_state_keys(material);
+        wacore::appstate::hash::generate_index_mac(&index, &keys.index)
+    }
+
+    /// Spellings one stored mute may be indexed under on the server: the
+    /// bare address the store expanded it to, and the same address with an
+    /// explicit primary-device suffix.
+    pub(super) fn status_mute_form_variants(form: &str) -> Vec<String> {
+        let mut variants = vec![form.to_string()];
+        if let Some((user, server)) = form.split_once('@') {
+            variants.push(format!("{user}:0@{server}"));
+        }
+        variants
+    }
+
+    /// Feed the store the unmutes its event stream never sends.
+    ///
+    /// A phone unmute arrives as a bare syncd removal: no action payload, so
+    /// the library's dispatch drops it as malformed and no
+    /// `UserStatusMuteUpdate` event exists. The patch stanza itself crossed
+    /// the raw-node lane on its way in, removals included, so the removals
+    /// are read from there instead: each names its entry only by index MAC,
+    /// matched back to a stored mute by computing the MACs of every form
+    /// the store expanded that mute to, under every sync key held.
+    ///
+    /// A removal that matches nothing is not dropped: the server may spell the
+    /// entry in a form no row here holds, and the snapshot replay is the only
+    /// place that answer exists. `nudge` asks the sync task for one; the task
+    /// owns the fetch, so a burst of removals still costs a single replay.
+    pub(super) async fn handle_status_mute_removals(
+        node: &Arc<OwnedNodeRef>,
+        chat_store: &Arc<ChatStore>,
+        nudge: &tokio::sync::Notify,
+    ) {
+        let Ok(lists) = wacore::appstate::patch_decode::parse_patch_lists_ref(node.get()) else {
+            return;
+        };
+        let mut removals: Vec<Vec<u8>> = Vec::new();
+        for list in &lists {
+            if list.name != whatsapp_rust::WAPatchName::RegularHigh {
+                continue;
+            }
+            for patch in &list.patches {
+                for mutation in &patch.mutations {
+                    let is_remove = mutation
+                        .operation
+                        .is_some_and(|op| op == wa::syncd_mutation::SyncdOperation::REMOVE);
+                    if !is_remove {
+                        continue;
+                    }
+                    let index = mutation
+                        .record
+                        .as_option()
+                        .and_then(|record| record.index.as_option())
+                        .and_then(|index| index.blob.as_deref());
+                    if let Some(index) = index {
+                        removals.push(index.to_vec());
+                    }
+                }
+            }
+        }
+        if removals.is_empty() {
+            return;
+        }
+        let Ok(forms) = chat_store.status_muted_authors().await else {
+            return;
+        };
+        let Ok(materials) = chat_store.app_state_sync_key_materials().await else {
+            return;
+        };
+        let mut by_mac: std::collections::HashMap<Vec<u8>, String> =
+            std::collections::HashMap::new();
+        for form in &forms {
+            for variant in Self::status_mute_form_variants(form) {
+                for material in &materials {
+                    by_mac.insert(
+                        Self::status_mute_index_mac(&variant, material),
+                        form.clone(),
+                    );
+                }
+            }
+        }
+        let mut unmatched = false;
+        for mac in &removals {
+            let Some(form) = by_mac.get(mac) else {
+                unmatched = true;
+                continue;
+            };
+            let Ok(jid) = form.parse::<Jid>() else {
+                continue;
+            };
+            let now = wacore::time::now_utc();
+            let mut action = wa::sync_action_value::UserStatusMuteAction::default();
+            action.muted = Some(false);
+            chat_store
+                .handler()
+                .handle_event(Arc::new(Event::UserStatusMuteUpdate(
+                    UserStatusMuteUpdate::builder()
+                        .jid(jid)
+                        .muted(false)
+                        .timestamp(now)
+                        .maybe_action_timestamp(Some(now))
+                        .action(Box::new(action))
+                        .from_full_sync(false)
+                        .build(),
+                )));
+        }
+        if unmatched {
+            nudge.notify_one();
+        }
     }
 
     /// Build the UI chat list from the durable store: chats in display order,
@@ -699,6 +979,16 @@ impl WhatsAppClient {
         // above, because the alias merge re-marks rows unread from the chat
         // it merges into and would undo a fix applied before it.
         apply_status_views(&mut chats, &status_views);
+        // The status screen is the only reader that asks the store for a
+        // list rather than for the broadcast's rows: who the account muted is
+        // not derivable from them. Read once for the load, and only when the
+        // broadcast is actually in it.
+        if let Some(status) = chats.iter_mut().find(|chat| chat.is_status) {
+            match chat_store.status_muted_authors().await {
+                Ok(muted) => status.status_muted_authors = muted,
+                Err(e) => log::warn!("could not read the muted status authors: {e}"),
+            }
+        }
         Ok(chats)
     }
 

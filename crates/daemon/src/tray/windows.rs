@@ -169,7 +169,7 @@ fn pump(hub: Arc<TrayHub>, tray: TrayIcon, states: Receiver<TrayState>) {
                 // nothing, and here there is no stale label at all.
                 OPEN_ID => hub.show(),
                 HIDE_ID => hub.hide(),
-                QUIT_ID => crate::shutdown::request("tray menu"),
+                QUIT_ID => hub.quit(),
                 _ => {}
             }
         }
