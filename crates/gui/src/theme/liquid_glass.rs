@@ -24,7 +24,11 @@ pub(super) fn backing(preset: Preset, native: bool) -> Hsla {
         return ink(preset.palette().background);
     }
     if preset.is_clear() {
-        return ink(BLACK).opacity(0.);
+        return ink(preset.palette().background).opacity(if preset.is_dark() {
+            0.84
+        } else {
+            0.90
+        });
     }
     if preset.is_dark() {
         ink(BLACK).opacity(0.75)
@@ -41,12 +45,12 @@ fn wash(a: Rgb, b: Rgb, high: f32, low: f32) -> Background {
     )
 }
 
-/// Only open space is fully transparent. Bound transmission at both
+/// Keep even the open timeline quiet. Bound panel transmission at both
 /// ends of each gradient against the worst possible desktop for these
 /// inks. Done once per palette/wallpaper change, never per message.
 fn clear_stop(base: Rgb, rear: Rgb, inks: &[Rgb]) -> f32 {
     let mut low = 0.;
-    let mut high = 0.46;
+    let mut high = 0.15;
     for _ in 0..8 {
         let transmission = (low + high) * 0.5;
         let surface = base.mix(rear, transmission);
@@ -300,10 +304,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clear_desktop_is_untinted_and_caption_contrast_is_bounded() {
+    fn clear_desktop_is_shielded_and_caption_contrast_is_bounded() {
         for preset in [Preset::ClearDark, Preset::ClearLight] {
             assert_eq!(preset.id().parse::<Preset>().unwrap(), preset);
-            assert_eq!(backing(preset, true).a, 0.);
+            assert!((0.84..1.).contains(&backing(preset, true).a));
             assert_eq!(backing(preset, false).a, 1.);
             let p = preset.palette();
             let inks = [p.foreground, p.muted_foreground, p.subtle_foreground];
@@ -315,7 +319,7 @@ mod tests {
                         base.mix(p.background, 0.25),
                     ] {
                         let opacity = clear_stop(stop, worst, &inks);
-                        assert!(opacity < 1.);
+                        assert!((0.87..1.).contains(&opacity));
                         for rear in [WHITE, Rgb(0), Rgb(0xff00ff), Rgb(0x00ffff)] {
                             assert!(
                                 inks.iter()

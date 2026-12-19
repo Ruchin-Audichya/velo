@@ -209,6 +209,14 @@ fn synthetic_desktop() {
                 app.destination = Destination::Chats;
                 app.set_modal_window(window.window_handle());
                 seed_chats(app);
+                if std::env::var_os("VELO_REVIEW_LABS").is_some() {
+                    // Show the settings state directly without requesting storage or plugins.
+                    let mut state = SettingsState::new(review_settings());
+                    state.section = SettingsSection::Labs;
+                    app.settings
+                        .update(cx, |settings, cx| settings.show(state, cx));
+                    return;
+                }
                 if std::env::var_os("VELO_REVIEW_NEWS").is_some() {
                     app.open_news(cx);
                 }

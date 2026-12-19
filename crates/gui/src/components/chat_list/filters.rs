@@ -47,6 +47,8 @@ fn render_chip(
 ) -> impl IntoElement + use<> {
     let primary = cx.theme().primary;
 
+    let glass =
+        crate::theme::liquid_glass::active(cx) || crate::theme::material::native_enabled(cx);
     let ink = cx.theme().foreground;
     let idle = cx.theme().muted_foreground;
     let button = Button::new(SharedString::from(format!("filter-{}", filter.id())))
@@ -54,7 +56,11 @@ fn render_chip(
         .selected(is_selected)
         .h(metrics.filter_chip_height())
         .px(metrics.space_sm())
-        .rounded(metrics.radius_md())
+        .rounded(if glass {
+            metrics.filter_chip_height() * 0.5
+        } else {
+            metrics.radius_md()
+        })
         .border_b_2()
         .border_color(primary.opacity(0.))
         .toggled(is_selected)
@@ -88,6 +94,23 @@ fn render_chip(
             let amount = value.clamp(0., 1.);
             if amount == 0. {
                 return button;
+            }
+            if glass {
+                return button
+                    .bg(gpui::linear_gradient(
+                        160.,
+                        gpui::linear_color_stop(primary.opacity(0.23 * amount), 0.),
+                        gpui::linear_color_stop(primary.opacity(0.09 * amount), 1.),
+                    ))
+                    .shadow(vec![
+                        gpui::BoxShadow::new(
+                            metrics.hairline(),
+                            metrics.hairline(),
+                            ink.opacity(0.32 * amount),
+                        )
+                        .inset(),
+                    ])
+                    .border_color(primary.opacity(0.70 * amount));
             }
             button
                 .bg(primary.opacity(0.16 * amount))

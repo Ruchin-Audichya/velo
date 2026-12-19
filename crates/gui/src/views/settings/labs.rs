@@ -222,6 +222,8 @@ pub fn render(
             )
             .child(
                 Switch::new("labs-master")
+                    .accessibility_label("Velo Labs")
+                    .large()
                     .checked(on)
                     .cursor_pointer()
                     .on_click(move |checked, _, cx| {

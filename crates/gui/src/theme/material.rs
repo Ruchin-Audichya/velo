@@ -100,7 +100,7 @@ mod imp {
 // Neutral carbon under the glass lets more colour through than the
 // regular navy base at the same maximum luminance.
 const BACKING: Rgb = Rgb(0x010306);
-const TRANSMISSION: f32 = 0.25;
+const TRANSMISSION: f32 = 0.16;
 
 fn safe_backing(p: Palette) -> bool {
     // Restrict native composition to the audited palette. Custom themes can
@@ -122,18 +122,11 @@ fn safe_backing(p: Palette) -> bool {
 }
 
 pub fn appearance(cx: &App) -> gpui::WindowBackgroundAppearance {
-    let theme = cx.product();
-    appearance_for(theme.preset, theme.wallpaper, native_enabled(cx))
+    appearance_for(native_enabled(cx))
 }
 
-fn appearance_for(
-    preset: Preset,
-    wallpaper: Wallpaper,
-    native: bool,
-) -> gpui::WindowBackgroundAppearance {
-    if native && preset.is_clear() && wallpaper == Wallpaper::Classic {
-        gpui::WindowBackgroundAppearance::Transparent
-    } else if native {
+fn appearance_for(native: bool) -> gpui::WindowBackgroundAppearance {
+    if native {
         gpui::WindowBackgroundAppearance::Blurred
     } else {
         gpui::WindowBackgroundAppearance::Opaque
@@ -215,23 +208,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_clear_classic_requests_unfiltered_desktop_glass() {
+    fn native_backdrops_never_expose_unfiltered_windows() {
         use gpui::WindowBackgroundAppearance as A;
-        for preset in [Preset::ClearDark, Preset::ClearLight] {
-            assert_eq!(
-                appearance_for(preset, Wallpaper::Classic, true),
-                A::Transparent
-            );
-            assert_eq!(appearance_for(preset, Wallpaper::Classic, false), A::Opaque);
-            assert_eq!(
-                appearance_for(preset, Wallpaper::BlueTide, true),
-                A::Blurred
-            );
-        }
-        assert_eq!(
-            appearance_for(Preset::LiquidGlassDark, Wallpaper::Classic, true),
-            A::Blurred
-        );
+        assert_eq!(appearance_for(true), A::Blurred);
+        assert_eq!(appearance_for(false), A::Opaque);
     }
 
     #[test]
