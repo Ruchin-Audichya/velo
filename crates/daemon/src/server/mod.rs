@@ -579,7 +579,7 @@ pub(crate) async fn serve_client_with_registry(
                             write_line(&mut writer, &frame).await?;
                         }
                         if answer.shutdown {
-                            crate::shutdown::request("ipc client");
+                            quit_windows(&registry);
                             return Ok(());
                         }
                         continue;
@@ -648,7 +648,7 @@ pub(crate) async fn serve_client_with_registry(
                         // the daemon tear this task down mid-answer, and a
                         // client that asked politely to stop the daemon would
                         // see EOF where the protocol promised it a reply.
-                        crate::shutdown::request("ipc client");
+                        quit_windows(&registry);
                         return Ok(());
                     }
                 }
@@ -798,7 +798,7 @@ where
                         ClientRequest::Shutdown => {
                             let frame = answer_shutdown(id)?;
                             write_line(&mut writer, &frame).await?;
-                            crate::shutdown::request("ipc client");
+                            quit_windows(&registry);
                             return Ok(());
                         }
                         // The log level is the process's, not an account's:
@@ -878,6 +878,18 @@ where
 
 fn answer_shutdown(id: Option<RequestId>) -> Result<String> {
     Ok(serde_json::to_string(&DaemonMessage::Accepted { id })?)
+}
+
+/// End every front end, then the daemon: what both shutdown requests mean.
+///
+/// Asked of the registry rather than of the one hub this connection happens to
+/// be attached to, because `Shutdown` stops the whole process. See
+/// [`crate::window::quit_every`] for why the windows go first.
+fn quit_windows(registry: &AccountRegistry) {
+    crate::window::quit_every(
+        registry.runtimes().into_iter().map(|runtime| runtime.hub()),
+        "ipc client",
+    );
 }
 
 /// An immediate `Accepted`, for a control request that hands work off.

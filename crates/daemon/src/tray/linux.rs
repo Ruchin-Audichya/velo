@@ -183,11 +183,10 @@ impl KsniTray for Item {
                 label: "Quit".into(),
                 // The daemon owns shutdown, so the menu asks rather than
                 // exits: tearing the process down from a D-Bus callback would
-                // skip the session teardown.
-                activate: Box::new(|_: &mut Self| {
-                    // Asks; `main` is what acts. Stopping the process from a
-                    // D-Bus callback would skip the session teardown.
-                    crate::shutdown::request("tray menu");
+                // skip the session teardown. The window goes first, or the
+                // daemon's end would look to it like a daemon that crashed.
+                activate: Box::new(|item: &mut Self| {
+                    item.hub.quit();
                 }),
                 ..Default::default()
             }

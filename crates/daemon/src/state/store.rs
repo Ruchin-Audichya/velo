@@ -67,9 +67,14 @@ impl TrayState {
     /// The two above in one line, for the trays that get a single string:
     /// a notification-area tooltip, a menu-bar title. Composed here rather
     /// than once per tray so the separator cannot drift between them.
+    ///
+    /// A colon rather than a dash: the tooltip is the first thing somebody
+    /// reads about Velo on a fresh install, and pointing at a line that opens
+    /// with a long dash makes a plain status read as an affectation. It is
+    /// also what the two halves are — a name and what it has to say.
     #[must_use]
     pub fn single_line(&self) -> String {
-        format!("{} — {}", self.title(), self.description())
+        format!("{}: {}", self.title(), self.description())
     }
 }
 
@@ -1051,7 +1056,7 @@ mod tests {
 
     #[test]
     fn the_single_line_is_the_two_above_joined() {
-        assert_eq!(tray(false, 3).single_line(), "Velo — Disconnected");
-        assert_eq!(tray(true, 4).single_line(), "Velo (4) — 4 unread messages");
+        assert_eq!(tray(false, 3).single_line(), "Velo: Disconnected");
+        assert_eq!(tray(true, 4).single_line(), "Velo (4): 4 unread messages");
     }
 }

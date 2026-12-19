@@ -485,7 +485,7 @@ fn shortcut(link: &Path, target: &Path) -> Result<(), String> {
                 .map_err(fail)?;
         }
         link_object
-            .SetDescription(&HSTRING::from("Velo — WhatsApp for Windows"))
+            .SetDescription(&HSTRING::from("Velo: WhatsApp for Windows"))
             .map_err(fail)?;
         link_object
             .SetIconLocation(&HSTRING::from(target.as_os_str()), 0)

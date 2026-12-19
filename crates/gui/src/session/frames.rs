@@ -413,6 +413,7 @@ impl<'a> Frames<'a> {
             DaemonMessage::ShowWindow => self.publish(FromDaemon::ShowWindow)?,
             DaemonMessage::OpenChat { jid } => self.publish(FromDaemon::OpenChat(jid))?,
             DaemonMessage::HideWindow => self.publish(FromDaemon::HideWindow)?,
+            DaemonMessage::Quit => self.publish(FromDaemon::Quit)?,
             // The id the module claimed, which is the daemon's answer and not
             // this window's guess at the file name it sent.
             DaemonMessage::PluginInstalled { id, plugin } => match take_pending(self.pending, id) {

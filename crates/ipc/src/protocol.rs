@@ -620,6 +620,17 @@ pub enum DaemonMessage {
     /// does, and the daemon keeps the account exactly as it does then. A
     /// client with nothing on screen ignores it, as it does the other.
     HideWindow,
+    /// Velo is being asked to stop, and the window that reads this is meant to
+    /// stop with it: the tray's Quit item, or another client's
+    /// [`ClientRequest::Shutdown`].
+    ///
+    /// Versionless like its neighbours. What separates it from
+    /// [`DaemonMessage::HideWindow`] is what comes next: a hidden window is
+    /// what Open raises again, and a window left standing over a daemon that
+    /// really ended is a front end that reads the closed socket as a daemon
+    /// gone away — so it starts one over the process somebody asked it to
+    /// end, and what they quit comes back wearing the reconnect screen.
+    Quit,
     /// A notification for this conversation was clicked: bring the window
     /// forward with it open. Versionless like [`DaemonMessage::ShowWindow`],
     /// and ignored the same way by a client with no window.
@@ -2176,6 +2187,7 @@ mod tests {
         for (frame, bytes) in [
             (DaemonMessage::ShowWindow, r#"{"type":"show_window"}"#),
             (DaemonMessage::HideWindow, r#"{"type":"hide_window"}"#),
+            (DaemonMessage::Quit, r#"{"type":"quit"}"#),
         ] {
             let line = serde_json::to_string(&frame).unwrap();
             assert_eq!(line, bytes);
