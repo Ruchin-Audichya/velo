@@ -69,31 +69,36 @@ pub fn clear(cx: &App) -> bool {
 fn clear_material(preset: Preset, p: Palette, wallpaper: Wallpaper) -> Glass {
     let rear = if preset.is_dark() { WHITE } else { Rgb(0) };
     let tint = wallpaper.reflection(&p);
-    let pane = |base: Rgb, inks: &[Rgb]| {
+    let pane = |base: Rgb, inks: &[Rgb]| -> (Background, Rgb) {
         let a = base.mix(tint, 0.06).mix(WHITE, 0.025);
         let b = base.mix(p.background, 0.25);
-        wash(
-            a,
-            b,
-            (clear_stop(a, rear, inks) + 0.045).min(1.),
-            clear_stop(b, rear, inks),
-        )
+        let high = (clear_stop(a, rear, inks) + 0.045).min(1.);
+        let low = clear_stop(b, rear, inks);
+        // The more transparent stop is where the glass comes closest to the
+        // desktop behind it, so it is the tick's worst-case ground.
+        let (stop, alpha) = if high <= low { (a, high) } else { (b, low) };
+        let ground = stop.mix(rear, 1.0 - alpha);
+        (wash(a, b, high, low), ground)
     };
     let text = [p.foreground, p.muted_foreground, p.subtle_foreground];
+    let (panel, _) = pane(
+        p.sidebar,
+        &[
+            p.foreground,
+            p.muted_foreground,
+            p.subtle_foreground,
+            p.primary,
+            p.danger,
+        ],
+    );
+    let (sent, sent_ground) = pane(p.message_sent, &text);
+    let (received, _) = pane(p.message_received, &text);
     Glass {
         native: false,
-        panel: pane(
-            p.sidebar,
-            &[
-                p.foreground,
-                p.muted_foreground,
-                p.subtle_foreground,
-                p.primary,
-                p.danger,
-            ],
-        ),
-        sent: pane(p.message_sent, &text),
-        received: pane(p.message_received, &text),
+        panel,
+        sent,
+        received,
+        sent_ground,
         edge: ink(p.foreground).opacity(0.14),
     }
 }
@@ -113,12 +118,22 @@ pub(super) fn resolve(preset: Preset, p: Palette, wallpaper: Wallpaper) -> Optio
     } else {
         wash(tint, p.sidebar, 0.24, 0.09)
     };
-    let bubble = |base: Rgb| wash(base.mix(WHITE, 0.04), base, 0.96, 0.91);
+    let bubble = |base: Rgb| {
+        let top = base.mix(WHITE, 0.04);
+        // The lower stop (0.91) is the more transparent one, so over the
+        // desktop's extreme for this preset's polarity it is the tick's
+        // worst-case ground.
+        let rear = if preset.is_dark() { WHITE } else { Rgb(0) };
+        (wash(top, base, 0.96, 0.91), base.mix(rear, 1.0 - 0.91))
+    };
+    let (sent, sent_ground) = bubble(p.message_sent);
+    let (received, _) = bubble(p.message_received);
     Some(Glass {
         native: false,
         panel,
-        sent: bubble(p.message_sent),
-        received: bubble(p.message_received),
+        sent,
+        received,
+        sent_ground,
         edge: ink(if preset.is_dark() {
             WHITE
         } else {

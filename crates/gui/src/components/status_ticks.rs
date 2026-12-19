@@ -8,55 +8,47 @@
 //! they might not differ at all.
 //!
 //! Read and delivered share the double-tick shape, so the colour step is the
-//! whole signal. [`Palette::read_tick`] picks and, when needed, lifts a
-//! colour that clears the contrast floor on the surface the tick actually
-//! sits on and stays clearly apart from the delivered ink.
+//! whole signal. [`crate::theme::Ticks`] resolves both inks per ground once,
+//! keeping the seen tick clear of the delivered ink and legible on the
+//! surface it actually sits on.
 
 use gpui::{App, Hsla, IntoElement, Pixels, Styled};
 use gpui_component::ActiveTheme as _;
 use gpui_component::{Icon, IconName};
 use velo_core::MessageStatus;
 
-use crate::theme::{ActiveProductTheme as _, Palette, Rgb};
+use crate::theme::{ActiveProductTheme as _, Rgb, TickInks};
 
 use super::ProductIcon;
 
 /// The tick for `status`, sized to sit on the same line as its timestamp.
 ///
-/// `ground` is the surface behind the tick: the quiet ink is the theme's
-/// metadata ink, and the read colour is measured against that ground.
+/// `ticks` carries the delivered and read inks resolved for the surface this
+/// tick is drawn on.
 pub fn status_ticks(
     status: MessageStatus,
     size: Pixels,
-    ground: Rgb,
+    ticks: TickInks,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    let product = cx.product();
-    let quiet = product.palette.subtle_foreground;
-    ticks(status, size, quiet, ground, &product.palette, cx)
+    ticks_for(status, size, ticks.delivered, ticks.read, cx)
 }
 
 /// As [`status_ticks`], for a tick sitting on an outgoing bubble.
-///
-/// The bubble is already the brand colour, so the quiet ink lifts out of the
-/// bubble's own hue, and the read colour is measured against the bubble.
 pub fn bubble_status_ticks(
     status: MessageStatus,
     size: Pixels,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    let product = cx.product();
-    let palette = &product.palette;
-    let quiet = palette.bubble_tick();
-    ticks(status, size, quiet, palette.message_sent, palette, cx)
+    let ticks = cx.product().ticks.sent;
+    ticks_for(status, size, ticks.delivered, ticks.read, cx)
 }
 
-fn ticks(
+fn ticks_for(
     status: MessageStatus,
     size: Pixels,
     quiet: Rgb,
-    ground: Rgb,
-    palette: &Palette,
+    read: Rgb,
     cx: &App,
 ) -> impl IntoElement + use<> {
     let product = cx.product();
@@ -65,13 +57,10 @@ fn ticks(
         MessageStatus::Sent => (Icon::new(IconName::Check), product.hsla(quiet)),
         MessageStatus::Delivered => (ProductIcon::CheckCheck.into(), product.hsla(quiet)),
         // The one state that earns colour: it is the answer to "did they see
-        // it", which is the question the ticks exist for. Measured against
-        // the surface it is drawn on, and against the double tick it was a
-        // moment ago, so "read" never looks like "delivered".
-        MessageStatus::Read | MessageStatus::Played => (
-            ProductIcon::CheckCheck.into(),
-            product.hsla(palette.read_tick(ground, quiet)),
-        ),
+        // it", which is the question the ticks exist for.
+        MessageStatus::Read | MessageStatus::Played => {
+            (ProductIcon::CheckCheck.into(), product.hsla(read))
+        }
         MessageStatus::Failed => (Icon::new(IconName::TriangleAlert), cx.theme().danger),
     };
 

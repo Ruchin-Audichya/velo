@@ -24,7 +24,7 @@ use crate::app::{ChatOpen, ChatRow, Preview, PreviewGlyph, Unread, WhatsAppApp};
 use crate::components::parts;
 use crate::components::{ProductIcon, status_ticks};
 use crate::responsive::ResponsiveLayout;
-use crate::theme::{ActiveProductTheme as _, Rgb};
+use crate::theme::{ActiveProductTheme as _, TickInks};
 use crate::utils::format_list_time;
 
 use super::Avatar;
@@ -60,13 +60,12 @@ pub fn render_chat_item(
     } else {
         cx.theme().sidebar
     };
-    // The tick's surface is the same row ground, in palette form so the read
-    // colour can be measured against it.
-    let palette = &cx.product().palette;
-    let tick_ground = if is_selected {
-        palette.list_active
+    // The tick inks for this row's own ground (selected or not), resolved
+    // once with the theme so the preview matches the surface it sits on.
+    let ticks = if is_selected {
+        cx.product().ticks.list_active
     } else {
-        palette.sidebar
+        cx.product().ticks.sidebar
     };
 
     div()
@@ -147,7 +146,7 @@ pub fn render_chat_item(
                     el.child(render_preview_row(
                         &row,
                         has_unread,
-                        tick_ground,
+                        ticks,
                         metrics,
                         cx,
                     ))
@@ -347,7 +346,7 @@ fn render_name_row(
 fn render_preview_row(
     row: &ChatRow,
     has_unread: bool,
-    ground: Rgb,
+    ticks: TickInks,
     metrics: crate::theme::Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
@@ -361,7 +360,7 @@ fn render_preview_row(
         .child(render_preview(
             &row.preview,
             row.is_group,
-            ground,
+            ticks,
             metrics,
             cx,
         ))
@@ -377,7 +376,7 @@ fn render_preview_row(
 fn render_preview(
     preview: &Preview,
     is_group: bool,
-    ground: Rgb,
+    ticks: TickInks,
     metrics: crate::theme::Metrics,
     cx: &App,
 ) -> AnyElement {
@@ -429,7 +428,7 @@ fn render_preview(
             status,
         } => line()
             .text_color(cx.theme().muted_foreground)
-            .children(status.map(|status| status_ticks(status, metrics.icon_small(), ground, cx)))
+            .children(status.map(|status| status_ticks(status, metrics.icon_small(), ticks, cx)))
             // Not `flex_shrink_0`: the prefix is a person's name and comes
             // from the peer, so a row that refuses to shrink it is a row
             // where the preview is squeezed to nothing and the message

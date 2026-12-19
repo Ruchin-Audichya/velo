@@ -130,7 +130,7 @@ fn section(title: &str, status: MessageStatus, metrics: Metrics, cx: &App) -> gp
         .child(crate::components::status_ticks(
             status,
             metrics.icon_small(),
-            cx.product().palette.background,
+            cx.product().ticks.background,
             cx,
         ))
         .child(

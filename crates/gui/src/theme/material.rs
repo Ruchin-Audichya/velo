@@ -11,6 +11,9 @@ pub struct Glass {
     pub(super) panel: Background,
     pub(super) sent: Background,
     pub(super) received: Background,
+    /// The worst-case composite behind the sent bubble: the more transparent
+    /// gradient stop over the desktop extreme for this preset's polarity.
+    pub(super) sent_ground: Rgb,
     pub edge: Hsla,
 }
 
@@ -36,6 +39,11 @@ impl Glass {
             return None;
         }
         let reflection = wallpaper.reflection(&palette);
+        let rear = if preset.is_dark() {
+            Rgb(0xffffff)
+        } else {
+            Rgb(0)
+        };
         let fill = |base: Rgb, amount: f32, metadata: Rgb| {
             let low = base.mix(reflection, amount);
             let high = low.mix(palette.foreground, 0.045);
@@ -46,21 +54,31 @@ impl Glass {
                 for backdrop in [Rgb(0), Rgb(0x555e68), palette.background] {
                     let surface = stop.mix(backdrop, 0.14);
                     if !readable(palette.foreground, surface) || !readable(metadata, surface) {
-                        return Background::from(ink(base));
+                        return (Background::from(ink(base)), base);
                     }
                 }
             }
-            linear_gradient(
-                157.0,
-                linear_color_stop(ink(high).opacity(0.94), 0.0),
-                linear_color_stop(ink(low).opacity(0.86), 1.0),
+            // The low stop is the more transparent one (0.86) and therefore
+            // where the bubble comes closest to the desktop behind it.
+            let ground = low.mix(rear, 1.0 - 0.86);
+            (
+                linear_gradient(
+                    157.0,
+                    linear_color_stop(ink(high).opacity(0.94), 0.0),
+                    linear_color_stop(ink(low).opacity(0.86), 1.0),
+                ),
+                ground,
             )
         };
+        let (panel, _) = fill(palette.sidebar, 0.33, palette.subtle_foreground);
+        let (sent, sent_ground) = fill(palette.message_sent, 0.09, palette.muted_foreground);
+        let (received, _) = fill(palette.message_received, 0.17, palette.subtle_foreground);
         Some(Self {
             native: false,
-            panel: fill(palette.sidebar, 0.33, palette.subtle_foreground),
-            sent: fill(palette.message_sent, 0.09, palette.muted_foreground),
-            received: fill(palette.message_received, 0.17, palette.subtle_foreground),
+            panel,
+            sent,
+            received,
+            sent_ground,
             edge: ink(palette.foreground).opacity(0.15),
         })
     }
@@ -151,9 +169,14 @@ pub fn refresh_backdrop(cx: &mut App) {
     if product.preset.is_clear() && imp::SYSTEM_EFFECTS {
         let native = imp::allowed();
         if !native {
+            let ticks = super::Ticks::resolve(product.palette, None);
             product.glass = None;
+            product.ticks = ticks;
         } else if product.glass.is_none() {
-            product.glass = Glass::resolve(product.preset, product.palette, product.wallpaper);
+            let glass = Glass::resolve(product.preset, product.palette, product.wallpaper);
+            let ticks = super::Ticks::resolve(product.palette, glass.as_ref());
+            product.glass = glass;
+            product.ticks = ticks;
         }
         let fill = if let Some(glass) = product.glass.as_mut() {
             glass.native = true;
@@ -190,7 +213,10 @@ pub fn refresh_backdrop(cx: &mut App) {
             linear_color_stop(ink(p.sidebar).opacity(0.05), 1.),
         );
     } else {
-        product.glass = Glass::resolve(product.preset, p, product.wallpaper);
+        let glass = Glass::resolve(product.preset, p, product.wallpaper);
+        let ticks = super::Ticks::resolve(p, glass.as_ref());
+        product.glass = glass;
+        product.ticks = ticks;
     }
     // Only the window backing changes. Menus, controls and dialogs retain
     // the ordinary opaque background token colour.
