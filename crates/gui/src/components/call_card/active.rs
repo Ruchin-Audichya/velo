@@ -1,9 +1,4 @@
-//! A connected audio call — the state the product did not have.
-//!
-//! Duration, microphone state, mute and hang up. The library is audio-only 1:1, so
-//! the camera and add-participant controls are drawn in place and disabled:
-//! the layout is what a call *is*, and it should not rearrange itself the day
-//! video lands.
+//! Connected audio call and shared live header. Video uses the same input selector.
 
 use gpui::{
     App, Entity, InteractiveElement as _, IntoElement, ParentElement, Pixels,
@@ -260,26 +255,7 @@ fn controls(
             },
             metrics,
             cx,
-            round(
-                "call-mute",
-                if muted {
-                    ProductIcon::MicOff.into()
-                } else {
-                    ProductIcon::Mic.into()
-                },
-                if muted {
-                    crate::tr!(Unmute)
-                } else {
-                    crate::tr!(Mute)
-                },
-            )
-            // Muted is a persistent state, not a hover: it stays lit until
-            // it is turned off.
-            .selected(muted)
-            .cursor_pointer()
-            .on_click(move |_, _window, cx| {
-                mute_entity.update(cx, |app, cx| app.toggle_call_muted(cx));
-            }),
+            super::microphone::control(mute_entity, muted, metrics),
         ))
         // Drawn and disabled: the shape of a call should not change the day
         // these land, and a tooltip explains the state rather than leaving a

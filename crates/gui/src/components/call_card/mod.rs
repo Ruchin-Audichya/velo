@@ -10,6 +10,7 @@
 //! group grid is the same card with a different body.
 
 mod active;
+mod microphone;
 mod ringing;
 mod video;
 
@@ -130,6 +131,17 @@ pub fn render_call_card(
     Some(
         div()
             .id("call-card")
+            // Occlude the conversation once. Occluding a child instead breaks
+            // the parent hover path as the pointer enters the picker.
+            .occlude()
+            .on_hover({
+                let entity = entity.clone();
+                move |over, _, cx| {
+                    if !*over {
+                        entity.update(cx, |app, cx| app.show_microphones(false, cx));
+                    }
+                }
+            })
             .key_context(CALL_CONTEXT)
             .track_focus(focus_handle)
             .absolute()
@@ -310,11 +322,22 @@ fn expanded_card(
             // The strongest elevation in the app, because this is the layer that
             // sits above everything and must not read as part of the page.
             .shadow_2xl()
+            .map(|card| {
+                crate::theme::liquid_glass::glass_panel(
+                    card,
+                    crate::theme::liquid_glass::Surface::Popover,
+                    cx,
+                )
+            })
             .overflow_hidden()
             .when(!card.is_maximized(), |el| {
                 el.child(drag_handle(card, entity.clone(), layout, metrics, cx))
             })
-            .child(body),
+            .relative()
+            .child(body)
+            .when(card.microphone_menu && stage.active().is_some(), |el| {
+                el.child(microphone::menu(app, entity, metrics, cx))
+            }),
         entrance,
         metrics.space_lg(),
     )

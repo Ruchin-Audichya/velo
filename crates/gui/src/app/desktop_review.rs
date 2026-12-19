@@ -285,10 +285,15 @@ fn synthetic_desktop() {
                 app.destination = Destination::Chats;
                 app.set_modal_window(window.window_handle());
                 seed_chats(app);
-                if std::env::var_os("VELO_REVIEW_LABS").is_some() {
+                let appearance = std::env::var_os("VELO_REVIEW_APPEARANCE").is_some();
+                if appearance || std::env::var_os("VELO_REVIEW_LABS").is_some() {
                     // Show the settings state directly without requesting storage or plugins.
                     let mut state = SettingsState::new(review_settings());
-                    state.section = SettingsSection::Labs;
+                    state.section = if appearance {
+                        SettingsSection::Appearance
+                    } else {
+                        SettingsSection::Labs
+                    };
                     app.settings
                         .update(cx, |settings, cx| settings.show(state, cx));
                     return;
@@ -306,6 +311,38 @@ fn synthetic_desktop() {
                     cx,
                 );
             });
+            if let Ok(mode) = std::env::var("VELO_REVIEW_CALL_MENU") {
+                app.update(cx, |app, cx| {
+                    app.calls
+                        .update(cx, |calls, _| calls.review_microphone_menu(mode == "video"));
+                    app.settings.update(cx, |settings, _| {
+                        settings.devices.preferences_ready = true;
+                        settings.devices.inventory = Some(velo_core::CallDeviceInventory {
+                            microphones: ["Studio USB", "Headset"]
+                                .into_iter()
+                                .map(|label| velo_core::CallDevice {
+                                    label: label.into(),
+                                    id: label.into(),
+                                    is_default: false,
+                                    modes: vec![],
+                                })
+                                .collect(),
+                            ..Default::default()
+                        });
+                    });
+                });
+            }
+            if std::env::var_os("VELO_REVIEW_RECORDER").is_some() {
+                app.update(cx, |app, cx| {
+                    app.ensure_input_area(window, cx);
+                    app.input_area().unwrap().update(cx, |view, cx| {
+                        view.set_recording(true, cx);
+                        for i in 0..32 {
+                            view.set_level(((i as f32 * 0.62).sin() * 0.8).abs(), cx);
+                        }
+                    });
+                });
+            }
             if std::env::var_os("VELO_REVIEW_FILTERS").is_some() {
                 sample_filters(app.clone(), window, 0);
             }

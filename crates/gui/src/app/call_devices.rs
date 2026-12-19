@@ -327,6 +327,14 @@ impl WhatsAppApp {
                 cx.notify();
                 (s.devices.finish_request(succeeded), preview)
             });
+            let _ = entity.update(cx, |app, cx| {
+                if app.call_card(cx).microphone_menu {
+                    if is_save && app.call_device_status(cx).is_empty() {
+                        app.show_microphones(false, cx);
+                    }
+                    cx.notify();
+                }
+            });
             if preview {
                 let _ = entity.update(cx, |app, cx| app.start_camera_preview(cx));
             } else if refresh {

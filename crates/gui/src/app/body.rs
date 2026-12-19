@@ -728,6 +728,46 @@ pub(super) mod tests {
     }
 
     #[gpui::test]
+    fn microphone_hover_reaches_the_picker_and_leaving_the_card_closes_it(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (mut visual, app) = connected_app_fixture(cx);
+        for video in [false, true] {
+            visual.update(|window, cx| {
+                app.update(cx, |app, cx| {
+                    app.calls.update(cx, |calls, cx| {
+                        calls.review_microphone_menu(video);
+                        cx.notify();
+                    });
+                    app.show_microphones(false, cx);
+                });
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+            let hover = |visual: &mut gpui::VisualTestContext, point| {
+                visual.simulate_mouse_move(point, None, gpui::Modifiers::default());
+                visual.run_until_parked();
+                visual.update(|window, cx| {
+                    window.draw(cx).clear(cx);
+                });
+            };
+            let mic = visual.debug_bounds("call-mic-group").expect("mute target");
+            hover(&mut visual, mic.center());
+            let menu = visual
+                .debug_bounds("live-input-menu")
+                .expect("input picker");
+            assert!(menu.bottom() <= mic.top());
+            hover(&mut visual, menu.center());
+            assert!(
+                visual.debug_bounds("live-input-menu").is_some(),
+                "picker closed on entry"
+            );
+            hover(&mut visual, gpui::point(gpui::px(4.), gpui::px(4.)));
+            assert!(visual.debug_bounds("live-input-menu").is_none());
+        }
+    }
+
+    #[gpui::test]
     fn own_reply_retains_identity_without_storing_a_translated_role(cx: &mut gpui::TestAppContext) {
         let (mut visual, app) = connected_app_fixture(cx);
         visual.update(|window, cx| {

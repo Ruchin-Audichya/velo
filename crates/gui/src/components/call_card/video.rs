@@ -290,26 +290,7 @@ fn video_controls(
         .justify_center()
         .gap(metrics.space_lg())
         .pb(metrics.space_xl())
-        .child(
-            round(
-                "call-mute",
-                if muted {
-                    ProductIcon::MicOff.into()
-                } else {
-                    ProductIcon::Mic.into()
-                },
-                if muted {
-                    crate::tr!(Unmute)
-                } else {
-                    crate::tr!(Mute)
-                },
-            )
-            .selected(muted)
-            .cursor_pointer()
-            .on_click(move |_, _window, cx| {
-                mute_entity.update(cx, |app, cx| app.toggle_call_muted(cx));
-            }),
-        )
+        .child(super::microphone::control(mute_entity, muted, metrics))
         .child(
             round(
                 "call-camera",

@@ -173,6 +173,22 @@ impl Calls {
     }
 
     /// This window's placement of the card, which no other window shares.
+    #[cfg(test)]
+    pub(super) fn review_microphone_menu(&mut self, video: bool) {
+        self.state.set_outgoing(velo_core::OutgoingCall::new(
+            "review-call",
+            "peer@example.invalid".into(),
+            "Example".into(),
+            video,
+        ));
+        self.state.connect(&"review-call".into());
+        if video {
+            self.state
+                .set_video(&"review-call".into(), VideoStream::Remote, true);
+        }
+        self.card.microphone_menu = true;
+    }
+
     pub(super) fn card(&self) -> &CallCard {
         &self.card
     }
@@ -382,6 +398,7 @@ impl Calls {
     }
 
     pub(super) fn set_minimized(&mut self, minimized: bool, cx: &mut Context<Self>) {
+        self.card.microphone_menu = false;
         self.card.set_minimized(minimized);
         cx.notify();
     }
@@ -1036,6 +1053,20 @@ impl WhatsAppApp {
             }
         }
         self.sync_call_alerts(cx);
+    }
+
+    pub fn show_microphones(&mut self, show: bool, cx: &mut Context<Self>) {
+        if self.call_card(cx).microphone_menu == show {
+            return;
+        }
+        self.calls.update(cx, |calls, cx| {
+            calls.card.microphone_menu = show;
+            cx.notify();
+        });
+        if show && !self.call_device_busy(cx) {
+            self.refresh_call_devices(cx);
+        }
+        cx.notify();
     }
 
     pub fn set_call_minimized(&mut self, minimized: bool, cx: &mut Context<Self>) {
