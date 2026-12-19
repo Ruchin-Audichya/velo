@@ -44,13 +44,15 @@ impl RenderOnce for CommandButton {
         let down = state.clone();
         let up = state.clone();
         let pressed = *state.read(cx);
-        let face = crate::motion::transition(
+        let face = crate::motion::transition_with(
+            crate::motion::Profile::Interactive,
             self.icon,
             gpui::SharedString::from(format!("{}-face", self.id)),
             pressed,
             move |icon, t| icon.size(glyph * (1. - 0.14 * t)),
         );
-        let surface = crate::motion::transition(
+        let surface = crate::motion::transition_with(
+            crate::motion::Profile::Interactive,
             button.child(face),
             gpui::SharedString::from(format!("{}-depth", self.id)),
             pressed,

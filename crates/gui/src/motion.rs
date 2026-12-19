@@ -123,11 +123,36 @@ fn delay_seconds(index: usize, level: MotionLevel) -> f32 {
     index.min(4) as f32 * interval
 }
 
-fn response(mode: MotionLevel) -> gpui::SpringConfig {
-    match mode {
-        // About 1% overshoot in Expressive. Critical damping otherwise.
-        MotionLevel::Expressive => gpui::SpringConfig::new(1024., 53., 1.),
-        _ => gpui::SpringConfig::new(1600., 80., 1.),
+/// Response is local to the interaction. MotionLevel remains the user's global limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Profile {
+    Snappy,
+    Smooth,
+    Bouncy,
+    Interactive,
+    Fluid,
+    Instant,
+}
+
+impl Profile {
+    fn resolve(self, mode: MotionLevel) -> Self {
+        match (mode, self) {
+            (MotionLevel::Off | MotionLevel::Minimal, _) => Self::Instant,
+            (MotionLevel::Balanced, Self::Bouncy) => Self::Smooth,
+            _ => self,
+        }
+    }
+
+    fn spring(self) -> Option<gpui::SpringConfig> {
+        let (stiffness, damping) = match self {
+            Self::Snappy => (1600., 80.),
+            Self::Smooth => (1156., 68.),
+            Self::Bouncy => (1024., 53.),
+            Self::Interactive => (2304., 96.),
+            Self::Fluid => (784., 56.),
+            Self::Instant => return None,
+        };
+        Some(gpui::SpringConfig::new(stiffness, damping, 1.))
     }
 }
 
@@ -158,12 +183,12 @@ impl LayoutSpring {
             self.sample = Some((now, rest, target));
             return target;
         }
-        let spring = response(mode);
+        let spring = Profile::Fluid.spring().expect("fluid has a spring");
         // Integrate the old target up to the instant of interruption.
         let step = spring.step(
             state,
             previous,
-            now.saturating_duration_since(last).as_secs_f32().min(1.),
+            now.saturating_duration_since(last).as_secs_f32().min(0.10),
         );
         if spring.is_settled(step, target, 0.002) {
             self.sample = Some((now, rest, target));
@@ -183,15 +208,24 @@ pub fn transition<E: IntoElement + 'static>(
     selected: bool,
     paint: impl FnOnce(E, f32) -> E + 'static,
 ) -> gpui::AnyElement {
-    let mode = level();
+    transition_with(Profile::Snappy, element, id, selected, paint)
+}
+
+pub(crate) fn transition_with<E: IntoElement + 'static>(
+    profile: Profile,
+    element: E,
+    id: impl Into<ElementId>,
+    selected: bool,
+    paint: impl FnOnce(E, f32) -> E + 'static,
+) -> gpui::AnyElement {
     let target = if selected { 1.0 } else { 0.0 };
-    if !continuous(mode) {
+    let Some(spring) = profile.resolve(level()).spring() else {
         return paint(element, target).into_any_element();
-    }
+    };
     element
         .with_spring(
             id,
-            gpui::SpringAnimation::new(response(mode))
+            gpui::SpringAnimation::new(spring)
                 .to(target)
                 .with_epsilon(0.002),
             paint,
@@ -231,7 +265,10 @@ fn arrival(mode: MotionLevel, t: f32) -> f32 {
     } else {
         0.23
     };
-    response(mode)
+    let Some(spring) = Profile::Bouncy.resolve(mode).spring() else {
+        return 1.;
+    };
+    spring
         .step(
             gpui::SpringState {
                 position: 0.,
@@ -415,9 +452,18 @@ mod tests {
 
     #[test]
     fn interrupted_response_matches_across_display_rates() {
-        for mode in [MotionLevel::Balanced, MotionLevel::Expressive] {
-            let config = response(mode);
-            for hz in [60, 120, 144, 165, 240] {
+        for profile in [
+            Profile::Snappy,
+            Profile::Smooth,
+            Profile::Bouncy,
+            Profile::Interactive,
+            Profile::Fluid,
+        ] {
+            for mode in [MotionLevel::Off, MotionLevel::Minimal] {
+                assert!(profile.resolve(mode).spring().is_none());
+            }
+            let config = profile.spring().unwrap();
+            for hz in [60, 90, 120, 144, 165, 240] {
                 let dt = 1.0 / hz as f32;
                 let mut state = gpui::SpringState {
                     position: 0.,
