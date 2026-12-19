@@ -1,6 +1,11 @@
 name: Windows package
 on:
   workflow_dispatch:
+    inputs:
+      reuse_161:
+        description: Repackage the verified 1.6.1 Windows binaries with updated Setup only
+        type: boolean
+        default: false
   push:
     branches: ["release/**"]
 
@@ -34,7 +39,29 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value $bin
           & (Join-Path $bin "protoc.exe") --version
 
+      - name: Rebuild only Setup from the published 1.6.1 payload
+        if: inputs.reuse_161
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (!(Select-String -Path Cargo.toml -Pattern '^version = "1[.]6[.]1"$' -Quiet)) { throw 'Expected version 1.6.1' }
+          $zip = "dist/Velo-1.6.1-x64-portable.zip"
+          $setup = "dist/Velo-Setup-1.6.1-x64.exe"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Invoke-WebRequest https://github.com/Ruchin-Audichya/velo/releases/download/v1.6.1/Velo-1.6.1-x64-portable.zip -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne 'cab90740e16c08f36d3e069a2d9ba4cbd9db35078c802e0733c41d06c9e1ab04') { throw "Unexpected 1.6.1 archive" }
+          Expand-Archive -LiteralPath $zip -DestinationPath target/velo-payload
+          $env:VELO_PAYLOAD_DIR = (Resolve-Path target/velo-payload).Path
+          cargo build --release --locked -p velo-setup
+          if ($LASTEXITCODE) { throw 'Building Setup failed' }
+          Copy-Item target/release/velo-setup.exe $setup
+          $sums = foreach ($file in $setup,$zip) {
+            "$((Get-FileHash $file).Hash.ToLowerInvariant())  $(Split-Path $file -Leaf)"
+          }
+          $sums | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+
       - name: Build installer and portable archive
+        if: ${{ !inputs.reuse_161 }}
         shell: pwsh
         run: ./packaging/windows/build-release.ps1
 
