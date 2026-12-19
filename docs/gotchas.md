@@ -1472,16 +1472,23 @@ Non-obvious behaviour, and the reasoning behind it. Read the entry before changi
   `CallState::promote_waiting` is one method that `take`, `end` and
   `fail_outgoing_to` all go through, and why `take_incoming`/`take_outgoing`
   deliberately do not: those hand the stage to what replaces it.
-- **Watching a status is the row's own ack, not a second place to look.**
-  There is no receipt to send — a status read receipt is a privacy setting the
-  library does not expose — and the broadcast's unread cursor cannot say it
-  either: that counter covers one chat holding *everybody's* updates, so
-  clearing it would watch every contact's run at once. It goes where WhatsApp
-  Web puts it, on the message: `messages.status` moved to `Read`. That column
-  is inert on an incoming row — written once at insert as `Delivered`, and
-  `advance_status` only ever moves `from_me` rows — so `Read` there has one
-  meaning. It goes through the writer queue like every other write that
-  targets a row, which is also what invalidates the broadcast: the reload that
+- **Watching a status is the row's own ack, plus the receipt WhatsApp sends.**
+  The broadcast's unread cursor cannot say it: that counter covers one chat
+  holding *everybody's* updates, so clearing it would watch every contact's run
+  at once. It goes where WhatsApp Web puts it, on the message:
+  `messages.status` moved to `Read`. That column is inert on an incoming row —
+  written once at insert as `Delivered`, and `advance_status` only ever moves
+  `from_me` rows — so `Read` there has one meaning. The network half is the
+  status read receipt WA Web builds: `status@broadcast` as the address with the
+  post's author as `participant`, marked `class="status"` and carrying the
+  LID-to-PN alternate for a privacy-ID author. When the view was made on another
+  linked device, usually the phone, the same receipt comes back as a *self*
+  receipt; that is written through this path instead, and no receipt goes back
+  out. Only the updates it names move: the chat's read watermark is one cursor
+  for a chat that holds everybody's runs, so advancing it would mark every older
+  contact's update read as well. It goes through the writer queue like every
+  other write that targets a row, which is also what invalidates the broadcast:
+  the reload that
   follows is how every *other* window learns, over the channel it can already
   recover from, rather than a piece of news a lagging client would miss. A
   window still remembers its own views, but only until the load that carries
@@ -1493,6 +1500,27 @@ Non-obvious behaviour, and the reasoning behind it. Read the entry before changi
   nothing totals it: the tray's badge and `StateSnapshot::total_unread` both go
   through `ChatSummary::counts_toward_unread`, or the tray claims unread
   messages over a chat list with nothing unread in it and no way to clear them.
+- **A muted contact is moved, not filtered.** Their updates still arrive and
+  still lapse; what changes is where the Status list puts them. `StatusFeed`
+  keeps them in `muted_authors` beside `authors`, so `author()` still finds a
+  row to open and `next_expiry()` still knows when to redraw, while
+  `unseen_authors()` counts the recent list alone and the badge stays honest.
+  The mute itself arrives only as app-state, `Event::UserStatusMuteUpdate`;
+  nothing in the message rows says who was muted, so the store keeps it in
+  `status_mutes` and hydration reads it back. One person has two wire
+  identities, so the row is written under the routed chat key and every read
+  expands it through `chat_key_candidates`: a mute recorded before the
+  phone-number/LID pair was known still covers an update posted under the
+  other half. An account that synced before this table existed is never sent
+  its existing mutes (app-state sends a collection in full only at version
+  zero), and an unmute arrives as a bare removal that dispatches no event
+  at all, because the library drops payload-less removals as malformed. So
+  the session replays the RegularHigh group from a snapshot once per
+  account (the `status_mute_seeded` marker), and reads removals straight
+  out of the raw patch stanzas: each removal names its entry only by index
+  MAC, matched against the MACs of every form the stored mute expands to
+  under every sync key held, and a match is fed back into the store as the
+  unmute event the library never sent.
 - **A revoked message is a fact, not a sentence.** The store keeps the row
   and hydration turns it into "[Message deleted]" — which a conversation is
   right to draw and the status feed is not: an update its author took back has

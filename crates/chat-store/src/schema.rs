@@ -120,6 +120,16 @@ diesel::table! {
     }
 }
 
+// Also the device store's: the sync keys every app-state MAC is keyed by.
+// Read (never written) by the session's muted-status removal matching.
+diesel::table! {
+    app_state_keys (key_id, device_id) {
+        key_id -> Binary,
+        key_data -> Binary,
+        device_id -> Integer,
+    }
+}
+
 diesel::table! {
     message_identity_repair_state (device_id) {
         device_id -> Integer,
@@ -144,6 +154,22 @@ diesel::table! {
 }
 
 diesel::table! {
+    status_mutes (device_id, jid) {
+        device_id -> Integer,
+        jid -> Text,
+        in_snapshot -> Integer,
+        muted -> Integer,
+        decided_at_ms -> BigInt,
+    }
+}
+
+diesel::table! {
+    status_mute_seeded (device_id) {
+        device_id -> Integer,
+    }
+}
+
+diesel::table! {
     avatar_descriptors (device_id, jid) {
         device_id -> Integer,
         jid -> Text,
@@ -164,7 +190,10 @@ diesel::allow_tables_to_appear_in_same_query!(
     message_receipts,
     message_identity_repair_state,
     message_identity_repair_pending,
-    contact_name_removals
+    contact_name_removals,
+    status_mutes,
+    status_mute_seeded,
+    app_state_keys
 );
 
 diesel::table! {

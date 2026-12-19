@@ -278,3 +278,177 @@ async fn watching_nothing_is_a_no_op() {
         .unwrap();
     chat_store.flush().await.unwrap();
 }
+
+/// The badge is a number, not a ring. A view moves the update's own ack, and
+/// the chat's unseen count has to move with it or the status screen keeps
+/// counting an update the person just watched.
+#[tokio::test]
+async fn a_view_drops_the_broadcast_unseen_count() {
+    let (_store, chat_store) = test_store().await;
+    let status = jid(STATUS_BROADCAST);
+    feed(
+        &chat_store,
+        [
+            message_event(
+                wa::Message::text("one"),
+                incoming_info(STATUS_BROADCAST, PEER, "S1", 1_700_000_000),
+            ),
+            message_event(
+                wa::Message::text("two"),
+                incoming_info(STATUS_BROADCAST, PEER, "S2", 1_700_000_100),
+            ),
+        ],
+    )
+    .await;
+    let (_rows, unread) = chat_store
+        .page_with_unread(&status, None, 10)
+        .await
+        .unwrap();
+    assert_eq!(unread, 2, "both updates start unseen");
+
+    chat_store
+        .mark_status_watched(&status, vec!["S2".to_string()])
+        .unwrap();
+    chat_store.flush().await.unwrap();
+    let (_rows, unread) = chat_store
+        .page_with_unread(&status, None, 10)
+        .await
+        .unwrap();
+    assert_eq!(unread, 1, "the watched update leaves the badge");
+
+    chat_store
+        .mark_status_watched(&status, vec!["S1".to_string()])
+        .unwrap();
+    chat_store.flush().await.unwrap();
+    let (_rows, unread) = chat_store
+        .page_with_unread(&status, None, 10)
+        .await
+        .unwrap();
+    assert_eq!(unread, 0);
+}
+
+/// The shape an older build left behind: rows whose ack says Read, a chat
+/// whose counter never followed. A receipt replayed at launch names rows that
+/// are already Read, and the recount it forces is what clears the badge.
+#[tokio::test]
+async fn a_replayed_watch_heals_a_stranded_broadcast_count() {
+    let (store, chat_store) = test_store().await;
+    let status = jid(STATUS_BROADCAST);
+    feed(
+        &chat_store,
+        [
+            message_event(
+                wa::Message::text("one"),
+                incoming_info(STATUS_BROADCAST, PEER, "S1", 1_700_000_000),
+            ),
+            message_event(
+                wa::Message::text("two"),
+                incoming_info(STATUS_BROADCAST, PEER, "S2", 1_700_000_100),
+            ),
+        ],
+    )
+    .await;
+    store
+        .shared()
+        .run(|conn| {
+            diesel::sql_query("UPDATE messages SET status = 4 WHERE chat_jid = 'status@broadcast'")
+                .execute(conn)
+                .map_err(db_err)?;
+            diesel::sql_query("UPDATE chats SET unread_count = 2 WHERE jid = 'status@broadcast'")
+                .execute(conn)
+                .map_err(db_err)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let (_rows, unread) = chat_store
+        .page_with_unread(&status, None, 10)
+        .await
+        .unwrap();
+    assert_eq!(unread, 2, "the stranded counter is what the badge reads");
+
+    chat_store
+        .mark_status_watched(&status, vec!["S2".to_string()])
+        .unwrap();
+    chat_store.flush().await.unwrap();
+    let (_rows, unread) = chat_store
+        .page_with_unread(&status, None, 10)
+        .await
+        .unwrap();
+    assert_eq!(
+        unread, 0,
+        "the replay's recount clears what the rows say is read"
+    );
+}
+
+/// A view replayed at launch can name an update history has not delivered
+/// yet: the phone's receipt arrives with the offline queue, the row with the
+/// next history page. The view is kept until the row lands, so the update is
+/// marked watched instead of counting against the badge for its whole life.
+#[tokio::test]
+async fn a_view_that_arrived_before_its_update_marks_it_when_it_lands() {
+    let (_store, chat_store) = test_store().await;
+    let status = jid(STATUS_BROADCAST);
+    feed(
+        &chat_store,
+        [offline_receipt(
+            jid(STATUS_BROADCAST),
+            jid(PEER),
+            &["LATE-1"],
+            ReceiptType::ReadSelf,
+            ts(1_700_000_000),
+        )],
+    )
+    .await;
+
+    feed(
+        &chat_store,
+        [message_event(
+            wa::Message::text("late"),
+            incoming_info(STATUS_BROADCAST, PEER, "LATE-1", 1_700_000_000),
+        )],
+    )
+    .await;
+
+    assert_eq!(
+        chat_store
+            .message(&status, "LATE-1")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        MessageStatus::Read
+    );
+}
+
+/// The same race from this window's side: a view is recorded before the row
+/// it names is in the store (a page still loading, a hydration merge). The
+/// view outlives the batch it was written in.
+#[tokio::test]
+async fn a_local_view_before_the_update_marks_it_when_it_lands() {
+    let (_store, chat_store) = test_store().await;
+    let status = jid(STATUS_BROADCAST);
+    chat_store
+        .mark_status_watched(&status, vec!["LATE-2".to_string()])
+        .unwrap();
+    chat_store.flush().await.unwrap();
+
+    feed(
+        &chat_store,
+        [message_event(
+            wa::Message::text("late"),
+            incoming_info(STATUS_BROADCAST, PEER, "LATE-2", 1_700_000_000),
+        )],
+    )
+    .await;
+
+    assert_eq!(
+        chat_store
+            .message(&status, "LATE-2")
+            .await
+            .unwrap()
+            .unwrap()
+            .status,
+        MessageStatus::Read
+    );
+}

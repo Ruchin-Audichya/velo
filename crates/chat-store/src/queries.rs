@@ -1920,6 +1920,128 @@ impl ChatStore {
             .unwrap_or_default())
     }
 
+    /// Whoever the account muted on the status screen, as every identity each
+    /// of them may post a status under.
+    ///
+    /// Stored keys name one chat each, and a person is one chat with two wire
+    /// identities. Expanding at read time rather than at write time means a
+    /// mute recorded before the phone-number/LID pair was known still matches
+    /// an update that arrives under the other half.
+    pub async fn status_muted_authors(&self) -> Result<Vec<String>> {
+        let device = self.device_id();
+        let authors = self
+            .db()
+            .read(move |conn| {
+                let stored: Vec<String> = schema::status_mutes::table
+                    .filter(schema::status_mutes::device_id.eq(device))
+                    .filter(schema::status_mutes::muted.eq(1))
+                    .select(schema::status_mutes::jid)
+                    .load(conn)
+                    .map_err(db_err)?;
+                let mut authors: Vec<String> = Vec::with_capacity(stored.len());
+                for key in stored {
+                    for candidate in
+                        crate::lid::chat_key_candidates(conn, device, &key).map_err(db_err)?
+                    {
+                        if !authors.contains(&candidate) {
+                            authors.push(candidate);
+                        }
+                    }
+                }
+                Ok(authors)
+            })
+            .await?;
+        Ok(authors)
+    }
+
+    /// Every wire identity the account has proven for one address: the address
+    /// itself and each alias it is paired with.
+    ///
+    /// A mute is stored under whichever identity its mutation arrived on, and
+    /// the server can hold one under either half of a pair, so a write meant
+    /// to clear a person's mute has to be sent under all of them.
+    pub async fn chat_identities(&self, jid: &str) -> Result<Vec<String>> {
+        let device = self.device_id();
+        let jid = jid.to_string();
+        let identities = self
+            .db()
+            .read(move |conn| crate::lid::chat_key_candidates(conn, device, &jid).map_err(db_err))
+            .await?;
+        Ok(identities)
+    }
+
+    /// Whether a snapshot replay of the muted-status list has completed at
+    /// least once. Bookkeeping rather than a gate: the replay runs per launch
+    /// regardless, because an unmute can arrive as a bare removal that
+    /// produces no event, and only the snapshot shows the entry gone. A row
+    /// is the whole answer.
+    pub async fn status_mute_seeded(&self) -> Result<bool> {
+        let device = self.device_id();
+        let seeded = self
+            .db()
+            .read(move |conn| {
+                schema::status_mute_seeded::table
+                    .filter(schema::status_mute_seeded::device_id.eq(device))
+                    .select(schema::status_mute_seeded::device_id)
+                    .first::<i32>(conn)
+                    .optional()
+                    .map(|row| row.is_some())
+                    .map_err(db_err)
+            })
+            .await?;
+        Ok(seeded)
+    }
+
+    /// Record that a snapshot replay completed. Written by the session after
+    /// the replay's window closes; nothing skips on it.
+    pub async fn mark_status_mute_seeded(&self) -> Result<()> {
+        let device = self.device_id();
+        self.db()
+            .run(move |conn| {
+                diesel::insert_or_ignore_into(schema::status_mute_seeded::table)
+                    .values(schema::status_mute_seeded::device_id.eq(device))
+                    .execute(conn)
+                    .map(|_| ())
+                    .map_err(db_err)
+            })
+            .await?;
+        Ok(())
+    }
+
+    /// Every app-state sync key this device holds, as raw key material.
+    ///
+    /// The device store persists each key as a small proto whose first field
+    /// is the 32-byte material; that field is what comes back. A blob in any
+    /// other shape is skipped rather than expanded into wrong MACs: the
+    /// caller matches removals by index MAC, and a wrong MAC silently
+    /// matches nothing.
+    pub async fn app_state_sync_key_materials(&self) -> Result<Vec<Vec<u8>>> {
+        let device = self.device_id();
+        let materials = self
+            .db()
+            .read(move |conn| {
+                let blobs: Vec<Vec<u8>> = schema::app_state_keys::table
+                    .filter(schema::app_state_keys::device_id.eq(device))
+                    .select(schema::app_state_keys::key_data)
+                    .load(conn)
+                    .map_err(db_err)?;
+                Ok(blobs
+                    .into_iter()
+                    .filter_map(|blob| {
+                        if blob.len() == 32 {
+                            Some(blob)
+                        } else if blob.first() == Some(&0x0A) && blob.get(1) == Some(&32) {
+                            blob.get(2..34).map(|inner| inner.to_vec())
+                        } else {
+                            None
+                        }
+                    })
+                    .collect())
+            })
+            .await?;
+        Ok(materials)
+    }
+
     /// Active pins for the account. The partial expiry index excludes tombstones;
     /// joining the exact message owner drops missing and revoked targets.
     pub async fn active_message_pins(

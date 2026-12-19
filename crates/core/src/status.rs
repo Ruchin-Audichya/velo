@@ -53,6 +53,10 @@ pub struct StatusFeed {
     /// taking a place in the list of contacts.
     mine: Option<StatusAuthor>,
     authors: Vec<StatusAuthor>,
+    /// The people whose status updates the account muted, kept out of
+    /// [`authors`](Self::authors) so the list and the badge both leave them
+    /// alone. They are still there to be watched on request.
+    muted_authors: Vec<StatusAuthor>,
 }
 
 /// How long an update is watchable for.
@@ -93,6 +97,7 @@ impl StatusFeed {
         self.mine
             .iter()
             .chain(&self.authors)
+            .chain(&self.muted_authors)
             .flat_map(|author| author.updates.iter())
             .filter_map(|&at| self.messages.get(at))
             .map(|message| message.timestamp + STATUS_LIFETIME)
@@ -172,11 +177,17 @@ impl StatusFeed {
                 .cmp(&a.has_unseen())
                 .then(b.latest.cmp(&a.latest))
         });
+        // A muted contact is still there to be watched, so the mute is a
+        // sorting decision and not a filter: their run moves to its own
+        // collapsed list instead of vanishing from a screen that would then
+        // say nothing at all had happened.
+        let (muted_authors, authors) = split_muted(authors, &chat.status_muted_authors);
 
         Self {
             messages: Arc::from(messages.to_vec()),
             mine,
             authors,
+            muted_authors,
         }
     }
 
@@ -192,8 +203,13 @@ impl StatusFeed {
         &self.authors
     }
 
+    /// The muted contacts that have something to watch, newest first.
+    pub fn muted_authors(&self) -> &[StatusAuthor] {
+        &self.muted_authors
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.mine.is_none() && self.authors.is_empty()
+        self.mine.is_none() && self.authors.is_empty() && self.muted_authors.is_empty()
     }
 
     /// How many contacts have something unwatched, which is what the
@@ -211,7 +227,10 @@ impl StatusFeed {
         if jid.is_empty() {
             return self.mine.as_ref();
         }
-        self.authors.iter().find(|author| author.jid == jid)
+        self.authors
+            .iter()
+            .chain(&self.muted_authors)
+            .find(|author| author.jid == jid)
     }
 
     /// The messages of one author, in playback order.
@@ -224,6 +243,42 @@ impl StatusFeed {
             .iter()
             .filter_map(|ix| self.messages.get(*ix))
     }
+}
+
+/// Separate the contacts the account muted from the rest.
+///
+/// A mute names a person, and that person may post under either of their two
+/// wire identities, so the store hands over every identity each muted contact
+/// has proven. Matching is exact: a candidate the store did not list is not
+/// muted. The muted run is ordered by recency alone — nothing in it is
+/// "unwatched" as far as the screen is concerned.
+fn split_muted(
+    authors: Vec<StatusAuthor>,
+    muted: &[String],
+) -> (Vec<StatusAuthor>, Vec<StatusAuthor>) {
+    if muted.is_empty() {
+        return (Vec::new(), authors);
+    }
+    // The store hands over canonical `user@server` keys, while an update's
+    // sender can carry the multi-device suffix the wire put there. Comparing
+    // the parsed identities keeps that suffix from making a muted contact look
+    // like a stranger; a plain string still matches itself when neither side
+    // parses.
+    let (kept, mut away): (Vec<_>, Vec<_>) = authors
+        .into_iter()
+        .partition(|author| !muted.iter().any(|mute| same_author(&author.jid, mute)));
+    away.sort_by_key(|a| std::cmp::Reverse(a.latest));
+    (away, kept)
+}
+
+/// Whether two address strings name the same person, ignoring the device
+/// suffix and any stray agent byte the decoder left on a PN/LID.
+fn same_author(author: &str, mute: &str) -> bool {
+    author == mute
+        || match (author.parse::<Jid>(), mute.parse::<Jid>()) {
+            (Ok(a), Ok(b)) => a.is_same_chat_as(&b),
+            _ => false,
+        }
 }
 
 /// The best name available for whoever posted, without inventing one: the push
@@ -443,5 +498,62 @@ mod tests {
         notice.system = Some(crate::SystemNotice::GroupChanged("changed".to_string()));
         let feed = feed_of(vec![notice]);
         assert!(feed.is_empty());
+    }
+
+    /// Muting somebody is about the list they appear in, not about whether
+    /// their update exists: it still opens, and it still counts as the next
+    /// thing to expire.
+    #[test]
+    fn a_muted_contact_leaves_the_list_and_the_badge_but_not_the_feed() {
+        let mut chat = broadcast(vec![
+            update("1", "a@s.whatsapp.net", Some("Ana"), 5, false),
+            update("2", "m@s.whatsapp.net", Some("Marcos"), 3, false),
+        ]);
+        chat.status_muted_authors = vec!["m@s.whatsapp.net".to_string()];
+        let feed = StatusFeed::from_chat_at(&chat, at(59));
+
+        let names: Vec<&str> = feed
+            .authors()
+            .iter()
+            .map(|author| author.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["Ana"]);
+        assert_eq!(feed.muted_authors().len(), 1);
+        assert_eq!(feed.muted_authors()[0].name, "Marcos");
+        assert_eq!(feed.unseen_authors(), 1, "the muted one is not a badge");
+        assert!(!feed.is_empty(), "and not gone from the screen");
+        assert!(feed.author("m@s.whatsapp.net").is_some(), "still watchable");
+        assert!(
+            feed.next_expiry().is_some(),
+            "their update still lapses, so the list still has to redraw"
+        );
+    }
+
+    /// A mute names a person, not a run: every update of theirs moves, and
+    /// one they posted under their other identity moves with them.
+    #[test]
+    fn a_mute_covers_every_update_of_that_person() {
+        let mut chat = broadcast(vec![
+            update("1", "111@lid", Some("Ana"), 1, false),
+            update("2", "111@lid", Some("Ana"), 2, false),
+            update("3", "m@s.whatsapp.net", Some("Marcos"), 3, false),
+        ]);
+        chat.status_muted_authors =
+            vec!["111@lid".to_string(), "5511999@s.whatsapp.net".to_string()];
+        let feed = StatusFeed::from_chat_at(&chat, at(59));
+
+        assert_eq!(feed.authors().len(), 1);
+        assert_eq!(feed.authors()[0].name, "Marcos");
+        assert_eq!(feed.muted_authors().len(), 1);
+        assert_eq!(feed.muted_authors()[0].count(), 2);
+    }
+
+    /// Nobody muted is the ordinary case, and it must not draw an empty
+    /// section on every account.
+    #[test]
+    fn a_feed_with_no_mutes_has_no_muted_run() {
+        let feed = feed_of(vec![update("1", "a@s.whatsapp.net", Some("Ana"), 1, false)]);
+        assert!(feed.muted_authors().is_empty());
+        assert_eq!(feed.unseen_authors(), 1);
     }
 }

@@ -36,6 +36,53 @@ pub(super) fn apply_receipt(
         ReceiptType::Read => wa::web_message_info::Status::READ as i32,
         ReceiptType::Played => wa::web_message_info::Status::PLAYED as i32,
         ReceiptType::ReadSelf | ReceiptType::PlayedSelf => {
+            // The status broadcast is not one conversation, so the single
+            // "read up to here" watermark every other thread uses cannot answer
+            // for it: that chat row holds *everybody's* updates, so moving the
+            // boundary to the newest viewed update marked every older run read
+            // as well. A status view names the rows it covers, so only those
+            // move, through the column a local view writes. See the status
+            // notes in docs/gotchas.md.
+            if receipt.source.chat.is_status_broadcast() {
+                let moved = diesel::update(
+                    schema::messages::table.filter(
+                        schema::messages::device_id
+                            .eq(device_id)
+                            .and(schema::messages::chat_jid.eq(&chat))
+                            .and(schema::messages::msg_id.eq_any(&message_ids))
+                            .and(schema::messages::from_me.eq(false))
+                            .and(
+                                schema::messages::status
+                                    .lt(wa::web_message_info::Status::READ as i32),
+                            ),
+                    ),
+                )
+                .set(schema::messages::status.eq(wa::web_message_info::Status::READ as i32))
+                .execute(conn)?;
+                // A view can arrive before the update it names: the offline
+                // queue drains at launch, and history is what brings the
+                // rows. Kept as pending evidence in the same bounded table
+                // outgoing receipts use, so the row is marked watched when
+                // it lands instead of counting against the badge for the
+                // update's whole life.
+                for msg_id in &message_ids {
+                    super::offline_receipts::retain(
+                        conn,
+                        device_id,
+                        &chat,
+                        msg_id,
+                        "",
+                        wa::web_message_info::Status::READ as i32,
+                        ts_ms,
+                    )?;
+                }
+                cs.retained_offline_receipts = true;
+                cs.pending_receipt_chats.insert(chat.clone());
+                if moved > 0 {
+                    cs.message_chats.insert(chat);
+                }
+                return Ok(());
+            }
             // Self receipts are LID-addressed once the peer is; the thread may
             // be keyed by either identity (or split) — route to where it lives
             // so the read state lands on the real rows, not a stray twin.

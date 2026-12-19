@@ -191,6 +191,10 @@ pub(crate) enum WriterMsg {
         writes: Vec<(String, bool)>,
         expected: Option<crate::types::ChannelMuteSnapshot>,
     },
+    /// Open (`true`) or close (`false`) a muted-status snapshot window: the
+    /// begin half marks every stored mute unseen, the end half deletes the
+    /// ones the replay between them did not send again.
+    StatusMuteSnapshot(bool),
     /// Authoritative, typed community relationships read from group overviews.
     GroupHierarchies(Vec<GroupHierarchyWrite>),
     SendFailed {
@@ -367,6 +371,7 @@ impl EventHandler for ChatStoreHandler {
             EventKind::ContactRemoved,
             EventKind::PinUpdate,
             EventKind::MuteUpdate,
+            EventKind::UserStatusMuteUpdate,
             EventKind::ArchiveUpdate,
             EventKind::StarUpdate,
             EventKind::MarkChatAsReadUpdate,
@@ -1148,6 +1153,25 @@ impl ChatStore {
                 writes,
                 expected: None,
             })
+            .map_err(|error| ChatStoreError::Store(StoreError::Validation(error.to_string())))
+    }
+
+    /// Open a muted-status snapshot window: every stored mute starts
+    /// unseen. The replay that follows marks the ones the server still
+    /// sends, and [`end_status_mute_snapshot`](Self::end_status_mute_snapshot)
+    /// deletes the rest. Queued ahead of the replay's own events, so the
+    /// window ordering needs no flush between the halves.
+    pub fn begin_status_mute_snapshot(&self) -> Result<()> {
+        self.tx
+            .send(WriterMsg::StatusMuteSnapshot(true))
+            .map_err(|error| ChatStoreError::Store(StoreError::Validation(error.to_string())))
+    }
+
+    /// Close the window [`begin_status_mute_snapshot`](Self::begin_status_mute_snapshot)
+    /// opened, deleting every stored mute the replay did not send again.
+    pub fn end_status_mute_snapshot(&self) -> Result<()> {
+        self.tx
+            .send(WriterMsg::StatusMuteSnapshot(false))
             .map_err(|error| ChatStoreError::Store(StoreError::Validation(error.to_string())))
     }
 

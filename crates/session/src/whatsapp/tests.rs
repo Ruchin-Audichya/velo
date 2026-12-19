@@ -22,6 +22,23 @@ use whatsapp_rust::wacore::types::events::{Event, ServerAck};
 use whatsapp_rust::wacore_binary::Jid;
 use whatsapp_rust::waproto::whatsapp as wa;
 
+/// The removal matcher stands or falls on computing the same index MAC the
+/// server computed. Known-answer vector, computed independently of this
+/// code (HKDF-expand the material, HMAC the JSON index).
+#[test]
+fn status_mute_index_mac_matches_the_independent_vector() {
+    let mac = WhatsAppClient::status_mute_index_mac("123@s.whatsapp.net", &[7u8; 32]);
+    let hex: String = mac.iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(
+        hex,
+        "a596acd2bf4cca91de3b7c2cce60873da845b052036fc2a66f24d2df76d1452f"
+    );
+    assert_eq!(
+        WhatsAppClient::status_mute_form_variants("123@lid"),
+        vec!["123@lid".to_string(), "123:0@lid".to_string()]
+    );
+}
+
 #[tokio::test]
 async fn status_pages_use_each_updates_watched_state_across_cursors() {
     let (store, client) = test_session("status-page-watched-state").await;
@@ -511,6 +528,74 @@ async fn a_chatless_ack_does_not_guess_a_live_destination() {
     .await;
 
     assert!(ui_rx.try_recv().is_err());
+}
+
+/// A status read on the phone reaches this device as a self receipt, and the
+/// update's own ack is where it belongs. Sending it on as a message receipt
+/// would advance a `from_me` row that the broadcast does not have, and a
+/// window would hear nothing about the view at all.
+#[tokio::test]
+async fn a_status_read_from_another_device_marks_the_update_watched() {
+    use whatsapp_rust::wacore::types::events::Receipt;
+    use whatsapp_rust::wacore::types::message::MessageSource;
+    use whatsapp_rust::wacore::types::presence::ReceiptType;
+
+    let (chat_store, client) = test_session("status-view-from-phone").await;
+    let broadcast: Jid = "status@broadcast".parse().expect("status broadcast");
+    feed(
+        &chat_store,
+        from(
+            "status@broadcast",
+            TEST_PEER,
+            Some("Ana"),
+            wa::Message::text("UPDATE"),
+            "UPDATE",
+            1_700_000_000,
+        ),
+    )
+    .await;
+    let (ui_tx, mut ui_rx) = super::ui_queue::channel(
+        Arc::new(tokio::sync::Notify::new()),
+        Arc::new(super::ui_queue::HistoryBudget::new()),
+    );
+
+    WhatsAppClient::handle_event(
+        Arc::new(Event::Receipt(
+            Receipt::builder()
+                .source(MessageSource {
+                    chat: broadcast.clone(),
+                    sender: TEST_PEER.parse().expect("test JID"),
+                    is_from_me: true,
+                    ..Default::default()
+                })
+                .message_ids(vec!["UPDATE".into()])
+                .timestamp(whatsapp_rust::wacore::time::now_utc())
+                .r#type(ReceiptType::ReadSelf)
+                .offline(false)
+                .build(),
+        )),
+        client,
+        ui_tx,
+        CallRegistry::default(),
+        Arc::new(book_with(&chat_store)),
+        None,
+        None,
+        None,
+        0,
+    )
+    .await;
+    chat_store.flush().await.expect("flush");
+
+    let row = chat_store
+        .message(&broadcast, "UPDATE")
+        .await
+        .expect("read the update")
+        .expect("the update is stored");
+    assert_eq!(row.status, velo_chat_store::MessageStatus::Read);
+    assert!(
+        ui_rx.try_recv().is_err(),
+        "a view is not a receipt about a message"
+    );
 }
 
 /// A store-hydrated chat list must label a photo the way the live path
