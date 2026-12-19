@@ -8,7 +8,8 @@
 use super::*;
 use gpui_component::ActiveTheme as _;
 use gpui_component::FocusTrapElement as _;
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::Disableable as _;
+use gpui_component::button::Button;
 use velo_core::WhatsAppInvite;
 
 /// A WhatsApp invite waiting on the user's word.
@@ -107,7 +108,7 @@ impl WhatsAppApp {
                             return;
                         }
                         match result {
-                            Ok(preview) => {
+                            Ok(Ok(preview)) => {
                                 if let Some(prompt) = app.invite_prompt.as_mut() {
                                     prompt.jid = Some(preview.jid);
                                     prompt.name = preview.name;
@@ -115,7 +116,7 @@ impl WhatsAppApp {
                                     prompt.count = Some(preview.subscriber_count);
                                 }
                             }
-                            Err(error) => {
+                            Ok(Err(error)) | Err(_) => {
                                 if let Some(prompt) = app.invite_prompt.as_mut() {
                                     prompt.error = Some(error);
                                 }
@@ -135,7 +136,7 @@ impl WhatsAppApp {
                             return;
                         }
                         match result {
-                            Ok(preview) => {
+                            Ok(Ok(preview)) => {
                                 if let Some(prompt) = app.invite_prompt.as_mut() {
                                     prompt.jid = Some(preview.jid);
                                     prompt.name = preview.name;
@@ -143,7 +144,7 @@ impl WhatsAppApp {
                                     prompt.count = Some(preview.participant_count as u64);
                                 }
                             }
-                            Err(error) => {
+                            Ok(Err(error)) | Err(_) => {
                                 if let Some(prompt) = app.invite_prompt.as_mut() {
                                     prompt.error = Some(error);
                                 }
@@ -241,7 +242,7 @@ impl WhatsAppApp {
             let result = answer.await;
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = entity.update(cx, |app, cx| {
-                    let Ok(joined) = result else {
+                    let Ok(Ok(joined)) = result else {
                         if let Some(prompt) = app.invite_prompt.as_mut() {
                             prompt.joining = false;
                             prompt.error =

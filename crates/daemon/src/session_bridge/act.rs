@@ -206,7 +206,11 @@ impl Bridge {
                 };
                 let task = client.preview_group_invite(invite_code);
                 velo_session::spawn(async move {
-                    let result = task.await.map(|group| velo_ipc::GroupInvitePreview {
+                    let result = task
+                        .await
+                        .map_err(|e| e.to_string())
+                        .and_then(|r| r)
+                        .map(|group| velo_ipc::GroupInvitePreview {
                         jid: group.jid,
                         name: group.subject,
                         description: group.description,
@@ -232,7 +236,11 @@ impl Bridge {
                 };
                 let task = client.preview_channel_invite(invite_code);
                 velo_session::spawn(async move {
-                    let result = task.await.map(|channel| velo_ipc::ChannelInvitePreview {
+                    let result = task
+                        .await
+                        .map_err(|e| e.to_string())
+                        .and_then(|r| r)
+                        .map(|channel| velo_ipc::ChannelInvitePreview {
                         jid: channel.jid,
                         name: channel.name,
                         description: channel.description,
@@ -258,10 +266,14 @@ impl Bridge {
                 };
                 let task = client.join_group(invite_code);
                 velo_session::spawn(async move {
-                    let result = task.await.map(|joined| velo_ipc::JoinedInvite {
-                        jid: joined.jid,
-                        pending_approval: joined.pending_approval,
-                    });
+                    let result = task
+                        .await
+                        .map_err(|e| e.to_string())
+                        .and_then(|r| r)
+                        .map(|joined| velo_ipc::JoinedInvite {
+                            jid: joined.jid,
+                            pending_approval: joined.pending_approval,
+                        });
                     answer_now(
                         &answer_to,
                         answered(id, Ok(DaemonMessage::InviteJoined { id, result })),
@@ -282,7 +294,11 @@ impl Bridge {
                 };
                 let task = client.join_channel(channel_jid);
                 velo_session::spawn(async move {
-                    let result = task.await.map(|channel| velo_ipc::JoinedInvite {
+                    let result = task
+                        .await
+                        .map_err(|e| e.to_string())
+                        .and_then(|r| r)
+                        .map(|channel| velo_ipc::JoinedInvite {
                         jid: channel.jid,
                         pending_approval: false,
                     });
