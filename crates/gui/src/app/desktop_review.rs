@@ -245,6 +245,9 @@ fn synthetic_desktop() {
                     cx,
                 );
             });
+            if std::env::var_os("VELO_REVIEW_FILTERS").is_some() {
+                sample_filters(app.clone(), window, 0);
+            }
             if std::env::var_os("VELO_REVIEW_PACING").is_some() {
                 sample_switches(
                     window,
@@ -382,4 +385,22 @@ impl Render for PrismGrid {
         }
         scene
     }
+}
+
+/// Interrupt the glide, reverse it and leave a non-default filter selected.
+fn sample_filters(app: Entity<WhatsAppApp>, window: &Window, frame: usize) {
+    window.on_next_frame(move |window, cx| {
+        let next = match frame {
+            1 => Some(ChatFilter::Archived),
+            4 => Some(ChatFilter::Unread),
+            8 => Some(ChatFilter::Personal),
+            _ => None,
+        };
+        if let Some(filter) = next {
+            app.update(cx, |app, cx| app.set_chat_filter(filter, cx));
+        }
+        if frame < 8 {
+            sample_filters(app, window, frame + 1);
+        }
+    });
 }
