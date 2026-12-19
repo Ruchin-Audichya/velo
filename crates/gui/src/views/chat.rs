@@ -417,6 +417,13 @@ pub fn render_connected_view(
                             .child(
                                 resize_handle("chat-sidebar-divider", Axis::Horizontal)
                                     .inside(HandleEdge::Trailing)
+                                    .with_appearance(std::rc::Rc::new(|handle,_,cx|{
+                                        let accent=cx.theme().primary;
+                                        let active=handle.is_active();
+                                        Some(div().size_full().flex().items_center().justify_center()
+                                            .child(div().flex_none().w(crate::theme::ActiveProductTheme::product(cx).metrics.space_xxs()).h(gpui::relative(0.10)).rounded_full().bg(accent).opacity(if active {1.} else {0.}).group_hover("handle",|s|s.opacity(0.7)))
+                                            .into_any_element())
+                                    }))
                                     .on_drag(ResizeSidebar, |_, _, _, cx| cx.new(|_| ResizeSidebar))
                                     .on_double_click(move |_, _, cx| {
                                         reset_entity.update(cx, |app, cx| {

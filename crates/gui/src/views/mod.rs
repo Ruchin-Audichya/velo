@@ -14,6 +14,7 @@ mod logged_out;
 pub mod pairing;
 mod settings;
 pub(crate) mod shared_files;
+mod welcome;
 
 pub(crate) use chat::render_offline_strip;
 pub use chat::{render_call_overlay, render_connected_view, render_rail};

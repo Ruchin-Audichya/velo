@@ -16,6 +16,7 @@ A returning user should see the current connection step, then their chats. Someo
 
 | Priority | Feature | Acceptance check |
 |---|---|---|
+| 1 | A continuous left sidebar with soft selection, consistent icon spacing and no boxed edges | Keep the resize target, unread counts, focus indicators and selected chat visible across themes and window sizes. |
 | 1 | One-click photo download, opening the image itself into the viewer | Saving must not open the viewer. Opening must not export a file. No thumbnail exports. |
 | 1 | Viewer actions for Copy image, Copy caption, Download and Save as, including keyboard shortcuts | Copy exact full-resolution image bytes and plain caption separately. The currently displayed item owns each action. |
 | 1 | Text selection, direct Copy text on mixed messages and Copy link next to Open | Keep paragraph breaks, emoji, Hindi and RTL text. Keep editor shortcuts inside the editor. |

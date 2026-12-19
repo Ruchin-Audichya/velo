@@ -125,11 +125,6 @@ impl gpui::RenderOnce for StatusList {
 
         base.id("status-list-focus")
             .track_focus(&focus)
-            // The same shell the conversation list draws, for the same reason: the
-            // boundary belongs to the sidebar, and the pane beside it draws none.
-            .when(!layout.is_mobile(), |el| {
-                el.border_r_1().border_color(cx.theme().border)
-            })
             .flex()
             .flex_col()
             .h_full()

@@ -2,7 +2,6 @@
 
 mod filters;
 
-use crate::theme::liquid_glass::{self, Surface};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -120,12 +119,7 @@ pub fn render_chat_list(
         .flex_col()
         .h_full()
         .bg(crate::theme::material::panel(cx, cx.theme().sidebar))
-        // The boundary belongs to one side of it; the chat pane does not draw
-        // its own.
-        .when(!layout.is_mobile(), |el| {
-            el.border_r_1().border_color(cx.theme().border)
-        })
-        .map(|el| liquid_glass::glass_panel(el, Surface::Chrome, cx))
+        // The invisible trailing resize handle remains in views/chat.
         .child(render_title_bar(
             props.destination,
             entity.clone(),
@@ -265,9 +259,8 @@ fn render_search(
                     div()
                         .mr(metrics.space_md())
                         .px(metrics.space_xs())
-                        .rounded(metrics.radius_sm())
-                        .border_1()
-                        .border_color(cx.theme().border)
+                        .rounded(metrics.radius_md())
+                        .bg(cx.theme().muted_foreground.opacity(0.09))
                         .font_features(crate::components::parts::tabular())
                         .text_size(metrics.text_meta())
                         .text_color(parts::faint(cx))

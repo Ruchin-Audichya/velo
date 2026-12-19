@@ -361,9 +361,7 @@ impl Render for CallHistory {
             .h_full()
             .flex()
             .flex_col()
-            .border_r_1()
-            .border_color(cx.theme().border)
-            .glass_pane(cx.theme().sidebar, cx)
+            .bg(crate::theme::material::panel(cx, cx.theme().sidebar))
             .text_color(cx.theme().foreground)
             .child(
                 div()

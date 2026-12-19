@@ -88,13 +88,20 @@ pub fn render_nav_rail(
         layout.rail_width()
     };
 
+    let surface = crate::theme::material::panel(cx, cx.theme().sidebar);
     let base = div()
         .id("navigation-rail")
         .tab_group()
         .flex_shrink_0()
         .flex()
         .gap(gap)
-        .bg(crate::theme::material::panel(cx, cx.theme().sidebar))
+        .bg(surface)
+        .relative()
+        .child(div().absolute().inset_0().bg(gpui::linear_gradient(
+            180.,
+            gpui::linear_color_stop(cx.theme().primary.opacity(0.07), 0.),
+            gpui::linear_color_stop(cx.theme().primary.opacity(0.), 1.),
+        )))
         .border_color(cx.theme().border);
 
     let base = if is_mobile {
@@ -120,7 +127,6 @@ pub fn render_nav_rail(
             .when(!expanded, |el| el.items_start())
             .justify_start()
             .pt(metrics.space_md())
-            .border_r_1()
     };
 
     let toggle_entity = entity.clone();
@@ -185,16 +191,8 @@ pub fn render_nav_rail(
             )
         })
         .children(destinations)
-        // A hairline between where conversations are and the screens beside them.
         .when(!is_mobile, |el| {
-            el.child(
-                div()
-                    .my(metrics.space_sm())
-                    .h(metrics.hairline())
-                    .when(expanded, |rule| rule.w_full())
-                    .when(!expanded, |rule| rule.ml(target * 0.2).w(target * 0.6))
-                    .bg(cx.theme().border),
-            )
+            el.child(div().h(metrics.space_md()).flex_shrink_0())
         })
         .child(render_item(
             Item {
@@ -372,7 +370,7 @@ fn render_item(
         badge,
     } = item;
     let ink = if selected {
-        cx.theme().foreground
+        cx.theme().primary_foreground
     } else {
         parts::subtle(cx)
     };
@@ -391,8 +389,8 @@ fn render_item(
         .h(target)
         .flex()
         .items_center()
-        .rounded(metrics.radius_lg())
-        .when(selected, |el| el.bg(cx.theme().list_active))
+        .rounded_full()
+        .when(selected, |el| el.primary().bg(cx.theme().primary))
         .cursor_pointer()
         .on_click(move |_, window, cx| on_click(window, cx))
         .child(icon.size(metrics.rail_icon()).text_color(ink));
@@ -431,23 +429,10 @@ fn render_item(
         .relative()
         .flex_shrink_0()
         .when(!expanded, |el| el.size(target))
+        .when(selected, |surface| {
+            surface.rounded_full().bg(cx.theme().primary).shadow_md()
+        })
         .child(button)
-        .child(crate::motion::transition(
-            div()
-                .absolute()
-                .left(-metrics.space_xs())
-                .w(metrics.space_xxs())
-                .rounded_full()
-                .bg(cx.theme().primary),
-            SharedString::from(format!("nav-marker-{id}")),
-            selected,
-            move |bar, value| {
-                let height = target * 0.46 * value.max(0.);
-                bar.top((target - height) * 0.5)
-                    .h(height)
-                    .opacity(value.clamp(0., 1.))
-            },
-        ))
         // Compact: the count rides the icon's corner, inside the target so
         // it is never clipped and never covers the next item.
         .when(!expanded && badge > 0, |el| {
