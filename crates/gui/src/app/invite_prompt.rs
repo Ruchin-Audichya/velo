@@ -7,8 +7,8 @@
 
 use super::*;
 use gpui_component::ActiveTheme as _;
-use gpui_component::FocusTrapElement as _;
 use gpui_component::Disableable as _;
+use gpui_component::FocusTrapElement as _;
 use gpui_component::button::Button;
 use velo_core::WhatsAppInvite;
 
