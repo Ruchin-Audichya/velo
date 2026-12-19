@@ -553,10 +553,7 @@ impl WhatsAppClient {
     }
 
     /// Group metadata behind an invite code, without joining.
-    pub fn preview_group_invite(
-        &self,
-        invite_code: String,
-    ) -> Task<Result<GroupDetails, String>> {
+    pub fn preview_group_invite(&self, invite_code: String) -> Task<Result<GroupDetails, String>> {
         let session = self.session.clone();
         self.exec.spawn(async move {
             let Some(live) = session.lock().await.clone() else {

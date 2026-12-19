@@ -181,9 +181,7 @@ impl<'a> Frames<'a> {
                 }
             }
             DaemonMessage::ChannelInvitePreview { id, result } => {
-                if let Some(Awaiting::ChannelInvitePreview(tx)) =
-                    take_pending(self.pending, id)
-                {
+                if let Some(Awaiting::ChannelInvitePreview(tx)) = take_pending(self.pending, id) {
                     let _ = tx.send(result);
                 }
             }

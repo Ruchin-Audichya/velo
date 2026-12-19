@@ -244,9 +244,8 @@ impl WhatsAppApp {
                     let Ok(joined) = result else {
                         if let Some(prompt) = app.invite_prompt.as_mut() {
                             prompt.joining = false;
-                            prompt.error = Some(
-                                "This invite link is invalid or has expired.".to_string(),
-                            );
+                            prompt.error =
+                                Some("This invite link is invalid or has expired.".to_string());
                         }
                         cx.notify();
                         return;
@@ -317,7 +316,11 @@ pub(super) fn render_invite_prompt(
     let confirm_label = if already_joined {
         "Open"
     } else if prompt.joining {
-        if is_channel { "Following..." } else { "Joining..." }
+        if is_channel {
+            "Following..."
+        } else {
+            "Joining..."
+        }
     } else if is_channel {
         "Follow channel"
     } else {

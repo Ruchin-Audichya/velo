@@ -30,7 +30,8 @@ impl WhatsAppInvite {
 /// Strip `prefix` from `text` when it matches ignoring ASCII case.
 fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     let head = text.get(..prefix.len())?;
-    head.eq_ignore_ascii_case(prefix).then_some(&text[prefix.len()..])
+    head.eq_ignore_ascii_case(prefix)
+        .then_some(&text[prefix.len()..])
 }
 
 fn valid_code(code: &str) -> Option<String> {
@@ -77,8 +78,8 @@ pub fn parse_whatsapp_invite(input: &str) -> Option<WhatsAppInvite> {
         return None;
     }
 
-    let after_scheme = strip_prefix_ci(input, "https://")
-        .or_else(|| strip_prefix_ci(input, "http://"))?;
+    let after_scheme =
+        strip_prefix_ci(input, "https://").or_else(|| strip_prefix_ci(input, "http://"))?;
     let scheme_len = input.len() - after_scheme.len();
     let host_end = after_scheme.find('/').unwrap_or(after_scheme.len());
     let host = &after_scheme[..host_end];

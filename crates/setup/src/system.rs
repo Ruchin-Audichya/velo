@@ -455,7 +455,9 @@ fn unregister_whatsapp_handler() {
     let _ = CURRENT_USER.remove_tree(format!(r"Software\Classes\{WHATSAPP_PROGID}"));
     let _ = CURRENT_USER.remove_tree(r"Software\Velo\Capabilities");
     if let Ok(key) = CURRENT_USER.create(REGISTERED_APPS)
-        && key.get_string("Velo").is_ok_and(|value| value.contains(r"Software\Velo\Capabilities"))
+        && key
+            .get_string("Velo")
+            .is_ok_and(|value| value.contains(r"Software\Velo\Capabilities"))
     {
         let _ = key.remove_value("Velo");
     }

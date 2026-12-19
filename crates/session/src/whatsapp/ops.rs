@@ -784,10 +784,7 @@ impl WhatsAppClient {
 
     /// Channel metadata behind an invite code, without following it.
     /// Writes no mute state and no chat row: the account has not joined.
-    pub fn preview_channel_invite(
-        &self,
-        invite_code: String,
-    ) -> Task<Result<ChannelView, String>> {
+    pub fn preview_channel_invite(&self, invite_code: String) -> Task<Result<ChannelView, String>> {
         let session = self.session.clone();
         self.exec.spawn(async move {
             let Some(live) = session.lock().await.clone() else {

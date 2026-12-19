@@ -564,9 +564,7 @@ pub enum DaemonMessage {
     /// A WhatsApp invite link handed to whichever window is open, by a
     /// second launch or an OS protocol handler. Broadcast like
     /// [`DaemonMessage::ShowWindow`]: one window, so there is one to raise.
-    OpenLink {
-        url: String,
-    },
+    OpenLink { url: String },
     /// The answer to [`ClientRequest::MessageInfo`], addressed to the
     /// window that asked like a page.
     MessageInfo {
