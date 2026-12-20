@@ -1374,6 +1374,75 @@ fn record_channel_history(channel: &Jid, line: &str) {
     }
 }
 
+/// Dump a bounded description of a raw newsletter messages response.
+#[cfg(not(target_family = "wasm"))]
+fn dump_node(
+    node: &whatsapp_rust::wacore_binary::NodeRef<'_>,
+    depth: usize,
+    out: &mut String,
+    budget: &mut usize,
+) {
+    if *budget == 0 || depth > 4 {
+        return;
+    }
+    *budget -= 1;
+    out.push_str(&format!(" <{}", node.tag));
+    for (k, v) in node.attrs_iter() {
+        out.push_str(&format!(" {k}={v}"));
+    }
+    out.push('>');
+    if let Some(children) = node.children() {
+        out.push_str(&format!("({} children)", children.len()));
+        for child in children.iter().take(4) {
+            dump_node(child, depth + 1, out, budget);
+        }
+    } else if let Some(bytes) = node.content_bytes() {
+        out.push_str(&format!("[{} bytes]", bytes.len()));
+    } else if let Some(text) = node.content_str() {
+        let short: String = text.chars().take(60).collect();
+        out.push_str(&format!("[{short:?}]"));
+    }
+}
+
+/// Ask the same history IQ again and describe the raw response, for a channel
+/// the parsed call answered with nothing.
+#[cfg(not(target_family = "wasm"))]
+async fn probe_channel_messages(client: &whatsapp_rust::Client, channel: &Jid) -> String {
+    use whatsapp_rust::wacore::iq::newsletter::NEWSLETTER_XMLNS;
+    use whatsapp_rust::wacore::request::{InfoQuery, InfoQueryType};
+    use whatsapp_rust::wacore_binary::NodeContent;
+    use whatsapp_rust::wacore_binary::builder::NodeBuilder;
+
+    let node = NodeBuilder::new("messages")
+        .attr("type", "jid")
+        .attr("jid", channel.clone())
+        .attr("count", 10u32)
+        .build();
+    let query = InfoQuery {
+        namespace: NEWSLETTER_XMLNS,
+        query_type: InfoQueryType::Get,
+        to: whatsapp_rust::jid_utils::server_jid().clone(),
+        target: None,
+        id: None,
+        content: Some(NodeContent::Nodes(vec![node])),
+        timeout: Some(CHANNEL_HISTORY_TIMEOUT),
+    };
+    match client.send_iq(query).await {
+        Ok(response) => {
+            let mut out = String::new();
+            let mut budget = 40usize;
+            dump_node(response.get(), 0, &mut out, &mut budget);
+            out
+        }
+        Err(e) => format!("probe iq error: {e}"),
+    }
+}
+
+#[cfg(target_family = "wasm")]
+async fn probe_channel_messages(_client: &whatsapp_rust::Client, _channel: &Jid) -> String {
+    String::new()
+}
+
 /// Fetch the latest page of a channel's messages and commit it. Best-effort:
 /// a failure leaves the row and name already stored.
 pub(super) async fn fetch_channel_history(
@@ -1387,7 +1456,7 @@ pub(super) async fn fetch_channel_history(
         newsletter.get_messages(channel, 50, None),
     )
     .await;
-    let messages = match fetched {
+    let mut messages = match fetched {
         Ok(Ok(messages)) => messages,
         Ok(Err(e)) => {
             record_channel_history(channel, &format!("fetch error: {e}"));
@@ -1400,6 +1469,68 @@ pub(super) async fn fetch_channel_history(
             return;
         }
     };
+    if messages.is_empty() {
+        let probe = probe_channel_messages(client, channel).await;
+        record_channel_history(channel, &format!("returned 0 messages; raw:{probe}"));
+        log::warn!("channel history for {channel}: returned 0 messages");
+        // A channel followed elsewhere can answer the history IQ empty until
+        // this client touches the server-side subscription itself. Try the
+        // join call (idempotent for a subscriber) and ask again.
+        match client.newsletter().join(channel).await {
+            Ok(_) => record_channel_history(channel, "join retry ok"),
+            Err(e) => record_channel_history(channel, &format!("join retry error: {e}")),
+        }
+        let newsletter = client.newsletter();
+        match tokio::time::timeout(
+            CHANNEL_HISTORY_TIMEOUT,
+            newsletter.get_messages(channel, 50, None),
+        )
+        .await
+        {
+            Ok(Ok(more)) => {
+                record_channel_history(
+                    channel,
+                    &format!("after join retry returned {} messages", more.len()),
+                );
+                messages = more;
+            }
+            Ok(Err(e)) => {
+                record_channel_history(channel, &format!("after join retry error: {e}"));
+            }
+            Err(_) => record_channel_history(channel, "after join retry timed out"),
+        }
+        if messages.is_empty() {
+            // Opening a channel in WhatsApp Web also opens its live-update
+            // window; try that before asking for history one last time.
+            match client.newsletter().subscribe_live_updates(channel).await {
+                Ok(duration) => {
+                    record_channel_history(channel, &format!("live updates ok for {duration}s"));
+                }
+                Err(e) => {
+                    record_channel_history(channel, &format!("live updates error: {e}"));
+                }
+            }
+            let newsletter = client.newsletter();
+            match tokio::time::timeout(
+                CHANNEL_HISTORY_TIMEOUT,
+                newsletter.get_messages(channel, 50, None),
+            )
+            .await
+            {
+                Ok(Ok(more)) => {
+                    record_channel_history(
+                        channel,
+                        &format!("after live updates returned {} messages", more.len()),
+                    );
+                    messages = more;
+                }
+                Ok(Err(e)) => {
+                    record_channel_history(channel, &format!("after live updates error: {e}"));
+                }
+                Err(_) => record_channel_history(channel, "after live updates timed out"),
+            }
+        }
+    }
     let returned = messages.len();
     let mut batch = Vec::with_capacity(returned);
     let mut undecodable: Vec<String> = Vec::new();
@@ -1446,7 +1577,7 @@ pub(super) async fn fetch_channel_history(
     let built = batch.len();
     if built == 0 {
         let line = if returned == 0 {
-            "returned 0 messages".to_string()
+            "still 0 messages after join retry".to_string()
         } else {
             format!("returned {returned}, none decodable: {undecodable:?}")
         };
