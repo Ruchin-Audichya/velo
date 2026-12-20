@@ -1459,7 +1459,7 @@ impl WhatsAppApp {
             .is_some_and(|a| a.phase != FilePhase::Failed)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "windows"))]
     pub(super) fn review_progress(&mut self, cx: &mut App) -> Vec<crate::session::ByteSender> {
         (8..240)
             .step_by(16)
@@ -1479,7 +1479,7 @@ impl WhatsAppApp {
             .collect()
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "windows"))]
     pub(super) fn review_transfers(&mut self, cx: &mut App) {
         for i in 0..3 {
             let key = document_scope_key(
