@@ -3,7 +3,7 @@
 Every release, newest first. The full notes, with downloads, are on the
 [releases page](https://github.com/Ruchin-Audichya/velo/releases).
 
-## 1.7.0 (private preview)
+## 1.7.0
 
 - Browse photos, videos and stickers by date in Gallery. Filter by chat, caption or file name and save from the tile.
 - Use the thumbnail strip or arrow keys to move between photos. Press F to hide the controls, scroll to zoom, drag to pan and press Escape to close.

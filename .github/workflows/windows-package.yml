@@ -87,17 +87,21 @@ jobs:
           }
           '@
 
-      - name: Upgrade from 1.6.0 on the disposable runner
+      - name: Upgrade from 1.6.1 on the disposable runner
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $old = "$env:RUNNER_TEMP/Velo-Setup-1.6.0-x64.exe"
-          Invoke-WebRequest https://github.com/Ruchin-Audichya/velo/releases/download/v1.6.0/Velo-Setup-1.6.0-x64.exe -OutFile $old
-          if ((Get-FileHash $old).Hash -ne '80c5d8ad48a8b13033cff29b2975e902d5c501f04ea9fd24961418186748d6fb') { throw 'Unexpected previous installer' }
+          $old = "$env:RUNNER_TEMP/Velo-Setup-1.6.1-x64.exe"
+          Invoke-WebRequest https://github.com/Ruchin-Audichya/velo/releases/download/v1.6.1/Velo-Setup-1.6.1-x64.exe -OutFile $old
+          if ((Get-FileHash $old).Hash -ne 'f161803c0e70e487b464f61196d70a323c74ed98d82f8342cb859393d3bdf5e8') { throw 'Unexpected previous installer' }
           $installed = "$env:LOCALAPPDATA/Programs/Velo"
           $probe = "$env:LOCALAPPDATA/velo/upgrade-probe.txt"
           $previous = Start-Process -FilePath $old -ArgumentList '--quiet' -WindowStyle Hidden -Wait -PassThru
           if ($previous.ExitCode -ne 0 -or !(Test-Path "$installed/velo.exe")) { throw 'Baseline installation failed' }
+          if ((Get-Item "$installed/velo.exe").VersionInfo.FileVersion -ne '1.6.1') { throw 'Wrong baseline version' }
+          $daemon = Start-Process -FilePath "$installed/velod.exe" -ArgumentList "--headless" -WindowStyle Hidden -PassThru
+          Start-Sleep -Seconds 2
+          if ($daemon.HasExited) { throw '1.6.1 daemon failed to start' }
           New-Item -ItemType Directory -Force (Split-Path $probe) | Out-Null
           Set-Content $probe 'synthetic marker'
           $setup = (Get-Item dist/Velo-Setup-*-x64.exe).FullName
@@ -108,8 +112,14 @@ jobs:
           $upgrade = Get-Process -Id ([int](Get-Content -LiteralPath $pidFile -Raw))
           $null = $upgrade.Handle
           if ($upgrade.Path -ne $setup) { throw 'Unexpected installer process' }
-          if (!$parent.WaitForExit(30000)) { throw 'Setup did not close the client' }
+          if (!$parent.WaitForExit(60000)) { throw 'Setup did not close the client' }
           if (!$upgrade.WaitForExit(120000) -or $upgrade.ExitCode -ne 0) { throw 'Setup did not survive closing the client' }
+          if (!$daemon.WaitForExit(10000)) { throw 'Old daemon is still running' }
+          $version = (Get-Item "target/velo-payload/velo.exe").VersionInfo.FileVersion
+          foreach ($binary in 'velo.exe','velod.exe') {
+            if ((Get-Item "$installed/$binary").VersionInfo.FileVersion -ne $version) { throw "Wrong version of $binary" }
+          }
+          Write-Host "Verified 1.6.1 to $version with running daemon and installer child"
           if ((Get-Content $probe) -ne 'synthetic marker') { throw 'Upgrade lost the marker' }
           Expand-Archive -LiteralPath (Get-Item dist/*portable.zip).FullName -DestinationPath "$env:RUNNER_TEMP/portable"
           foreach ($name in 'velo.exe','velod.exe','velo-cli.exe') {

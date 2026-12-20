@@ -163,9 +163,10 @@ catalog! {
     QuickPalette => ("Command palette", "Paleta de comandos");
     NewsTitle => ("What’s new in Velo", "Novidades do Velo");
     NewsDocument => ("Select text across messages and choose Copy selection.", "Selecione texto em várias mensagens e copie a seleção.");
-    NewsSave => ("Track file saves and storage use in Downloads.", "Veja o progresso e o espaço usado em Downloads.");
-    NewsGroup => ("Press F for full screen and use the arrow keys to browse photos.", "Use F para tela cheia e as setas para navegar pelas fotos.");
-    NewsTheme => ("Browse photos and videos by date, chat or caption.", "Explore fotos e vídeos por data, conversa ou legenda.");
+    NewsSave => ("Track progress, pause saves and retry in Downloads.", "Acompanhe, pause ou tente salvar de novo em Downloads.");
+    NewsGroup => ("Press F for full screen. Use the arrow keys to browse photos.", "Use F para tela cheia e as setas para navegar pelas fotos.");
+    NewsTheme => ("Find photos and videos by chat or caption in Gallery.", "Encontre fotos e vídeos por conversa ou legenda na Galeria.");
+    NewsChat => ("Search chats as you type and see reactions spring into place.", "Busque conversas ao digitar e veja as reações animadas.");
     NewsPalette => ("Try six new wallpapers in Appearance.", "Experimente seis novos papéis de parede em Aparência.");
     NewsContinue => ("Continue", "Continuar");
     KeepInVelo => ("Download to Velo", "Baixar no Velo");
