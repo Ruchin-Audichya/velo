@@ -27,6 +27,12 @@ pub use identity::same_account_identity;
 pub use platform::{database_path, is_durable, open_for_account, prepare, wipe};
 pub use registry::{StoreRegistry, StoredAccount};
 
+/// The directory the chat database lives in, for diagnostics beside it.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn data_directory() -> Option<std::path::PathBuf> {
+    platform::data_directory()
+}
+
 /// The database's name, wherever it is kept.
 const DB_FILE: &str = "whatsapp.db";
 

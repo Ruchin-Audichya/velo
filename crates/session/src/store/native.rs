@@ -59,6 +59,11 @@ pub async fn wipe() -> std::io::Result<()> {
     Ok(())
 }
 
+/// The directory the chat database lives in, for diagnostics beside it.
+pub(super) fn data_directory() -> Option<std::path::PathBuf> {
+    database_dir()
+}
+
 /// Per-user data directory, under the platform data root.
 fn database_dir() -> Option<std::path::PathBuf> {
     let not_empty = |v: std::ffi::OsString| (!v.is_empty()).then_some(std::path::PathBuf::from(v));

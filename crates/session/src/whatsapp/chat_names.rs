@@ -1355,6 +1355,20 @@ async fn sync_subscribed_channels(
             return;
         }
     };
+    // Local channel rows observed before the server list is requested. A
+    // channel joined while the request is in flight is not in this snapshot,
+    // so a stale list can never prune it.
+    let local_channels: Vec<String> = match chat_store.special_chat_names().await {
+        Ok(rows) => rows
+            .into_iter()
+            .filter(|(jid, _, _)| jid.is_newsletter())
+            .map(|(jid, _, _)| jid.to_string())
+            .collect(),
+        Err(e) => {
+            warn!("subscribed channel sync could not read local channels: {e}");
+            Vec::new()
+        }
+    };
     let newsletter = client.newsletter();
     let listed = newsletter.list_subscribed();
     tokio::pin!(listed);
@@ -1369,6 +1383,30 @@ async fn sync_subscribed_channels(
             return;
         }
     };
+    // A channel unfollowed on another device stays subscribed nowhere on the
+    // server, so its local row and history go. Only a successful list is
+    // authoritative; a failed call returned above without pruning anything.
+    let keep: HashSet<String> = subscribed.iter().map(|meta| meta.jid.to_string()).collect();
+    let stale: Vec<String> = local_channels
+        .into_iter()
+        .filter(|jid| !keep.contains(jid))
+        .collect();
+    if !stale.is_empty() {
+        if let Err(e) = chat_store.prune_newsletter_chats(stale) {
+            warn!("subscribed channel sync could not prune unfollowed channels: {e}");
+        } else {
+            let flushed = chat_store.flush();
+            tokio::pin!(flushed);
+            tokio::select! {
+                out = &mut flushed => {
+                    if let Err(e) = out {
+                        warn!("unfollowed channel cleanup did not commit: {e}");
+                    }
+                }
+                _ = stopping.changed() => return,
+            }
+        }
+    }
     for meta in &subscribed {
         if let Err(e) = chat_store.ensure_chat(&meta.jid) {
             warn!("could not create channel row for {}: {e}", meta.jid);

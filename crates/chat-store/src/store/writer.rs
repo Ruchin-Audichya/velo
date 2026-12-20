@@ -775,6 +775,30 @@ fn apply_writer_msg(
             }
             Ok(())
         }
+        WriterMsg::PruneNewsletterChats(jids) => {
+            use schema::chats::dsl;
+            for jid in jids {
+                if !jid.ends_with("@newsletter") {
+                    continue;
+                }
+                let exists: Option<String> = dsl::chats
+                    .filter(dsl::device_id.eq(device_id).and(dsl::jid.eq(jid.as_str())))
+                    .select(dsl::jid)
+                    .first(conn)
+                    .optional()?;
+                if exists.is_none() {
+                    continue;
+                }
+                crate::store::chat_rows::delete_chat_rows(conn, device_id, jid, true, None)?;
+                diesel::delete(
+                    dsl::chats.filter(dsl::device_id.eq(device_id).and(dsl::jid.eq(jid.as_str()))),
+                )
+                .execute(conn)?;
+                cs.chats = true;
+                cs.message_chats.insert(jid.clone());
+            }
+            Ok(())
+        }
         WriterMsg::GroupHierarchies(writes) => {
             crate::store::group_hierarchy::apply_group_hierarchies(conn, device_id, writes, cs)
         }

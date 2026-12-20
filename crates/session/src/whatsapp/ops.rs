@@ -1311,7 +1311,9 @@ fn poll_view_of(stored: velo_chat_store::StoredMessage) -> Option<PollView> {
 
 /// Whether a channel metadata role means this account follows the channel.
 /// Guest access is not a follow.
-fn channel_is_subscribed(role: Option<&whatsapp_rust::features::NewsletterRole>) -> bool {
+pub(super) fn channel_is_subscribed(
+    role: Option<&whatsapp_rust::features::NewsletterRole>,
+) -> bool {
     matches!(
         role,
         Some(
@@ -1336,6 +1338,42 @@ fn channel_view_of(meta: whatsapp_rust::features::NewsletterMetadata) -> Channel
     }
 }
 
+/// How long a channel history request may wait on the server. The library's
+/// IQ timeout is 75 seconds, long enough for one silent channel to hold the
+/// whole channel sync pass behind it.
+const CHANNEL_HISTORY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Append one diagnostic line about channel history beside the database.
+///
+/// The daemon discards stderr when the window starts it, so warnings about a
+/// failing channel are invisible on a normal desktop run. This file is
+/// temporary: it lets a hand-test pin down where a channel's history dies.
+fn record_channel_history(channel: &Jid, line: &str) {
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let Some(dir) = crate::store::data_directory() else {
+            return;
+        };
+        let path = dir.join("channel-history.log");
+        if std::fs::metadata(&path).is_ok_and(|meta| meta.len() > 256 * 1024) {
+            let _ = std::fs::remove_file(&path);
+        }
+        use std::io::Write as _;
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            let at = wacore::time::now_utc().to_rfc3339();
+            let _ = writeln!(file, "{at} {channel} {line}");
+        }
+    }
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = (channel, line);
+    }
+}
+
 /// Fetch the latest page of a channel's messages and commit it. Best-effort:
 /// a failure leaves the row and name already stored.
 pub(super) async fn fetch_channel_history(
@@ -1343,59 +1381,102 @@ pub(super) async fn fetch_channel_history(
     chat_store: &velo_chat_store::ChatStore,
     channel: &Jid,
 ) {
-    let messages = match client.newsletter().get_messages(channel, 50, None).await {
-        Ok(messages) => messages,
-        Err(e) => {
+    let newsletter = client.newsletter();
+    let fetched = tokio::time::timeout(
+        CHANNEL_HISTORY_TIMEOUT,
+        newsletter.get_messages(channel, 50, None),
+    )
+    .await;
+    let messages = match fetched {
+        Ok(Ok(messages)) => messages,
+        Ok(Err(e)) => {
+            record_channel_history(channel, &format!("fetch error: {e}"));
             log::warn!("channel history fetch failed for {channel}: {e}");
+            return;
+        }
+        Err(_) => {
+            record_channel_history(channel, "fetch timed out");
+            log::warn!("channel history fetch timed out for {channel}");
             return;
         }
     };
     let returned = messages.len();
-    let batch: Vec<wacore::types::events::InboundMessage> = messages
-        .into_iter()
-        .filter_map(|msg| {
-            let body = msg.message?;
-            let id = msg
-                .message_id
-                .map(|m| m.to_string())
-                .unwrap_or_else(|| msg.server_id.to_string())
-                .into();
-            let timestamp = chrono::DateTime::from_timestamp(msg.timestamp as i64, 0)
-                .unwrap_or_else(wacore::time::now_utc);
-            let source = wacore::types::message::MessageSource {
-                chat: channel.clone(),
-                sender: channel.clone(),
-                is_from_me: msg.is_sender,
-                ..Default::default()
-            };
-            let info = wacore::types::message::MessageInfo {
-                source,
-                id,
-                newsletter_server_id: Some(msg.server_id),
-                timestamp,
-                ..Default::default()
-            };
-            Some(
-                wacore::types::events::InboundMessage::builder()
-                    .message(std::sync::Arc::new(body))
-                    .info(std::sync::Arc::new(info))
-                    .build(),
-            )
-        })
-        .collect();
+    let mut batch = Vec::with_capacity(returned);
+    let mut undecodable: Vec<String> = Vec::new();
+    for msg in messages {
+        let Some(body) = msg.message else {
+            if undecodable.len() < 5 {
+                undecodable.push(format!(
+                    "server={} type={:?} media={} sender={}",
+                    msg.server_id,
+                    msg.message_type_raw,
+                    msg.media_type.is_some(),
+                    msg.is_sender
+                ));
+            }
+            continue;
+        };
+        let id = msg
+            .message_id
+            .map(|m| m.to_string())
+            .unwrap_or_else(|| msg.server_id.to_string())
+            .into();
+        let timestamp = chrono::DateTime::from_timestamp(msg.timestamp as i64, 0)
+            .unwrap_or_else(wacore::time::now_utc);
+        let source = wacore::types::message::MessageSource {
+            chat: channel.clone(),
+            sender: channel.clone(),
+            is_from_me: msg.is_sender,
+            ..Default::default()
+        };
+        let info = wacore::types::message::MessageInfo {
+            source,
+            id,
+            newsletter_server_id: Some(msg.server_id),
+            timestamp,
+            ..Default::default()
+        };
+        batch.push(
+            wacore::types::events::InboundMessage::builder()
+                .message(std::sync::Arc::new(body))
+                .info(std::sync::Arc::new(info))
+                .build(),
+        );
+    }
     let built = batch.len();
     if built == 0 {
-        log::debug!("channel history for {channel}: {returned} returned, none decodable");
+        let line = if returned == 0 {
+            "returned 0 messages".to_string()
+        } else {
+            format!("returned {returned}, none decodable: {undecodable:?}")
+        };
+        record_channel_history(channel, &line);
+        log::warn!("channel history for {channel}: {line}");
         return;
     }
     match chat_store.commit_inbound_batch(&batch).await {
         Ok(()) => match chat_store.flush().await {
             Ok(()) => {
-                log::debug!("channel history for {channel}: stored {built} of {returned}");
+                let mut line = format!("returned {returned}, stored {built}");
+                if built < returned {
+                    line.push_str(&format!(", undecodable: {undecodable:?}"));
+                }
+                record_channel_history(channel, &line);
+                log::debug!("channel history for {channel}: {line}");
             }
-            Err(e) => log::warn!("channel history flush failed for {channel}: {e}"),
+            Err(e) => {
+                record_channel_history(
+                    channel,
+                    &format!("returned {returned}, stored {built}, flush failed: {e}"),
+                );
+                log::warn!("channel history flush failed for {channel}: {e}");
+            }
         },
         Err(e) => {
+            record_channel_history(
+                channel,
+                &format!("returned {returned}, stored {built}, commit failed: {e}"),
+            );
             log::warn!("channel history commit failed for {channel} ({built} messages): {e}");
         }
     }

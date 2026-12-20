@@ -186,6 +186,11 @@ pub(crate) enum WriterMsg {
     /// so a channel followed elsewhere is visible in the chat list before its
     /// first history page lands.
     EnsureChat(Jid),
+    /// Delete local rows for channels the server no longer lists as followed.
+    /// Candidates are the local newsletter JIDs observed before the server
+    /// list was requested, so a channel joined while that request was in
+    /// flight is never among them.
+    PruneNewsletterChats(Vec<String>),
     /// Display names resolved from server metadata (group subjects,
     /// channel names) for chats whose rows hold NULL. Written only when a
     /// name is news — like the group-subject arm — so a pass that learned
@@ -1141,6 +1146,22 @@ impl ChatStore {
     pub fn ensure_chat(&self, chat: &Jid) -> Result<()> {
         self.tx
             .send(WriterMsg::EnsureChat(chat.clone()))
+            .map_err(|error| ChatStoreError::Store(StoreError::Validation(error.to_string())))
+    }
+
+    /// Delete every local channel row named in `candidates`, messages included.
+    ///
+    /// The channel sync passes the local `@newsletter` rows it saw before
+    /// asking the server which channels this account follows, minus that
+    /// answer, so a channel unfollowed on another device disappears here too.
+    /// Goes through the writer queue; use [`flush`](Self::flush) to await
+    /// completion.
+    pub fn prune_newsletter_chats(&self, candidates: Vec<String>) -> Result<()> {
+        if candidates.is_empty() {
+            return Ok(());
+        }
+        self.tx
+            .send(WriterMsg::PruneNewsletterChats(candidates))
             .map_err(|error| ChatStoreError::Store(StoreError::Validation(error.to_string())))
     }
 

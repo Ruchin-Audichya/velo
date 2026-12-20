@@ -750,6 +750,23 @@ impl WhatsAppClient {
             let Some(live) = session.lock().await.clone() else {
                 return Err("no session yet".to_string());
             };
+            if chat.is_newsletter() {
+                // Deleting a channel has to unfollow it as well: the app-state
+                // delete alone hides the chat while the server keeps the
+                // subscription, so the channel sync would recreate the row.
+                // If leaving fails, only continue when the server already says
+                // this account is not subscribed.
+                if let Err(leave_error) = live.client.newsletter().leave(&chat).await {
+                    let still_subscribed = match live.client.newsletter().get_metadata(&chat).await
+                    {
+                        Ok(meta) => super::ops::channel_is_subscribed(meta.role.as_ref()),
+                        Err(_) => true,
+                    };
+                    if still_subscribed {
+                        return Err(leave_error.to_string());
+                    }
+                }
+            }
             live.client
                 .chat_actions()
                 .delete_chat(&chat, true, None)
