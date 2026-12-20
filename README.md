@@ -301,11 +301,18 @@ Record and play on whatever microphone and speakers actually work, your choice i
 
 That's it: your chats appear and you're in. Prefer no installer? Use the **portable zip** from the [release page](https://github.com/Ruchin-Audichya/velo/releases/latest) and run `velo.exe`.
 
+Or install and update with **[Scoop](https://github.com/Ruchin-Audichya/scoop-velo)**:
+
+```powershell
+scoop bucket add velo https://github.com/Ruchin-Audichya/scoop-velo
+scoop install velo
+```
+
 > **About the Windows warning.** Velo isn't code-signed yet (certificates cost money, and Velo is free), so SmartScreen may show a notice the first time, and PCs with **Smart App Control** turned on won't run it. Every release lists SHA-256 checksums so you can verify your download.
 
 ### Linux
 
-Tested on **Ubuntu 22.04 and 24.04, Debian 12 and Fedora**, with in-app updates, notification sounds, ringing calls and start at sign-in. Arch Linux packaging (`.pkg.tar.zst` and `PKGBUILD`) and in-app `pacman` updates are also included; container verification lives in the manual Linux packages workflow. A few Windows-only extras (the notification self-check) are listed in [docs/capabilities.md](docs/capabilities.md).
+Tested on **Ubuntu 22.04 and 24.04, Debian 12, Fedora and Arch Linux**, with in-app updates, notification sounds, ringing calls and start at sign-in. Arch Linux packaging (`.pkg.tar.zst` and `PKGBUILD`) and in-app `pacman` updates were verified on `archlinux:latest` in CI (run `50640718156`); release `.pkg.tar.zst` assets ship starting after `1.7.0`. A few Windows-only extras (the notification self-check) are listed in [docs/capabilities.md](docs/capabilities.md).
 
 ```bash
 # Ubuntu, Debian, Linux Mint, Pop!_OS
@@ -330,6 +337,12 @@ Then open **Velo** from your app menu and scan the QR code. On another distribut
 ### Mac (Apple Silicon)
 
 Download **[Velo-1.7.0-macos-arm64.dmg](https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.0/Velo-1.7.0-macos-arm64.dmg)**, open it and drag **Velo** to Applications. It's built natively for M1 and later, with no Rosetta.
+
+Or install and upgrade with **[Homebrew](https://github.com/Ruchin-Audichya/homebrew-velo)**:
+
+```bash
+brew install --cask Ruchin-Audichya/velo/velo
+```
 
 > Velo isn't notarised by Apple yet, so the first time, **right-click Velo → Open** and confirm. After that it opens normally.
 
