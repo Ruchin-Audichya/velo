@@ -112,8 +112,27 @@ jobs:
             dnf install -y ./dist/velo-*.rpm xorg-x11-server-Xvfb xorg-x11-xauth mesa-vulkan-drivers procps-ng which
           else
             pacman -Syu --noconfirm
+            # Exercise pacman's upgrade path with the same payload at a
+            # synthetic earlier pkgrel. No previous stable Arch build exists.
+            stage=$(mktemp -d)
+            bsdtar -xf ./dist/velo-*.pkg.tar.zst -C "$stage"
+            sed -i '/^pkgver = /s/-1$/-0/' "$stage/.PKGINFO"
+            grep -q '^pkgver = .*-0$' "$stage/.PKGINFO"
+            bsdtar -cf /tmp/previous.pkg.tar -C "$stage" .PKGINFO usr
+            pacman -U --noconfirm /tmp/previous.pkg.tar
+            old=$(pacman -Q velo)
+            mkdir -p /tmp/velo-profile/.config/velo
+            echo retained > /tmp/velo-profile/.config/velo/marker
             pacman -U --noconfirm ./dist/velo-*.pkg.tar.zst
+            test "$old" != "$(pacman -Q velo)"
             pacman -Qkk velo
+            pacman -S --noconfirm --needed desktop-file-utils
+            app=io.github.RuchinAudichya.Velo
+            desktop-file-validate "/usr/share/applications/$app.desktop"
+            grep -qx 'Exec=velo' "/usr/share/applications/$app.desktop"
+            test -s "/usr/share/icons/hicolor/256x256/apps/$app.png"
+            test -s "/usr/share/metainfo/$app.metainfo.xml"
+            grep -qx retained /tmp/velo-profile/.config/velo/marker
             pacman -S --noconfirm --needed xorg-server-xvfb xorg-xauth vulkan-swrast procps-ng which
           fi
 
@@ -146,3 +165,17 @@ jobs:
             exit 1
           fi
           echo "the window ran for 20 seconds"
+
+      - name: Remove Arch package and check user files
+        if: matrix.kind == 'arch'
+        run: |
+          set -eu
+          pacman -R --noconfirm velo
+          app=io.github.RuchinAudichya.Velo
+          for path in /usr/bin/velo /usr/bin/velod /usr/bin/velo-cli \
+            "/usr/share/applications/$app.desktop" \
+            "/usr/share/icons/hicolor/256x256/apps/$app.png" \
+            "/usr/share/metainfo/$app.metainfo.xml"; do
+            test ! -e "$path"
+          done
+          grep -qx retained /tmp/velo-profile/.config/velo/marker

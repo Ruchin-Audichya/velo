@@ -319,10 +319,15 @@ sudo dnf install https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.
 ```
 
 ```bash
-# Arch Linux (build from the included PKGBUILD)
+# Arch Linux, as an ordinary user with sudo access
+sudo pacman -S --needed base-devel git
+git clone https://github.com/Ruchin-Audichya/velo.git
+cd velo
 cd packaging/linux/arch && makepkg -si
 # Or install a release package (starting with the next release after 1.7.0):
 # sudo pacman -U velo-*.pkg.tar.zst
+# Remove the application, keeping your profile
+# sudo pacman -R velo
 ```
 
 Then open **Velo** from your app menu and scan the QR code. On another distribution, extract `velo-1.7.0-linux-x86_64.tar.gz` and run `./velo` (`./install-desktop.sh` adds it to your menu).

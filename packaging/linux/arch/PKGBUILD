@@ -29,6 +29,7 @@ makedepends=(
     'protobuf'
 )
 optdepends=(
+    'noto-fonts-emoji: color emoji for messages and reactions'
     'vulkan-driver: hardware or software Vulkan driver for GPU rendering'
     'xdg-desktop-portal: native file pickers and desktop integration'
     'polkit: password prompt for in-app package updates'

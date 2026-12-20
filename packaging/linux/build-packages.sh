@@ -164,6 +164,7 @@ depend = libxkbcommon-x11
 depend = ttf-dejavu
 depend = vulkan-icd-loader
 depend = wayland
+optdepend = noto-fonts-emoji: color emoji for messages and reactions
 optdepend = vulkan-driver: hardware or software Vulkan driver for GPU rendering
 optdepend = xdg-desktop-portal: native file pickers and desktop integration
 optdepend = polkit: password prompt for in-app package updates
