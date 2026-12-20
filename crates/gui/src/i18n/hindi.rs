@@ -174,6 +174,9 @@ hindi_catalog! {
     LoadingImage => "तस्वीर लोड हो रही है...";
     Edited => "बदला गया";
     LoadingFullQuality => "पूरी क्वालिटी लोड हो रही है…";
+    ZoomIn => "ज़ूम इन करें";
+    ZoomOut => "ज़ूम आउट करें";
+    FitPhoto => "फ़ोटो को विंडो में फ़िट करें";
     CopyImage => "इमेज कॉपी करें";
     CopyCaption => "कैप्शन कॉपी करें";
     CopyLink => "लिंक कॉपी करें";

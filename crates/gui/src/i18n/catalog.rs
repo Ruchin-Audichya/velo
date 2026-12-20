@@ -176,6 +176,9 @@ catalog! {
     LoadingImage => ("Loading image...", "Carregando imagem...");
     Edited => ("edited", "editada");
     LoadingFullQuality => ("Loading full quality…", "Carregando em qualidade total…");
+    ZoomIn => ("Zoom in", "Ampliar");
+    ZoomOut => ("Zoom out", "Reduzir");
+    FitPhoto => ("Fit photo to window", "Ajustar foto à janela");
     CopyImage => ("Copy image", "Copiar imagem");
     CopyCaption => ("Copy caption", "Copiar legenda");
     CopyLink => ("Copy link", "Copiar link");

@@ -1200,6 +1200,22 @@ impl WhatsAppApp {
         self.document_transfers.clear();
     }
 
+    fn pending_photo(&self, scope: &DocumentScope) -> Option<&DownloadableMedia> {
+        let message = self
+            .find_chat(&scope.1)?
+            .messages
+            .iter()
+            .find(|m| m.id == scope.2)?;
+        let media = message.media.as_ref()?;
+        if crate::labs::hidden_by_delete(message)
+            || media.media_type != MediaType::Image
+            || (!media.data_is_preview && !media.data.is_empty())
+        {
+            return None;
+        }
+        media.downloadable.as_ref().filter(|d| !d.is_thumbnail)
+    }
+
     fn start_document(
         &mut self,
         message_id: &str,
@@ -1215,6 +1231,13 @@ impl WhatsAppApp {
             return;
         };
         let generation = self.document_state_generation;
+        // A file export and the chat can share one full-resolution download.
+        // Retain the descriptor so a late result cannot replace an edited photo.
+        let photo = if matches!(source, FileSource::Remote(..)) {
+            self.pending_photo(&scope).cloned()
+        } else {
+            None
+        };
         let mut source = source;
         if let FileSource::Remote(_, meter) = &mut source
             && let Some(row) = self.document_transfers.rows.get_mut(&scope)
@@ -1245,6 +1268,20 @@ impl WhatsAppApp {
                     let Ok(Some((current_generation, account))) = entity.update(cx, |app, cx| {
                         if !app.document_transfers.saving(&scope, id) {
                             return None;
+                        }
+                        if let Some(expected) = photo.as_ref()
+                            && !data.is_empty()
+                            && generation == app.document_state_generation
+                            && app.account_scope() == scope.0
+                            && app.pending_photo(&scope) == Some(expected)
+                        {
+                            app.update_chat_media_data(
+                                Some(&scope.1),
+                                &scope.2,
+                                data.clone(),
+                                false,
+                                cx,
+                            );
                         }
                         cx.notify();
                         Some((app.document_state_generation, app.account_scope()))
@@ -2684,6 +2721,54 @@ mod tests {
                 generation,
                 &account
             ));
+        });
+    }
+
+    #[gpui::test]
+    fn downloaded_photo_replaces_only_the_matching_unrevoked_preview(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::theme::init(cx);
+        });
+        let app = cx.update(|cx| cx.new(WhatsAppApp::new));
+        app.update(cx, |app, cx| {
+            let scope = document_scope_key(&app.account_scope(), "fixture@example.invalid", "pic");
+            let mut message = velo_core::fixtures::message("pic", "fixture", "");
+            let mut photo = MediaContent::image(Arc::new(vec![0]), "image/jpeg".into(), true);
+            let download = DownloadableMedia {
+                direct_path: "/sample".into(),
+                media_key: vec![],
+                file_enc_sha256: vec![],
+                file_sha256: vec![],
+                static_url: None,
+                is_thumbnail: false,
+                file_length: 3,
+                mime_type: "image/png".into(),
+                duration_secs: None,
+                download_type: wacore::download::MediaType::Image,
+            };
+            photo.downloadable = Some(download.clone());
+            message.media = Some(photo);
+            let mut chat = Chat::new(scope.1.clone());
+            chat.messages.push(message);
+            app.chats.push(Arc::new(chat));
+            assert_eq!(app.pending_photo(&scope), Some(&download));
+            Arc::make_mut(&mut app.chats[0]).messages[0].revoked = true;
+            assert!(app.pending_photo(&scope).is_none());
+            Arc::make_mut(&mut app.chats[0]).messages[0].revoked = false;
+            app.update_chat_media_data(
+                Some(&scope.1),
+                &scope.2,
+                Arc::new(vec![1, 2, 3]),
+                false,
+                cx,
+            );
+            assert!(app.pending_photo(&scope).is_none());
+            let media = app.chats[0].messages[0].media.as_ref().unwrap();
+            assert_eq!(media.mime_type, "image/png");
+            assert!(!media.data_is_preview);
         });
     }
 

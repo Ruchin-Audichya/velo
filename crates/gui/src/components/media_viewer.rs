@@ -4,6 +4,7 @@
 //! not a panel, and a scrim that leaves the conversation half-readable
 //! underneath invites clicking through to it by accident.
 
+mod zoom;
 use crate::retained_image::RetainedImage;
 use std::sync::Arc;
 
@@ -127,6 +128,15 @@ pub fn render_media_viewer(
     let key_copy = entity.clone();
     let key_download = entity.clone();
     let key_saveas = entity.clone();
+    let retry = entity.clone();
+    let can_retry = !props.is_loading
+        && props.image.is_none()
+        && props.message.media.as_ref().is_some_and(|m| {
+            m.media_type == MediaType::Image
+                && m.cache_key.is_none()
+                && m.downloadable.is_some()
+                && (m.data_is_preview || m.data.is_empty())
+        });
     let save_entity = entity;
     let message_id = props.message.id.clone();
     let fade_key = message_id.clone();
@@ -185,7 +195,7 @@ pub fn render_media_viewer(
         .flex_col()
         // Nearly opaque rather than a light wash: the point is that nothing
         // else is competing with the picture.
-        .bg(parts::scrim(cx).opacity(0.92))
+        .bg(parts::scrim(cx).opacity(0.98))
         .child(render_bar(
             props.author,
             when,
@@ -219,6 +229,7 @@ pub fn render_media_viewer(
                     IconName::ChevronLeft,
                     crate::tr!(Previous),
                     can_step,
+                    parts::on_scrim(cx),
                     move |cx| {
                         prev_entity.update(cx, |app, cx| app.step_media_viewer(false, cx));
                     },
@@ -248,7 +259,7 @@ pub fn render_media_viewer(
                             // viewer, so a mis-aimed drag on the photo closes
                             // the thing being looked at.
                             div()
-                                .id("viewer-frame")
+                                .id(SharedString::from(format!("viewer-frame-{fade_key}")))
                                 .flex()
                                 .max_w_full()
                                 .max_h_full()
@@ -274,11 +285,26 @@ pub fn render_media_viewer(
                     IconName::ChevronRight,
                     crate::tr!(Next),
                     can_step,
+                    parts::on_scrim(cx),
                     move |cx| {
                         next_entity.update(cx, |app, cx| app.step_media_viewer(true, cx));
                     },
                 )),
         )
+        .when(can_retry, |viewer| {
+            viewer.child(
+                div().flex().justify_center().py(metrics.space_sm()).child(
+                    Button::new("viewer-retry")
+                        .primary()
+                        .rounded_full()
+                        .label(crate::tr!(RetryNow))
+                        .icon(IconName::Redo)
+                        .on_click(move |_, _, cx| {
+                            retry.update(cx, |app, cx| app.fetch_viewer_picture(cx))
+                        }),
+                ),
+            )
+        })
         .children(caption.map(|caption| {
             // Bounded, and scrolled past that. A caption is the sender's text
             // with no length limit, and a band that refuses to shrink pushes
@@ -303,6 +329,7 @@ pub fn render_media_viewer(
                 )
                 .child(
                     Button::new("viewer-caption-copy")
+                        .rounded_full()
                         .ghost()
                         .icon(Icon::new(IconName::Copy).text_color(parts::on_scrim(cx)))
                         .tooltip(crate::tr!(CopyCaption))
@@ -377,6 +404,7 @@ fn render_bar(
             let entity = save_entity.clone();
             bar.child(
                 Button::new("viewer-copy")
+                    .rounded_full()
                     .ghost()
                     .icon(Icon::new(IconName::Copy).text_color(on_scrim))
                     .tooltip(crate::tr!(CopyImage))
@@ -386,6 +414,7 @@ fn render_bar(
         .child({
             let entity = save_entity.clone();
             Button::new("viewer-download")
+                .rounded_full()
                 .ghost()
                 .icon(Icon::new(ProductIcon::Download).text_color(on_scrim))
                 .disabled(!can_save)
@@ -394,6 +423,7 @@ fn render_bar(
         })
         .child(
             Button::new("viewer-save")
+                .rounded_full()
                 .ghost()
                 .icon(Icon::new(IconName::FolderOpen).text_color(on_scrim))
                 .disabled(!can_save)
@@ -402,6 +432,7 @@ fn render_bar(
         )
         .child(
             Button::new("viewer-close")
+                .rounded_full()
                 .icon(Icon::new(IconName::Close).text_color(on_scrim))
                 .ghost()
                 .tooltip(crate::tr!(Close))
@@ -438,12 +469,7 @@ fn render_frame(
             .into_any_element();
     }
     if let Some(image) = image {
-        return img(image.source(false))
-            .max_w_full()
-            .max_h_full()
-            .object_fit(gpui::ObjectFit::Contain)
-            .rounded(metrics.radius_md())
-            .into_any_element();
+        return zoom::Photo(image).into_any_element();
     }
     // The thumbnail, stretched to the viewer while the real picture is on
     // its way. Soft, but it is the photo, and it is there at once.
@@ -457,7 +483,7 @@ fn render_frame(
             .items_center()
             .justify_center()
             .child(
-                img(preview.source(false))
+                img(preview.preview_source(true))
                     .size_full()
                     .object_fit(gpui::ObjectFit::Contain)
                     .rounded(metrics.radius_md())
@@ -545,11 +571,13 @@ fn step_button<F: Fn(&mut App) + 'static>(
     icon: IconName,
     tooltip: &'static str,
     enabled: bool,
+    ink: gpui::Hsla,
     on_click: F,
 ) -> impl IntoElement + use<F> {
     Button::new(id)
-        .icon(Icon::new(icon))
+        .icon(Icon::new(icon).text_color(ink))
         .ghost()
+        .rounded_full()
         .large()
         .tooltip(tooltip)
         .disabled(!enabled)

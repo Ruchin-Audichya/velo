@@ -139,14 +139,19 @@ impl WhatsAppApp {
     ///
     /// Into memory only: the viewer is the preview, and nothing reaches the
     /// disk until the reader presses Save.
-    pub(super) fn fetch_viewer_picture(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn fetch_viewer_picture(&mut self, cx: &mut Context<Self>) {
         let Some(jid) = self.viewer.read(cx).jid().map(str::to_string) else {
             return;
         };
         let Some(message) = self.media_viewer_message(cx) else {
             return;
         };
-        if !super::viewer::needs_full_fetch(message) || self.is_downloading(&message.id) {
+        if crate::labs::hidden_by_delete(message)
+            || !super::viewer::needs_full_fetch(message)
+            || self.is_downloading(&message.id)
+            || (self.selected_chat.as_deref() == Some(jid.as_str())
+                && self.is_document_downloading(&message.id))
+        {
             return;
         }
         let Some(downloadable) = message
