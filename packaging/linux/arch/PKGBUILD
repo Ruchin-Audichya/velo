@@ -1,7 +1,7 @@
 # Maintainer: Velo Project <https://github.com/Ruchin-Audichya/velo>
 
 pkgname=velo
-pkgver=1.6.1
+pkgver=1.7.0
 pkgrel=1
 pkgdesc='Fast, native WhatsApp client for the desktop'
 arch=('x86_64' 'aarch64')
@@ -35,7 +35,7 @@ optdepends=(
 )
 options=('!lto')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('5dc56014284064ca10389a0db465b3ee6925536363d816c2810ab1aef5b80417')
+sha256sums=('4b6d895554e3eb19da2a933dcee403984bc0e63b6ac92db97f2726803aefdb50')
 
 prepare() {
     cd "$pkgname-$pkgver"

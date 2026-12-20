@@ -49,8 +49,9 @@ pub fn apply(settings: &ThemeSettings, rem_size: f32, cx: &mut App) {
     // Radii the library resolves for its own controls. Ours come from
     // `Metrics`, which scales them with the base font; these two are the
     // library's equivalents of `radius_md` and `radius_xl` at that base.
-    theme.radius = px(10.0 * rem_size / 16.0);
-    theme.radius_lg = px(14.0 * rem_size / 16.0);
+    let metrics = super::Metrics::new(rem_size, settings.density);
+    theme.radius = metrics.radius_md();
+    theme.radius_lg = metrics.radius_xl();
 
     apply_palette(&mut theme.colors, palette);
     if !settings.reduce_transparency
@@ -142,8 +143,8 @@ fn apply_palette(c: &mut gpui_component::theme::ThemeColor, palette: &Palette) {
     apply_semantic_family(c, palette);
     apply_button_family(c, palette);
 
-    c.scrollbar = p(palette.background.mix(palette.foreground, 0.02));
-    c.scrollbar_thumb = p(palette.border);
+    c.scrollbar = gpui::transparent_black();
+    c.scrollbar_thumb = p(palette.muted_foreground).opacity(0.54);
     c.scrollbar_thumb_hover = p(palette.faint_foreground);
     c.progress_bar = p(palette.primary);
     c.slider_bar = p(palette.primary);

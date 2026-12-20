@@ -4,7 +4,7 @@ use usage_rs::{Args, Cli, Subcommands};
 
 /// Lightweight, scriptable WhatsApp CLI for Velo
 #[derive(Cli)]
-#[usage(bin = "velo-cli", version = "0.1.0", completion)]
+#[usage(bin = "velo-cli", version, completion)]
 pub struct VeloCli {
     /// Format output as JSON
     #[usage(long, global)]

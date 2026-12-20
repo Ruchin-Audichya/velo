@@ -238,7 +238,21 @@ impl WhatsAppApp {
     }
 
     /// The list reports only rows intersecting its viewport, excluding overdraw.
-    pub fn note_visible_media(&mut self, jid: String, ids: Vec<String>, cx: &mut Context<Self>) {
+    #[cfg(test)]
+    fn note_visible_media(&mut self, jid: String, ids: Vec<String>, cx: &mut Context<Self>) {
+        self.note_visible_media_at(
+            jid,
+            ids.into_iter().map(|id| (usize::MAX, id)).collect(),
+            cx,
+        )
+    }
+
+    pub fn note_visible_media_at(
+        &mut self,
+        jid: String,
+        ids: Vec<(usize, String)>,
+        cx: &mut Context<Self>,
+    ) {
         let owner = self.materialization_owner(cx);
         if owner != Some(Owner::Conversation(jid.clone())) {
             return;
@@ -250,7 +264,13 @@ impl WhatsAppApp {
             .flat_map(|chat| {
                 ids.iter()
                     .take(MAX_DEMAND)
-                    .filter_map(|id| chat.messages.iter().find(|m| &m.id == id))
+                    // A history prepend between paint and defer can shift indices.
+                    .filter_map(|(ix, id)| {
+                        chat.messages
+                            .get(*ix)
+                            .filter(|m| &m.id == id)
+                            .or_else(|| chat.messages.iter().find(|m| &m.id == id))
+                    })
             })
             .filter_map(|message| {
                 Target::new(
@@ -323,11 +343,15 @@ impl WhatsAppApp {
                             })
                             .cloned()
                             .collect();
+                        let mut patched = matches!(target.owner, Owner::Conversation(_));
                         for recipient in recipients {
-                            let message = app
+                            let (ix, message) = app
                                 .find_chat_mut(&recipient.jid)
                                 .and_then(|chat| {
-                                    chat.messages.iter_mut().find(|m| m.id == recipient.id)
+                                    chat.messages
+                                        .iter_mut()
+                                        .enumerate()
+                                        .find(|(_, m)| m.id == recipient.id)
                                 })
                                 .expect("recipient checked immediately above");
                             let media = message
@@ -341,12 +365,28 @@ impl WhatsAppApp {
                                 media.cache_key = None;
                                 media.adopt_full_bytes(Arc::clone(&bytes));
                             }
+                            if patched {
+                                let updated = message.clone();
+                                let mut cache = app.message_list_cache.borrow_mut();
+                                if let Some(rows) = cache.get_mut(&recipient.jid)
+                                    && app.timeline_anchor.as_ref().is_some_and(|a| {
+                                        a.jid == recipient.jid && a.rows.build == rows.build
+                                    })
+                                    && let Some(row) = rows.patch_media(ix, &updated)
+                                {
+                                    app.message_list().remeasure_items(row..row + 1);
+                                } else {
+                                    patched = false;
+                                }
+                            }
                             app.decoded_images.borrow_mut().shift_remove(&recipient.id);
                             app.sticker_validation
                                 .borrow_mut()
                                 .shift_remove(&recipient.id);
                         }
-                        app.invalidate_message_cache(&target.jid, cx);
+                        if !patched {
+                            app.invalidate_message_cache(&target.jid, cx);
+                        }
                         app.sweep_retained_media_keeping(Some(&target.id), cx);
                     }
                     // Opening Status is also the request to fetch full media.

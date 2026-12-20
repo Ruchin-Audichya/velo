@@ -225,12 +225,57 @@ pub fn render_connected_view(
         } else {
             SharedString::from(app.author_label(open_chat.as_deref(), &message))
         };
-        let is_loading =
-            app.awaiting_cached_media(&viewer.jid, &message) || app.is_downloading(&message.id);
+        let is_loading = app.awaiting_cached_media(&viewer.jid, &message)
+            || app.is_downloading(&message.id)
+            || app.is_document_downloading(&message.id);
         Some(
             render_media_viewer(
                 viewer,
                 ViewerProps {
+                    immersive: app.viewer_focus_mode.is_some(),
+                    thumbnails: if app.viewer_focus_mode.is_none() && viewer.can_step() {
+                        let start = viewer
+                            .current
+                            .saturating_sub(2)
+                            .min(viewer.items.len().saturating_sub(5));
+                        let nearby = &viewer.items[start..(start + 5).min(viewer.items.len())];
+                        let mut next = nearby.iter().peekable();
+                        let mut strip = Vec::new();
+                        if let Some(chat) = app.find_chat(&viewer.jid) {
+                            for msg in &chat.messages {
+                                let Some(id) = next.peek() else {
+                                    break;
+                                };
+                                if &msg.id != *id {
+                                    continue;
+                                }
+                                next.next();
+                                if msg.revoked || crate::labs::hidden_by_delete(msg) {
+                                    continue;
+                                }
+                                let source = msg
+                                    .media
+                                    .as_ref()
+                                    .filter(|m| {
+                                        !m.data.is_empty()
+                                            && m.media_type == velo_core::MediaType::Image
+                                    })
+                                    .and_then(|m| {
+                                        app.get_decoded_image(&msg.id, m, cx).map(|image| {
+                                            if m.data_is_preview {
+                                                image.preview_source(true)
+                                            } else {
+                                                image.tile_source(true)
+                                            }
+                                        })
+                                    });
+                                strip.push((msg.id.clone(), source));
+                            }
+                        }
+                        strip
+                    } else {
+                        Vec::new()
+                    },
                     message,
                     image,
                     preview,
@@ -417,6 +462,13 @@ pub fn render_connected_view(
                             .child(
                                 resize_handle("chat-sidebar-divider", Axis::Horizontal)
                                     .inside(HandleEdge::Trailing)
+                                    .with_appearance(std::rc::Rc::new(|handle,_,cx|{
+                                        let accent=cx.theme().primary;
+                                        let active=handle.is_active();
+                                        Some(div().size_full().flex().items_center().justify_center()
+                                            .child(div().flex_none().w(crate::theme::ActiveProductTheme::product(cx).metrics.space_xxs()).h(gpui::relative(0.10)).rounded_full().bg(accent).opacity(if active {1.} else {0.}).group_hover("handle",|s|s.opacity(0.7)))
+                                            .into_any_element())
+                                    }))
                                     .on_drag(ResizeSidebar, |_, _, _, cx| cx.new(|_| ResizeSidebar))
                                     .on_double_click(move |_, _, cx| {
                                         reset_entity.update(cx, |app, cx| {
@@ -753,8 +805,7 @@ fn render_chat_area(
                 let is_group = chat.is_group;
                 // Only overlap the base row. A multiline field, reply or emoji
                 // tray still takes its extra height from the timeline.
-                let floating = liquid_glass::active(cx)
-                    && input_area.is_some()
+                let floating = input_area.is_some()
                     && offline_recovery.is_none()
                     && composer_access == ComposerAccess::Open;
                 let overlap = if floating && scheduled.is_none() && message_cache.is_some() {

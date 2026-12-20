@@ -8,7 +8,7 @@ use gpui::{App, IntoElement, ParentElement, Styled, div, prelude::FluentBuilder 
 use gpui_component::ActiveTheme as _;
 use gpui_component::{Icon, IconName, Sizable, spinner::Spinner};
 
-use super::centered_view;
+use super::welcome;
 use crate::components::parts;
 use crate::theme::{ActiveProductTheme as _, Metrics};
 
@@ -64,19 +64,47 @@ pub fn render_syncing_view(cx: &App) -> impl IntoElement + use<> {
 fn render_progress(current: Step, cx: &App) -> impl IntoElement + use<> {
     let metrics = cx.product().metrics;
 
-    centered_view("startup-screen", metrics.space_xxl())
+    let panel = div()
+        .flex()
+        .flex_col()
+        .gap(metrics.space_xxl())
+        .child(welcome::brand(cx))
         .child(
-            Spinner::new()
-                .large()
-                .icon(IconName::Loader)
-                .color(cx.theme().primary),
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(metrics.text_heading())
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(cx.theme().foreground)
+                        .child(current.title()),
+                )
+                .when(crate::motion::continuous(crate::motion::level()), |el| {
+                    el.child(
+                        Spinner::new()
+                            .small()
+                            .icon(IconName::Loader)
+                            .color(cx.theme().primary),
+                    )
+                }),
         )
         .child(
             div()
-                .text_size(metrics.text_heading())
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(cx.theme().foreground)
-                .child(current.title()),
+                .flex()
+                .gap(metrics.space_sm())
+                .children(Step::ALL.into_iter().map(|step| {
+                    div()
+                        .flex_1()
+                        .h(metrics.bar_thin())
+                        .rounded_full()
+                        .bg(if step <= current {
+                            cx.theme().primary
+                        } else {
+                            cx.theme().secondary
+                        })
+                })),
         )
         .child(
             div().flex().flex_col().gap(metrics.space_lg()).children(
@@ -84,7 +112,8 @@ fn render_progress(current: Step, cx: &App) -> impl IntoElement + use<> {
                     .into_iter()
                     .map(|step| render_step(step, current, metrics, cx)),
             ),
-        )
+        );
+    welcome::frame("startup-screen", 420., panel, cx)
 }
 
 fn render_step(step: Step, current: Step, metrics: Metrics, cx: &App) -> impl IntoElement + use<> {

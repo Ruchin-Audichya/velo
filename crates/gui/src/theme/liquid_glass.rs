@@ -259,11 +259,11 @@ pub fn glass_panel<T: Styled>(el: T, kind: Surface, cx: &App) -> T {
                     ink(BLACK).opacity(0.19),
                 )
                 .blur_radius(m.space_lg());
-                let light = BoxShadow::new(line, line * 2., ink(WHITE).opacity(0.08))
+                let light = BoxShadow::new(line, line, ink(WHITE).opacity(0.06))
                     .blur_radius(m.space_sm())
                     .inset();
                 let (top, bottom) = match kind {
-                    Surface::Composer => (0.91, 0.83),
+                    Surface::Composer => (0.94, 0.85),
                     Surface::Date => (0.92, 0.85),
                     _ => (0.98, 0.96),
                 };
@@ -358,7 +358,7 @@ pub fn composer_glints(el: gpui::Div, cx: &App) -> gpui::Div {
             ]))
         })
     });
-    let radius = cx.product().metrics.radius_xl() * 1.65;
+    let radius = cx.product().metrics.composer_radius();
     el.relative()
         .children(masks.iter().enumerate().map(|(i, mask)| {
             let corner = gpui::img(mask.clone()).absolute().size(radius);

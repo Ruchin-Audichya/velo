@@ -383,6 +383,10 @@ actions!(
         ViewerPrev,
         /// The next picture in the fullscreen viewer.
         ViewerNext,
+        ViewerFullscreen,
+        ViewerCopy,
+        ViewerDownload,
+        ViewerSaveAs,
     ]
 );
 
@@ -410,6 +414,12 @@ pub struct ReplyToMessage {
 pub struct CopyMessage {
     pub jid: gpui::SharedString,
     pub id: gpui::SharedString,
+}
+
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = message, no_json)]
+pub struct CopyLiteral {
+    pub text: gpui::SharedString,
 }
 
 /// Open one of a message's links.
@@ -496,7 +506,7 @@ use crate::platform::window_state::{self, WindowState};
 use crate::responsive::{MobilePanel, ResponsiveLayout};
 use crate::session::{Failure, FromDaemon, Session};
 use crate::theme::ActiveProductTheme as _;
-use crate::utils::{contains_ignore_case, mime_to_image_format};
+use crate::utils::mime_to_image_format;
 use crate::video::{VideoPlayer, VideoPlayerState};
 use crate::views::pairing::generate_qr_png;
 use crate::views::{
@@ -699,6 +709,19 @@ pub fn init_app_bindings(cx: &mut gpui::App) {
         KeyBinding::load(keys, Box::new(action), None, false, None, cx)
             .expect("valid application shortcut")
     }
+    fn viewer_binding(keys: &'static str, action: impl gpui::Action, cx: &gpui::App) -> KeyBinding {
+        let context =
+            gpui::KeyBindingContextPredicate::parse(VIEWER_CONTEXT).expect("valid viewer context");
+        KeyBinding::load(
+            keys,
+            Box::new(action),
+            Some(context.into()),
+            false,
+            None,
+            cx,
+        )
+        .expect("valid viewer shortcut")
+    }
     let bindings = [
         KeyBinding::new("up", SelectUp, Some(CHAT_LIST_CONTEXT)),
         KeyBinding::new("down", SelectDown, Some(CHAT_LIST_CONTEXT)),
@@ -750,7 +773,11 @@ pub fn init_app_bindings(cx: &mut gpui::App) {
         // Walking pictures, scoped to the viewer for the same reason: the
         // arrow keys belong to the composer's caret everywhere else.
         KeyBinding::new("left", ViewerPrev, Some(VIEWER_CONTEXT)),
+        KeyBinding::new("f", ViewerFullscreen, Some(VIEWER_CONTEXT)),
         KeyBinding::new("right", ViewerNext, Some(VIEWER_CONTEXT)),
+        viewer_binding("secondary-c", ViewerCopy, cx),
+        viewer_binding("secondary-s", ViewerDownload, cx),
+        viewer_binding("secondary-shift-s", ViewerSaveAs, cx),
         // Dismissing the topmost surface is a window-level command; each
         // overlay decides in turn whether it is the one that closes.
         KeyBinding::new("escape", CloseOverlay, None),
@@ -799,6 +826,8 @@ pub struct WhatsAppApp {
     /// file at start; Ctrl+B and the rail's own button change it.
     pub(crate) rail_expanded: bool,
     glass_appearance: gpui::WindowBackgroundAppearance,
+    pub(crate) arrivals: crate::motion::Arrivals,
+    pub(crate) reaction_arrivals: crate::motion::Arrivals,
     pub(crate) rail_motion: crate::motion::LayoutSpring,
     pub(crate) shared_files_filter: crate::views::shared_files::Filter,
     pub(crate) shared_files_sort: crate::views::shared_files::Sort,
@@ -1014,6 +1043,8 @@ pub struct WhatsAppApp {
     /// The picture being looked at full screen, and the keyboard it takes
     /// while it is. See [`viewer`].
     viewer: Entity<viewer::Viewer>,
+    // Some while controls are hidden, true if the viewer entered fullscreen.
+    pub(crate) viewer_focus_mode: Option<bool>,
     /// The sidebar's filter and the conversation's search, with the fields
     /// they are typed into. See [`search`].
     search: Entity<search::Search>,
@@ -1100,6 +1131,7 @@ pub struct WhatsAppApp {
     image_downloads_in_flight: std::collections::HashSet<String>,
     /// Native document destinations, scoped to the account, chat and message
     /// that initiated the save. Browser handoffs never enter this map.
+    pub(crate) recent_exports: VecDeque<std::path::PathBuf>,
     saved_documents: HashMap<(String, String, String), std::path::PathBuf>,
     /// Each attempt owns its target and its cancellation signal.
     document_transfers: media_ctl::DocumentTransfers,
@@ -1749,6 +1781,8 @@ impl WhatsAppApp {
             rail_expanded: crate::theme::config::load().rail_expanded,
             glass_appearance: gpui::WindowBackgroundAppearance::Opaque,
             rail_motion: Default::default(),
+            arrivals: Default::default(),
+            reaction_arrivals: Default::default(),
             shared_files_filter: Default::default(),
             shared_files_sort: Default::default(),
             global_search: Default::default(),
@@ -1806,6 +1840,7 @@ impl WhatsAppApp {
             pages: cx.new(|_| paging::Pages::new()),
             watched_status: std::collections::HashSet::new(),
             viewer: cx.new(viewer::Viewer::new),
+            viewer_focus_mode: None,
             // The window's own base font is not known until it has been laid
             // out; the reference scale is what it starts from.
             message_list: {
@@ -1849,6 +1884,7 @@ impl WhatsAppApp {
             materialization_cache: None,
             channel_preview_attempts: std::collections::HashMap::new(),
             image_downloads_in_flight: std::collections::HashSet::new(),
+            recent_exports: VecDeque::new(),
             saved_documents: HashMap::new(),
             document_transfers: Default::default(),
             document_state_generation: 0,
@@ -2067,10 +2103,6 @@ impl WhatsAppApp {
         // draft, a typing notice) already announces; the length is what
         // catches a chat that reached the list without announcing anything.
         //
-        // The walk itself no longer allocates either — `contains_ignore_case`
-        // folds as it goes rather than lowercasing a name and a JID into two
-        // `String`s per chat — which is what the *miss* path costs, and a
-        // search misses on every keystroke.
         let version = self.chat_cache_version.get();
         if let Some(cached) = cache.as_ref()
             && cached.language == crate::i18n::Language::current()
@@ -2082,40 +2114,37 @@ impl WhatsAppApp {
 
         let query = self.search.read(cx).list_query();
         let labs = crate::labs::current();
-        let filtered: Vec<&Chat> = self
+        // Community search needs the full tree to preserve parent context.
+        let tree = self.destination == Destination::Communities;
+        let mut rows: Vec<ChatRow> = self
             .conversations()
             .filter(|chat| !labs.is_hidden(&chat.jid))
             .filter(|chat| {
                 self.destination.matches(chat)
-                    && (if self.destination == Destination::Chats {
+                    && if self.destination == Destination::Chats {
                         self.chat_filter.matches(chat)
                     } else {
                         !chat.archived
-                    })
+                    }
             })
-            .collect();
-
-        let mut rows: Vec<ChatRow> = filtered
-            .into_iter()
-            .map(|chat| {
-                ChatRow::new(
+            .filter_map(|chat| {
+                let own = self.is_own_number(&chat.jid);
+                if !tree && !query.is_empty() && !chat_row::matches_query(chat, own, query) {
+                    return None;
+                }
+                Some(ChatRow::new(
                     chat,
                     self.presence.typing(&chat.jid),
-                    // The open chat's text lives in the composer, not the
-                    // draft map, so it would otherwise show as a stale draft.
                     (self.selected_chat.as_deref() != Some(chat.jid.as_str()))
                         .then(|| self.drafts.get(&chat.jid).map(String::as_str))
                         .flatten(),
-                    self.is_own_number(&chat.jid),
-                )
+                    own,
+                ))
             })
             .collect();
         let mut rows = if self.destination == Destination::Communities {
             chats::hierarchical_group_rows(&rows, query, &self.collapsed_communities)
         } else {
-            rows.retain(|row| {
-                contains_ignore_case(&row.name, query) || contains_ignore_case(&row.jid, query)
-            });
             // Pinned in Velo: above everything else, newest pin first, and
             // drawn with the pin. Stable, so the rest keep their order.
             if labs.enabled && !labs.local_pins.is_empty() {
@@ -3059,7 +3088,11 @@ impl WhatsAppApp {
         // A plugin's boxes are the departing account's too. See
         // [`plugins_ctl::Plugins::forget`].
         self.plugins.update(cx, |plugins, cx| plugins.forget(cx));
+        self.files_view = None;
+        self.files_open = false;
         self.chats.clear();
+        self.arrivals = Default::default();
+        self.reaction_arrivals = Default::default();
         self.collapsed_communities.clear();
         self.selected_chat = None;
         self.visible_chat = None;
@@ -3465,7 +3498,12 @@ impl WhatsAppApp {
     /// Returns true if the chat was found and updated, false otherwise.
     fn add_message_to_chat(&mut self, jid: &str, message: ChatMessage, cx: &mut App) -> bool {
         if let Some(index) = self.chats.iter().position(|c| c.jid == jid) {
+            let animate = self.visible_chat.as_deref() == Some(jid) && !cx.reduce_motion();
+            let id = animate.then(|| message.id.clone());
             if Arc::make_mut(&mut self.chats[index]).add_message(message) {
+                if let Some(id) = id {
+                    self.arrivals.record(jid, &id);
+                }
                 self.reposition_chat(index);
             }
             // Always invalidate chat cache since the chat's content changed
@@ -3776,7 +3814,7 @@ impl WhatsAppApp {
 
     // ========== Chat Search ==========
 
-    /// Filter the list by what was typed, once the typing has settled.
+    /// Filter local chats immediately and discard results for earlier queries.
     ///
     /// The cache is dropped here rather than in the search itself, for the
     /// reason the search hands the answer back at all: what a filter costs is
@@ -3788,7 +3826,7 @@ impl WhatsAppApp {
             .update(cx, |search, cx| search.set_list_query(query, app, cx));
         if now {
             self.invalidate_chat_cache();
-            self.refresh_global_search(cx);
+            self.global_search.reset_results();
             cx.notify();
         }
     }
@@ -4585,7 +4623,14 @@ impl WhatsAppApp {
                 }
             }
             // Status broadcasts: don't update any names
+            let id = (self.visible_chat.as_deref() == Some(chat_jid.as_str())
+                && !cx.reduce_motion()
+                && crate::motion::is_fresh(message.timestamp))
+            .then(|| message.id.clone());
             let advanced = chat.add_message(message);
+            if advanced && let Some(id) = id {
+                self.arrivals.record(&chat_jid, &id);
+            }
 
             // To where its own head belongs, newest first; duplicates and
             // older backfills do not reorder at all.
@@ -5121,6 +5166,9 @@ impl WhatsAppApp {
     ) {
         if let Some(chat) = self.find_chat_mut(&chat_jid) {
             if chat.add_reaction(&message_id, emoji.clone(), sender.clone()) {
+                if !emoji.is_empty() && self.selected_chat.as_ref() == Some(&chat_jid) {
+                    self.reaction_arrivals.record(&chat_jid, &message_id);
+                }
                 // Invalidate cache since reactions affect message height
                 self.invalidate_message_cache(&chat_jid, cx);
                 info!(
@@ -5376,6 +5424,12 @@ impl gpui::Global for RailProbe {}
 
 impl Render for WhatsAppApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.media_viewer(cx).is_none()
+            && self.viewer_focus_mode.take() == Some(true)
+            && window.is_fullscreen()
+        {
+            window.toggle_fullscreen();
+        }
         self.search
             .update(cx, |search, cx| search.refresh_language(window, cx));
         self.reconcile_media_owner(cx);
@@ -5563,6 +5617,9 @@ impl Render for WhatsAppApp {
             .on_action(cx.listener(|app, delete: &DeleteMessage, _window, cx| {
                 app.begin_message_delete_choice(&delete.jid, &delete.id, cx);
             }))
+            .on_action(|item: &CopyLiteral, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(item.text.to_string()));
+            })
             .on_action(|link: &OpenMessageLink, _window, cx| {
                 cx.open_url(&link.url);
             });
@@ -6504,6 +6561,34 @@ mod tests {
         cx.read(|cx| {
             assert_eq!(app.read(cx).selected_chat.as_deref(), Some(newer_jid));
             assert!(app.read(cx).pending_notification_tags.is_empty());
+        });
+    }
+
+    #[gpui::test]
+    fn visible_live_and_local_messages_arm_motion_but_replays_do_not(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let app = cx.update(|cx| cx.new(WhatsAppApp::new));
+        app.update(cx, |app, cx| {
+            let jid = "fixture@example.invalid";
+            app.chats.push(Arc::new(Chat::new(jid.into())));
+            app.visible_chat = Some(jid.into());
+            let mut msg = ChatMessage::new_incoming("live".into(), jid.into(), "Hello".into());
+            msg.is_read = true;
+            for _ in 0..2 {
+                app.handle_message_received(
+                    jid.into(),
+                    msg.clone(),
+                    None,
+                    IncomingMessageMetadata::new(true, None, Some(false), None),
+                    cx,
+                );
+            }
+            assert_eq!(app.arrivals.count(), 1);
+            let mut next = ChatMessage::new_outgoing("local".into(), "Hi".into());
+            next.timestamp = msg.timestamp + chrono::TimeDelta::seconds(1);
+            assert!(app.add_message_to_chat(jid, next, cx));
+            assert_eq!(app.arrivals.count(), 2);
         });
     }
 

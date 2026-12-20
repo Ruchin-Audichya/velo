@@ -24,8 +24,9 @@ pub(crate) struct RetainedImage(Rc<Inner>);
 
 struct Inner {
     image: Arc<Image>,
-    animation_bytes: Cell<usize>,
-    assets: RefCell<HashMap<bool, Entity<Decoded>>>,
+    pixel_bytes: Cell<usize>,
+    charged: Cell<u8>,
+    assets: RefCell<HashMap<DecodeKind, Entity<Decoded>>>,
 }
 
 struct Decoded {
@@ -36,14 +37,67 @@ struct Decoded {
 // GPUI Image IDs are content-derived. Independent messages with identical
 // bytes must share retirement ownership as well as the global asset key.
 #[derive(Default)]
-struct Assets(HashMap<(u64, bool), WeakEntity<Decoded>>);
+struct Assets(HashMap<(u64, DecodeKind), WeakEntity<Decoded>>);
 
 impl Global for Assets {}
+
+#[derive(Copy, Clone, Hash, PartialEq, Eq)]
+enum DecodeKind {
+    Original,
+    Sticker,
+    SoftPreview,
+    Timeline,
+    Gallery,
+}
+
+impl DecodeKind {
+    fn original(sticker: bool) -> Self {
+        if sticker {
+            Self::Sticker
+        } else {
+            Self::Original
+        }
+    }
+}
 
 #[derive(Clone, Hash)]
 struct Source {
     image: Arc<Image>,
-    sticker: bool,
+    kind: DecodeKind,
+}
+
+// Reduce the preview before filtering, then let the GPU scale the soft
+// texture. No original file is decoded or modified by this path.
+fn soft_preview(bytes: &[u8]) -> image::ImageResult<Arc<RenderImage>> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(32 * 1024 * 1024);
+    reader.limits(limits);
+    let mut pixels = reader.decode()?.thumbnail(48, 48).blur(2.25).into_rgba8();
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    Ok(Arc::new(RenderImage::new(smallvec::smallvec![
+        image::Frame::new(pixels)
+    ])))
+}
+
+// Only still JPEGs use reduced textures. The viewer and exports keep
+// their original source, and animated formats retain their playback.
+fn scaled_photo(bytes: &[u8], edge: u32) -> image::ImageResult<Arc<RenderImage>> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    let mut pixels = reader.decode()?.thumbnail(edge, edge).into_rgba8();
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    Ok(Arc::new(RenderImage::new(smallvec::smallvec![
+        image::Frame::new(pixels)
+    ])))
 }
 
 struct Decoder;
@@ -55,7 +109,19 @@ impl Asset for Decoder {
     fn load(source: Source, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
         let renderer = cx.svg_renderer();
         async move {
-            if source.sticker {
+            if matches!(source.kind, DecodeKind::Timeline | DecodeKind::Gallery) {
+                scaled_photo(
+                    &source.image.bytes,
+                    if source.kind == DecodeKind::Timeline {
+                        768
+                    } else {
+                        384
+                    },
+                )
+                .map_err(Into::into)
+            } else if source.kind == DecodeKind::SoftPreview {
+                soft_preview(&source.image.bytes).map_err(Into::into)
+            } else if source.kind == DecodeKind::Sticker {
                 crate::components::message_bubble::decode_sticker(&source.image.bytes)
                     .map_err(Into::into)
             } else {
@@ -79,7 +145,7 @@ impl RetainedImage {
         self.0
             .assets
             .borrow()
-            .get(&sticker)?
+            .get(&DecodeKind::original(sticker))?
             .read(cx)
             .output
             .clone()
@@ -88,7 +154,8 @@ impl RetainedImage {
     pub(crate) fn new(image: Image) -> Self {
         Self(Rc::new(Inner {
             image: Arc::new(image),
-            animation_bytes: Cell::new(0),
+            pixel_bytes: Cell::new(0),
+            charged: Cell::new(0),
             assets: RefCell::new(HashMap::new()),
         }))
     }
@@ -97,21 +164,46 @@ impl RetainedImage {
     /// An encoded sticker may occupy only kilobytes while its composited
     /// frames retain tens of megabytes of pixels.
     pub(crate) fn cache_cost(&self) -> usize {
-        self.bytes
-            .len()
-            .saturating_add(self.0.animation_bytes.get())
+        self.bytes.len().saturating_add(self.0.pixel_bytes.get())
     }
 
     pub(crate) fn source(&self, sticker: bool) -> ImageSource {
+        self.render_source(DecodeKind::original(sticker))
+    }
+
+    pub(crate) fn preview_source(&self, blurred: bool) -> ImageSource {
+        self.render_source(if blurred {
+            DecodeKind::SoftPreview
+        } else {
+            DecodeKind::Original
+        })
+    }
+
+    pub(crate) fn tile_source(&self, gallery: bool) -> ImageSource {
+        let bytes = &self.0.image.bytes;
+        if bytes.starts_with(&[0xff, 0xd8])
+            && bytes.len() > if gallery { 32 * 1024 } else { 128 * 1024 }
+        {
+            self.render_source(if gallery {
+                DecodeKind::Gallery
+            } else {
+                DecodeKind::Timeline
+            })
+        } else {
+            self.source(false)
+        }
+    }
+
+    fn render_source(&self, kind: DecodeKind) -> ImageSource {
         let owner = self.clone();
         ImageSource::from(move |window: &mut gpui::Window, cx: &mut App| {
             let asset = owner
                 .0
                 .assets
                 .borrow_mut()
-                .entry(sticker)
+                .entry(kind)
                 .or_insert_with(|| {
-                    let key = (owner.id, sticker);
+                    let key = (owner.id, kind);
                     if let Some(asset) = cx
                         .default_global::<Assets>()
                         .0
@@ -125,7 +217,7 @@ impl RetainedImage {
                             let source = asset.source.clone();
                             let output = asset.output.clone();
                             cx.defer(move |cx| {
-                                let key = (source.image.id, source.sticker);
+                                let key = (source.image.id, source.kind);
                                 let assets = cx.default_global::<Assets>();
                                 // A new owner may acquire this content between
                                 // release and this deferred retirement.
@@ -143,7 +235,7 @@ impl RetainedImage {
                         Decoded {
                             source: Source {
                                 image: owner.0.image.clone(),
-                                sticker,
+                                kind,
                             },
                             output: None,
                         }
@@ -159,7 +251,13 @@ impl RetainedImage {
             // ImageSource. Keep the asset with that element state as well.
             window.with_global_id(
                 ElementId::NamedInteger(
-                    if sticker {
+                    if kind == DecodeKind::Timeline {
+                        "timeline-photo"
+                    } else if kind == DecodeKind::Gallery {
+                        "gallery-photo"
+                    } else if kind == DecodeKind::SoftPreview {
+                        "soft-preview-asset"
+                    } else if kind == DecodeKind::Sticker {
                         "sticker-asset"
                     } else {
                         "image-asset"
@@ -173,17 +271,31 @@ impl RetainedImage {
                     });
                 },
             );
+            // The element lease above keeps this texture resident across paints.
+            // An owner may use several resolutions and may acquire an
+            // already decoded texture through the content cache.
+            let bit = 1u8 << (kind as u8);
+            let charge = |image: &RenderImage| {
+                let seen = owner.0.charged.get();
+                if seen & bit == 0 {
+                    let bytes = (0..image.frame_count())
+                        .filter_map(|i| image.as_bytes(i))
+                        .fold(0usize, |total, frame| total.saturating_add(frame.len()));
+                    owner
+                        .0
+                        .pixel_bytes
+                        .set(owner.0.pixel_bytes.get().saturating_add(bytes));
+                    owner.0.charged.set(seen | bit);
+                }
+            };
+            if let Some(image) = &asset.read(cx).output {
+                charge(image);
+                return Some(Ok(image.clone()));
+            }
             asset.update(cx, |asset, cx| {
                 let output = window.use_asset::<Decoder>(&asset.source, cx);
                 if let Some(Ok(image)) = &output {
-                    if image.frame_count() > 1 && owner.0.animation_bytes.get() == 0 {
-                        // Count each frame once per owner, including caches
-                        // that acquired an already decoded asset by content.
-                        let bytes = (0..image.frame_count())
-                            .filter_map(|i| image.as_bytes(i))
-                            .fold(0usize, |total, frame| total.saturating_add(frame.len()));
-                        owner.0.animation_bytes.set(bytes);
-                    }
+                    charge(image);
                     if asset
                         .output
                         .as_ref()
@@ -212,6 +324,48 @@ mod tests {
             div()
                 .size_full()
                 .children(self.0.clone().map(|source| img(source).size_full()))
+        }
+    }
+
+    #[test]
+    fn preview_is_bounded_soft_and_does_not_change_the_original() {
+        let source = image::RgbaImage::from_fn(128, 64, |x, _| {
+            if x < 64 {
+                image::Rgba([255, 0, 0, 255])
+            } else {
+                image::Rgba([0, 0, 255, 255])
+            }
+        });
+        let mut data = std::io::Cursor::new(Vec::new());
+        source.write_to(&mut data, image::ImageFormat::Png).unwrap();
+        let bytes = data.into_inner();
+        let preview = soft_preview(&bytes).unwrap();
+        let pixels = preview.as_bytes(0).unwrap();
+        assert_eq!(pixels.len(), 48 * 24 * 4);
+        assert!(pixels[23 * 4] > 0 && pixels[23 * 4 + 2] > 0);
+        assert_eq!(
+            image::load_from_memory(&bytes).unwrap().into_rgba8(),
+            source
+        );
+        assert!(soft_preview(b"invalid").is_err());
+    }
+
+    #[test]
+    fn reduced_photo_preserves_aspect_and_full_source() {
+        let input = include_bytes!("../assets/wallpapers/lagoon-fold.jpg");
+        let dimensions = image::ImageReader::new(std::io::Cursor::new(input))
+            .with_guessed_format()
+            .unwrap()
+            .into_dimensions()
+            .unwrap();
+        assert!(dimensions.0 > 768);
+        for edge in [384, 768] {
+            let photo = scaled_photo(input, edge).unwrap();
+            let size = photo.size(0);
+            let width = u32::from(size.width);
+            let height = u32::from(size.height);
+            assert_eq!(width, edge);
+            assert!((height * dimensions.0).abs_diff(width * dimensions.1) <= dimensions.0);
         }
     }
 
@@ -254,7 +408,7 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
         window.run_until_parked();
         let decoded = window.read(|cx| {
-            owner.0.assets.borrow()[&false]
+            owner.0.assets.borrow()[&DecodeKind::Original]
                 .read(cx)
                 .output
                 .clone()
@@ -267,7 +421,7 @@ mod tests {
         probe.id = decoded.id;
         let source = Source {
             image: owner.0.image.clone(),
-            sticker: false,
+            kind: DecodeKind::Original,
         };
         drop(decoded);
 
@@ -289,7 +443,7 @@ mod tests {
         assert!(window.read(|cx| {
             Arc::ptr_eq(
                 &weak.upgrade().unwrap(),
-                owner.0.assets.borrow()[&false]
+                owner.0.assets.borrow()[&DecodeKind::Original]
                     .read(cx)
                     .output
                     .as_ref()
@@ -329,7 +483,7 @@ mod tests {
         let owner = image(2);
         let source = Source {
             image: owner.0.image.clone(),
-            sticker: false,
+            kind: DecodeKind::Original,
         };
         let handle = cx.open_window(gpui::size(gpui::px(40.), gpui::px(40.)), |_, _| {
             View(Some(owner.source(false)))
@@ -488,7 +642,7 @@ mod tests {
             let weak = Arc::downgrade(&decoded);
             let source = Source {
                 image: first.0.image.clone(),
-                sticker,
+                kind: DecodeKind::original(sticker),
             };
             let mut probe = RenderImage::new(smallvec::smallvec![image::Frame::new(
                 image::RgbaImage::new(1, 1)
@@ -565,7 +719,7 @@ mod tests {
                 let owner = image(index);
                 let source = Source {
                     image: owner.0.image.clone(),
-                    sticker: false,
+                    kind: DecodeKind::Original,
                 };
                 let drawn = if legacy {
                     let source = source.clone();

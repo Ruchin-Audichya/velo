@@ -613,16 +613,14 @@ impl Render for InputAreaView {
             .flex_col()
             .justify_center()
             .py(metrics.space_sm())
-            .px(metrics.space_xl())
-            .bg(crate::theme::material::panel(cx, cx.theme().background))
-            .border_t_1()
-            .border_color(cx.theme().border)
+            .px(metrics.space_md())
+            .occlude()
+            .rounded(metrics.composer_radius())
+            .bg(cx.theme().popover)
+            .when(!liquid_glass::active(cx), |el| el.shadow_md())
             .when(liquid_glass::active(cx), |el| {
                 liquid_glass::glass_panel(
-                    liquid_glass::composer_glints(el, cx)
-                        .occlude()
-                        .rounded(metrics.radius_xl() * 1.65)
-                        .px(metrics.space_md()),
+                    liquid_glass::composer_glints(el, cx),
                     Surface::Composer,
                     cx,
                 )
@@ -1120,19 +1118,8 @@ impl InputAreaView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    // A soft pill with no outline, the way the desktop
-                    // messengers draw their composer: the caret says where
-                    // focus is; a coloured ring around the whole field
-                    // shouted it on every keystroke.
-                    .rounded(metrics.radius_xl())
-                    .bg(cx.theme().secondary.opacity(if liquid_glass::clear(cx) {
-                        0.23
-                    } else if liquid_glass::active(cx) {
-                        0.42
-                    } else {
-                        1.
-                    }))
-                    .px(metrics.space_md())
+                    .rounded(metrics.composer_radius() - metrics.space_sm())
+                    .px(metrics.space_lg())
                     .child(
                         Textarea::new(&self.input)
                             .on_paste(move |item, _, cx| {
@@ -1158,7 +1145,25 @@ impl InputAreaView {
                             .appearance(false)
                             .bordered(false)
                             .w_full(),
-                    ),
+                    )
+                    .map(|field| {
+                        let base = cx.theme().secondary;
+                        let tint = cx.theme().primary;
+                        let opacity = if liquid_glass::active(cx) { 0.38 } else { 1. };
+                        if cx.reduce_motion() {
+                            return field.bg(base.opacity(opacity)).into_any_element();
+                        }
+                        crate::motion::transition(
+                            field,
+                            "compose-ink",
+                            has_text,
+                            move |field, value| {
+                                field.bg(base
+                                    .blend(tint.opacity(value.clamp(0., 1.) * 0.07))
+                                    .opacity(opacity))
+                            },
+                        )
+                    }),
             )
             .child(
                 parts::icon_button(
@@ -1182,6 +1187,7 @@ impl InputAreaView {
             .children((has_text && !self.editing).then(|| {
                 let schedule = entity.clone();
                 Button::new("schedule")
+                    .rounded_full()
                     .accessibility_label("Schedule message")
                     .icon(ProductIcon::CalendarClock)
                     .ghost()

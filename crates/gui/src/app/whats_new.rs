@@ -13,7 +13,7 @@ use gpui_component::{
 use std::time::Duration;
 
 // Change alongside the highlights. A maintenance build without new copy stays quiet.
-const RELEASE: &str = "1.6.1";
+const RELEASE: &str = env!("CARGO_PKG_VERSION");
 const EXIT: Duration = Duration::from_millis(165);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -26,7 +26,7 @@ pub(super) enum State {
 
 impl State {
     pub(super) fn initial() -> Self {
-        if !cfg!(test) && env!("CARGO_PKG_VERSION") == RELEASE && imp::unseen() {
+        if !cfg!(test) && imp::unseen() {
             Self::Pending
         } else {
             Self::Hidden
@@ -52,7 +52,7 @@ mod imp {
         marker().is_some_and(|path| !path.exists())
     }
     pub(super) fn remember(cx: &gpui::App) {
-        if cfg!(test) || env!("CARGO_PKG_VERSION") != super::RELEASE {
+        if cfg!(test) {
             return;
         }
         if let Some(path) = marker() {
@@ -123,11 +123,12 @@ pub(super) fn render(
     let close = app.clone();
     let advance = app.clone();
     let rows = [
-        (ProductIcon::Image, crate::tr!(NewsTheme)),
-        (ProductIcon::Paperclip, crate::tr!(NewsDocument)),
-        (ProductIcon::Mic, crate::tr!(NewsSave)),
-        (ProductIcon::Phone, crate::tr!(NewsGroup)),
-        (ProductIcon::Grid, crate::tr!(NewsPalette)),
+        (ProductIcon::Grid, crate::tr!(NewsTheme)),
+        (ProductIcon::Image, crate::tr!(NewsGroup)),
+        (ProductIcon::Download, crate::tr!(NewsSave)),
+        (ProductIcon::FileText, crate::tr!(NewsDocument)),
+        (ProductIcon::Smile, crate::tr!(NewsChat)),
+        (ProductIcon::Film, crate::tr!(NewsPalette)),
     ];
     let card = div()
         .id("release-highlights")

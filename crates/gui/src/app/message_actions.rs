@@ -962,6 +962,16 @@ mod tests {
             let confirm = cx.debug_bounds(selector).unwrap();
             cx.simulate_click(confirm.center(), gpui::Modifiers::default());
             cx.run_until_parked();
+            // The second click targets the newly exposed surface and may
+            // dismiss feedback. Check the actual notice for each scope first.
+            cx.read(|cx| {
+                assert!(
+                    app.read(cx)
+                        .notices()
+                        .read(cx)
+                        .has_problem(crate::tr!(DeleteUnavailable))
+                )
+            });
             cx.simulate_click(confirm.center(), gpui::Modifiers::default());
             cx.run_until_parked();
         }
@@ -981,7 +991,6 @@ mod tests {
                     .len(),
                 2
             );
-            assert!(app.notices().read(cx).has_problem("daemon is unavailable"));
         });
     }
 

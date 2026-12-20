@@ -20,6 +20,7 @@ enum DestinationForFile {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FilePhase {
     Fetching,
+    Paused,
     Saving,
     Failed,
 }
@@ -101,6 +102,20 @@ impl DocumentTransfers {
         true
     }
 
+    // Cancel only our waiter. Resume reattaches to the shared daemon
+    // download or reads its cache, with a fresh attempt id.
+    fn pause(&mut self, scope: &DocumentScope, id: u64) {
+        if let Some(row) = self.rows.get_mut(scope)
+            && row.id == id
+            && row.phase == FilePhase::Fetching
+            && let Some(cancel) = row.cancel.take()
+        {
+            row.phase = FilePhase::Paused;
+            row.progress = None;
+            let _ = cancel.send(());
+        }
+    }
+
     fn dismiss(&mut self, scope: &DocumentScope, id: u64) -> Option<DestinationForFile> {
         let row = self.rows.get(scope)?;
         if row.id != id || row.phase == FilePhase::Saving {
@@ -110,14 +125,15 @@ impl DocumentTransfers {
         if let Some(cancel) = attempt.cancel {
             let _ = cancel.send(());
         }
-        (attempt.phase == FilePhase::Failed).then_some(attempt.destination)
+        matches!(attempt.phase, FilePhase::Failed | FilePhase::Paused)
+            .then_some(attempt.destination)
     }
 
     fn finish(&mut self, scope: &DocumentScope, id: u64, failed: bool) -> bool {
         let Some(row) = self
             .rows
             .get_mut(scope)
-            .filter(|a| a.id == id && a.phase != FilePhase::Failed)
+            .filter(|a| a.id == id && matches!(a.phase, FilePhase::Fetching | FilePhase::Saving))
         else {
             return false;
         };
@@ -1197,24 +1213,45 @@ impl WhatsAppApp {
         }
         self.channel_preview_attempts.clear();
         self.saved_documents.clear();
+        self.recent_exports.clear();
         self.document_transfers.clear();
+    }
+
+    fn pending_photo(&self, scope: &DocumentScope) -> Option<&DownloadableMedia> {
+        let message = self
+            .find_chat(&scope.1)?
+            .messages
+            .iter()
+            .find(|m| m.id == scope.2)?;
+        let media = message.media.as_ref()?;
+        if crate::labs::hidden_by_delete(message)
+            || media.media_type != MediaType::Image
+            || (!media.data_is_preview && !media.data.is_empty())
+        {
+            return None;
+        }
+        media.downloadable.as_ref().filter(|d| !d.is_thumbnail)
     }
 
     fn start_document(
         &mut self,
-        message_id: &str,
+        scope: DocumentScope,
         file_name: String,
         source: FileSource,
         destination: DestinationForFile,
         cx: &mut Context<Self>,
     ) {
-        let Some(scope) = self.document_scope(message_id) else {
-            return;
-        };
         let Some((id, cancelled)) = self.document_transfers.begin(&scope, destination) else {
             return;
         };
         let generation = self.document_state_generation;
+        // A file export and the chat can share one full-resolution download.
+        // Retain the descriptor so a late result cannot replace an edited photo.
+        let photo = if matches!(source, FileSource::Remote(..)) {
+            self.pending_photo(&scope).cloned()
+        } else {
+            None
+        };
         let mut source = source;
         if let FileSource::Remote(_, meter) = &mut source
             && let Some(row) = self.document_transfers.rows.get_mut(&scope)
@@ -1245,6 +1282,20 @@ impl WhatsAppApp {
                     let Ok(Some((current_generation, account))) = entity.update(cx, |app, cx| {
                         if !app.document_transfers.saving(&scope, id) {
                             return None;
+                        }
+                        if let Some(expected) = photo.as_ref()
+                            && !data.is_empty()
+                            && generation == app.document_state_generation
+                            && app.account_scope() == scope.0
+                            && app.pending_photo(&scope) == Some(expected)
+                        {
+                            app.update_chat_media_data(
+                                Some(&scope.1),
+                                &scope.2,
+                                data.clone(),
+                                false,
+                                cx,
+                            );
                         }
                         cx.notify();
                         Some((app.document_state_generation, app.account_scope()))
@@ -1286,6 +1337,7 @@ impl WhatsAppApp {
                         match destination {
                             DestinationForFile::SaveAs => app.save_file_as(path.clone(), cx),
                             DestinationForFile::Downloads => {
+                                app.track_export(&path, cx);
                                 let shown = path.file_name().unwrap_or_default().to_string_lossy();
                                 app.notify_user(
                                     crate::tr!(saved_as, shown),
@@ -1331,8 +1383,11 @@ impl WhatsAppApp {
         downloadable: DownloadableMedia,
         cx: &mut Context<Self>,
     ) {
+        let Some(scope) = self.document_scope(&message_id) else {
+            return;
+        };
         self.fetch_document(
-            &message_id,
+            scope,
             file_name,
             downloadable,
             DestinationForFile::Cache,
@@ -1342,13 +1397,18 @@ impl WhatsAppApp {
 
     fn fetch_document(
         &mut self,
-        message_id: &str,
+        scope: DocumentScope,
         file_name: String,
         downloadable: DownloadableMedia,
         destination: DestinationForFile,
         cx: &mut Context<Self>,
     ) {
-        if self.is_document_downloading(message_id) {
+        if self
+            .document_transfers
+            .rows
+            .get(&self.document_transfers.key(&scope))
+            .is_some_and(|a| a.phase != FilePhase::Failed)
+        {
             return;
         }
         let Some(client) = &self.client else {
@@ -1365,7 +1425,7 @@ impl WhatsAppApp {
             client.download_with_progress(downloadable, Some(progress)),
             Some(meter),
         );
-        self.start_document(message_id, file_name, source, destination, cx);
+        self.start_document(scope, file_name, source, destination, cx);
     }
     /// Identity tuple for a document operation; a message id alone is not
     /// unique across accounts or conversations.
@@ -1399,6 +1459,109 @@ impl WhatsAppApp {
             .is_some_and(|a| a.phase != FilePhase::Failed)
     }
 
+    #[cfg(all(test, target_os = "windows"))]
+    pub(super) fn review_progress(&mut self, cx: &mut App) -> Vec<crate::session::ByteSender> {
+        (8..240)
+            .step_by(16)
+            .map(|ix| {
+                let key = document_scope_key(
+                    &self.account_scope(),
+                    "fixture0@example.invalid",
+                    &format!("review-0-{ix}"),
+                );
+                self.document_transfers
+                    .begin(&key, DestinationForFile::Downloads)
+                    .unwrap();
+                let (meter, tx) = super::transfer_meter::Meter::subscribe(8_000_000, cx);
+                self.document_transfers.rows.get_mut(&key).unwrap().progress = Some(meter);
+                tx
+            })
+            .collect()
+    }
+
+    #[cfg(all(test, target_os = "windows"))]
+    pub(super) fn review_transfers(&mut self, cx: &mut App) {
+        for i in 0..3 {
+            let key = document_scope_key(
+                &self.account_scope(),
+                "fixture0@example.invalid",
+                &format!("review-0-{i}"),
+            );
+            let (id, _) = self
+                .document_transfers
+                .begin(&key, DestinationForFile::Downloads)
+                .unwrap();
+            match i {
+                0 => {
+                    self.document_transfers.finish(&key, id, true);
+                }
+                1 => self.document_transfers.pause(&key, id),
+                _ => {
+                    let (meter, progress) = super::transfer_meter::Meter::subscribe(8_000_000, cx);
+                    self.document_transfers.rows.get_mut(&key).unwrap().progress = Some(meter);
+                    let _ = progress.send((1, 5_040_000));
+                }
+            }
+        }
+    }
+
+    pub(crate) fn active_downloads(&self, entity: Entity<Self>, cx: &App) -> Vec<gpui::AnyElement> {
+        use gpui_component::ActiveTheme as _;
+        let metrics = cx.product().metrics;
+        let labs = crate::labs::current();
+        let mut attempts = self.document_transfers.rows.iter().collect::<Vec<_>>();
+        attempts.sort_unstable_by_key(|(_, row)| std::cmp::Reverse(row.id));
+        attempts
+            .into_iter()
+            .filter_map(|(key, row)| {
+                if labs.is_hidden(&key.1)
+                    || (row.destination == DestinationForFile::Clipboard
+                        && self.selected_chat.as_ref() != Some(&key.1))
+                {
+                    return None;
+                }
+                let chat = self.find_chat(&key.1)?;
+                let msg = chat
+                    .messages
+                    .iter()
+                    .find(|m| m.id == key.2 && !m.revoked && !crate::labs::hidden_by_delete(m))?;
+                let media = msg.media.as_ref()?;
+                let title = media
+                    .file_name
+                    .clone()
+                    .unwrap_or_else(|| default_media_name(&key.2, &media.mime_type));
+                let controls = self.download_controls(&key.1, &key.2, entity.clone(), false, cx)?;
+                Some(
+                    div()
+                        .flex()
+                        .items_center()
+                        .flex_shrink_0()
+                        .gap(metrics.space_md())
+                        .p(metrics.space_md())
+                        .rounded(metrics.radius_lg())
+                        .bg(cx.theme().primary.opacity(0.09))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(div().truncate().child(title))
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(metrics.text_small())
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(chat.name.clone()),
+                                ),
+                        )
+                        .child(controls)
+                        .into_any_element(),
+                )
+            })
+            .collect()
+    }
+
     /// Each surface renders the same commands, scoped to the original
     /// conversation and attempt even if the list is recycled before a click.
     pub(crate) fn download_controls(
@@ -1413,15 +1576,21 @@ impl WhatsAppApp {
             ActiveTheme as _, Sizable as _,
             button::{Button, ButtonVariants as _},
         };
-        let key = self.transfer_key(message_id)?;
-        if key.1 != jid {
+        if self.document_transfers.rows.is_empty() {
             return None;
         }
+        let key = self.document_transfers.key(&document_scope_key(
+            &self.account_scope(),
+            jid,
+            message_id,
+        ));
         let row = self.document_transfers.rows.get(&key)?;
         let id = row.id;
         let failed = row.phase == FilePhase::Failed;
+        let paused = row.phase == FilePhase::Paused;
         let label = match row.phase {
             FilePhase::Fetching => crate::tr!(Downloading),
+            FilePhase::Paused => "Save paused",
             FilePhase::Saving => crate::tr!(Saving),
             FilePhase::Failed => crate::tr!(DownloadFailed),
         };
@@ -1434,7 +1603,7 @@ impl WhatsAppApp {
             .small()
             .ghost()
             .label(text)
-            .accessibility_label(if !failed {
+            .accessibility_label(if !failed && !retry {
                 crate::tr!(CancelFileSave)
             } else {
                 text
@@ -1443,12 +1612,17 @@ impl WhatsAppApp {
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
                 entity.update(cx, |app, cx| {
-                    if app.transfer_key(&key.2).as_ref() != Some(&key) {
+                    if app.document_transfers.key(&document_scope_key(
+                        &app.account_scope(),
+                        &key.1,
+                        &key.2,
+                    )) != key
+                    {
                         return;
                     }
                     let destination = app.document_transfers.dismiss(&key, id);
                     if retry && let Some(destination) = destination {
-                        app.save_media_for(&key.2, destination, cx);
+                        app.save_media_for_chat(&key.1, &key.2, destination, cx);
                     }
                     cx.notify();
                 })
@@ -1465,7 +1639,7 @@ impl WhatsAppApp {
                 .pr(metrics.space_sm())
                 .text_size(metrics.text_small())
                 .text_color(cx.theme().foreground)
-                .when(!failed, |el| {
+                .when(!failed && !paused, |el| {
                     if let Some(meter) = &row.progress {
                         return el.child(meter.clone());
                     }
@@ -1477,6 +1651,29 @@ impl WhatsAppApp {
                 .when(!compact || row.phase == FilePhase::Saving, |el| {
                     el.child(label)
                 })
+                .when(paused, |el| el.child(button("Resume save", true)))
+                .when(
+                    row.phase == FilePhase::Fetching && row.progress.is_some(),
+                    |el| {
+                        let entity = entity.clone();
+                        let key = key.clone();
+                        el.child(
+                            Button::new(("pause-file", id as usize))
+                                .label("Pause save")
+                                .tooltip("Pause this save. The shared download may continue.")
+                                .small()
+                                .ghost()
+                                .tab_stop(true)
+                                .on_click(move |_, _, cx| {
+                                    cx.stop_propagation();
+                                    entity.update(cx, |app, cx| {
+                                        app.document_transfers.pause(&key, id);
+                                        cx.notify();
+                                    });
+                                }),
+                        )
+                    },
+                )
                 .when(failed, |el| el.child(button(crate::tr!(RetryNow), true)))
                 .when(row.phase != FilePhase::Saving, |el| {
                     el.child(button(
@@ -1587,6 +1784,7 @@ impl WhatsAppApp {
                 }
                 match copied {
                     Ok(target) => {
+                        app.track_export(&target, cx);
                         let shown = target
                             .file_name()
                             .map(|name| name.to_string_lossy().into_owned())
@@ -1672,6 +1870,7 @@ impl WhatsAppApp {
                 }
                 match copied {
                     Ok(target) => {
+                        app.track_export(&target, cx);
                         let shown = target
                             .file_name()
                             .map(|name| name.to_string_lossy().into_owned())
@@ -1704,14 +1903,47 @@ impl WhatsAppApp {
         destination: DestinationForFile,
         cx: &mut Context<Self>,
     ) {
+        let Some(jid) = self.selected_chat.clone() else {
+            return;
+        };
+        self.save_media_for_chat(&jid, message_id, destination, cx);
+    }
+
+    // Keep explicit user exports visible without indexing unrelated files
+    // in the system Downloads folder or persisting paths after logout.
+    fn track_export(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        self.recent_exports.retain(|p| p != path);
+        self.recent_exports.push_front(path.to_owned());
+        self.recent_exports.truncate(256);
+        if self.files_open
+            && let Some(view) = self.files_view.clone()
+        {
+            view.update(cx, |v, cx| v.refresh(cx));
+        }
+    }
+
+    pub(crate) fn save_tile(&mut self, jid: &str, id: &str, cx: &mut Context<Self>) {
+        if !crate::labs::current().is_hidden(jid) {
+            self.save_media_for_chat(jid, id, DestinationForFile::Downloads, cx);
+        }
+    }
+
+    fn save_media_for_chat(
+        &mut self,
+        jid: &str,
+        message_id: &str,
+        destination: DestinationForFile,
+        cx: &mut Context<Self>,
+    ) {
+        let scope = document_scope_key(&self.account_scope(), jid, message_id);
         let Some(media) = self
-            .selected_chat_data()
+            .find_chat(jid)
             .and_then(|chat| {
                 chat.messages
                     .iter()
                     .find(|message| message.id == message_id)
             })
-            .filter(|message| !crate::labs::hidden_by_delete(message))
+            .filter(|message| !message.revoked && !crate::labs::hidden_by_delete(message))
             .and_then(|message| message.media.clone())
         else {
             self.notify_user(
@@ -1736,7 +1968,7 @@ impl WhatsAppApp {
         };
         if media.data_is_preview || media.data.is_empty() {
             if let Some(downloadable) = media.downloadable {
-                self.fetch_document(message_id, file_name, downloadable, destination, cx);
+                self.fetch_document(scope, file_name, downloadable, destination, cx);
             } else {
                 self.notify_user(
                     crate::tr!(AttachmentUnavailable),
@@ -1747,7 +1979,7 @@ impl WhatsAppApp {
             return;
         }
         self.start_document(
-            message_id,
+            scope,
             file_name,
             FileSource::Bytes(media.data),
             destination,
@@ -2490,6 +2722,52 @@ mod tests {
     }
 
     #[gpui::test]
+    fn gallery_filters_before_paging_and_excludes_revoked_messages(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::theme::init(cx);
+        });
+        let app = cx.update(|cx| cx.new(WhatsAppApp::new));
+        app.update(cx, |app, cx| {
+            let mut chat = velo_core::Chat::new("gallery@example.invalid".into());
+            for i in 0..12 {
+                let mut msg =
+                    velo_core::ChatMessage::new_outgoing(format!("item-{i}"), String::new());
+                msg.timestamp = velo_core::fixtures::at(i);
+                let mut media = velo_core::MediaContent::image(
+                    std::sync::Arc::default(),
+                    "image/jpeg".into(),
+                    false,
+                );
+                if i > 4 {
+                    media.media_type = velo_core::MediaType::Video;
+                }
+                media.caption = Some("Cloud study".into());
+                msg.media = Some(media);
+                msg.revoked = i == 3;
+                chat.messages.push(msg);
+            }
+            app.chats.push(std::sync::Arc::new(chat));
+            for (page, expected) in [
+                (0, vec!["item-4", "item-2"]),
+                (1, vec!["item-1", "item-0"]),
+                (2, vec![]),
+            ] {
+                let (tiles, total) =
+                    app.media_hub("CLOUD", Some(&velo_core::MediaType::Image), page, 2, cx);
+                assert_eq!(total, 4);
+                assert_eq!(
+                    tiles
+                        .iter()
+                        .map(|t| t.message_id.as_str())
+                        .collect::<Vec<_>>(),
+                    expected
+                );
+            }
+        });
+    }
+
+    #[gpui::test]
     fn leaving_a_chat_rearms_successful_previews_but_preserves_failed_attempts(
         cx: &mut gpui::TestAppContext,
     ) {
@@ -2620,7 +2898,7 @@ mod tests {
         app.update(cx, |app, cx| {
             app.selected_chat = Some("test@example.invalid".into());
             app.start_document(
-                "report",
+                app.document_scope("report").unwrap(),
                 "report.pdf".into(),
                 FileSource::Remote(rx, None),
                 DestinationForFile::SaveAs,
@@ -2635,7 +2913,7 @@ mod tests {
             let id = app.document_transfers.rows[&scope].id;
             app.document_transfers.dismiss(&scope, id);
             app.start_document(
-                "report",
+                app.document_scope("report").unwrap(),
                 "report.pdf".into(),
                 FileSource::Remote(rx, None),
                 DestinationForFile::Cache,
@@ -2684,6 +2962,54 @@ mod tests {
                 generation,
                 &account
             ));
+        });
+    }
+
+    #[gpui::test]
+    fn downloaded_photo_replaces_only_the_matching_unrevoked_preview(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::theme::init(cx);
+        });
+        let app = cx.update(|cx| cx.new(WhatsAppApp::new));
+        app.update(cx, |app, cx| {
+            let scope = document_scope_key(&app.account_scope(), "fixture@example.invalid", "pic");
+            let mut message = velo_core::fixtures::message("pic", "fixture", "");
+            let mut photo = MediaContent::image(Arc::new(vec![0]), "image/jpeg".into(), true);
+            let download = DownloadableMedia {
+                direct_path: "/sample".into(),
+                media_key: vec![],
+                file_enc_sha256: vec![],
+                file_sha256: vec![],
+                static_url: None,
+                is_thumbnail: false,
+                file_length: 3,
+                mime_type: "image/png".into(),
+                duration_secs: None,
+                download_type: wacore::download::MediaType::Image,
+            };
+            photo.downloadable = Some(download.clone());
+            message.media = Some(photo);
+            let mut chat = Chat::new(scope.1.clone());
+            chat.messages.push(message);
+            app.chats.push(Arc::new(chat));
+            assert_eq!(app.pending_photo(&scope), Some(&download));
+            Arc::make_mut(&mut app.chats[0]).messages[0].revoked = true;
+            assert!(app.pending_photo(&scope).is_none());
+            Arc::make_mut(&mut app.chats[0]).messages[0].revoked = false;
+            app.update_chat_media_data(
+                Some(&scope.1),
+                &scope.2,
+                Arc::new(vec![1, 2, 3]),
+                false,
+                cx,
+            );
+            assert!(app.pending_photo(&scope).is_none());
+            let media = app.chats[0].messages[0].media.as_ref().unwrap();
+            assert_eq!(media.mime_type, "image/png");
+            assert!(!media.data_is_preview);
         });
     }
 
@@ -2821,6 +3147,27 @@ mod document_scope_tests {
     use super::{
         DestinationForFile, DocumentTransfers, FilePhase, document_scope_key, handoff_if_current,
     };
+
+    #[test]
+    fn paused_attempt_cannot_save_or_finish_after_resume() {
+        let key = document_scope_key("account", "chat", "test");
+        let mut transfers = DocumentTransfers::default();
+        let (old, mut cancelled) = transfers
+            .begin(&key, DestinationForFile::Downloads)
+            .unwrap();
+        transfers.pause(&key, old);
+        assert_eq!(cancelled.try_recv(), Ok(()));
+        assert!(!transfers.saving(&key, old));
+        assert!(!transfers.finish(&key, old, true));
+        let intent = transfers.dismiss(&key, old).unwrap();
+        assert_eq!(intent, DestinationForFile::Downloads);
+        let (new, _) = transfers.begin(&key, intent).unwrap();
+        transfers.pause(&key, old);
+        assert!(!transfers.finish(&key, old, false));
+        assert!(transfers.saving(&key, new));
+        transfers.pause(&key, new);
+        assert!(transfers.finish(&key, new, false));
+    }
 
     #[test]
     fn a_failure_never_arms_the_next_download() {
@@ -2993,7 +3340,7 @@ pub(crate) struct HubTile {
     /// Where the small preview of a photo not yet downloaded is kept.
     pub preview_key: Option<String>,
     pub video: bool,
-    pub kind: velo_core::MediaType,
+
     pub at: chrono::DateTime<chrono::Utc>,
 }
 
@@ -3023,7 +3370,14 @@ impl WhatsAppApp {
     /// The newest photos, videos and stickers across every chat, for the
     /// Media hub, filtered by chat name. Only what is loaded and here is
     /// drawn; a picture not yet downloaded shows as a tile to open.
-    pub(crate) fn media_hub(&self, query: &str, limit: usize, cx: &App) -> Vec<HubTile> {
+    pub(crate) fn media_hub(
+        &self,
+        query: &str,
+        kind: Option<&MediaType>,
+        page: usize,
+        per_page: usize,
+        cx: &App,
+    ) -> (Vec<HubTile>, usize) {
         let query = query.trim().to_lowercase();
         let labs = crate::labs::current();
         let mut found: Vec<(
@@ -3035,34 +3389,77 @@ impl WhatsAppApp {
             .iter()
             // Status updates are not a chat's media, and would bury it.
             .filter(|chat| chat.jid != "status@broadcast" && !labs.is_hidden(&chat.jid))
-            .filter(|chat| query.is_empty() || chat.name.to_lowercase().contains(&query))
             .flat_map(|chat| {
+                let q = query.as_str();
+                let all = q.is_empty() || chat.name.to_lowercase().contains(q);
                 chat.messages
                     .iter()
-                    .filter(|m| !m.revoked)
-                    .filter(|m| {
-                        m.media.as_ref().is_some_and(|media| {
-                            matches!(
-                                media.media_type,
-                                velo_core::MediaType::Image
-                                    | velo_core::MediaType::Video
-                                    | velo_core::MediaType::Sticker
-                            )
-                        })
+                    .filter(move |m| {
+                        !m.revoked
+                            && !crate::labs::hidden_by_delete(m)
+                            && m.media.as_ref().is_some_and(|media| {
+                                matches!(
+                                    media.media_type,
+                                    MediaType::Image | MediaType::Video | MediaType::Sticker
+                                ) && kind.is_none_or(|k| *k == media.media_type)
+                                    && (all
+                                        || media
+                                            .caption
+                                            .as_ref()
+                                            .is_some_and(|v| v.to_lowercase().contains(q))
+                                        || media
+                                            .file_name
+                                            .as_ref()
+                                            .is_some_and(|v| v.to_lowercase().contains(q)))
+                            })
                     })
                     .map(move |m| (&m.timestamp, chat.as_ref(), m))
             })
             .collect();
-        found.sort_by(|a, b| b.0.cmp(a.0));
-        found
+        // Partition first to avoid sorting thousands of off-page attachments.
+        let newest = |a: &(
+            &chrono::DateTime<chrono::Utc>,
+            &Chat,
+            &velo_core::ChatMessage,
+        ),
+                      b: &(
+            &chrono::DateTime<chrono::Utc>,
+            &Chat,
+            &velo_core::ChatMessage,
+        )| {
+            b.0.cmp(a.0)
+                .then_with(|| a.1.jid.cmp(&b.1.jid))
+                .then_with(|| a.2.id.cmp(&b.2.id))
+        };
+        let total = found.len();
+        let start = page.saturating_mul(per_page);
+        let limit = start.saturating_add(per_page);
+        if found.len() > limit {
+            found.select_nth_unstable_by(limit, newest);
+            found.truncate(limit);
+        }
+        if start > 0 && start < found.len() {
+            found.select_nth_unstable_by(start, newest);
+        }
+        let mut page = found.into_iter().skip(start).collect::<Vec<_>>();
+        page.sort_unstable_by(newest);
+        let tiles = page
             .into_iter()
-            .take(limit)
             .map(|(_, chat, message)| {
                 let media = message.media.as_ref();
                 let source = media
-                    .filter(|media| !media.data.is_empty())
+                    .filter(|media| {
+                        !media.data.is_empty()
+                            && (media.media_type != MediaType::Video || media.data_is_preview)
+                    })
                     .and_then(|media| self.get_decoded_image(&message.id, media, cx))
-                    .map(|image| image.source(false));
+                    .map(|image| {
+                        if media.is_some_and(|m| m.data_is_preview) {
+                            image.preview_source(true)
+                        } else {
+                            image.tile_source(true)
+                        }
+                    });
                 HubTile {
                     chat_jid: chat.jid.clone(),
                     chat_name: crate::app::chat_row::display_name(
@@ -3073,11 +3470,12 @@ impl WhatsAppApp {
                     source,
                     preview_key: media.and_then(|m| m.preview_cache_key.clone()),
                     video: media.is_some_and(|m| m.media_type == velo_core::MediaType::Video),
-                    kind: media.map_or(velo_core::MediaType::Image, |m| m.media_type.clone()),
+
                     at: message.timestamp,
                 }
             })
-            .collect()
+            .collect();
+        (tiles, total)
     }
 }
 

@@ -26,7 +26,31 @@ struct ComponentIcons;
 
 // Serve fixed resource names through GPUI's image cache on every target.
 // include_bytes keeps debug builds independent of the launch directory too.
-const PREVIEWS: [(&str, &[u8]); 10] = [
+const PREVIEWS: [(&str, &[u8]); 16] = [
+    (
+        "wallpapers/previews/lagoon-fold.jpg",
+        include_bytes!("../assets/wallpapers/previews/lagoon-fold.jpg"),
+    ),
+    (
+        "wallpapers/previews/orchid-silk.jpg",
+        include_bytes!("../assets/wallpapers/previews/orchid-silk.jpg"),
+    ),
+    (
+        "wallpapers/previews/alpine-dawn.jpg",
+        include_bytes!("../assets/wallpapers/previews/alpine-dawn.jpg"),
+    ),
+    (
+        "wallpapers/previews/pacific-mist.jpg",
+        include_bytes!("../assets/wallpapers/previews/pacific-mist.jpg"),
+    ),
+    (
+        "wallpapers/previews/solar-bloom.jpg",
+        include_bytes!("../assets/wallpapers/previews/solar-bloom.jpg"),
+    ),
+    (
+        "wallpapers/previews/lunar-eclipse.jpg",
+        include_bytes!("../assets/wallpapers/previews/lunar-eclipse.jpg"),
+    ),
     (
         "wallpapers/previews/aurora-veil.jpg",
         include_bytes!("../assets/wallpapers/previews/aurora-veil.jpg"),
@@ -68,7 +92,31 @@ const PREVIEWS: [(&str, &[u8]); 10] = [
         include_bytes!("../assets/wallpapers/previews/liquid-ribbons.jpg"),
     ),
 ];
-const WALLPAPERS: [(&str, &[u8]); 12] = [
+const WALLPAPERS: [(&str, &[u8]); 18] = [
+    (
+        "wallpapers/lagoon-fold.jpg",
+        include_bytes!("../assets/wallpapers/lagoon-fold.jpg"),
+    ),
+    (
+        "wallpapers/orchid-silk.jpg",
+        include_bytes!("../assets/wallpapers/orchid-silk.jpg"),
+    ),
+    (
+        "wallpapers/alpine-dawn.jpg",
+        include_bytes!("../assets/wallpapers/alpine-dawn.jpg"),
+    ),
+    (
+        "wallpapers/pacific-mist.jpg",
+        include_bytes!("../assets/wallpapers/pacific-mist.jpg"),
+    ),
+    (
+        "wallpapers/solar-bloom.jpg",
+        include_bytes!("../assets/wallpapers/solar-bloom.jpg"),
+    ),
+    (
+        "wallpapers/lunar-eclipse.jpg",
+        include_bytes!("../assets/wallpapers/lunar-eclipse.jpg"),
+    ),
     (
         "wallpapers/aurora-veil.jpg",
         include_bytes!("../assets/wallpapers/aurora-veil.jpg"),

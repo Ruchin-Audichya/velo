@@ -109,9 +109,7 @@ fn render_nav(
         .flex_shrink_0()
         .flex()
         .flex_col()
-        .glass_pane(cx.theme().sidebar, cx)
-        .border_r_1()
-        .border_color(cx.theme().border)
+        .bg(crate::theme::material::panel(cx, cx.theme().sidebar))
         .child(
             div()
                 .h(metrics.sidebar_header_height())

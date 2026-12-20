@@ -26,16 +26,17 @@ impl RenderOnce for CommandButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let frame = self.frame;
         let glyph = frame * 0.5;
-        let button = self
-            .button
-            .size(frame)
-            .when(self.primary && self.enabled, |button| {
-                // Inset highlight on the light-facing edge of the filled surface.
-                button
-                    .border_1()
-                    .border_color(cx.theme().foreground.opacity(0.12))
-                    .shadow_sm()
-            });
+        let button =
+            self.button
+                .size(frame)
+                .rounded_full()
+                .when(self.primary && self.enabled, |button| {
+                    // Inset highlight on the light-facing edge of the filled surface.
+                    button
+                        .border_1()
+                        .border_color(cx.theme().foreground.opacity(0.12))
+                        .shadow_sm()
+                });
         let button = if self.enabled {
             crate::theme::liquid_glass::command(button, self.primary, cx)
         } else {

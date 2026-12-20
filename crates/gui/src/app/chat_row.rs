@@ -124,6 +124,65 @@ pub struct ChatRow {
     pub synthetic_community: bool,
 }
 
+/// Fast path for ordinary names. Keep the exact displayed text for
+/// self-chat suffixes, truncated names and normalized whitespace.
+pub(super) fn matches_query(chat: &Chat, own: bool, query: &str) -> bool {
+    use crate::utils::contains_ignore_case;
+    let name = &chat.name;
+    let simple = !own
+        && name.len() <= crate::utils::MAX_NAME_CHARS
+        && name.is_ascii()
+        && !name.starts_with(' ')
+        && !name.ends_with(' ')
+        && !name.contains("  ")
+        && !name.bytes().any(|b| b != b' ' && b.is_ascii_control());
+    let label;
+    let visible = if simple {
+        name.as_str()
+    } else {
+        label = display_name(name, own);
+        label.as_str()
+    };
+    contains_ignore_case(visible, query) || contains_ignore_case(&chat.jid, query)
+}
+
+#[cfg(test)]
+#[test]
+fn search_keeps_the_same_matches_as_rendered_rows() {
+    let mut chat = Chat::new("fixture@example.invalid".into());
+    for name in [
+        "Week End",
+        "  week   end ",
+        "ميرا",
+        "İpek",
+        "नमस्ते",
+        "Mira\nLee",
+        &"A".repeat(90),
+    ] {
+        chat.name = name.into();
+        for own in [false, true] {
+            let row = ChatRow::new(&chat, None, None, own);
+            for query in [
+                "week end",
+                "ميرا",
+                "i",
+                "नमस्ते",
+                "lee",
+                "you",
+                "example",
+                "…",
+                "unmatched",
+            ] {
+                assert_eq!(
+                    matches_query(&chat, own, query),
+                    crate::utils::contains_ignore_case(&row.name, query)
+                        || crate::utils::contains_ignore_case(&row.jid, query)
+                );
+            }
+        }
+    }
+}
+
 impl ChatRow {
     /// Build the row for `chat`.
     ///

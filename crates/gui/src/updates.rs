@@ -489,6 +489,17 @@ mod tests {
     }
 
     #[test]
+    fn stable_161_recognizes_170_installer_and_skips_same_version() {
+        let json = answer(
+            "v1.7.0",
+            "https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.0",
+        );
+        let update = release_from(&json, "1.6.1", Package::WindowsInstaller).unwrap();
+        assert!(update.installer.ends_with("/Velo-Setup-1.7.0-x64.exe"));
+        assert!(release_from(&json, "1.7.0", Package::WindowsInstaller).is_none());
+    }
+
+    #[test]
     fn each_kind_of_install_finds_its_own_file() {
         let host = "https://github.com/Ruchin-Audichya/velo/releases/download/v9.0.0";
         let json = answer("v9.0.0", host);

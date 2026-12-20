@@ -54,6 +54,7 @@ use velo_core::ChatMessage;
 
 /// Everything one bubble needs, gathered by the list.
 pub struct BubbleProps {
+    pub reaction_at: Option<wacore::time::Instant>,
     /// This row's element ids, formatted when the timeline was built.
     pub ids: BubbleIds,
     /// This row's text, parsed when the timeline was built. Travels with the
@@ -270,6 +271,16 @@ pub fn render_message_bubble(
                     id: id.clone().into(),
                 }),
             );
+            let selection = gpui_base::TextSelection::selected_text(window, cx);
+            if !selection.is_empty() && !crate::labs::hidden_by_delete(&message) {
+                menu = menu.menu_with_icon(
+                    "Copy selection",
+                    Icon::new(IconName::Copy),
+                    Box::new(crate::app::CopyLiteral {
+                        text: selection.into(),
+                    }),
+                );
+            }
             // Copy covers the picture and the file as well as the words,
             // and says which it is offering. With nothing in hand to copy
             // the entry stays, greyed, the way WhatsApp leaves it.
@@ -286,6 +297,17 @@ pub fn render_message_bubble(
                 }),
                 !menu_can_copy,
             );
+            if menu_has_media
+                && let Some(text) = crate::components::media_viewer::caption_text(&message)
+            {
+                menu = menu.menu_with_icon(
+                    crate::tr!(CopyCaption),
+                    Icon::new(IconName::Copy),
+                    Box::new(crate::app::CopyLiteral {
+                        text: text.to_owned().into(),
+                    }),
+                );
+            }
             if crate::app::editing::can_edit_text(&message, wacore::time::now_millis()) {
                 menu = menu.menu_with_icon(
                     crate::tr!(Edit),
@@ -422,13 +444,25 @@ pub fn render_message_bubble(
             // ranges answer only the pointer, and a menu item is activatable
             // once the menu is open, which those ranges never are.
             for target in links.iter() {
-                menu = menu.menu_with_icon(
-                    crate::tr!(open_target, target),
-                    Icon::new(IconName::ExternalLink),
-                    Box::new(OpenMessageLink {
-                        url: target.clone(),
-                    }),
-                );
+                menu = menu
+                    .menu_with_icon(
+                        crate::tr!(open_target, target),
+                        Icon::new(IconName::ExternalLink),
+                        Box::new(OpenMessageLink {
+                            url: target.clone(),
+                        }),
+                    )
+                    .menu_with_icon(
+                        if links.len() == 1 {
+                            crate::tr!(CopyLink).to_owned()
+                        } else {
+                            format!("{} · {target}", crate::tr!(CopyLink))
+                        },
+                        Icon::new(IconName::Copy),
+                        Box::new(crate::app::CopyLiteral {
+                            text: target.clone(),
+                        }),
+                    );
             }
             // One Delete line: whether "for everyone" is on offer is the
             // confirmation's question, answered there from the same rules.
@@ -826,12 +860,25 @@ pub fn render_message_bubble(
                     ))
                 })
                 .when(has_reactions, |el| {
-                    el.child(render_reactions(
+                    let chips = div().child(render_reactions(
                         message.reactions.clone(),
                         is_from_me,
                         metrics,
                         cx,
-                    ))
+                    ));
+                    if let Some(at) = props.reaction_at
+                        && !cx.reduce_motion()
+                    {
+                        el.child(crate::motion::message_in(
+                            chips,
+                            gpui::ElementId::Name(format!("reaction-{}", message.id).into()),
+                            at,
+                            true,
+                            metrics.space_lg(),
+                        ))
+                    } else {
+                        el.child(chips)
+                    }
                 }),
         )
         .when(!is_from_me, |el| {
