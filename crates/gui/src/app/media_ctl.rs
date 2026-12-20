@@ -1460,6 +1460,26 @@ impl WhatsAppApp {
     }
 
     #[cfg(test)]
+    pub(super) fn review_progress(&mut self, cx: &mut App) -> Vec<crate::session::ByteSender> {
+        (8..240)
+            .step_by(16)
+            .map(|ix| {
+                let key = document_scope_key(
+                    &self.account_scope(),
+                    "fixture0@example.invalid",
+                    &format!("review-0-{ix}"),
+                );
+                self.document_transfers
+                    .begin(&key, DestinationForFile::Downloads)
+                    .unwrap();
+                let (meter, tx) = super::transfer_meter::Meter::subscribe(8_000_000, cx);
+                self.document_transfers.rows.get_mut(&key).unwrap().progress = Some(meter);
+                tx
+            })
+            .collect()
+    }
+
+    #[cfg(test)]
     pub(super) fn review_transfers(&mut self, cx: &mut App) {
         for i in 0..3 {
             let key = document_scope_key(

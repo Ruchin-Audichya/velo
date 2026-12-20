@@ -317,6 +317,13 @@ fn synthetic_desktop() {
         let passive = std::env::var_os("VELO_REVIEW_PASSIVE").is_some();
         let options = WindowOptions {
             window_background: theme::material::appearance(cx),
+            // The passive harness deliberately never takes desktop focus.
+            // Model active scrolling without changing power or thermal limits.
+            inactive_frame_interval: if std::env::var_os("VELO_REVIEW_ACTIVE_RATE").is_some() {
+                None
+            } else {
+                WindowOptions::default().inactive_frame_interval
+            },
             focus: !passive,
             show: !passive,
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -457,6 +464,10 @@ fn synthetic_desktop() {
             if std::env::var_os("VELO_REVIEW_FILTERS").is_some() {
                 sample_filters(app.clone(), window, 0);
             }
+            if std::env::var_os("VELO_REVIEW_BUSY").is_some() {
+                let senders = app.update(cx, |app, cx| app.review_progress(cx));
+                simulate_progress(senders, window, 0);
+            }
             if std::env::var_os("VELO_REVIEW_CYCLE").is_some() {
                 cycle_photos(app.clone(), window, 0);
             }
@@ -482,6 +493,18 @@ fn synthetic_desktop() {
         .expect("review window");
         if !passive {
             cx.activate(true);
+        }
+    });
+}
+
+// Synthetic byte updates without contacting any server or saving a file.
+fn simulate_progress(senders: Vec<crate::session::ByteSender>, window: &Window, n: u64) {
+    window.on_next_frame(move |window, _| {
+        for tx in &senders {
+            let _ = tx.send((1, (n + 1) * 50000));
+        }
+        if n < 119 {
+            simulate_progress(senders, window, n + 1);
         }
     });
 }
