@@ -778,6 +778,42 @@ impl WhatsAppClient {
                     .map_err(|e| e.to_string())?;
                 live.chat_store.flush().await.map_err(|e| e.to_string())?;
             }
+            if let Ok(messages) = live.client.newsletter().get_messages(&channel, 50, None).await {
+                let batch: Vec<wacore::types::events::InboundMessage> = messages
+                    .into_iter()
+                    .filter_map(|msg| {
+                        let body = msg.message?;
+                        let id = msg
+                            .message_id
+                            .unwrap_or_else(|| msg.server_id.to_string().into());
+                        let timestamp = chrono::DateTime::from_timestamp(msg.timestamp as i64, 0)
+                            .unwrap_or_else(chrono::Utc::now);
+                        let source = wacore::types::message::MessageSource {
+                            chat: channel.clone(),
+                            sender: channel.clone(),
+                            is_from_me: msg.is_sender,
+                            ..Default::default()
+                        };
+                        let info = wacore::types::message::MessageInfo {
+                            source,
+                            id,
+                            newsletter_server_id: Some(msg.server_id),
+                            timestamp,
+                            ..Default::default()
+                        };
+                        Some(wacore::types::events::InboundMessage {
+                            message: std::sync::Arc::new(body),
+                            info: std::sync::Arc::new(info),
+                            ephemeral_expiration: None,
+                            comment_parent_key: None,
+                        })
+                    })
+                    .collect();
+                if !batch.is_empty() {
+                    let _ = live.chat_store.commit_inbound_batch(&batch).await;
+                    let _ = live.chat_store.flush().await;
+                }
+            }
             Ok(channel_view_of(meta))
         })
     }
@@ -829,6 +865,42 @@ impl WhatsAppClient {
                     .apply_channel_mute_metadata(vec![(meta.jid.to_string(), muted)], mute_snapshot)
                     .map_err(|e| e.to_string())?;
                 live.chat_store.flush().await.map_err(|e| e.to_string())?;
+            }
+            if let Ok(messages) = live.client.newsletter().get_messages(&channel, 50, None).await {
+                let batch: Vec<wacore::types::events::InboundMessage> = messages
+                    .into_iter()
+                    .filter_map(|msg| {
+                        let body = msg.message?;
+                        let id = msg
+                            .message_id
+                            .unwrap_or_else(|| msg.server_id.to_string().into());
+                        let timestamp = chrono::DateTime::from_timestamp(msg.timestamp as i64, 0)
+                            .unwrap_or_else(chrono::Utc::now);
+                        let source = wacore::types::message::MessageSource {
+                            chat: channel.clone(),
+                            sender: channel.clone(),
+                            is_from_me: msg.is_sender,
+                            ..Default::default()
+                        };
+                        let info = wacore::types::message::MessageInfo {
+                            source,
+                            id,
+                            newsletter_server_id: Some(msg.server_id),
+                            timestamp,
+                            ..Default::default()
+                        };
+                        Some(wacore::types::events::InboundMessage {
+                            message: std::sync::Arc::new(body),
+                            info: std::sync::Arc::new(info),
+                            ephemeral_expiration: None,
+                            comment_parent_key: None,
+                        })
+                    })
+                    .collect();
+                if !batch.is_empty() {
+                    let _ = live.chat_store.commit_inbound_batch(&batch).await;
+                    let _ = live.chat_store.flush().await;
+                }
             }
             Ok(channel_view_of(meta))
         })
