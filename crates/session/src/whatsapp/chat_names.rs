@@ -1355,7 +1355,8 @@ async fn sync_subscribed_channels(
             return;
         }
     };
-    let listed = client.newsletter().list_subscribed();
+    let newsletter = client.newsletter();
+    let listed = newsletter.list_subscribed();
     tokio::pin!(listed);
     let listed = tokio::select! {
         out = &mut listed => out,
