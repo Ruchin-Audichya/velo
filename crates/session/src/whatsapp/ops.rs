@@ -778,7 +778,12 @@ impl WhatsAppClient {
                     .map_err(|e| e.to_string())?;
                 live.chat_store.flush().await.map_err(|e| e.to_string())?;
             }
-            if let Ok(messages) = live.client.newsletter().get_messages(&channel, 50, None).await {
+            if let Ok(messages) = live
+                .client
+                .newsletter()
+                .get_messages(&channel, 50, None)
+                .await
+            {
                 let batch: Vec<wacore::types::events::InboundMessage> = messages
                     .into_iter()
                     .filter_map(|msg| {
@@ -866,7 +871,12 @@ impl WhatsAppClient {
                     .map_err(|e| e.to_string())?;
                 live.chat_store.flush().await.map_err(|e| e.to_string())?;
             }
-            if let Ok(messages) = live.client.newsletter().get_messages(&channel, 50, None).await {
+            if let Ok(messages) = live
+                .client
+                .newsletter()
+                .get_messages(&channel, 50, None)
+                .await
+            {
                 let batch: Vec<wacore::types::events::InboundMessage> = messages
                     .into_iter()
                     .filter_map(|msg| {
