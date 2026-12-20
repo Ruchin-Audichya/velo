@@ -130,6 +130,7 @@ echo "built $rpm_file"
 pkg="$work/arch"
 cp -a "$root" "$pkg"
 rm -rf "$pkg/usr/share/doc/velo"
+rmdir --ignore-fail-on-non-empty "$pkg/usr/share/doc"
 install -Dm644 "$repo/LICENSE" "$pkg/usr/share/licenses/velo/LICENSE"
 install -Dm644 "$repo/THIRD-PARTY-NOTICES.txt" "$pkg/usr/share/licenses/velo/THIRD-PARTY-NOTICES.txt"
 find "$pkg" -type d -exec chmod 755 {} +
