@@ -81,8 +81,13 @@ Stable Rust. On Linux you also need the ALSA, X11/Wayland and fontconfig
 development packages:
 
 ```bash
+# Ubuntu / Debian
 sudo apt install libasound2-dev libxkbcommon-dev libxkbcommon-x11-dev \
   libwayland-dev libxcb1-dev libfontconfig1-dev libfreetype6-dev
+
+# Arch Linux (also needs clang/cmake/lld/pkgconf/protobuf for native crates & linker)
+sudo pacman -S --needed alsa-lib libxkbcommon libxkbcommon-x11 \
+  wayland libxcb fontconfig freetype2 clang cmake lld pkgconf protobuf
 
 # All three, because the window and the CLI start the daemon beside themselves.
 cargo build --release --bin velo --bin velod --bin velo-cli

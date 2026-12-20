@@ -1,5 +1,6 @@
-# Linux packages: a .deb for Ubuntu and Debian, a .rpm for Fedora, and a
-# portable .tar.gz, each installed and started on the distribution it is for.
+# Linux packages: a .deb for Ubuntu and Debian, a .rpm for Fedora, an Arch
+# Linux .pkg.tar.zst, and a portable .tar.gz, each installed and started on
+# the distribution it is for.
 #
 # Manual and read-only: it builds and tests, and leaves the packages as the
 # run's artifacts. Attaching them to a release is a separate, deliberate step.
@@ -47,7 +48,7 @@ jobs:
             libxkbcommon-x11-dev libwayland-dev libxcb1-dev \
             libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libfontconfig1-dev libfreetype6-dev \
-            dpkg-dev rpm
+            dpkg-dev rpm libarchive-tools zstd
 
       - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
@@ -92,6 +93,8 @@ jobs:
             kind: deb
           - distro: fedora:latest
             kind: rpm
+          - distro: archlinux:latest
+            kind: arch
     container: ${{ matrix.distro }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -105,8 +108,12 @@ jobs:
           if [ "${{ matrix.kind }}" = deb ]; then
             apt-get update
             DEBIAN_FRONTEND=noninteractive apt-get install -y ./dist/velo_*.deb xvfb xauth mesa-vulkan-drivers procps
-          else
+          elif [ "${{ matrix.kind }}" = rpm ]; then
             dnf install -y ./dist/velo-*.rpm xorg-x11-server-Xvfb xorg-x11-xauth mesa-vulkan-drivers procps-ng which
+          else
+            pacman -Syu --noconfirm
+            pacman -U --noconfirm ./dist/velo-*.pkg.tar.zst
+            pacman -S --noconfirm --needed xorg-server-xvfb xorg-xauth vulkan-swrast procps-ng which
           fi
 
       - name: Every library the binaries link is present

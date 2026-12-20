@@ -11,9 +11,9 @@
 //!
 //! - **Windows:** the ordinary installer, which updates in place and keeps
 //!   the sign-in, exactly as when run by hand.
-//! - **Linux, from a .deb or .rpm:** the new package through the system's
-//!   own password prompt (`pkexec`), the same as `apt install` or
-//!   `dnf install` would.
+//! - **Linux, from a .deb, .rpm, or .pkg.tar.zst:** the new package through
+//!   the system's own password prompt (`pkexec`), the same as `apt install`,
+//!   `dnf install`, or `pacman -U` would.
 //! - **Linux, unpacked from the .tar.gz:** the three programs replaced in
 //!   their folder.
 //!
@@ -31,6 +31,7 @@ pub enum Package {
     WindowsInstaller,
     Deb,
     Rpm,
+    Pacman,
     LinuxTarball,
 }
 
@@ -45,6 +46,10 @@ impl Package {
             Self::Rpm => {
                 name.starts_with("velo-")
                     && name.ends_with(&format!(".{}.rpm", std::env::consts::ARCH))
+            }
+            Self::Pacman => {
+                name.starts_with("velo-")
+                    && name.ends_with(&format!("-{}.pkg.tar.zst", std::env::consts::ARCH))
             }
             Self::LinuxTarball => {
                 name.starts_with("velo-")
@@ -224,6 +229,21 @@ mod imp {
             .map_err(|error| format!("the update server could not be reached ({error})"))
     }
 
+    /// Whether `/etc/os-release` identifies Arch Linux or a derivative.
+    pub(super) fn is_arch_os_release(os_release: &str) -> bool {
+        os_release.lines().any(|line| {
+            let Some((key, raw)) = line.trim().split_once('=') else {
+                return false;
+            };
+            let value = raw.trim().trim_matches('"').trim_matches('\'');
+            match key.trim() {
+                "ID" => value == "arch",
+                "ID_LIKE" => value.split_whitespace().any(|word| word == "arch"),
+                _ => false,
+            }
+        })
+    }
+
     /// How this copy of Velo was installed, which decides what updates it.
     pub(super) fn package() -> Package {
         if cfg!(windows) {
@@ -244,8 +264,15 @@ mod imp {
             Package::Deb
         } else if owned_by("rpm", &["-qf"]) {
             Package::Rpm
+        } else if owned_by("pacman", &["-Qo"]) {
+            Package::Pacman
         } else if std::path::Path::new("/etc/debian_version").exists() {
             Package::Deb
+        } else if std::path::Path::new("/etc/arch-release").exists()
+            || std::fs::read_to_string("/etc/os-release")
+                .is_ok_and(|contents| is_arch_os_release(&contents))
+        {
+            Package::Pacman
         } else {
             Package::Rpm
         }
@@ -330,11 +357,14 @@ mod imp {
                     .map_err(|error| format!("the installer would not start ({error})"))?;
                 Ok("The installer is open. Click Update there; you stay signed in.".into())
             }
-            Package::Deb | Package::Rpm => {
-                let (tool, args): (&str, &[&str]) = if release.package == Package::Deb {
-                    ("apt-get", &["install", "-y", "--allow-downgrades"])
-                } else {
-                    ("dnf", &["install", "-y"])
+            Package::Deb | Package::Rpm | Package::Pacman => {
+                let (tool, args): (&str, &[&str]) = match release.package {
+                    Package::Deb => ("apt-get", &["install", "-y", "--allow-downgrades"]),
+                    Package::Rpm => ("dnf", &["install", "-y"]),
+                    Package::Pacman => ("pacman", &["-U", "--noconfirm"]),
+                    Package::WindowsInstaller | Package::LinuxTarball => {
+                        return Err("unsupported package type".into());
+                    }
                 };
                 let status = std::process::Command::new("pkexec")
                     .arg(tool)
@@ -345,6 +375,12 @@ mod imp {
                     Ok(status) if status.success() => Ok(format!(
                         "Velo {} is installed. Restart Velo to use it.",
                         release.version
+                    )),
+                    // Arch desktops typically have no GUI .pkg.tar.zst handler
+                    // (xdg-open opens an archive manager instead).
+                    _ if release.package == Package::Pacman => Err(format!(
+                        "Could not run pacman automatically. Install the downloaded package with: sudo pacman -U {}",
+                        path.display()
                     )),
                     // No pkexec, or the prompt was dismissed: hand the
                     // package to the desktop's own installer instead.
@@ -445,6 +481,7 @@ mod tests {
                 asset("SHA256SUMS.txt".into()),
                 asset(format!("velo_{version}_{}.deb", deb_arch())),
                 asset(format!("velo-{version}-1.{}.rpm", std::env::consts::ARCH)),
+                asset(format!("velo-{version}-1-{}.pkg.tar.zst", std::env::consts::ARCH)),
                 asset(format!("velo-{version}-linux-{}.tar.gz", std::env::consts::ARCH)),
                 asset("SHA256SUMS-linux.txt".into()),
             ]
@@ -467,6 +504,9 @@ mod tests {
                 .installer
                 .ends_with(".rpm")
         );
+        let pacman = release_from(&json, "1.3.0", Package::Pacman).unwrap();
+        assert!(pacman.installer.ends_with(".pkg.tar.zst"));
+        assert!(pacman.checksums.unwrap().ends_with("SHA256SUMS-linux.txt"));
         assert!(
             release_from(&json, "1.3.0", Package::LinuxTarball)
                 .unwrap()
@@ -484,6 +524,7 @@ mod tests {
         let elsewhere = answer("v9.0.0", "https://example.invalid/download");
         assert!(release_from(&elsewhere, "1.3.0", Package::WindowsInstaller).is_none());
         assert!(release_from(&elsewhere, "1.3.0", Package::Deb).is_none());
+        assert!(release_from(&elsewhere, "1.3.0", Package::Pacman).is_none());
     }
 
     #[test]
@@ -491,7 +532,9 @@ mod tests {
         let sums = "AB12".repeat(16)
             + "  Velo-Setup-1.3.1-x64.exe\n"
             + &"cd".repeat(32)
-            + "  velo_1.3.1_amd64.deb\n";
+            + "  velo_1.3.1_amd64.deb\n"
+            + &"ef".repeat(32)
+            + "  velo-1.3.1-1-x86_64.pkg.tar.zst\n";
         assert_eq!(
             expected_sum(&sums, "Velo-Setup-1.3.1-x64.exe"),
             Some("ab12".repeat(16))
@@ -500,6 +543,21 @@ mod tests {
             expected_sum(&sums, "velo_1.3.1_amd64.deb"),
             Some("cd".repeat(32))
         );
+        assert_eq!(
+            expected_sum(&sums, "velo-1.3.1-1-x86_64.pkg.tar.zst"),
+            Some("ef".repeat(32))
+        );
         assert_eq!(expected_sum(&sums, "missing.exe"), None);
+    }
+
+    #[test]
+    fn arch_os_release_is_detected() {
+        assert!(imp::is_arch_os_release("NAME=\"Arch Linux\"\nID=arch\n"));
+        assert!(imp::is_arch_os_release("ID=\"arch\"\n"));
+        assert!(imp::is_arch_os_release("ID=endeavouros\nID_LIKE=arch\n"));
+        assert!(imp::is_arch_os_release("ID=manjaro\nID_LIKE=\"arch\"\n"));
+        assert!(!imp::is_arch_os_release("ID=ubuntu\nID_LIKE=debian\n"));
+        assert!(!imp::is_arch_os_release("ID=fedora\n"));
+        assert!(!imp::is_arch_os_release("ID=custom\nID_LIKE=monarch\n"));
     }
 }

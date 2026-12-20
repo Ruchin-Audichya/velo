@@ -117,7 +117,7 @@
 | Feature | State | Notes |
 |-|-|-|
 | Windows installer, portable, in-app updates | ✅ | |
-| Linux .deb / .rpm / tarball, in-app updates | ✅ | Installed and started on Ubuntu 22.04 / 24.04, Debian 12, Fedora in CI |
+| Linux .deb / .rpm / Arch .pkg.tar.zst / tarball, in-app updates | ✅ | Installed and started on Ubuntu 22.04 / 24.04, Debian 12, Fedora, Arch Linux in CI |
 | macOS Apple Silicon .app / .dmg | 🟡 | Native arm64, ad-hoc signed, started in CI. Not notarised: right-click → Open the first time |
 | macOS in-app updates | ⬜ | |
 
