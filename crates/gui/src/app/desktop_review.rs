@@ -246,10 +246,16 @@ fn seed_chats(app: &mut WhatsAppApp) {
             chat.add_message(msg);
         }
         if long {
-            assert_eq!(chat.messages.len(), 10_000);
+            assert_eq!(chat.messages.len(), mixed_size.unwrap_or(10_000));
             assert_eq!(
                 chat.messages.iter().filter(|m| m.media.is_some()).count(),
-                1875
+                match mixed_size {
+                    Some(1000) => 562,
+                    Some(5000) => 2812,
+                    Some(10000) => 5624,
+                    None => 1875,
+                    _ => unreachable!(),
+                }
             );
         }
         chat.unread_count = if i == 1 || i == 4 { 2 } else { 0 };
