@@ -737,6 +737,11 @@ impl WhatsAppClient {
                 .list_subscribed()
                 .await
                 .map_err(|e| e.to_string())?;
+            for meta in &subscribed {
+                if !meta.name.trim().is_empty() {
+                    let _ = live.chat_store.set_chat_name(&meta.jid, meta.name.clone());
+                }
+            }
             live.chat_store
                 .apply_channel_mute_metadata(
                     subscribed
