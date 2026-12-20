@@ -13,7 +13,7 @@ use gpui_component::{
 use std::time::Duration;
 
 // Change alongside the highlights. A maintenance build without new copy stays quiet.
-const RELEASE: &str = "1.6.1";
+const RELEASE: &str = "1.7.0";
 const EXIT: Duration = Duration::from_millis(165);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -125,8 +125,8 @@ pub(super) fn render(
     let rows = [
         (ProductIcon::Image, crate::tr!(NewsTheme)),
         (ProductIcon::Paperclip, crate::tr!(NewsDocument)),
-        (ProductIcon::Mic, crate::tr!(NewsSave)),
-        (ProductIcon::Phone, crate::tr!(NewsGroup)),
+        (ProductIcon::Download, crate::tr!(NewsSave)),
+        (ProductIcon::Image, crate::tr!(NewsGroup)),
         (ProductIcon::Grid, crate::tr!(NewsPalette)),
     ];
     let card = div()

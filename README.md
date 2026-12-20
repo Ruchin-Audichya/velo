@@ -34,6 +34,10 @@
 
 ---
 
+## 1.7.0 development preview
+
+The private build adds Gallery, a full-screen photo viewer, download activity and faster updates when media arrives. See the [preview notes](CHANGELOG.md) for shortcuts and save behavior. Download links still point to the published release.
+
 ## ✨ New in Velo 1.6.1
 
 - Quitting from the tray closes the window. Status views and mute choices sync with your phone. Groups and channels wait for posting permission before showing the composer.

@@ -3,6 +3,15 @@
 Every release, newest first. The full notes, with downloads, are on the
 [releases page](https://github.com/Ruchin-Audichya/velo/releases).
 
+## 1.7.0 (private preview)
+
+- Browse photos, videos and stickers by date in Gallery. Filter by chat, caption or file name and save from the tile.
+- Use the thumbnail strip or arrow keys to move between photos. Press F to hide the controls, scroll to zoom, drag to pan and press Escape to close.
+- Downloads shows file sizes, storage by category and progress for active saves. Pause save stops the local save. A shared download may continue in the background. Resume save requests the file again and can reuse cached data.
+- Select text across messages and choose Copy selection. New messages and reactions animate, and typing dots follow your motion settings.
+- Search chats as you type, try six new wallpapers and use the rounded composer.
+- Velo reuses message layouts when cached photos arrive and uses smaller textures for large JPEG previews. Opening a photo keeps its original resolution.
+
 ## 1.6.1
 
 - Quitting from the tray closes the window. Status views and mute choices sync with your phone. Groups and channels wait for posting permission before showing the composer.
