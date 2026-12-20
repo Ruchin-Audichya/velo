@@ -182,6 +182,10 @@ pub(crate) enum WriterMsg {
     Reconcile(Jid),
     ReconcileAll,
     ReconcileMappings(Vec<(String, String)>),
+    /// Create a preference row for a chat that has no stored messages yet,
+    /// so a channel followed elsewhere is visible in the chat list before its
+    /// first history page lands.
+    EnsureChat(Jid),
     /// Display names resolved from server metadata (group subjects,
     /// channel names) for chats whose rows hold NULL. Written only when a
     /// name is news — like the group-subject arm — so a pass that learned
@@ -1125,6 +1129,18 @@ impl ChatStore {
                 chat.clone(),
                 name.into(),
             )]))
+            .map_err(|error| ChatStoreError::Store(StoreError::Validation(error.to_string())))
+    }
+
+    /// Ensure a preference row exists for `chat` without touching any stored
+    /// fields, so a chat learned from server metadata (for example a channel
+    /// followed on the phone) appears in the list before messages arrive.
+    ///
+    /// No invalidation is emitted when the row already exists. Goes through
+    /// the writer queue; use [`flush`](Self::flush) to await completion.
+    pub fn ensure_chat(&self, chat: &Jid) -> Result<()> {
+        self.tx
+            .send(WriterMsg::EnsureChat(chat.clone()))
             .map_err(|error| ChatStoreError::Store(StoreError::Validation(error.to_string())))
     }
 

@@ -1269,6 +1269,8 @@ pub struct WhatsAppApp {
     /// A WhatsApp invite link that arrived before this window could show
     /// it (a cold OS launch): opened once the session answers.
     pending_invite_link: Option<String>,
+    /// A chat an accepted invite asked to open once its row is hydrated.
+    pending_invite_chat: Option<String>,
     invite_generation: u64,
     /// The forward picker, while one message waits for a destination.
     forward_picker: Option<forward::ForwardPicker>,
@@ -1565,6 +1567,7 @@ impl WhatsAppApp {
                         // point without coupling the paging module to window
                         // handles.
                         app.retry_pending_notification(cx);
+                        app.retry_pending_invite_chat(cx);
                         if bearing {
                             app.sweep_retained_media(cx);
                         }
@@ -1642,6 +1645,7 @@ impl WhatsAppApp {
                         app.apply_chat_page(chats, next, archived, cx);
                         app.reset_notification_retry_backoff();
                         app.retry_pending_notification(cx);
+                        app.retry_pending_invite_chat(cx);
                     }),
                     // Who is in a group, for the line under its name.
                     FromDaemon::Members(roster) => entity.update(cx, |app, cx| {
@@ -1972,6 +1976,7 @@ impl WhatsAppApp {
             chat_confirmation: None,
             invite_prompt: None,
             pending_invite_link: None,
+            pending_invite_chat: None,
             invite_generation: 0,
             forward_picker: None,
             pending_message_actions: HashSet::new(),
@@ -5711,10 +5716,13 @@ impl Render for WhatsAppApp {
                 // Same modal surface and focus rules as the confirmations
                 // above; an invite prompt never shows beside them.
                 self.invite_prompt.as_ref().map(|prompt| {
-                    let already_joined = prompt
-                        .jid
-                        .as_deref()
-                        .is_some_and(|jid| self.find_chat(jid).is_some());
+                    let is_channel = prompt.invite.is_channel();
+                    let already_joined = prompt.already_joined
+                        || (!is_channel
+                            && prompt
+                                .jid
+                                .as_deref()
+                                .is_some_and(|jid| self.find_chat(jid).is_some()));
                     invite_prompt::render_invite_prompt(
                         prompt,
                         already_joined,

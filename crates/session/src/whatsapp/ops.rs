@@ -89,6 +89,8 @@ pub struct ChannelView {
     pub description: Option<String>,
     pub subscriber_count: u64,
     pub picture_url: Option<String>,
+    /// Whether the server says this account already follows the channel.
+    pub is_subscribed: bool,
 }
 
 /// How much history the store holds.
@@ -752,7 +754,14 @@ impl WhatsAppClient {
                 )
                 .map_err(|e| e.to_string())?;
             live.chat_store.flush().await.map_err(|e| e.to_string())?;
-            Ok(subscribed.into_iter().map(channel_view_of).collect())
+            Ok(subscribed
+                .into_iter()
+                .map(|meta| {
+                    let mut view = channel_view_of(meta);
+                    view.is_subscribed = true;
+                    view
+                })
+                .collect())
         })
     }
 
@@ -777,58 +786,7 @@ impl WhatsAppClient {
                 .get_metadata(&channel)
                 .await
                 .map_err(|e| e.to_string())?;
-            if !meta.name.trim().is_empty() {
-                let _ = live.chat_store.set_chat_name(&channel, meta.name.clone());
-            }
-            if let Some(muted) = meta.muted {
-                live.chat_store
-                    .apply_channel_mute_metadata(vec![(meta.jid.to_string(), muted)], mute_snapshot)
-                    .map_err(|e| e.to_string())?;
-                live.chat_store.flush().await.map_err(|e| e.to_string())?;
-            }
-            if let Ok(messages) = live
-                .client
-                .newsletter()
-                .get_messages(&channel, 50, None)
-                .await
-            {
-                let batch: Vec<wacore::types::events::InboundMessage> = messages
-                    .into_iter()
-                    .filter_map(|msg| {
-                        let body = msg.message?;
-                        let id = msg
-                            .message_id
-                            .map(|m| m.to_string())
-                            .unwrap_or_else(|| msg.server_id.to_string())
-                            .into();
-                        let timestamp = chrono::DateTime::from_timestamp(msg.timestamp as i64, 0)
-                            .unwrap_or_else(wacore::time::now_utc);
-                        let source = wacore::types::message::MessageSource {
-                            chat: channel.clone(),
-                            sender: channel.clone(),
-                            is_from_me: msg.is_sender,
-                            ..Default::default()
-                        };
-                        let info = wacore::types::message::MessageInfo {
-                            source,
-                            id,
-                            newsletter_server_id: Some(msg.server_id),
-                            timestamp,
-                            ..Default::default()
-                        };
-                        Some(
-                            wacore::types::events::InboundMessage::builder()
-                                .message(std::sync::Arc::new(body))
-                                .info(std::sync::Arc::new(info))
-                                .build(),
-                        )
-                    })
-                    .collect();
-                if !batch.is_empty() {
-                    let _ = live.chat_store.commit_inbound_batch(&batch).await;
-                    let _ = live.chat_store.flush().await;
-                }
-            }
+            materialize_channel(&live, &channel, &meta, mute_snapshot).await?;
             Ok(channel_view_of(meta))
         })
     }
@@ -869,64 +827,25 @@ impl WhatsAppClient {
                 .channel_mute_snapshot()
                 .await
                 .map_err(|e| e.to_string())?;
-            let meta = live
-                .client
-                .newsletter()
-                .join(&channel)
-                .await
-                .map_err(|e| e.to_string())?;
-            if !meta.name.trim().is_empty() {
-                let _ = live.chat_store.set_chat_name(&channel, meta.name.clone());
-            }
-            if let Some(muted) = meta.muted {
-                live.chat_store
-                    .apply_channel_mute_metadata(vec![(meta.jid.to_string(), muted)], mute_snapshot)
-                    .map_err(|e| e.to_string())?;
-                live.chat_store.flush().await.map_err(|e| e.to_string())?;
-            }
-            if let Ok(messages) = live
-                .client
-                .newsletter()
-                .get_messages(&channel, 50, None)
-                .await
-            {
-                let batch: Vec<wacore::types::events::InboundMessage> = messages
-                    .into_iter()
-                    .filter_map(|msg| {
-                        let body = msg.message?;
-                        let id = msg
-                            .message_id
-                            .map(|m| m.to_string())
-                            .unwrap_or_else(|| msg.server_id.to_string())
-                            .into();
-                        let timestamp = chrono::DateTime::from_timestamp(msg.timestamp as i64, 0)
-                            .unwrap_or_else(wacore::time::now_utc);
-                        let source = wacore::types::message::MessageSource {
-                            chat: channel.clone(),
-                            sender: channel.clone(),
-                            is_from_me: msg.is_sender,
-                            ..Default::default()
-                        };
-                        let info = wacore::types::message::MessageInfo {
-                            source,
-                            id,
-                            newsletter_server_id: Some(msg.server_id),
-                            timestamp,
-                            ..Default::default()
-                        };
-                        Some(
-                            wacore::types::events::InboundMessage::builder()
-                                .message(std::sync::Arc::new(body))
-                                .info(std::sync::Arc::new(info))
-                                .build(),
-                        )
-                    })
-                    .collect();
-                if !batch.is_empty() {
-                    let _ = live.chat_store.commit_inbound_batch(&batch).await;
-                    let _ = live.chat_store.flush().await;
+            let meta = match live.client.newsletter().join(&channel).await {
+                Ok(meta) => meta,
+                Err(join_error) => {
+                    // Already following is not a failure for opening the
+                    // channel: ask the server what the viewer's role is and
+                    // continue only when it confirms the subscription.
+                    let metadata = live
+                        .client
+                        .newsletter()
+                        .get_metadata(&channel)
+                        .await
+                        .map_err(|_| join_error.to_string())?;
+                    if !channel_is_subscribed(metadata.role.as_ref()) {
+                        return Err(join_error.to_string());
+                    }
+                    metadata
                 }
-            }
+            };
+            materialize_channel(&live, &channel, &meta, mute_snapshot).await?;
             Ok(channel_view_of(meta))
         })
     }
@@ -1360,8 +1279,22 @@ fn poll_view_of(stored: velo_chat_store::StoredMessage) -> Option<PollView> {
     })
 }
 
-/// A subscribed channel as a plain view.
+/// Whether a channel metadata role means this account follows the channel.
+/// Guest access is not a follow.
+fn channel_is_subscribed(role: Option<&whatsapp_rust::features::NewsletterRole>) -> bool {
+    matches!(
+        role,
+        Some(
+            whatsapp_rust::features::NewsletterRole::Owner
+                | whatsapp_rust::features::NewsletterRole::Admin
+                | whatsapp_rust::features::NewsletterRole::Subscriber
+        )
+    )
+}
+
+/// A channel as a plain view.
 fn channel_view_of(meta: whatsapp_rust::features::NewsletterMetadata) -> ChannelView {
+    let is_subscribed = channel_is_subscribed(meta.role.as_ref());
     ChannelView {
         muted: meta.muted,
         jid: meta.jid.to_string(),
@@ -1369,5 +1302,79 @@ fn channel_view_of(meta: whatsapp_rust::features::NewsletterMetadata) -> Channel
         description: meta.description,
         subscriber_count: meta.subscriber_count,
         picture_url: meta.picture_url,
+        is_subscribed,
     }
+}
+
+/// Fetch the latest page of a channel's messages and commit it. Best-effort:
+/// a failure leaves the row and name already stored.
+pub(super) async fn fetch_channel_history(
+    client: &whatsapp_rust::Client,
+    chat_store: &velo_chat_store::ChatStore,
+    channel: &Jid,
+) {
+    let Ok(messages) = client.newsletter().get_messages(channel, 50, None).await else {
+        return;
+    };
+    let batch: Vec<wacore::types::events::InboundMessage> = messages
+        .into_iter()
+        .filter_map(|msg| {
+            let body = msg.message?;
+            let id = msg
+                .message_id
+                .map(|m| m.to_string())
+                .unwrap_or_else(|| msg.server_id.to_string())
+                .into();
+            let timestamp = chrono::DateTime::from_timestamp(msg.timestamp as i64, 0)
+                .unwrap_or_else(wacore::time::now_utc);
+            let source = wacore::types::message::MessageSource {
+                chat: channel.clone(),
+                sender: channel.clone(),
+                is_from_me: msg.is_sender,
+                ..Default::default()
+            };
+            let info = wacore::types::message::MessageInfo {
+                source,
+                id,
+                newsletter_server_id: Some(msg.server_id),
+                timestamp,
+                ..Default::default()
+            };
+            Some(
+                wacore::types::events::InboundMessage::builder()
+                    .message(std::sync::Arc::new(body))
+                    .info(std::sync::Arc::new(info))
+                    .build(),
+            )
+        })
+        .collect();
+    if !batch.is_empty() {
+        let _ = chat_store.commit_inbound_batch(&batch).await;
+        let _ = chat_store.flush().await;
+    }
+}
+
+/// Persist the row, name and mute state of a channel from authoritative
+/// metadata. The mute snapshot must have been taken before the metadata
+/// request so a stale answer cannot overwrite a newer local change.
+async fn materialize_channel(
+    live: &super::Session,
+    channel: &Jid,
+    meta: &whatsapp_rust::features::NewsletterMetadata,
+    mute_snapshot: velo_chat_store::ChannelMuteSnapshot,
+) -> Result<(), String> {
+    live.chat_store
+        .ensure_chat(channel)
+        .map_err(|e| e.to_string())?;
+    if !meta.name.trim().is_empty() {
+        let _ = live.chat_store.set_chat_name(channel, meta.name.clone());
+    }
+    if let Some(muted) = meta.muted {
+        live.chat_store
+            .apply_channel_mute_metadata(vec![(meta.jid.to_string(), muted)], mute_snapshot)
+            .map_err(|e| e.to_string())?;
+    }
+    live.chat_store.flush().await.map_err(|e| e.to_string())?;
+    fetch_channel_history(&live.client, &live.chat_store, channel).await;
+    Ok(())
 }

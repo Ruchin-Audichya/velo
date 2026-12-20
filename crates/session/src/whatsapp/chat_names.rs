@@ -1339,6 +1339,96 @@ pub(super) async fn run_pass<S: MetadataSource + ?Sized>(
     );
 }
 
+/// Ensure every channel the server says this account follows has a local row,
+/// name, mute state and at least one page of history. A channel followed on
+/// the phone has no local row until something mentions it, so the full pass
+/// materializes it here.
+async fn sync_subscribed_channels(
+    client: &Arc<Client>,
+    chat_store: &Arc<ChatStore>,
+    stopping: &mut watch::Receiver<()>,
+) {
+    let snapshot = match chat_store.channel_mute_snapshot().await {
+        Ok(snapshot) => snapshot,
+        Err(e) => {
+            warn!("subscribed channel sync could not read mute snapshot: {e}");
+            return;
+        }
+    };
+    let listed = client.newsletter().list_subscribed();
+    tokio::pin!(listed);
+    let listed = tokio::select! {
+        out = &mut listed => out,
+        _ = stopping.changed() => return,
+    };
+    let subscribed = match listed {
+        Ok(subscribed) => subscribed,
+        Err(e) => {
+            debug!("subscribed channel sync could not list channels: {e}");
+            return;
+        }
+    };
+    let mut names = Vec::new();
+    let mut mutes = Vec::new();
+    for meta in &subscribed {
+        if let Err(e) = chat_store.ensure_chat(&meta.jid) {
+            warn!("could not create channel row for {}: {e}", meta.jid);
+            continue;
+        }
+        if usable_name(&meta.name) {
+            names.push(velo_chat_store::ChatNameWrite::set(
+                meta.jid.clone(),
+                meta.name.clone(),
+            ));
+        }
+        if let Some(muted) = meta.muted {
+            mutes.push((meta.jid.to_string(), muted));
+        }
+        let empty = match chat_store.message_coverage(Some(&meta.jid)).await {
+            Ok(coverage) => coverage.stored_count == 0,
+            Err(e) => {
+                debug!("could not read channel coverage for {}: {e}", meta.jid);
+                false
+            }
+        };
+        if empty {
+            let history = super::ops::fetch_channel_history(client, chat_store, &meta.jid);
+            tokio::pin!(history);
+            tokio::select! {
+                _ = &mut history => {}
+                _ = stopping.changed() => return,
+            }
+        }
+    }
+    let mut queued = false;
+    if !names.is_empty() {
+        if let Err(e) = chat_store.apply_chat_names(names) {
+            warn!("subscribed channel sync could not queue names: {e}");
+        } else {
+            queued = true;
+        }
+    }
+    if !mutes.is_empty() {
+        if let Err(e) = chat_store.apply_channel_mute_metadata(mutes, snapshot) {
+            warn!("subscribed channel sync could not queue mute state: {e}");
+        } else {
+            queued = true;
+        }
+    }
+    if queued {
+        let flushed = chat_store.flush();
+        tokio::pin!(flushed);
+        tokio::select! {
+            out = &mut flushed => {
+                if let Err(e) = out {
+                    warn!("subscribed channel sync writes did not commit: {e}");
+                }
+            }
+            _ = stopping.changed() => {}
+        }
+    }
+}
+
 /// The resolver's whole life: wait for a pass, resolve, repeat.
 ///
 /// One task for the session, like the history reloader and the avatar
@@ -1401,6 +1491,7 @@ impl WhatsAppClient {
                 // The pass itself races teardown too: `stopping` is threaded
                 // through so a shutdown mid-lookup ends the pass instead of
                 // holding the close grace behind hundreds of network calls.
+                let full = request.full;
                 run_pass(
                     &client,
                     &chat_store,
@@ -1410,6 +1501,9 @@ impl WhatsAppClient {
                     &mut stopping,
                 )
                 .await;
+                if full {
+                    sync_subscribed_channels(&client, &chat_store, &mut stopping).await;
+                }
             }
         });
     }

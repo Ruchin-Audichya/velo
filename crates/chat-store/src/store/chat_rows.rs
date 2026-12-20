@@ -294,22 +294,23 @@ pub(super) fn ensure_chat(
 }
 
 /// Preferences can arrive before the initial unread/history snapshot.
-/// Existing rows retain their established unread ownership.
+/// Existing rows retain their established unread ownership. Returns whether
+/// a row was actually inserted.
 pub(super) fn ensure_preference_chat(
     conn: &mut SqliteConnection,
     device_id: i32,
     chat: &str,
-) -> QueryResult<()> {
+) -> QueryResult<bool> {
     use schema::chats::dsl;
-    diesel::insert_into(dsl::chats)
+    Ok(diesel::insert_into(dsl::chats)
         .values((
             dsl::device_id.eq(device_id),
             dsl::jid.eq(chat),
             dsl::unread_initialized.eq(false),
         ))
         .on_conflict_do_nothing()
-        .execute(conn)?;
-    Ok(())
+        .execute(conn)?
+        > 0)
 }
 
 /// Union a split pair's chat rows into `dest` and drop `src` (the message

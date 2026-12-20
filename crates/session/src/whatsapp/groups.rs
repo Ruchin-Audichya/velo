@@ -88,6 +88,23 @@ async fn channel_roster(
     }
 }
 
+/// Whether the account's own PN or LID appears among the participants.
+fn participants_include_self(
+    participants: &[whatsapp_rust::features::GroupParticipant],
+    mine: &[String],
+) -> bool {
+    participants.iter().any(|participant| {
+        [
+            Some(&participant.jid),
+            participant.lid.as_ref(),
+            participant.phone_number.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|alias| mine.contains(&alias.to_non_ad_string()))
+    })
+}
+
 /// Fetch authoritative membership for online reads and preflight checks. Never
 /// copy alternate phone numbers from privacy-ID groups into a roster or error.
 async fn live_roster(
@@ -311,6 +328,7 @@ impl WhatsAppClient {
                 .fetch_metadata(&group)
                 .await
                 .map_err(|e| e.to_string())?;
+            let is_member = participants_include_self(&meta.participants, &own_jids(&live.client));
             Ok(GroupDetails {
                 jid: meta.id.to_string(),
                 subject: meta.subject.unwrap_or_default(),
@@ -328,6 +346,7 @@ impl WhatsAppClient {
                     .collect(),
                 announce_only: meta.is_announcement,
                 locked: meta.is_locked,
+                is_member,
             })
         })
     }
@@ -565,6 +584,21 @@ impl WhatsAppClient {
                 .get_invite_info(&invite_code)
                 .await
                 .map_err(|_| "this invite link is invalid or has expired".to_string())?;
+            let is_member = participants_include_self(&meta.participants, &own_jids(&live.client));
+            if is_member {
+                // An invite to a group this account already belongs to is an
+                // "Open", so make sure the local chat list has its row even
+                // when the group was joined elsewhere and never hydrated here.
+                let _ = live.chat_store.ensure_chat(&meta.id);
+                if let Some(subject) = meta
+                    .subject
+                    .as_deref()
+                    .filter(|name| !name.trim().is_empty())
+                {
+                    let _ = live.chat_store.set_chat_name(&meta.id, subject.to_string());
+                }
+                let _ = live.chat_store.flush().await;
+            }
             Ok(GroupDetails {
                 jid: meta.id.to_string(),
                 subject: meta.subject.unwrap_or_default(),
@@ -574,6 +608,7 @@ impl WhatsAppClient {
                 participants: Vec::new(),
                 announce_only: meta.is_announcement,
                 locked: meta.is_locked,
+                is_member,
             })
         })
     }
@@ -732,6 +767,8 @@ pub struct GroupDetails {
     pub participants: Vec<GroupParticipantView>,
     pub announce_only: bool,
     pub locked: bool,
+    /// Whether this account is already among the group's participants.
+    pub is_member: bool,
 }
 
 /// One member with its role.

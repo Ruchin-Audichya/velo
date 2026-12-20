@@ -1097,6 +1097,8 @@ pub struct GroupInvitePreview {
     pub name: String,
     pub description: Option<String>,
     pub participant_count: usize,
+    #[serde(default)]
+    pub is_member: bool,
 }
 
 /// A channel behind an invite code, before following it.
@@ -1106,6 +1108,8 @@ pub struct ChannelInvitePreview {
     pub name: String,
     pub description: Option<String>,
     pub subscriber_count: u64,
+    #[serde(default)]
+    pub is_subscribed: bool,
 }
 
 /// What an invite join produced: the conversation joined, and whether

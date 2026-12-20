@@ -20,6 +20,9 @@ pub(super) struct InvitePrompt {
     pub description: Option<String>,
     pub count: Option<u64>,
     pub jid: Option<String>,
+    /// Whether the preview says this account already follows the channel or
+    /// belongs to the group.
+    pub already_joined: bool,
     pub joining: bool,
     pub error: Option<String>,
 }
@@ -32,6 +35,7 @@ impl InvitePrompt {
             description: None,
             count: None,
             jid: None,
+            already_joined: false,
             joining: false,
             error: None,
         }
@@ -116,6 +120,7 @@ impl WhatsAppApp {
                                 prompt.name = preview.name;
                                 prompt.description = preview.description;
                                 prompt.count = Some(preview.subscriber_count);
+                                prompt.already_joined = preview.is_subscribed;
                             }
                         }
                         Ok(Err(error)) => {
@@ -148,6 +153,7 @@ impl WhatsAppApp {
                                 prompt.name = preview.name;
                                 prompt.description = preview.description;
                                 prompt.count = Some(preview.participant_count as u64);
+                                prompt.already_joined = preview.is_member;
                             }
                         }
                         Ok(Err(error)) => {
@@ -231,12 +237,23 @@ impl WhatsAppApp {
         };
         let is_channel = prompt.invite.is_channel();
         let code = prompt.invite.code().to_string();
-        if self.find_chat(&jid).is_some() {
+        let already_joined =
+            prompt.already_joined || (!is_channel && self.find_chat(&jid).is_some());
+        if already_joined && (!is_channel || self.find_chat(&jid).is_some()) {
             self.invite_prompt = None;
             if is_channel {
                 self.set_destination(Destination::Channels, window, cx);
             }
-            self.select_chat(jid, ChatOpen::ToPreview, window, cx);
+            if self.find_chat(&jid).is_some() {
+                self.select_chat(jid, ChatOpen::ToPreview, window, cx);
+            } else {
+                // A group joined elsewhere whose row has not hydrated yet.
+                if let Some(client) = self.client.as_ref() {
+                    client.load_chats(None, false);
+                }
+                self.pending_invite_chat = Some(jid);
+                self.retry_pending_invite_chat(cx);
+            }
             cx.notify();
             return;
         }
@@ -283,7 +300,12 @@ impl WhatsAppApp {
                         if is_channel {
                             app.set_destination(Destination::Channels, window, cx);
                         }
-                        app.select_chat(joined.jid, ChatOpen::ToPreview, window, cx);
+                        if app.find_chat(&joined.jid).is_some() {
+                            app.select_chat(joined.jid, ChatOpen::ToPreview, window, cx);
+                        } else {
+                            app.pending_invite_chat = Some(joined.jid);
+                            app.retry_pending_invite_chat(cx);
+                        }
                     }
                     cx.notify();
                 });
@@ -291,6 +313,40 @@ impl WhatsAppApp {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Open the chat an accepted invite asked for once its row is in the list.
+    ///
+    /// A join or an already-followed invite materializes its row in the store,
+    /// and the reload that brings it here lands after the request returns. The
+    /// retry is deferred until the current entity update unwinds, for the same
+    /// reason [`retry_pending_notification`](WhatsAppApp::retry_pending_notification)
+    /// is.
+    pub(super) fn retry_pending_invite_chat(&mut self, cx: &mut Context<Self>) {
+        let Some(jid) = self.pending_invite_chat.clone() else {
+            return;
+        };
+        if self.find_chat(&jid).is_none() {
+            return;
+        }
+        let Some(window) = self.notification_window.or(self.modal_window) else {
+            return;
+        };
+        let entity = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                let _ = entity.update(cx, |app, cx| {
+                    if app.pending_invite_chat.as_deref() != Some(jid.as_str()) {
+                        return;
+                    }
+                    if app.find_chat(&jid).is_none() {
+                        return;
+                    }
+                    app.pending_invite_chat = None;
+                    app.select_chat(jid, ChatOpen::ToPreview, window, cx);
+                });
+            });
+        });
     }
 }
 

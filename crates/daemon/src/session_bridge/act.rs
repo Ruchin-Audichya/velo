@@ -215,6 +215,7 @@ impl Bridge {
                                 name: group.subject,
                                 description: group.description,
                                 participant_count: group.participant_count,
+                                is_member: group.is_member,
                             });
                     answer_now(
                         &answer_to,
@@ -245,6 +246,7 @@ impl Bridge {
                                 name: channel.name,
                                 description: channel.description,
                                 subscriber_count: channel.subscriber_count,
+                                is_subscribed: channel.is_subscribed,
                             });
                     answer_now(
                         &answer_to,
@@ -3654,6 +3656,7 @@ mod tests {
                 description: None,
                 subscriber_count: 1,
                 picture_url: None,
+                is_subscribed: false,
             });
             assert_eq!(dto.is_muted, muted);
             let value = serde_json::to_value(dto).unwrap();

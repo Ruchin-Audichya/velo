@@ -768,6 +768,13 @@ fn apply_writer_msg(
         WriterMsg::ChatNames(names) => {
             crate::store::chat_names::apply_chat_names(conn, device_id, names, cs)
         }
+        WriterMsg::EnsureChat(chat) => {
+            let chat = route_chat(conn, device_id, chat.to_string(), cs)?;
+            if crate::store::chat_rows::ensure_preference_chat(conn, device_id, &chat)? {
+                cs.message_chats.insert(chat);
+            }
+            Ok(())
+        }
         WriterMsg::GroupHierarchies(writes) => {
             crate::store::group_hierarchy::apply_group_hierarchies(conn, device_id, writes, cs)
         }
