@@ -18,13 +18,8 @@ use velo_core::ChatMessage;
 
 use super::WhatsAppApp;
 
-/// How long a keystroke waits before the list is filtered again.
-///
-/// Long enough that typing a word is one filter rather than five, short
-/// enough that it reads as instant. The conversation's search has no
-/// equivalent because it walks messages already in memory, while this one
-/// rebuilds a cache over every chat the window holds.
-const LIST_DEBOUNCE_MS: u64 = 150;
+/// Only the daemon history query waits for typing to settle.
+const HISTORY_DEBOUNCE_MS: u64 = 150;
 
 /// Both of this window's searches, and the fields they are typed into.
 ///
@@ -54,8 +49,7 @@ pub(super) struct Search {
     /// it in.
     list_input: Option<Entity<InputState>>,
     language: crate::i18n::Language,
-    /// What the list is filtered by: lowercase, trimmed, and one debounce
-    /// behind what is in the box.
+    /// The current normalized query, applied locally on every edit.
     list_query: String,
     /// The debounce. Dropped to cancel it, which is what a later keystroke
     /// does.
@@ -136,45 +130,29 @@ impl Search {
         self.list_input = Some(input);
     }
 
-    /// Take what was typed, and say what to do about it now.
-    ///
-    /// `true` means the list is already filtered differently and the window's
-    /// cache is stale; `false` means a debounce is running and the answer
-    /// comes later, through the same route.
-    ///
-    /// Emptying is immediate on purpose: clearing a search is somebody asking
-    /// for their list back, and making them wait for a timer to notice is the
-    /// one case where the debounce is felt.
+    /// Report a changed local query and coalesce remote history requests.
     pub(super) fn set_list_query(
         &mut self,
         query: String,
         app: WeakEntity<WhatsAppApp>,
         cx: &mut Context<Self>,
     ) -> bool {
-        // Whatever was queued was for an earlier keystroke.
-        self.debounce = None;
-        if query.is_empty() {
-            self.list_query.clear();
-            cx.notify();
-            return true;
-        }
         let trimmed = query.trim().to_lowercase();
-        self.debounce = Some(cx.spawn(async move |me: WeakEntity<Self>, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(LIST_DEBOUNCE_MS))
-                .await;
-            let _ = me.update(cx, |search, cx| {
-                search.list_query = trimmed;
-                cx.notify();
-            });
-            let _ = app.update(cx, |app, cx| {
-                app.invalidate_chat_cache();
-                // The same settled query asks every chat's history too.
-                app.refresh_global_search(cx);
-                cx.notify();
-            });
-        }));
-        false
+        if self.list_query == trimmed {
+            return false;
+        }
+        self.debounce = None;
+        self.list_query = trimmed;
+        cx.notify();
+        if self.list_query.chars().nth(1).is_some() {
+            self.debounce = Some(cx.spawn(async move |_, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(HISTORY_DEBOUNCE_MS))
+                    .await;
+                let _ = app.update(cx, |app, cx| app.refresh_global_search(cx));
+            }));
+        }
+        true
     }
 
     /// Empty the field and the query behind it.
@@ -184,11 +162,7 @@ impl Search {
     /// cleared under text still on screen is a list that disagrees with its
     /// own field.
     ///
-    /// Dropping the debounce is the other half of that, and it is a fix
-    /// rather than tidying: the timer armed by the last keystroke used to
-    /// outlive the clear, land a hundred milliseconds later, and filter the
-    /// list by a word that was no longer in the box — with nothing on screen
-    /// to say why the chats had gone.
+    /// Cancel the outstanding history request timer as well.
     pub(super) fn clear_list_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(input) = &self.list_input {
             input.update(cx, |state, cx| state.set_value("", window, cx));
@@ -456,6 +430,26 @@ mod tests {
     /// chat: the answer has to be cheap and it has to be about *this*
     /// conversation, or a message arriving in one chat would re-run the
     /// search open over another.
+    #[gpui::test]
+    fn chat_names_update_before_history_timer_and_clear_cancels_it(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext as _;
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::theme::init(cx);
+            let app = cx.new(WhatsAppApp::new);
+            app.update(cx, |app, cx| {
+                app.set_chat_search("  FIRST ".into(), cx);
+                assert_eq!(app.search.read(cx).list_query(), "first");
+                assert!(app.search.read(cx).debounce.is_some());
+                app.set_chat_search("second".into(), cx);
+                assert_eq!(app.search.read(cx).list_query(), "second");
+                app.set_chat_search(" ".into(), cx);
+                assert!(app.search.read(cx).debounce.is_none());
+                assert!(!app.search.read(cx).narrowing_the_list());
+            });
+        });
+    }
+
     #[test]
     fn only_the_searched_conversation_goes_stale() {
         let search = searching("chat", "invoice");

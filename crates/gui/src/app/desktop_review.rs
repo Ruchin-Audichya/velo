@@ -53,6 +53,10 @@ fn review_settings() -> ThemeSettings {
         preset,
         palette: preset.palette(),
         message_scale,
+        font_size: std::env::var("VELO_REVIEW_FONT_SIZE").map_or_else(
+            |_| ThemeSettings::default().font_size,
+            |v| v.parse().unwrap(),
+        ),
         reduce_transparency: std::env::var_os("VELO_REVIEW_OPAQUE").is_some(),
         wallpaper: std::env::var("VELO_REVIEW_WALLPAPER").map_or_else(
             |_| Default::default(),
@@ -156,6 +160,21 @@ fn seed_chats(app: &mut WhatsAppApp) {
                     "image/jpeg".into(),
                     false,
                 );
+                if std::env::var_os("VELO_REVIEW_BLUR").is_some() {
+                    photo.data_is_preview = true;
+                    photo.downloadable = Some(velo_core::DownloadableMedia {
+                        direct_path: "/synthetic-only".into(),
+                        media_key: vec![],
+                        file_enc_sha256: vec![],
+                        file_sha256: vec![],
+                        static_url: None,
+                        is_thumbnail: false,
+                        file_length: 2457600,
+                        mime_type: "image/jpeg".into(),
+                        duration_secs: None,
+                        download_type: wacore::download::MediaType::Image,
+                    });
+                }
                 photo.width = Some(1600);
                 photo.height = Some(1000);
                 photo.caption = Some(msg.content.clone());

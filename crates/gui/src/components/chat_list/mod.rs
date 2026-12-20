@@ -254,6 +254,7 @@ fn render_search(
             // strip it, which left a search box that looked like a label until
             // the caret appeared in it.
             Input::new(&input)
+                .rounded_full()
                 .prefix(Icon::new(IconName::Search).text_color(cx.theme().muted_foreground))
                 .suffix(
                     div()

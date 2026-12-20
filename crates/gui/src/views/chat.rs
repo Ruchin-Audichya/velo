@@ -225,8 +225,9 @@ pub fn render_connected_view(
         } else {
             SharedString::from(app.author_label(open_chat.as_deref(), &message))
         };
-        let is_loading =
-            app.awaiting_cached_media(&viewer.jid, &message) || app.is_downloading(&message.id);
+        let is_loading = app.awaiting_cached_media(&viewer.jid, &message)
+            || app.is_downloading(&message.id)
+            || app.is_document_downloading(&message.id);
         Some(
             render_media_viewer(
                 viewer,
@@ -760,8 +761,7 @@ fn render_chat_area(
                 let is_group = chat.is_group;
                 // Only overlap the base row. A multiline field, reply or emoji
                 // tray still takes its extra height from the timeline.
-                let floating = liquid_glass::active(cx)
-                    && input_area.is_some()
+                let floating = input_area.is_some()
                     && offline_recovery.is_none()
                     && composer_access == ComposerAccess::Open;
                 let overlap = if floating && scheduled.is_none() && message_cache.is_some() {

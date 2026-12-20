@@ -408,15 +408,16 @@ fn render_row(
             } else {
                 bubble.into_any_element()
             };
-            // A message that has just arrived rises into place; anything
-            // older is drawn still, so scrolling never replays it.
-            if crate::motion::is_fresh(msg.timestamp) {
-                crate::motion::rise_in(
+            if !cx.reduce_motion()
+                && let Some(at) = app.arrivals.start(chat_jid, message_id)
+            {
+                crate::motion::message_in(
                     div().w_full().child(bubble),
                     gpui::ElementId::Name(format!("arrive-{message_id}").into()),
+                    at,
+                    msg.is_from_me,
                     metrics.space_lg(),
                 )
-                .into_any_element()
             } else {
                 bubble.into_any_element()
             }

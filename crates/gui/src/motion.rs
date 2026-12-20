@@ -280,6 +280,73 @@ fn arrival(mode: MotionLevel, t: f32) -> f32 {
         .position
 }
 
+/// Arm motion only for newly appended messages in the visible conversation.
+/// Keep no message bodies, and bound bursts even if the list isn't painting.
+#[derive(Default)]
+pub(crate) struct Arrivals(std::collections::VecDeque<(String, String, wacore::time::Instant)>);
+
+impl Arrivals {
+    #[cfg(test)]
+    pub(crate) fn count(&self) -> usize {
+        self.0.len()
+    }
+    pub(crate) fn record(&mut self, jid: &str, id: &str) {
+        if self.0.len() == 24 {
+            self.0.pop_front();
+        }
+        self.0
+            .push_back((jid.to_owned(), id.to_owned(), wacore::time::Instant::now()));
+    }
+    pub(crate) fn assigned(&mut self, jid: &str, local: &str, id: &str) {
+        if let Some((_, key, _)) = self
+            .0
+            .iter_mut()
+            .rev()
+            .find(|(j, k, _)| j == jid && k == local)
+        {
+            id.clone_into(key);
+        }
+    }
+
+    pub(crate) fn start(&self, jid: &str, id: &str) -> Option<wacore::time::Instant> {
+        let limit = duration(ARRIVE);
+        self.0
+            .iter()
+            .rev()
+            .take_while(|(_, _, at)| at.elapsed() < limit)
+            .find(|(chat, message, _)| chat == jid && message == id)
+            .map(|(_, _, at)| *at)
+    }
+}
+
+/// Use the live event's clock so a remounted row continues from the same
+/// point. Relative paint offsets leave virtual-list measurements intact.
+pub(crate) fn message_in<E: IntoElement + Styled + 'static>(
+    element: E,
+    id: ElementId,
+    at: wacore::time::Instant,
+    outgoing: bool,
+    distance: Pixels,
+) -> gpui::AnyElement {
+    let mode = level();
+    let span = duration(ARRIVE);
+    let travel = travel(distance);
+    let remaining = span.saturating_sub(at.elapsed());
+    if remaining.is_zero() || mode == MotionLevel::Off {
+        return element.into_any_element();
+    }
+    element
+        .with_animation(id, Animation::new(remaining), move |el, _| {
+            let t = (at.elapsed().as_secs_f32() / span.as_secs_f32()).min(1.);
+            let offset = travel * (1. - arrival(mode, t));
+            el.relative()
+                .top(offset * if outgoing { 1.5 } else { 0.75 })
+                .left(offset * if outgoing { 0.35 } else { -0.45 })
+                .opacity(0.4 + 0.6 * (t * 2.5).min(1.))
+        })
+        .into_any_element()
+}
+
 /// Fade in while rising `distance` into place.
 pub fn rise_in<E>(element: E, id: impl Into<ElementId>, distance: Pixels) -> impl IntoElement
 where
@@ -431,6 +498,22 @@ mod tests {
             assert!(delay_seconds(usize::MAX, mode) < 0.1);
             assert_eq!(delay_seconds(usize::MAX, mode), delay_seconds(4, mode));
         }
+    }
+
+    #[test]
+    fn live_arrivals_are_scoped_and_bounded() {
+        let mut arrivals = Arrivals::default();
+        arrivals.record("room", "first");
+        assert!(arrivals.start("other", "first").is_none());
+        let clock = arrivals.0[0].2;
+        arrivals.assigned("room", "first", "remote");
+        assert_eq!(arrivals.0[0].1, "remote");
+        assert_eq!(arrivals.0[0].2, clock);
+        for n in 0..30 {
+            arrivals.record("room", &n.to_string());
+        }
+        assert_eq!(arrivals.0.len(), 24);
+        assert!(arrivals.start("room", "remote").is_none());
     }
 
     #[test]

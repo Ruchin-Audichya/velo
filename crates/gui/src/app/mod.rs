@@ -505,7 +505,7 @@ use crate::platform::window_state::{self, WindowState};
 use crate::responsive::{MobilePanel, ResponsiveLayout};
 use crate::session::{Failure, FromDaemon, Session};
 use crate::theme::ActiveProductTheme as _;
-use crate::utils::{contains_ignore_case, mime_to_image_format};
+use crate::utils::mime_to_image_format;
 use crate::video::{VideoPlayer, VideoPlayerState};
 use crate::views::pairing::generate_qr_png;
 use crate::views::{
@@ -824,6 +824,7 @@ pub struct WhatsAppApp {
     /// file at start; Ctrl+B and the rail's own button change it.
     pub(crate) rail_expanded: bool,
     glass_appearance: gpui::WindowBackgroundAppearance,
+    pub(crate) arrivals: crate::motion::Arrivals,
     pub(crate) rail_motion: crate::motion::LayoutSpring,
     pub(crate) shared_files_filter: crate::views::shared_files::Filter,
     pub(crate) shared_files_sort: crate::views::shared_files::Sort,
@@ -1774,6 +1775,7 @@ impl WhatsAppApp {
             rail_expanded: crate::theme::config::load().rail_expanded,
             glass_appearance: gpui::WindowBackgroundAppearance::Opaque,
             rail_motion: Default::default(),
+            arrivals: Default::default(),
             shared_files_filter: Default::default(),
             shared_files_sort: Default::default(),
             global_search: Default::default(),
@@ -2092,10 +2094,6 @@ impl WhatsAppApp {
         // draft, a typing notice) already announces; the length is what
         // catches a chat that reached the list without announcing anything.
         //
-        // The walk itself no longer allocates either — `contains_ignore_case`
-        // folds as it goes rather than lowercasing a name and a JID into two
-        // `String`s per chat — which is what the *miss* path costs, and a
-        // search misses on every keystroke.
         let version = self.chat_cache_version.get();
         if let Some(cached) = cache.as_ref()
             && cached.language == crate::i18n::Language::current()
@@ -2107,40 +2105,37 @@ impl WhatsAppApp {
 
         let query = self.search.read(cx).list_query();
         let labs = crate::labs::current();
-        let filtered: Vec<&Chat> = self
+        // Community search needs the full tree to preserve parent context.
+        let tree = self.destination == Destination::Communities;
+        let mut rows: Vec<ChatRow> = self
             .conversations()
             .filter(|chat| !labs.is_hidden(&chat.jid))
             .filter(|chat| {
                 self.destination.matches(chat)
-                    && (if self.destination == Destination::Chats {
+                    && if self.destination == Destination::Chats {
                         self.chat_filter.matches(chat)
                     } else {
                         !chat.archived
-                    })
+                    }
             })
-            .collect();
-
-        let mut rows: Vec<ChatRow> = filtered
-            .into_iter()
-            .map(|chat| {
-                ChatRow::new(
+            .filter_map(|chat| {
+                let own = self.is_own_number(&chat.jid);
+                if !tree && !query.is_empty() && !chat_row::matches_query(chat, own, query) {
+                    return None;
+                }
+                Some(ChatRow::new(
                     chat,
                     self.presence.typing(&chat.jid),
-                    // The open chat's text lives in the composer, not the
-                    // draft map, so it would otherwise show as a stale draft.
                     (self.selected_chat.as_deref() != Some(chat.jid.as_str()))
                         .then(|| self.drafts.get(&chat.jid).map(String::as_str))
                         .flatten(),
-                    self.is_own_number(&chat.jid),
-                )
+                    own,
+                ))
             })
             .collect();
         let mut rows = if self.destination == Destination::Communities {
             chats::hierarchical_group_rows(&rows, query, &self.collapsed_communities)
         } else {
-            rows.retain(|row| {
-                contains_ignore_case(&row.name, query) || contains_ignore_case(&row.jid, query)
-            });
             // Pinned in Velo: above everything else, newest pin first, and
             // drawn with the pin. Stable, so the rest keep their order.
             if labs.enabled && !labs.local_pins.is_empty() {
@@ -3085,6 +3080,7 @@ impl WhatsAppApp {
         // [`plugins_ctl::Plugins::forget`].
         self.plugins.update(cx, |plugins, cx| plugins.forget(cx));
         self.chats.clear();
+        self.arrivals = Default::default();
         self.collapsed_communities.clear();
         self.selected_chat = None;
         self.visible_chat = None;
@@ -3490,7 +3486,12 @@ impl WhatsAppApp {
     /// Returns true if the chat was found and updated, false otherwise.
     fn add_message_to_chat(&mut self, jid: &str, message: ChatMessage, cx: &mut App) -> bool {
         if let Some(index) = self.chats.iter().position(|c| c.jid == jid) {
+            let animate = self.visible_chat.as_deref() == Some(jid) && !cx.reduce_motion();
+            let id = animate.then(|| message.id.clone());
             if Arc::make_mut(&mut self.chats[index]).add_message(message) {
+                if let Some(id) = id {
+                    self.arrivals.record(jid, &id);
+                }
                 self.reposition_chat(index);
             }
             // Always invalidate chat cache since the chat's content changed
@@ -3801,7 +3802,7 @@ impl WhatsAppApp {
 
     // ========== Chat Search ==========
 
-    /// Filter the list by what was typed, once the typing has settled.
+    /// Filter local chats immediately and discard results for earlier queries.
     ///
     /// The cache is dropped here rather than in the search itself, for the
     /// reason the search hands the answer back at all: what a filter costs is
@@ -3813,7 +3814,7 @@ impl WhatsAppApp {
             .update(cx, |search, cx| search.set_list_query(query, app, cx));
         if now {
             self.invalidate_chat_cache();
-            self.refresh_global_search(cx);
+            self.global_search.reset_results();
             cx.notify();
         }
     }
@@ -4610,7 +4611,14 @@ impl WhatsAppApp {
                 }
             }
             // Status broadcasts: don't update any names
+            let id = (self.visible_chat.as_deref() == Some(chat_jid.as_str())
+                && !cx.reduce_motion()
+                && crate::motion::is_fresh(message.timestamp))
+            .then(|| message.id.clone());
             let advanced = chat.add_message(message);
+            if advanced && let Some(id) = id {
+                self.arrivals.record(&chat_jid, &id);
+            }
 
             // To where its own head belongs, newest first; duplicates and
             // older backfills do not reorder at all.
@@ -6532,6 +6540,34 @@ mod tests {
         cx.read(|cx| {
             assert_eq!(app.read(cx).selected_chat.as_deref(), Some(newer_jid));
             assert!(app.read(cx).pending_notification_tags.is_empty());
+        });
+    }
+
+    #[gpui::test]
+    fn visible_live_and_local_messages_arm_motion_but_replays_do_not(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let app = cx.update(|cx| cx.new(WhatsAppApp::new));
+        app.update(cx, |app, cx| {
+            let jid = "fixture@example.invalid";
+            app.chats.push(Arc::new(Chat::new(jid.into())));
+            app.visible_chat = Some(jid.into());
+            let mut msg = ChatMessage::new_incoming("live".into(), jid.into(), "Hello".into());
+            msg.is_read = true;
+            for _ in 0..2 {
+                app.handle_message_received(
+                    jid.into(),
+                    msg.clone(),
+                    None,
+                    IncomingMessageMetadata::new(true, None, Some(false), None),
+                    cx,
+                );
+            }
+            assert_eq!(app.arrivals.count(), 1);
+            let mut next = ChatMessage::new_outgoing("local".into(), "Hi".into());
+            next.timestamp = msg.timestamp + chrono::TimeDelta::seconds(1);
+            assert!(app.add_message_to_chat(jid, next, cx));
+            assert_eq!(app.arrivals.count(), 2);
         });
     }
 

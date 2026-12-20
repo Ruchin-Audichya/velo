@@ -174,6 +174,7 @@ pub fn icon_button(
         .tooltip(tooltip)
         .w(frame)
         .h(frame)
+        .rounded_full()
 }
 
 /// No byte counter for this phase yet. The fixed arc signifies activity,

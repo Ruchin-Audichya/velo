@@ -306,17 +306,19 @@ tokens! {
     /// Chips, ticks, small inline surfaces.
     radius_sm = scaled(8.0);
     /// Fields, icon buttons, thumbnails.
-    radius_md = scaled(10.0);
+    radius_md = scaled(12.0);
     /// Message bubbles and panels.
     radius_lg = scaled(12.0);
     /// Floating cards: the call card, dialogs.
-    radius_xl = scaled(14.0);
+    radius_xl = scaled(16.0);
     /// A message bubble: rounder than a panel, the soft pill-like shape
     /// Signal's conversation uses, so a short reply reads as a bubble rather
     /// than a card.
     radius_bubble = scaled(18.0);
     /// The tight corner that marks the authored side of a bubble.
-    radius_bubble_tail = scaled(4.0);
+    radius_bubble_tail = scaled(9.0);
+    /// Floating message field and its inset highlight.
+    composer_radius = dense(30.0);
 
     // ---- type ---------------------------------------------------------
     //

@@ -5,7 +5,7 @@ use gpui::{
     prelude::FluentBuilder as _,
 };
 use gpui_component::ActiveTheme as _;
-use gpui_component::Selectable as _;
+
 use gpui_component::button::{Button, ButtonVariants as _};
 use std::{cell::Cell, rc::Rc, time::Duration};
 
@@ -24,8 +24,6 @@ pub fn render_filters(
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    let glass =
-        crate::theme::liquid_glass::active(cx) || crate::theme::material::native_enabled(cx);
     let selected = Rc::new(Cell::new(None));
     div()
         .relative()
@@ -37,15 +35,12 @@ pub fn render_filters(
         .gap(metrics.space_xs())
         .px(metrics.space_lg())
         .pb(metrics.space_md())
-        .when(glass, |row| row.child(selection(selected.clone(), metrics)))
+        .child(selection(selected.clone(), metrics))
         .children(ChatFilter::ALL.into_iter().map(|filter| {
             // Only Unread carries a count: it is the one whose number tells
             // you whether pressing it is worth anything.
             let count = (filter == ChatFilter::Unread).then_some(unread_count);
             let chip = render_chip(filter, count, filter == active, entity.clone(), metrics, cx);
-            if !glass {
-                return chip.into_any_element();
-            }
             let selected = selected.clone();
             div()
                 .relative()
@@ -73,24 +68,13 @@ fn render_chip(
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    let primary = cx.theme().primary;
-
-    let glass =
-        crate::theme::liquid_glass::active(cx) || crate::theme::material::native_enabled(cx);
     let ink = cx.theme().foreground;
     let idle = cx.theme().muted_foreground;
-    let button = Button::new(SharedString::from(format!("filter-{}", filter.id())))
+    Button::new(SharedString::from(format!("filter-{}", filter.id())))
         .ghost()
-        .selected(is_selected && !glass)
         .h(metrics.filter_chip_height())
         .px(metrics.space_sm())
-        .rounded(if glass {
-            metrics.filter_chip_height() * 0.5
-        } else {
-            metrics.radius_md()
-        })
-        .border_b_2()
-        .border_color(primary.opacity(0.))
+        .rounded_full()
         .toggled(is_selected)
         .accessibility_label(filter.label())
         .flex()
@@ -113,24 +97,7 @@ fn render_chip(
         .cursor_pointer()
         .on_click(move |_, _window, cx| {
             entity.update(cx, |app, cx| app.set_chat_filter(filter, cx));
-        });
-    if glass {
-        return button.into_any_element();
-    }
-    crate::motion::transition(
-        button,
-        SharedString::from(format!("filter-surface-{}", filter.id())),
-        is_selected,
-        move |button, value| {
-            let amount = value.clamp(0., 1.);
-            if amount == 0. {
-                return button;
-            }
-            button
-                .bg(primary.opacity(0.16 * amount))
-                .border_color(primary.opacity(0.80 * amount))
-        },
-    )
+        })
 }
 
 /// The selected chip reports its final wrapped bounds in prepaint. A single

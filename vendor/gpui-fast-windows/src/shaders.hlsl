@@ -287,6 +287,23 @@ float4 to_device_position_transformed(float2 unit_vertex, Bounds bounds,
     return float4(device_position, 0.0, 1.0);
 }
 
+// Integrate a tangent across a square pixel. At diagonal edges the
+// footprint spans up to sqrt(2) device pixels, so a fixed one-pixel
+// ramp loses the outer samples. Axis-aligned edges stay pixel sharp.
+float rounded_coverage(float distance, float2 corner) {
+    if (abs(distance) >= 0.708 || min(corner.x, corner.y) <= 0.0)
+        return saturate(0.5 - distance);
+    float2 normal = corner * rsqrt(max(dot(corner, corner), 1e-8));
+    float major = max(normal.x, normal.y);
+    float minor = min(normal.x, normal.y);
+    float d = abs(distance);
+    float span = max(0.0, 0.5 * (major + minor) - d);
+    float coverage = d < 0.5 * (major - minor)
+        ? 0.5 - d / max(major, 1e-5)
+        : span * span / max(2.0 * major * minor, 1e-5);
+    return distance < 0.0 ? 1.0 - coverage : coverage;
+}
+
 // Implementation of quad signed distance field
 float quad_sdf_impl(float2 corner_center_to_point, float corner_radius) {
     if (corner_radius == 0.0) {
@@ -704,7 +721,8 @@ float4 quad_fragment(QuadFragmentInput input): SV_Target {
     float border_sdf = max(inner_sdf, outer_sdf);
 
     float4 color = background_color;
-    if (border_sdf < antialias_threshold) {
+    if (border_sdf < (is_near_rounded_corner ? 0.708 : antialias_threshold)
+        && (border.x > 0.0 || border.y > 0.0)) {
         float4 border_color = input.border_color;
         // Dashed border logic when border_style == 1
         if (quad.border_style == 1) {
@@ -880,10 +898,10 @@ float4 quad_fragment(QuadFragmentInput input): SV_Target {
         // between the two as we slide inside the background.
         float4 blended_border = over(background_color, border_color);
         color = lerp(background_color, blended_border,
-                    saturate(antialias_threshold - inner_sdf));
+                    rounded_coverage(inner_sdf, corner_center_to_point));
     }
 
-    return color * float4(1.0, 1.0, 1.0, saturate(antialias_threshold - outer_sdf));
+    return color * float4(1.0, 1.0, 1.0, rounded_coverage(outer_sdf, corner_center_to_point));
 }
 
 /*
@@ -1295,13 +1313,17 @@ PolychromeSpriteVertexOutput polychrome_sprite_vertex(uint vertex_id: SV_VertexI
 float4 polychrome_sprite_fragment(PolychromeSpriteFragmentInput input): SV_Target {
     PolychromeSprite sprite = poly_sprites[input.sprite_id];
     float4 sample = t_sprite.Sample(s_sprite, input.tile_position);
-    float distance = quad_sdf(input.position.xy, sprite.bounds, sprite.corner_radii);
+    float2 half_size = sprite.bounds.size * 0.5;
+    float2 offset = input.position.xy - (sprite.bounds.origin + half_size);
+    float radius = pick_corner_radius(offset, sprite.corner_radii);
+    float2 corner = abs(offset) - half_size + radius;
+    float distance = quad_sdf_impl(corner, radius);
 
     float4 color = sample;
     if (sprite.grayscale != 0u) {
         float3 grayscale = dot(color.rgb, GRAYSCALE_FACTORS);
         color = float4(grayscale, sample.a);
     }
-    color.a *= sprite.opacity * saturate(0.5 - distance);
+    color.a *= sprite.opacity * rounded_coverage(distance, corner);
     return color;
 }

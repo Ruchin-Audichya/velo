@@ -44,6 +44,14 @@ pub(crate) struct GlobalSearch {
 }
 
 impl GlobalSearch {
+    pub(super) fn reset_results(&mut self) {
+        let pending_jump = self.pending_jump.take();
+        *self = Self {
+            pending_jump,
+            ..Self::default()
+        };
+    }
+
     /// A retained result can predate a privacy setting change.
     pub(crate) fn visible_hits(&self, labs: &crate::labs::Labs) -> Vec<GlobalHit> {
         self.hits
@@ -67,11 +75,7 @@ impl WhatsAppApp {
         let query = self.search.read(cx).list_query().to_string();
         if query.chars().count() < MIN_QUERY_CHARS {
             if self.global_search.is_active() || !self.global_search.query.is_empty() {
-                let pending = self.global_search.pending_jump.take();
-                self.global_search = GlobalSearch {
-                    pending_jump: pending,
-                    ..GlobalSearch::default()
-                };
+                self.global_search.reset_results();
                 cx.notify();
             }
             return;

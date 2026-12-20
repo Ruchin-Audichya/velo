@@ -20,7 +20,12 @@ A returning user should see the current connection step, then their chats. Someo
 | 1 | One-click photo download, opening the image itself into the viewer | Saving must not open the viewer. Opening must not export a file. No thumbnail exports. |
 | 1 | Viewer actions for Copy image, Copy caption, Download and Save as, including keyboard shortcuts | Copy exact full-resolution image bytes and plain caption separately. The currently displayed item owns each action. |
 | 1 | Text selection, direct Copy text on mixed messages and Copy link next to Open | Keep paragraph breaks, emoji, Hindi and RTL text. Keep editor shortcuts inside the editor. |
-| 2 | Zoom to cursor, double-click fit or actual size, drag to pan and an optional thumbnail strip | Reset zoom on item change. Bound decoded memory and hide controls during distraction-free viewing. |
+| 1 | Soft previews while photos and video posters await download, a file size when known and a retry action on failed viewer downloads | Blur only a preview. Save and copy the original. Do not duplicate a download when opening a photo during export. |
+| 1 | Wheel zoom at the pointer, double-click between fitted size and 2×, drag to pan, 1× reset and controls up to 8× | Keep the pointer anchor fixed, clamp panning, reuse decoded pixels and reset on item change. |
+| 1 | Immediate local name and number search while message history waits for typing to settle | Check Unicode, self chats, hidden chats and community context. Compare row creation before and after filtering on the same data. |
+| 1 | A floating rounded composer, unified button shapes, smoother edges and distinct send and receive motion | Respect reduced motion, preserve the input target and keep historical and duplicate messages still. |
+| 1 | Lagoon Fold, Orchid Silk, Alpine Dawn, Pacific Mist, Solar Bloom and Lunar Eclipse | Ship full-size backgrounds with matching small picker thumbnails. Test offline decoding and theme changes. |
+| 2 | Optional thumbnail strip, actual-pixel view and a distraction-free mode | Bound decoded memory and hide controls on request. |
 | 2 | File transfer shelf with retry, cancel, reveal in folder, speed and progress | Only show measured progress. Switching chats never redirects a download or writes an unrelated file. |
 | 2 | Search chips for sender, date, links, files and unread, plus jump back to the previous scroll position | Show which history was searched and preserve the query during navigation. |
 | 2 | Draft recovery per account and conversation, with paste-as-plain-text and undo before sending attachments | Private drafts stay local. Account switching never exposes another account’s draft. |
