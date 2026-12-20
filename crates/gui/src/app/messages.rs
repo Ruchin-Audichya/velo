@@ -215,6 +215,23 @@ impl MessageListCache {
         }
     }
 
+    /// A local cache read changes bytes only. Keep the parsed text, row IDs
+    /// and divider geometry, and invalidate just this row's measurement.
+    pub(super) fn patch_media(&mut self, ix: usize, message: &ChatMessage) -> Option<usize> {
+        if self.messages.get(ix)?.id != message.id {
+            return None;
+        }
+        let row = ix
+            + self
+                .items
+                .get(ix..)?
+                .iter()
+                .position(|item| matches!(item,TimelineItem::Message{ix:index,..} if *index==ix))?;
+        let cached = Arc::make_mut(&mut Arc::make_mut(&mut self.messages)[ix]);
+        cached.media = message.media.clone();
+        Some(row)
+    }
+
     /// Whether this snapshot still describes the current inputs.
     pub fn is_valid_for(
         &self,
@@ -301,6 +318,7 @@ mod tests {
                 .flex_col()
                 .children(self.rows.iter().cloned().map(|(jid, is_group, message)| {
                     let props = BubbleProps {
+                        reaction_at: None,
                         chat_jid: jid.into(),
                         ids: BubbleIds::of(&message),
                         selection_order: 0,
@@ -453,6 +471,57 @@ mod tests {
 
     /// A rebuild is the signal that something inside a row changed, and it is
     /// the only one when the count did not move.
+    #[test]
+    fn media_patch_preserves_other_rows_and_prior_snapshots() {
+        let mut photo = ChatMessage::new_outgoing("picture".into(), "caption".into());
+        let next = ChatMessage::new_outgoing("next".into(), "text".into());
+        let mut cache = MessageListCache::new(&[photo.clone(), next], false, None);
+        let old = cache.clone();
+        photo.media = Some(velo_core::MediaContent::image(
+            Arc::new(vec![1, 2, 3]),
+            "image/jpeg".into(),
+            false,
+        ));
+        assert_eq!(cache.patch_media(1, &photo), None);
+        assert_eq!(cache.patch_media(0, &photo), Some(2));
+        assert!(old.messages[0].media.is_none());
+        assert!(cache.messages[0].media.is_some());
+        assert!(Arc::ptr_eq(&old.messages[1], &cache.messages[1]));
+        assert!(Arc::ptr_eq(&old.items, &cache.items));
+    }
+
+    #[test]
+    #[ignore = "manual synthetic timeline cost comparison"]
+    fn media_patch_cost() {
+        let messages: Vec<_> = (0..10_000)
+            .map(|i| {
+                ChatMessage::new_outgoing(format!("m{i}"), "A message with **formatting**".into())
+            })
+            .collect();
+        let cache = MessageListCache::new(&messages, false, None);
+        let mut updated = messages[9500].clone();
+        updated.media = Some(velo_core::MediaContent::image(
+            Arc::new(vec![1, 2, 3]),
+            "image/jpeg".into(),
+            false,
+        ));
+        let start = wacore::time::Instant::now();
+        for _ in 0..5 {
+            std::hint::black_box(MessageListCache::new(&messages, false, None));
+        }
+        let full = start.elapsed() / 5;
+        let start = wacore::time::Instant::now();
+        for _ in 0..100 {
+            let mut view = cache.clone();
+            assert!(view.patch_media(9500, &updated).is_some());
+            std::hint::black_box(view);
+        }
+        eprintln!(
+            "10k rows, mean rebuild {full:?}, media patch {:?}",
+            start.elapsed() / 100
+        );
+    }
+
     #[test]
     fn every_build_of_the_rows_is_its_own() {
         let messages = [message("a", false, at(14, 9))];

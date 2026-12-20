@@ -89,7 +89,11 @@ fn review_images() -> Vec<Arc<Vec<u8>>> {
 }
 
 fn seed_chats(app: &mut WhatsAppApp) {
-    let stress = std::env::var_os("VELO_REVIEW_10K").is_some();
+    let mixed_size = std::env::var("VELO_REVIEW_ROWS")
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .filter(|v| matches!(v, 1000 | 5000 | 10000));
+    let stress = std::env::var_os("VELO_REVIEW_10K").is_some() || mixed_size.is_some();
     let images = stress.then(review_images);
     let now = wacore::time::now_utc();
     let conversation = if std::env::var("VELO_REVIEW_MIXED").as_deref() == Ok("1") {
@@ -108,7 +112,11 @@ fn seed_chats(app: &mut WhatsAppApp) {
             1
         };
         let long = stress && i == 0;
-        let history = if long { 9999 } else { preceding.len() * copies };
+        let history = if long {
+            mixed_size.unwrap_or(10000) - 1
+        } else {
+            preceding.len() * copies
+        };
         let texts = preceding
             .iter()
             .copied()
@@ -131,6 +139,21 @@ fn seed_chats(app: &mut WhatsAppApp) {
                 let images = images.as_ref().unwrap();
                 let index = j / 16 % images.len();
                 msg.media = match j % 16 {
+                    4 | 10 if mixed_size.is_some() => Some(velo_core::MediaContent::sticker(
+                        images[index].clone(),
+                        "image/jpeg".into(),
+                        false,
+                        false,
+                    )),
+                    6 | 15 if mixed_size.is_some() => Some(velo_core::MediaContent::video(
+                        images[index].clone(),
+                        Some(12),
+                    )),
+                    0 | 12 if mixed_size.is_some() => Some(velo_core::MediaContent::image(
+                        images[index].clone(),
+                        "image/jpeg".into(),
+                        false,
+                    )),
                     2 => Some(velo_core::MediaContent::image(
                         images[index].clone(),
                         "image/jpeg".into(),
@@ -153,6 +176,28 @@ fn seed_chats(app: &mut WhatsAppApp) {
             }
             if long {
                 msg.timestamp = velo_core::fixtures::at(j as i64 * 20);
+            }
+            if std::env::var_os("VELO_REVIEW_GALLERY").is_some() {
+                let pictures: &[&[u8]] = &[
+                    include_bytes!("../../assets/wallpapers/lagoon-fold.jpg"),
+                    include_bytes!("../../assets/wallpapers/sunset-coast.jpg"),
+                    include_bytes!("../../assets/wallpapers/alpine-dawn.jpg"),
+                    include_bytes!("../../assets/wallpapers/aurora-veil.jpg"),
+                    include_bytes!("../../assets/wallpapers/golden-coast.jpg"),
+                    include_bytes!("../../assets/wallpapers/deep-space.jpg"),
+                ];
+                let mut photo = velo_core::MediaContent::image(
+                    Arc::new(pictures[(i + j) % pictures.len()].to_vec()),
+                    "image/jpeg".into(),
+                    false,
+                );
+                if i == 0 && j < 3 {
+                    photo.file_name =
+                        Some(["Lagoon.jpg", "Sunset coast.jpg", "Alpine dawn.jpg"][j].into());
+                }
+                photo.width = Some(1600);
+                photo.height = Some(1000);
+                msg.media = Some(photo);
             }
             if i == 0 && j == 4 && std::env::var_os("VELO_REVIEW_PHOTO").is_some() {
                 let mut photo = velo_core::MediaContent::image(
@@ -362,6 +407,12 @@ fn synthetic_desktop() {
                     window,
                     cx,
                 );
+                if std::env::var_os("VELO_REVIEW_GALLERY").is_some() {
+                    app.files_open = std::env::var_os("VELO_REVIEW_VIEWER").is_none();
+                }
+                if std::env::var_os("VELO_REVIEW_DOWNLOADS").is_some() {
+                    app.review_transfers(cx);
+                }
                 if std::env::var_os("VELO_REVIEW_VIEWER").is_some()
                     && let Some(id) = app
                         .find_chat("fixture0@example.invalid")
@@ -406,6 +457,15 @@ fn synthetic_desktop() {
             if std::env::var_os("VELO_REVIEW_FILTERS").is_some() {
                 sample_filters(app.clone(), window, 0);
             }
+            if std::env::var_os("VELO_REVIEW_CYCLE").is_some() {
+                cycle_photos(app.clone(), window, 0);
+            }
+            if std::env::var_os("VELO_REVIEW_FULLSCREEN").is_some() {
+                app.update(cx, |app, cx| {
+                    app.viewer_focus_mode = Some(false);
+                    cx.notify();
+                });
+            }
             if std::env::var_os("VELO_REVIEW_PACING").is_some() {
                 sample_switches(
                     window,
@@ -422,6 +482,26 @@ fn synthetic_desktop() {
         .expect("review window");
         if !passive {
             cx.activate(true);
+        }
+    });
+}
+
+// Exercise the same viewer commands used by arrow keys and Escape.
+fn cycle_photos(app: Entity<WhatsAppApp>, window: &Window, n: usize) {
+    window.on_next_frame(move |window, cx| {
+        if n.is_multiple_of(5) {
+            app.update(cx, |app, cx| match n % 50 {
+                0 => app.open_media_viewer("review-0-0", window, cx),
+                45 => {
+                    app.close_media_viewer(cx);
+                }
+                _ => app.step_media_viewer(true, cx),
+            });
+        }
+        if n < 600 {
+            cycle_photos(app, window, n + 1);
+        } else {
+            std::fs::write(std::env::temp_dir().join("cycles-done.txt"), "12 cycles").unwrap();
         }
     });
 }
@@ -467,13 +547,23 @@ fn sample_switches(
             let list = state.message_list();
             if n == 55 {
                 assert!(
-                    (208..220).contains(&list.logical_scroll_top().item_ix),
+                    (if std::env::var_os("VELO_REVIEW_RAPID").is_some() {
+                        72..87
+                    } else {
+                        208..220
+                    })
+                    .contains(&list.logical_scroll_top().item_ix),
                     "scroll probe did not traverse the expected rows"
                 );
             }
             let step = n.min(120 - n);
+            let rapid = std::env::var_os("VELO_REVIEW_RAPID").is_some();
             list.scroll_to(gpui::ListOffset {
-                item_ix: 240 - step.div_ceil(2),
+                item_ix: if rapid {
+                    240 - step * 3
+                } else {
+                    240 - step.div_ceil(2)
+                },
                 offset_in_item: px(if step.is_multiple_of(2) { 0. } else { 18. }),
             });
             // Like GPUI's wheel path, invalidate the list's owning view.

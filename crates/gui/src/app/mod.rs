@@ -383,6 +383,7 @@ actions!(
         ViewerPrev,
         /// The next picture in the fullscreen viewer.
         ViewerNext,
+        ViewerFullscreen,
         ViewerCopy,
         ViewerDownload,
         ViewerSaveAs,
@@ -772,6 +773,7 @@ pub fn init_app_bindings(cx: &mut gpui::App) {
         // Walking pictures, scoped to the viewer for the same reason: the
         // arrow keys belong to the composer's caret everywhere else.
         KeyBinding::new("left", ViewerPrev, Some(VIEWER_CONTEXT)),
+        KeyBinding::new("f", ViewerFullscreen, Some(VIEWER_CONTEXT)),
         KeyBinding::new("right", ViewerNext, Some(VIEWER_CONTEXT)),
         viewer_binding("secondary-c", ViewerCopy, cx),
         viewer_binding("secondary-s", ViewerDownload, cx),
@@ -825,6 +827,7 @@ pub struct WhatsAppApp {
     pub(crate) rail_expanded: bool,
     glass_appearance: gpui::WindowBackgroundAppearance,
     pub(crate) arrivals: crate::motion::Arrivals,
+    pub(crate) reaction_arrivals: crate::motion::Arrivals,
     pub(crate) rail_motion: crate::motion::LayoutSpring,
     pub(crate) shared_files_filter: crate::views::shared_files::Filter,
     pub(crate) shared_files_sort: crate::views::shared_files::Sort,
@@ -1040,6 +1043,8 @@ pub struct WhatsAppApp {
     /// The picture being looked at full screen, and the keyboard it takes
     /// while it is. See [`viewer`].
     viewer: Entity<viewer::Viewer>,
+    // Some while controls are hidden, true if the viewer entered fullscreen.
+    pub(crate) viewer_focus_mode: Option<bool>,
     /// The sidebar's filter and the conversation's search, with the fields
     /// they are typed into. See [`search`].
     search: Entity<search::Search>,
@@ -1126,6 +1131,7 @@ pub struct WhatsAppApp {
     image_downloads_in_flight: std::collections::HashSet<String>,
     /// Native document destinations, scoped to the account, chat and message
     /// that initiated the save. Browser handoffs never enter this map.
+    pub(crate) recent_exports: VecDeque<std::path::PathBuf>,
     saved_documents: HashMap<(String, String, String), std::path::PathBuf>,
     /// Each attempt owns its target and its cancellation signal.
     document_transfers: media_ctl::DocumentTransfers,
@@ -1776,6 +1782,7 @@ impl WhatsAppApp {
             glass_appearance: gpui::WindowBackgroundAppearance::Opaque,
             rail_motion: Default::default(),
             arrivals: Default::default(),
+            reaction_arrivals: Default::default(),
             shared_files_filter: Default::default(),
             shared_files_sort: Default::default(),
             global_search: Default::default(),
@@ -1833,6 +1840,7 @@ impl WhatsAppApp {
             pages: cx.new(|_| paging::Pages::new()),
             watched_status: std::collections::HashSet::new(),
             viewer: cx.new(viewer::Viewer::new),
+            viewer_focus_mode: None,
             // The window's own base font is not known until it has been laid
             // out; the reference scale is what it starts from.
             message_list: {
@@ -1876,6 +1884,7 @@ impl WhatsAppApp {
             materialization_cache: None,
             channel_preview_attempts: std::collections::HashMap::new(),
             image_downloads_in_flight: std::collections::HashSet::new(),
+            recent_exports: VecDeque::new(),
             saved_documents: HashMap::new(),
             document_transfers: Default::default(),
             document_state_generation: 0,
@@ -3079,8 +3088,11 @@ impl WhatsAppApp {
         // A plugin's boxes are the departing account's too. See
         // [`plugins_ctl::Plugins::forget`].
         self.plugins.update(cx, |plugins, cx| plugins.forget(cx));
+        self.files_view = None;
+        self.files_open = false;
         self.chats.clear();
         self.arrivals = Default::default();
+        self.reaction_arrivals = Default::default();
         self.collapsed_communities.clear();
         self.selected_chat = None;
         self.visible_chat = None;
@@ -5154,6 +5166,9 @@ impl WhatsAppApp {
     ) {
         if let Some(chat) = self.find_chat_mut(&chat_jid) {
             if chat.add_reaction(&message_id, emoji.clone(), sender.clone()) {
+                if !emoji.is_empty() && self.selected_chat.as_ref() == Some(&chat_jid) {
+                    self.reaction_arrivals.record(&chat_jid, &message_id);
+                }
                 // Invalidate cache since reactions affect message height
                 self.invalidate_message_cache(&chat_jid, cx);
                 info!(
@@ -5409,6 +5424,12 @@ impl gpui::Global for RailProbe {}
 
 impl Render for WhatsAppApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.media_viewer(cx).is_none()
+            && self.viewer_focus_mode.take() == Some(true)
+            && window.is_fullscreen()
+        {
+            window.toggle_fullscreen();
+        }
         self.search
             .update(cx, |search, cx| search.refresh_language(window, cx));
         self.reconcile_media_owner(cx);

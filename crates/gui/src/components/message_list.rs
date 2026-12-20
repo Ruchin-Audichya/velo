@@ -167,22 +167,25 @@ pub fn render_message_list(
                 return;
             }
             let viewport = media_state.viewport_bounds();
-            let mut visible: Vec<String> = std::mem::take(&mut *painted_media.borrow_mut())
-                .into_iter()
-                .filter(|(_, bounds): &(String, gpui::Bounds<gpui::Pixels>)| {
-                    bounds.bottom() > viewport.top()
-                        && bounds.top() < viewport.bottom()
-                        && bounds.right() > viewport.left()
-                        && bounds.left() < viewport.right()
-                })
-                .map(|(id, _)| id)
-                .collect();
+            let mut visible: Vec<(usize, String)> =
+                std::mem::take(&mut *painted_media.borrow_mut())
+                    .into_iter()
+                    .filter(
+                        |(_, bounds): &((usize, String), gpui::Bounds<gpui::Pixels>)| {
+                            bounds.bottom() > viewport.top()
+                                && bounds.top() < viewport.bottom()
+                                && bounds.right() > viewport.left()
+                                && bounds.left() < viewport.right()
+                        },
+                    )
+                    .map(|(id, _)| id)
+                    .collect();
             visible.sort();
             visible.dedup();
             let entity = media_entity.clone();
             let jid = media_chat.to_string();
             cx.defer(move |cx| {
-                entity.update(cx, |app, cx| app.note_visible_media(jid, visible, cx))
+                entity.update(cx, |app, cx| app.note_visible_media_at(jid, visible, cx))
             });
         })
         .child(
@@ -206,7 +209,7 @@ pub fn render_message_list(
                     Some(TimelineItem::Message { ix, .. }) => messages
                         .get(*ix)
                         .filter(|message| entity.read(cx).has_deferred_media_reference(message))
-                        .map(|message| message.id.clone()),
+                        .map(|message| (*ix, message.id.clone())),
                     _ => None,
                 };
                 div()
@@ -353,6 +356,7 @@ fn render_row(
                 total_secs: app.audio_total_secs(),
             });
             let props = BubbleProps {
+                reaction_at: app.reaction_arrivals.start(chat_jid, message_id),
                 pinned: app.selected_chat_data().is_some_and(|chat| {
                     chat.pinned_messages.iter().any(|(id, _, expires)| {
                         id == message_id && *expires > wacore::time::now_millis()
@@ -559,8 +563,29 @@ fn render_typing(
                         .rounded(metrics.radius_lg())
                         .rounded_bl(metrics.radius_bubble_tail())
                         .bg(cx.product().hsla(cx.product().palette.message_received))
-                        .children((0..3).map(move |_| {
-                            div().size(metrics.space_sm()).rounded_full().bg(dot_colour)
+                        .children((0..3).map(move |i| {
+                            use gpui::AnimationExt as _;
+                            let dot = div().size(metrics.space_sm()).rounded_full().bg(dot_colour);
+                            if cx.reduce_motion()
+                                || !crate::motion::continuous(crate::motion::level())
+                            {
+                                return dot.into_any_element();
+                            }
+                            dot.relative()
+                                .with_animation(
+                                    ("typing-wave", i as usize),
+                                    gpui::Animation::new(std::time::Duration::from_millis(1050))
+                                        .repeat_synced()
+                                        .with_max_fps(30.),
+                                    move |dot, t| {
+                                        let lift = ((t - i as f32 * 0.14) * std::f32::consts::TAU)
+                                            .sin()
+                                            .max(0.);
+                                        dot.top(-metrics.space_xs() * lift)
+                                            .opacity(0.58 + 0.42 * lift)
+                                    },
+                                )
+                                .into_any_element()
                         })),
                 ),
         )

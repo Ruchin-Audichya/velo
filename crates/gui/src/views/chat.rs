@@ -232,6 +232,50 @@ pub fn render_connected_view(
             render_media_viewer(
                 viewer,
                 ViewerProps {
+                    immersive: app.viewer_focus_mode.is_some(),
+                    thumbnails: if app.viewer_focus_mode.is_none() && viewer.can_step() {
+                        let start = viewer
+                            .current
+                            .saturating_sub(2)
+                            .min(viewer.items.len().saturating_sub(5));
+                        let nearby = &viewer.items[start..(start + 5).min(viewer.items.len())];
+                        let mut next = nearby.iter().peekable();
+                        let mut strip = Vec::new();
+                        if let Some(chat) = app.find_chat(&viewer.jid) {
+                            for msg in &chat.messages {
+                                let Some(id) = next.peek() else {
+                                    break;
+                                };
+                                if &msg.id != *id {
+                                    continue;
+                                }
+                                next.next();
+                                if msg.revoked || crate::labs::hidden_by_delete(msg) {
+                                    continue;
+                                }
+                                let source = msg
+                                    .media
+                                    .as_ref()
+                                    .filter(|m| {
+                                        !m.data.is_empty()
+                                            && m.media_type == velo_core::MediaType::Image
+                                    })
+                                    .and_then(|m| {
+                                        app.get_decoded_image(&msg.id, m, cx).map(|image| {
+                                            if m.data_is_preview {
+                                                image.preview_source(true)
+                                            } else {
+                                                image.tile_source(true)
+                                            }
+                                        })
+                                    });
+                                strip.push((msg.id.clone(), source));
+                            }
+                        }
+                        strip
+                    } else {
+                        Vec::new()
+                    },
                     message,
                     image,
                     preview,

@@ -54,6 +54,7 @@ use velo_core::ChatMessage;
 
 /// Everything one bubble needs, gathered by the list.
 pub struct BubbleProps {
+    pub reaction_at: Option<wacore::time::Instant>,
     /// This row's element ids, formatted when the timeline was built.
     pub ids: BubbleIds,
     /// This row's text, parsed when the timeline was built. Travels with the
@@ -270,6 +271,16 @@ pub fn render_message_bubble(
                     id: id.clone().into(),
                 }),
             );
+            let selection = gpui_base::TextSelection::selected_text(window, cx);
+            if !selection.is_empty() && !crate::labs::hidden_by_delete(&message) {
+                menu = menu.menu_with_icon(
+                    "Copy selection",
+                    Icon::new(IconName::Copy),
+                    Box::new(crate::app::CopyLiteral {
+                        text: selection.into(),
+                    }),
+                );
+            }
             // Copy covers the picture and the file as well as the words,
             // and says which it is offering. With nothing in hand to copy
             // the entry stays, greyed, the way WhatsApp leaves it.
@@ -849,12 +860,25 @@ pub fn render_message_bubble(
                     ))
                 })
                 .when(has_reactions, |el| {
-                    el.child(render_reactions(
+                    let chips = div().child(render_reactions(
                         message.reactions.clone(),
                         is_from_me,
                         metrics,
                         cx,
-                    ))
+                    ));
+                    if let Some(at) = props.reaction_at
+                        && !cx.reduce_motion()
+                    {
+                        el.child(crate::motion::message_in(
+                            chips,
+                            gpui::ElementId::Name(format!("reaction-{}", message.id).into()),
+                            at,
+                            true,
+                            metrics.space_lg(),
+                        ))
+                    } else {
+                        el.child(chips)
+                    }
                 }),
         )
         .when(!is_from_me, |el| {

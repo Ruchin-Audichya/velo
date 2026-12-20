@@ -24,7 +24,9 @@ pub struct FilesView {
     category: Category,
     sort: usize,
     visible: usize,
+    page: usize,
     loading: bool,
+    refresh_pending: bool,
     error: Option<String>,
     /// Showing the Media grid rather than files.
     media: bool,
@@ -51,17 +53,25 @@ impl FilesView {
         cx: &mut Context<Self>,
     ) -> Self {
         let search = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Search files in every chat — any part of the name")
+            InputState::new(window, cx).placeholder("Search by chat, caption or file name")
         });
         cx.subscribe(&search, |view, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 view.visible = 100;
+                view.page = 0;
                 view.search_shared(cx);
                 cx.notify();
             }
         })
         .detach();
+        if let Some(app) = owner.upgrade() {
+            cx.observe(&app, |_, app, cx| {
+                if app.read(cx).files_open {
+                    cx.notify();
+                }
+            })
+            .detach();
+        }
         let mut view = Self {
             owner,
             search,
@@ -71,7 +81,9 @@ impl FilesView {
             category: Category::All,
             sort: 0,
             visible: 100,
+            page: 0,
             loading: false,
+            refresh_pending: false,
             error: None,
             media: true,
             previews: std::collections::HashMap::new(),
@@ -79,6 +91,24 @@ impl FilesView {
             media_kind: None,
             tile_size: 1,
         };
+        #[cfg(test)]
+        if std::env::var_os("VELO_REVIEW_GALLERY").is_some() {
+            view.media = std::env::var_os("VELO_REVIEW_DOWNLOADS").is_none();
+            for (name, size, category) in [
+                ("Coastline.jpg", 3250000, Category::Images),
+                ("Launch reel.mp4", 28540932, Category::Videos),
+                ("Orchid study.jpg", 703212, Category::Images),
+            ] {
+                view.entries.push(Entry {
+                    name: name.into(),
+                    size,
+                    category,
+                    path: name.into(),
+                    modified: None,
+                });
+            }
+            return view;
+        }
         view.refresh(cx);
         view.search_shared(cx);
         view
@@ -137,18 +167,32 @@ impl FilesView {
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         if self.loading {
+            self.refresh_pending = true;
             return;
         }
         self.loading = true;
         self.error = None;
-        let task = cx.background_executor().spawn(async { files::scan() });
+        let owner = self.owner.clone();
         cx.spawn(async move |entity, cx| {
-            let result = task.await;
+            let exports = owner
+                .read_with(cx, |app, _| app.recent_exports.clone())
+                .unwrap_or_default();
+            let result = cx
+                .background_spawn(async move {
+                    files::scan().map(|mut entries| {
+                        files::include_exports(&mut entries, exports);
+                        entries
+                    })
+                })
+                .await;
             let _ = entity.update(cx, |view, cx| {
                 view.loading = false;
                 match result {
                     Ok(entries) => view.entries = entries,
                     Err(error) => view.error = Some(error),
+                }
+                if std::mem::take(&mut view.refresh_pending) {
+                    view.refresh(cx);
                 }
                 cx.notify();
             });
@@ -179,6 +223,96 @@ impl Render for FilesView {
             _ => entries.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.name.cmp(&b.name))),
         }
         let count = entries.len();
+        let total = files::size_label(entries.iter().map(|e| e.size).sum());
+        let mut transfers = self
+            .owner
+            .upgrade()
+            .map(|app| app.read(cx).active_downloads(app.clone(), cx))
+            .unwrap_or_default();
+        let size: u64 = entries.iter().map(|e| e.size).sum();
+        let bins = Category::ALL
+            .into_iter()
+            .skip(1)
+            .enumerate()
+            .filter_map(|(i, category)| {
+                let bytes: u64 = entries
+                    .iter()
+                    .filter(|e| e.category == category)
+                    .map(|e| e.size)
+                    .sum();
+                (bytes > 0).then(|| {
+                    (
+                        category,
+                        bytes,
+                        cx.product().speaker(&format!("file-type-{i}")),
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        let summary = div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .gap(metrics.space_sm())
+            .p(metrics.space_lg())
+            .rounded(metrics.radius_xl())
+            .bg(linear_gradient(
+                105.,
+                linear_color_stop(cx.theme().primary.opacity(0.14), 0.),
+                linear_color_stop(cx.theme().success.opacity(0.07), 1.),
+            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(metrics.text_title())
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(total),
+                    )
+                    .child(
+                        div()
+                            .text_size(metrics.text_secondary())
+                            .child(format!("{count} downloaded files")),
+                    ),
+            )
+            .when(size > 0, |card| {
+                card.child(
+                    div()
+                        .w_full()
+                        .rounded_full()
+                        .overflow_hidden()
+                        .flex()
+                        .h(metrics.space_sm())
+                        .children(bins.iter().map(|(_, bytes, color)| {
+                            div()
+                                .h_full()
+                                .w(relative(*bytes as f32 / size as f32))
+                                .bg(*color)
+                        })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(metrics.space_lg())
+                        .children(bins.iter().map(|(category, bytes, color)| {
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(metrics.space_xs())
+                                .text_size(metrics.text_small())
+                                .child(div().size(metrics.space_sm()).rounded_full().bg(*color))
+                                .child(format!(
+                                    "{}  {}",
+                                    category.label(),
+                                    files::size_label(*bytes)
+                                ))
+                        })),
+                )
+            });
         let rows = entries
             .into_iter()
             .take(self.visible)
@@ -209,6 +343,8 @@ impl Render for FilesView {
                     .flex()
                     .items_center()
                     .gap(metrics.space_lg())
+                    .flex_shrink_0()
+                    .bg(cx.theme().secondary.opacity(0.58))
                     .h(metrics.chat_row_height())
                     .px(metrics.space_lg())
                     .rounded(metrics.radius_lg())
@@ -349,12 +485,17 @@ impl Render for FilesView {
         };
         let mut list: Vec<AnyElement> = Vec::new();
         if !rows.is_empty() {
-            list.push(section(format!("Downloaded · {count}")));
+            list.push(section("Saved files".into()));
             list.extend(rows.into_iter().map(IntoElement::into_any_element));
         }
         if !shared_rows.is_empty() {
             list.push(section(format!("{shared_heading} · {}", shared_rows.len())));
             list.extend(shared_rows);
+        }
+        if !transfers.is_empty() {
+            transfers.insert(0, section(format!("Transfers · {}", transfers.len())));
+            transfers.append(&mut list);
+            list = transfers;
         }
         let nothing = list.is_empty();
 
@@ -365,7 +506,7 @@ impl Render for FilesView {
                 .child(self.mode_tabs(cx))
                 .child(div().flex().gap(metrics.space_xs())
                     .child(Button::new("files-folder").icon(IconName::FolderOpen).tooltip("Open the downloads folder").ghost().small()
-                        .on_click(|_, _, cx| { if let Ok(path) = files::root() { cx.open_with_system(&path); } }))
+                        .on_click(|_, _, cx| { if let Ok(path) = files::downloads() { cx.open_with_system(&path); } }))
                     .child(Button::new("files-refresh").icon(IconName::Redo).tooltip("Refresh").ghost().small().disabled(self.loading)
                         .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))))))
             .child(Input::new(&self.search))
@@ -374,10 +515,10 @@ impl Render for FilesView {
                     let selected = self.category == category;
                     Button::new(category.label()).label(category.label()).small().rounded(metrics.radius_xl())
                         .when(selected, |b| b.primary()).when(!selected, |b| b.ghost())
-                        .on_click(cx.listener(move |view, _, _, cx| { view.category = category; view.visible = 100; cx.notify(); }))
+                        .on_click(cx.listener(move |view, _, _, cx| { view.category = category; view.visible = 100; view.page=0; cx.notify(); }))
                 })))
             .child(div().flex().items_center().justify_between()
-                .child(format!("{count} files"))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child("Activity"))
                 .child(Button::new("files-sort").label(["Newest first", "Name A–Z", "Largest first"][self.sort]).ghost()
                     .on_click(cx.listener(|view, _, _, cx| { view.sort = (view.sort + 1) % 3; cx.notify(); }))))
             .children(self.error.clone().map(|error| div().text_color(cx.theme().danger).child(error)))
@@ -385,7 +526,7 @@ impl Render for FilesView {
             .when(nothing && !self.loading && self.error.is_none(), |view| view.child(
                 div().px(metrics.space_lg()).text_color(cx.theme().muted_foreground).child(
                     "No files match. Every document shared in your chats can be found here by any part of its name.")))
-            .child(div().id("files-list").flex_1().min_h_0().overflow_y_scroll().flex().flex_col()
+            .child(div().id("files-list").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(metrics.space_xs()).child(summary)
                 .children(list)
                 .when(count > self.visible, |list| list.child(Button::new("files-more").label("Show more").outline()
                     .on_click(cx.listener(|view, _, _, cx| { view.visible += 100; cx.notify(); })))))
@@ -397,41 +538,28 @@ impl FilesView {
     /// Media | Files, where the title was: the two halves of this screen.
     fn mode_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let metrics = cx.product().metrics;
-        let primary = cx.theme().primary;
-        let muted = cx.theme().muted_foreground;
-        let tab = |id: &'static str,
-                   label: &'static str,
-                   on: bool,
-                   media: bool,
-                   cx: &mut Context<Self>| {
-            div()
-                .id(id)
-                .cursor_pointer()
-                .pb(metrics.space_xs())
-                .border_b_2()
-                .border_color(if on {
-                    primary
-                } else {
-                    gpui::transparent_black()
-                })
-                .text_size(metrics.text_title())
-                .font_weight(if on {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::NORMAL
-                })
-                .text_color(if on { cx.theme().foreground } else { muted })
-                .child(label)
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.media = media;
-                    cx.notify();
-                }))
-        };
         div()
             .flex()
-            .gap(metrics.space_xl())
-            .child(tab("files-tab-media", "Media", self.media, true, cx))
-            .child(tab("files-tab-files", "Files", !self.media, false, cx))
+            .items_center()
+            .p(metrics.space_xxs())
+            .rounded_full()
+            .bg(cx.theme().secondary)
+            .children([(true, "Gallery"), (false, "Downloads")].into_iter().map(
+                |(media, label)| {
+                    Button::new(label)
+                        .label(label)
+                        .rounded(metrics.radius_xl())
+                        .tab_stop(true)
+                        .when(self.media == media, |b| b.primary())
+                        .when(self.media != media, |b| b.ghost())
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.media = media;
+                            view.visible = 100;
+                            view.page = 0;
+                            cx.notify();
+                        }))
+                },
+            ))
     }
 
     /// Photos, videos and stickers from every chat, newest first, as a grid.
@@ -439,34 +567,63 @@ impl FilesView {
         let metrics = cx.product().metrics;
         let query = self.search.read(cx).value().to_string();
         let kind = self.media_kind.clone();
-        let tiles: Vec<crate::app::media_ctl::HubTile> = self
+        const PAGE: usize = 36;
+        let (tiles, total) = self
             .owner
             .upgrade()
-            .map(|app| app.read(cx).media_hub(&query, self.visible * 3, cx))
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|tile| kind.as_ref().is_none_or(|kind| tile.kind == *kind))
-            .take(self.visible)
-            .collect();
+            .map(|app| {
+                app.read(cx)
+                    .media_hub(&query, kind.as_ref(), self.page, PAGE, cx)
+            })
+            .unwrap_or_default();
+        let more = (self.page + 1) * PAGE < total;
+        let first = self.page * PAGE + 1;
+        let last = self.page * PAGE + tiles.len();
         self.read_missing_previews(&tiles, cx);
         let empty = tiles.is_empty();
-        let more = tiles.len() >= self.visible;
         let tile = metrics.avatar_row() * [2.6, 3.6, 4.8][usize::from(self.tile_size.min(2))];
         let scrim = crate::components::parts::scrim(cx);
         let on_scrim = crate::components::parts::on_scrim(cx);
         let secondary = cx.theme().secondary;
         let owner = self.owner.clone();
-        let more_button = more.then(|| {
-            div().pt(metrics.space_md()).child(
-                Button::new("hub-more")
-                    .label("Show more")
-                    .outline()
-                    .on_click(cx.listener(|view, _, _, cx| {
-                        view.visible += 100;
-                        cx.notify();
-                    })),
-            )
-        });
+        let paging = div()
+            .flex()
+            .items_center()
+            .gap(metrics.space_sm())
+            .text_color(cx.theme().muted_foreground)
+            .when(self.page > 0, |e| {
+                e.child(
+                    Button::new("newer")
+                        .ghost()
+                        .small()
+                        .icon(IconName::ChevronLeft)
+                        .tooltip("Newer media")
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            v.page = v.page.saturating_sub(1);
+                            cx.notify();
+                        })),
+                )
+            })
+            .child(if self.page == 0 && !more {
+                format!("{total} items")
+            } else if tiles.is_empty() {
+                "End of gallery".into()
+            } else {
+                format!("{first}–{last} of {total}")
+            })
+            .when(more, |e| {
+                e.child(
+                    Button::new("older")
+                        .ghost()
+                        .small()
+                        .icon(IconName::ChevronRight)
+                        .tooltip("Older media")
+                        .on_click(cx.listener(|v, _, _, cx| {
+                            v.page += 1;
+                            cx.notify();
+                        })),
+                )
+            });
         div()
             .size_full()
             .flex()
@@ -482,26 +639,15 @@ impl FilesView {
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .child(self.mode_tabs(cx)),
+                    .justify_between().child(self.mode_tabs(cx)).child(paging),
             )
             .child(Input::new(&self.search))
             .child({
-                let primary = cx.theme().primary;
-                let border = cx.theme().border;
                 let current = self.media_kind.clone();
                 let size = self.tile_size;
                 let chip = |id: String, label: &'static str, on: bool| {
-                    div()
-                        .id(SharedString::from(id))
-                        .px(metrics.space_lg())
-                        .py(metrics.space_xxs())
-                        .rounded_full()
-                        .cursor_pointer()
-                        .text_size(metrics.text_small())
-                        .border_1()
-                        .border_color(if on { primary } else { border })
-                        .when(on, |el| el.bg(primary.opacity(0.14)).text_color(primary))
-                        .child(label)
+                    Button::new(SharedString::from(id)).label(label).small().rounded(metrics.radius_xl()).tab_stop(true)
+                        .when(on,|b|b.primary()).when(!on,|b|b.ghost())
                 };
                 div()
                     .flex()
@@ -521,7 +667,7 @@ impl FilesView {
                             let on = current == kind;
                             chip(format!("hub-kind-{label}"), label, on).on_click(cx.listener(
                                 move |view, _, _, cx| {
-                                    view.media_kind = kind.clone();
+                                    view.media_kind = kind.clone(); view.page=0;
                                     cx.notify();
                                 },
                             ))
@@ -548,18 +694,18 @@ impl FilesView {
             })
             .child(
                 div()
-                    .id("media-hub-grid")
+                    .id(("media-hub-grid",self.page))
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
                     .children({
                         let now = wacore::time::now_utc();
-                        let mut sections: Vec<(String, Vec<(usize, crate::app::media_ctl::HubTile)>)> = Vec::new();
-                        for (index, item) in tiles.into_iter().enumerate() {
+                        let mut sections: Vec<(String, Vec<crate::app::media_ctl::HubTile>)> = Vec::new();
+                        for item in tiles {
                             let heading = crate::app::media_ctl::date_group(item.at, now);
                             match sections.last_mut() {
-                                Some((last, items)) if *last == heading => items.push((index, item)),
-                                _ => sections.push((heading, vec![(index, item)])),
+                                Some((last, items)) if *last == heading => items.push(item),
+                                _ => sections.push((heading, vec![item])),
                             }
                         }
                         let muted = cx.theme().muted_foreground;
@@ -575,20 +721,20 @@ impl FilesView {
                                         .text_size(metrics.text_secondary())
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(muted)
-                                        .child(heading),
+                                        .child(format!("{heading}  ·  {}",items.len())),
                                 )
                                 .child(
                         div()
                             .flex()
                             .flex_wrap()
                             .gap(metrics.space_sm())
-                            .children(items.into_iter().map(|(index, item)| {
+                            .children(items.into_iter().map(|item| {
                                 let owner = owner.clone();
                                 let id = item.message_id.clone();
                                 let jid = item.chat_jid.clone();
                                 let source = item.source.or_else(|| {
                                     self.previews
-                                        .get(&item.message_id)
+                                        .get(item.preview_key.as_ref()?)
                                         .cloned()
                                         .flatten()
                                         .map(ImageSource::Image)
@@ -631,13 +777,25 @@ impl FilesView {
                                             .left_0()
                                             .right_0()
                                             .px(metrics.space_sm())
-                                            .py(metrics.space_xxs())
-                                            .bg(scrim.opacity(0.55))
+                                            .py(metrics.space_sm())
+                                            .bg(linear_gradient(180.,linear_color_stop(scrim.opacity(0.36),0.),linear_color_stop(scrim.opacity(0.94),1.)))
                                             .text_size(metrics.text_small())
                                             .text_color(on_scrim)
                                             .truncate()
                                             .child(item.chat_name.clone()),
                                     )
+                                    .child({
+                                        let owner=owner.clone();
+                                        let jid=jid.clone();
+                                        let id=id.clone();
+                                        div().absolute().top(metrics.space_sm()).left(metrics.space_sm()).rounded_full().bg(scrim.opacity(0.76))
+                                            .child(Button::new("save-photo").icon(crate::components::ProductIcon::Download).ghost().small()
+                                                .text_color(on_scrim).rounded(metrics.radius_xl()).tooltip("Save to Downloads").accessibility_label("Save to Downloads")
+                                                .on_click(move|_,_,cx|{
+                                                    cx.stop_propagation();
+                                                    if let Some(app)=owner.upgrade(){app.update(cx,|app,cx|app.save_tile(&jid,&id,cx));}
+                                                }))
+                                    })
                                     .when(item.video, |tile| {
                                         tile.child(
                                             div()
@@ -655,24 +813,17 @@ impl FilesView {
                                         let (jid, id) = (jid.clone(), id.clone());
                                         if let Some(app) = owner.upgrade() {
                                             app.update(cx, |app, cx| {
-                                                app.open_search_hit(jid, id.clone(), window, cx);
+                                                app.files_open=false; app.open_search_hit(jid, id.clone(), window, cx);
                                                 app.open_media_viewer(&id, window, cx);
                                             });
                                         }
                                     })
-                                    .with_animation(
-                                        SharedString::from(format!("hub-in-{index}")),
-                                        Animation::new(crate::motion::duration(std::time::Duration::from_millis(
-                                            160 + (index.min(24) as u64) * 12,
-                                        ))),
-                                        |el, t| el.opacity(t),
-                                    )
                             })),
                     )
                                 .into_any_element()
                         })
                     })
-                    .children(more_button),
+                    ,
             )
     }
 }
@@ -685,13 +836,24 @@ impl FilesView {
         tiles: &[crate::app::media_ctl::HubTile],
         cx: &mut Context<Self>,
     ) {
+        let keep: std::collections::HashSet<_> = tiles
+            .iter()
+            .filter_map(|t| t.preview_key.as_ref())
+            .collect();
+        self.previews.retain(|key, _| keep.contains(key));
         if self.reading_previews {
             return;
         }
         let wanted: Vec<(String, String)> = tiles
             .iter()
-            .filter(|tile| tile.source.is_none() && !self.previews.contains_key(&tile.message_id))
-            .filter_map(|tile| Some((tile.message_id.clone(), tile.preview_key.clone()?)))
+            .filter(|tile| {
+                tile.source.is_none()
+                    && tile
+                        .preview_key
+                        .as_ref()
+                        .is_some_and(|k| !self.previews.contains_key(k))
+            })
+            .filter_map(|tile| Some((tile.preview_key.clone()?, tile.preview_key.clone()?)))
             .take(48)
             .collect();
         if wanted.is_empty() {

@@ -24,7 +24,8 @@ pub(crate) struct RetainedImage(Rc<Inner>);
 
 struct Inner {
     image: Arc<Image>,
-    animation_bytes: Cell<usize>,
+    pixel_bytes: Cell<usize>,
+    charged: Cell<u8>,
     assets: RefCell<HashMap<DecodeKind, Entity<Decoded>>>,
 }
 
@@ -45,6 +46,8 @@ enum DecodeKind {
     Original,
     Sticker,
     SoftPreview,
+    Timeline,
+    Gallery,
 }
 
 impl DecodeKind {
@@ -81,6 +84,22 @@ fn soft_preview(bytes: &[u8]) -> image::ImageResult<Arc<RenderImage>> {
     ])))
 }
 
+// Only still JPEGs use reduced textures. The viewer and exports keep
+// their original source, and animated formats retain their playback.
+fn scaled_photo(bytes: &[u8], edge: u32) -> image::ImageResult<Arc<RenderImage>> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    let mut pixels = reader.decode()?.thumbnail(edge, edge).into_rgba8();
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    Ok(Arc::new(RenderImage::new(smallvec::smallvec![
+        image::Frame::new(pixels)
+    ])))
+}
+
 struct Decoder;
 
 impl Asset for Decoder {
@@ -90,7 +109,17 @@ impl Asset for Decoder {
     fn load(source: Source, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
         let renderer = cx.svg_renderer();
         async move {
-            if source.kind == DecodeKind::SoftPreview {
+            if matches!(source.kind, DecodeKind::Timeline | DecodeKind::Gallery) {
+                scaled_photo(
+                    &source.image.bytes,
+                    if source.kind == DecodeKind::Timeline {
+                        768
+                    } else {
+                        384
+                    },
+                )
+                .map_err(Into::into)
+            } else if source.kind == DecodeKind::SoftPreview {
                 soft_preview(&source.image.bytes).map_err(Into::into)
             } else if source.kind == DecodeKind::Sticker {
                 crate::components::message_bubble::decode_sticker(&source.image.bytes)
@@ -125,7 +154,8 @@ impl RetainedImage {
     pub(crate) fn new(image: Image) -> Self {
         Self(Rc::new(Inner {
             image: Arc::new(image),
-            animation_bytes: Cell::new(0),
+            pixel_bytes: Cell::new(0),
+            charged: Cell::new(0),
             assets: RefCell::new(HashMap::new()),
         }))
     }
@@ -134,9 +164,7 @@ impl RetainedImage {
     /// An encoded sticker may occupy only kilobytes while its composited
     /// frames retain tens of megabytes of pixels.
     pub(crate) fn cache_cost(&self) -> usize {
-        self.bytes
-            .len()
-            .saturating_add(self.0.animation_bytes.get())
+        self.bytes.len().saturating_add(self.0.pixel_bytes.get())
     }
 
     pub(crate) fn source(&self, sticker: bool) -> ImageSource {
@@ -149,6 +177,21 @@ impl RetainedImage {
         } else {
             DecodeKind::Original
         })
+    }
+
+    pub(crate) fn tile_source(&self, gallery: bool) -> ImageSource {
+        let bytes = &self.0.image.bytes;
+        if bytes.starts_with(&[0xff, 0xd8])
+            && bytes.len() > if gallery { 32 * 1024 } else { 128 * 1024 }
+        {
+            self.render_source(if gallery {
+                DecodeKind::Gallery
+            } else {
+                DecodeKind::Timeline
+            })
+        } else {
+            self.source(false)
+        }
     }
 
     fn render_source(&self, kind: DecodeKind) -> ImageSource {
@@ -208,7 +251,11 @@ impl RetainedImage {
             // ImageSource. Keep the asset with that element state as well.
             window.with_global_id(
                 ElementId::NamedInteger(
-                    if kind == DecodeKind::SoftPreview {
+                    if kind == DecodeKind::Timeline {
+                        "timeline-photo"
+                    } else if kind == DecodeKind::Gallery {
+                        "gallery-photo"
+                    } else if kind == DecodeKind::SoftPreview {
                         "soft-preview-asset"
                     } else if kind == DecodeKind::Sticker {
                         "sticker-asset"
@@ -224,17 +271,31 @@ impl RetainedImage {
                     });
                 },
             );
+            // The element lease above keeps this texture resident across paints.
+            // An owner may use several resolutions and may acquire an
+            // already decoded texture through the content cache.
+            let bit = 1u8 << (kind as u8);
+            let charge = |image: &RenderImage| {
+                let seen = owner.0.charged.get();
+                if seen & bit == 0 {
+                    let bytes = (0..image.frame_count())
+                        .filter_map(|i| image.as_bytes(i))
+                        .fold(0usize, |total, frame| total.saturating_add(frame.len()));
+                    owner
+                        .0
+                        .pixel_bytes
+                        .set(owner.0.pixel_bytes.get().saturating_add(bytes));
+                    owner.0.charged.set(seen | bit);
+                }
+            };
+            if let Some(image) = &asset.read(cx).output {
+                charge(image);
+                return Some(Ok(image.clone()));
+            }
             asset.update(cx, |asset, cx| {
                 let output = window.use_asset::<Decoder>(&asset.source, cx);
                 if let Some(Ok(image)) = &output {
-                    if image.frame_count() > 1 && owner.0.animation_bytes.get() == 0 {
-                        // Count each frame once per owner, including caches
-                        // that acquired an already decoded asset by content.
-                        let bytes = (0..image.frame_count())
-                            .filter_map(|i| image.as_bytes(i))
-                            .fold(0usize, |total, frame| total.saturating_add(frame.len()));
-                        owner.0.animation_bytes.set(bytes);
-                    }
+                    charge(image);
                     if asset
                         .output
                         .as_ref()
@@ -287,6 +348,25 @@ mod tests {
             source
         );
         assert!(soft_preview(b"invalid").is_err());
+    }
+
+    #[test]
+    fn reduced_photo_preserves_aspect_and_full_source() {
+        let input = include_bytes!("../assets/wallpapers/lagoon-fold.jpg");
+        let dimensions = image::ImageReader::new(std::io::Cursor::new(input))
+            .with_guessed_format()
+            .unwrap()
+            .into_dimensions()
+            .unwrap();
+        assert!(dimensions.0 > 768);
+        for edge in [384, 768] {
+            let photo = scaled_photo(input, edge).unwrap();
+            let size = photo.size(0);
+            let width = u32::from(size.width);
+            let height = u32::from(size.height);
+            assert_eq!(width, edge);
+            assert!((height * dimensions.0).abs_diff(width * dimensions.1) <= dimensions.0);
+        }
     }
 
     fn image(index: u8) -> RetainedImage {

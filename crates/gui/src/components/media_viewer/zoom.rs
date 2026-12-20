@@ -52,7 +52,7 @@ fn relative_to(point: Point<Pixels>, bounds: Bounds<Pixels>) -> [f32; 2] {
 }
 
 #[derive(IntoElement)]
-pub(super) struct Photo(pub(super) RetainedImage);
+pub(super) struct Photo(pub(super) RetainedImage, pub(super) bool);
 
 impl RenderOnce for Photo {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -218,7 +218,7 @@ impl RenderOnce for Photo {
                     .absolute()
                     .inset_0(),
             )
-            .child(tool)
+            .when(!self.1, |el| el.child(tool))
     }
 }
 
@@ -237,7 +237,7 @@ mod tests {
     struct Fixture(RetainedImage);
     impl gpui::Render for Fixture {
         fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-            div().size_full().flex().child(Photo(self.0.clone()))
+            div().size_full().flex().child(Photo(self.0.clone(), false))
         }
     }
 

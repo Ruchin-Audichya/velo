@@ -79,11 +79,15 @@ pub(super) fn render_media_content(
                 // Prefer the app-level cache: rebuilding from bytes clones the
                 // buffer and makes GPUI decode it again on every render.
                 let image = match decoded_image.clone() {
-                    Some(cached) => img(cached.preview_source(pending))
-                        .w(px(display_w))
-                        .h(px(display_h))
-                        .object_fit(gpui::ObjectFit::Contain)
-                        .rounded(cx.product().metrics.radius_lg()),
+                    Some(cached) => img(if pending {
+                        cached.preview_source(true)
+                    } else {
+                        cached.tile_source(false)
+                    })
+                    .w(px(display_w))
+                    .h(px(display_h))
+                    .object_fit(gpui::ObjectFit::Contain)
+                    .rounded(cx.product().metrics.radius_lg()),
                     None => render_image_from_bytes(
                         media_content.data,
                         format,
@@ -976,11 +980,15 @@ fn render_video_player(
                     .w_full()
                     .h_full()
                     .child(
-                        img(cached.preview_source(pending))
-                            .w(px(display_w))
-                            .h(px(display_h))
-                            .object_fit(gpui::ObjectFit::Contain)
-                            .rounded(cx.product().metrics.radius_lg()),
+                        img(if pending {
+                            cached.preview_source(true)
+                        } else {
+                            cached.tile_source(false)
+                        })
+                        .w(px(display_w))
+                        .h(px(display_h))
+                        .object_fit(gpui::ObjectFit::Contain)
+                        .rounded(cx.product().metrics.radius_lg()),
                     )
                     .into_any_element()
             } else if let Some(format) = still_image_format(&media_content) {

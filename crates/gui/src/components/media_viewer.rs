@@ -34,6 +34,8 @@ use velo_core::{ChatMessage, MediaType};
 
 /// What the viewer needs that only the app can resolve.
 pub struct ViewerProps {
+    pub immersive: bool,
+    pub thumbnails: Vec<(String, Option<gpui::ImageSource>)>,
     pub message: ChatMessage,
     /// The decoded image, when the app's cache has one. Video shows its
     /// current frame instead.
@@ -111,6 +113,23 @@ fn perform(entity: &Entity<WhatsAppApp>, op: Operation, cx: &mut App) {
     });
 }
 
+fn fullscreen(entity: &Entity<WhatsAppApp>, window: &mut gpui::Window, cx: &mut App) {
+    entity.update(cx, |app, cx| {
+        if let Some(entered) = app.viewer_focus_mode.take() {
+            if entered && window.is_fullscreen() {
+                window.toggle_fullscreen();
+            }
+        } else {
+            let enter = !window.is_fullscreen();
+            app.viewer_focus_mode = Some(enter);
+            if enter {
+                window.toggle_fullscreen();
+            }
+        }
+        cx.notify();
+    });
+}
+
 pub fn render_media_viewer(
     viewer: &MediaViewer,
     props: ViewerProps,
@@ -137,6 +156,10 @@ pub fn render_media_viewer(
                 && m.downloadable.is_some()
                 && (m.data_is_preview || m.data.is_empty())
         });
+    let restore = entity.clone();
+    let key_full = entity.clone();
+    let navigate = entity.clone();
+    let immersive = props.immersive;
     let save_entity = entity;
     let message_id = props.message.id.clone();
     let fade_key = message_id.clone();
@@ -171,6 +194,9 @@ pub fn render_media_viewer(
         })
         .on_click(|_, _window, cx| cx.stop_propagation())
         .occlude()
+        .on_action(move |_: &crate::app::ViewerFullscreen, window, cx| {
+            fullscreen(&key_full, window, cx)
+        })
         .on_action(move |_: &ViewerPrev, _window, cx| {
             key_prev_entity.update(cx, |app, cx| app.step_media_viewer(false, cx));
         })
@@ -196,25 +222,27 @@ pub fn render_media_viewer(
         // Nearly opaque rather than a light wash: the point is that nothing
         // else is competing with the picture.
         .bg(parts::scrim(cx).opacity(0.98))
-        .child(render_bar(
-            props.author,
-            when,
-            position,
-            // The bytes, not the picture. `save_media` writes `media.data`
-            // and never asks the decoder anything, so gating on a decoded
-            // image refused to save exactly the file worth saving elsewhere:
-            // one this build cannot display but another program can.
-            props
-                .message
-                .media
-                .as_ref()
-                .is_some_and(|media| !media.data.is_empty() && !media.data_is_preview),
-            close_entity,
-            save_entity,
-            image_format(&props.message).is_some(),
-            metrics,
-            cx,
-        ))
+        .when(!immersive, |view| {
+            view.child(render_bar(
+                props.author,
+                when,
+                position,
+                // The bytes, not the picture. `save_media` writes `media.data`
+                // and never asks the decoder anything, so gating on a decoded
+                // image refused to save exactly the file worth saving elsewhere:
+                // one this build cannot display but another program can.
+                props
+                    .message
+                    .media
+                    .as_ref()
+                    .is_some_and(|media| !media.data.is_empty() && !media.data_is_preview),
+                close_entity,
+                save_entity,
+                image_format(&props.message).is_some(),
+                metrics,
+                cx,
+            ))
+        })
         .child(
             div()
                 .flex_1()
@@ -223,17 +251,18 @@ pub fn render_media_viewer(
                 .items_center()
                 .justify_between()
                 .gap(metrics.space_lg())
-                .px(metrics.space_xl())
-                .child(step_button(
-                    "viewer-prev",
-                    IconName::ChevronLeft,
-                    crate::tr!(Previous),
-                    can_step,
-                    parts::on_scrim(cx),
-                    move |cx| {
-                        prev_entity.update(cx, |app, cx| app.step_media_viewer(false, cx));
-                    },
-                ))
+                .when(!immersive, |el| {
+                    el.px(metrics.space_xl()).child(step_button(
+                        "viewer-prev",
+                        IconName::ChevronLeft,
+                        crate::tr!(Previous),
+                        can_step,
+                        parts::on_scrim(cx),
+                        move |cx| {
+                            prev_entity.update(cx, |app, cx| app.step_media_viewer(false, cx));
+                        },
+                    ))
+                })
                 .child(
                     // Clicking the empty space around the picture closes the
                     // viewer, the way every picture viewer behaves; clicking
@@ -268,7 +297,7 @@ pub fn render_media_viewer(
                                 // next one settles rather than snaps.
                                 .child(crate::motion::fade_in(
                                     div().flex().size_full().child(render_frame(
-                                        props.image,
+                                        props.image.map(|image| (image, immersive)),
                                         props.preview,
                                         props.frame,
                                         is_video,
@@ -280,17 +309,84 @@ pub fn render_media_viewer(
                                 )),
                         ),
                 )
-                .child(step_button(
-                    "viewer-next",
-                    IconName::ChevronRight,
-                    crate::tr!(Next),
-                    can_step,
-                    parts::on_scrim(cx),
-                    move |cx| {
-                        next_entity.update(cx, |app, cx| app.step_media_viewer(true, cx));
-                    },
-                )),
+                .when(!immersive, |el| {
+                    el.child(step_button(
+                        "viewer-next",
+                        IconName::ChevronRight,
+                        crate::tr!(Next),
+                        can_step,
+                        parts::on_scrim(cx),
+                        move |cx| {
+                            next_entity.update(cx, |app, cx| app.step_media_viewer(true, cx));
+                        },
+                    ))
+                }),
         )
+        .when(immersive, |el| {
+            el.child(
+                div()
+                    .absolute()
+                    .top(metrics.space_md())
+                    .right(metrics.space_md())
+                    .child(
+                        Button::new("viewer-restore")
+                            .label("Show controls · F")
+                            .rounded_full()
+                            .on_click(move |_, window, cx| fullscreen(&restore, window, cx)),
+                    ),
+            )
+        })
+        .when(!props.thumbnails.is_empty(), |el| {
+            el.child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .gap(metrics.space_sm())
+                    .py(metrics.space_sm())
+                    .children(
+                        props
+                            .thumbnails
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, (id, source))| {
+                                let active = id == message_id;
+                                let navigate = navigate.clone();
+                                div()
+                                    .id(("viewer-thumb", i))
+                                    .size(metrics.avatar_row())
+                                    .rounded(metrics.radius_md())
+                                    .overflow_hidden()
+                                    .cursor_pointer()
+                                    .bg(parts::on_scrim(cx).opacity(0.14))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .when(active, |tile| {
+                                        tile.border_2().border_color(parts::on_scrim(cx))
+                                    })
+                                    .when(!active, |tile| {
+                                        tile.opacity(0.65).hover(|tile| tile.opacity(1.))
+                                    })
+                                    .child(match source {
+                                        Some(source) => img(source)
+                                            .size_full()
+                                            .object_fit(gpui::ObjectFit::Cover)
+                                            .into_any_element(),
+                                        None => Icon::new(ProductIcon::Image)
+                                            .text_color(parts::on_scrim(cx))
+                                            .into_any_element(),
+                                    })
+                                    .on_click(move |_, window, cx| {
+                                        navigate.update(cx, |app, cx| {
+                                            app.open_media_viewer(&id, window, cx)
+                                        })
+                                    })
+                            }),
+                    ),
+            )
+        })
         .when(can_retry, |viewer| {
             viewer.child(
                 div().flex().justify_center().py(metrics.space_sm()).child(
@@ -305,7 +401,7 @@ pub fn render_media_viewer(
                 ),
             )
         })
-        .children(caption.map(|caption| {
+        .children(caption.filter(|_| !immersive).map(|caption| {
             // Bounded, and scrolled past that. A caption is the sender's text
             // with no length limit, and a band that refuses to shrink pushes
             // the picture's own `flex_1 min_h_0` pane to zero: the photo
@@ -400,6 +496,14 @@ fn render_bar(
                 .text_color(on_scrim.opacity(0.7))
                 .child(position)
         }))
+        .child({
+            let entity = save_entity.clone();
+            Button::new("viewer-fullscreen")
+                .label("Full screen")
+                .rounded_full()
+                .tooltip("Hide controls · F")
+                .on_click(move |_, window, cx| fullscreen(&entity, window, cx))
+        })
         .when(can_copy, |bar| {
             let entity = save_entity.clone();
             bar.child(
@@ -447,7 +551,7 @@ fn render_bar(
 
 /// The picture itself, contained so nothing is cropped.
 fn render_frame(
-    image: Option<RetainedImage>,
+    image: Option<(RetainedImage, bool)>,
     preview: Option<RetainedImage>,
     frame: Option<Arc<RenderImage>>,
     is_video: bool,
@@ -469,7 +573,7 @@ fn render_frame(
             .into_any_element();
     }
     if let Some(image) = image {
-        return zoom::Photo(image).into_any_element();
+        return zoom::Photo(image.0, image.1).into_any_element();
     }
     // The thumbnail, stretched to the viewer while the real picture is on
     // its way. Soft, but it is the photo, and it is there at once.
