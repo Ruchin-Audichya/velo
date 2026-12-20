@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Package the three Linux binaries as a .deb (Ubuntu, Debian, Mint), a .rpm
-# (Fedora, RHEL-likes, openSUSE) and a portable .tar.gz.
+# (Fedora, RHEL-likes, openSUSE), an Arch Linux .pkg.tar.zst, and a portable
+# .tar.gz.
 #
 #   packaging/linux/build-packages.sh <version> <dir with velo, velod, velo-cli> <out dir>
 #
-# Needs dpkg-deb, dpkg-shlibdeps and rpmbuild (`apt install dpkg-dev rpm`).
+# Needs dpkg-deb, dpkg-shlibdeps, rpmbuild, bsdtar and zstd
+# (`apt install dpkg-dev rpm libarchive-tools zstd`).
 #
 # All three binaries go to /usr/bin side by side: the window starts the
 # daemon from beside its own executable, so they must stay together.
@@ -27,8 +29,9 @@ repo=$(cd -- "$here/../.." && pwd)
 app_id=io.github.RuchinAudichya.Velo
 arch_deb=amd64
 arch_rpm=x86_64
+arch_pkg=x86_64
 case "$(uname -m)" in
-    aarch64 | arm64) arch_deb=arm64; arch_rpm=aarch64 ;;
+    aarch64 | arm64) arch_deb=arm64; arch_rpm=aarch64; arch_pkg=aarch64 ;;
 esac
 
 mkdir -p "$out_dir"
@@ -121,6 +124,72 @@ rpmbuild --quiet --define "_topdir $rpm_top" --target "$arch_rpm" -bb "$rpm_top/
 rpm_file="$out_dir/velo-${version}-1.${arch_rpm}.rpm"
 mv "$rpm_top"/RPMS/*/velo-*.rpm "$rpm_file"
 echo "built $rpm_file"
+
+# --- .pkg.tar.zst (Arch Linux) ----------------------------------------------
+# Requires bsdtar and zstd (no pacman/makepkg needed on Debian/Ubuntu CI).
+pkg="$work/arch"
+cp -a "$root" "$pkg"
+rm -rf "$pkg/usr/share/doc/velo"
+rmdir --ignore-fail-on-non-empty "$pkg/usr/share/doc"
+install -Dm644 "$repo/LICENSE" "$pkg/usr/share/licenses/velo/LICENSE"
+install -Dm644 "$repo/THIRD-PARTY-NOTICES.txt" "$pkg/usr/share/licenses/velo/THIRD-PARTY-NOTICES.txt"
+find "$pkg" -type d -exec chmod 755 {} +
+
+# Collapse prerelease hyphens so pacman allows pkgver and vercmp still sorts
+# prereleases (e.g. 1.6.1rc1) older than final 1.6.1.
+pkg_ver=$(printf '%s' "$version" | sed 's/-\([A-Za-z]\)/\1/g; s/-/./g')
+pkg_size=$(du -sb "$pkg" | awk '{print $1}')
+builddate=${SOURCE_DATE_EPOCH:-$(date -u +%s)}
+
+cat > "$pkg/.PKGINFO" <<EOF
+pkgname = velo
+pkgbase = velo
+xdata = pkgtype=pkg
+pkgver = ${pkg_ver}-1
+pkgdesc = $summary
+url = https://github.com/Ruchin-Audichya/velo
+builddate = ${builddate}
+packager = Velo Project <https://github.com/Ruchin-Audichya/velo>
+size = ${pkg_size}
+arch = ${arch_pkg}
+license = MIT
+depend = alsa-lib
+depend = fontconfig
+depend = freetype2
+depend = gcc-libs
+depend = glibc
+depend = libxcb
+depend = libxkbcommon
+depend = libxkbcommon-x11
+depend = ttf-dejavu
+depend = vulkan-icd-loader
+depend = wayland
+optdepend = vulkan-driver: hardware or software Vulkan driver for GPU rendering
+optdepend = xdg-desktop-portal: native file pickers and desktop integration
+optdepend = polkit: password prompt for in-app package updates
+EOF
+chmod 644 "$pkg/.PKGINFO"
+
+pkg_file="$out_dir/velo-${pkg_ver}-1-${arch_pkg}.pkg.tar.zst"
+(
+    cd "$pkg"
+    rm -f .MTREE
+    find . -mindepth 1 -not -name '.MTREE' -print0 \
+        | LC_ALL=C sort -z \
+        | bsdtar -c --no-recursion --uid 0 --gid 0 --uname root --gname root \
+            --format=mtree \
+            --options='!all,use-set,type,uid,gid,mode,time,size,sha256,link' \
+            --null --files-from - \
+        | gzip -c -f -n > .MTREE
+    chmod 644 .MTREE
+    {
+        printf '%s\0' .MTREE .PKGINFO
+        find usr -print0 | LC_ALL=C sort -z
+    } | LC_ALL=C bsdtar -cf - --no-recursion --uid 0 --gid 0 --uname root --gname root \
+            --null --files-from - \
+        | zstd -q -c -T0 - > "$pkg_file"
+)
+echo "built $pkg_file"
 
 # --- portable .tar.gz -------------------------------------------------------
 tar_name="velo-${version}-linux-$(uname -m)"

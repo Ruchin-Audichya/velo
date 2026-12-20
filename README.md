@@ -116,7 +116,7 @@ Velo is a **real desktop app**. It links to your phone exactly like WhatsApp Web
 | Memory when idle | ~1,053 MB across 8 processes | **~136 MB across 2 processes** |
 | Opens in | not measured | **~0.2 s** |
 | Download | Microsoft Store only | **~35 MB, no admin needed** |
-| Linux | no app | **.deb, .rpm and portable** |
+| Linux | no app | **.deb, .rpm, Arch and portable** |
 | Hindi interface | yes | **yes** |
 | Hide online, freeze last seen, view deleted messages | no | **yes, in Velo Labs** |
 | 29 themes and a command palette | no | **yes** |
@@ -305,7 +305,7 @@ That's it: your chats appear and you're in. Prefer no installer? Use the **porta
 
 ### Linux
 
-Tested on **Ubuntu 22.04 and 24.04, Debian 12 and Fedora**, with in-app updates, notification sounds, ringing calls and start at sign-in. A few Windows-only extras (the notification self-check) are listed in [docs/capabilities.md](docs/capabilities.md).
+Tested on **Ubuntu 22.04 and 24.04, Debian 12 and Fedora**, with in-app updates, notification sounds, ringing calls and start at sign-in. Arch Linux packaging (`.pkg.tar.zst` and `PKGBUILD`) and in-app `pacman` updates are also included; container verification lives in the manual Linux packages workflow. A few Windows-only extras (the notification self-check) are listed in [docs/capabilities.md](docs/capabilities.md).
 
 ```bash
 # Ubuntu, Debian, Linux Mint, Pop!_OS
@@ -318,6 +318,13 @@ sudo apt install ./velo_1.7.0_amd64.deb
 sudo dnf install https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.0/velo-1.7.0-1.x86_64.rpm
 ```
 
+```bash
+# Arch Linux (build from the included PKGBUILD)
+cd packaging/linux/arch && makepkg -si
+# Or install a release package (starting with the next release after 1.7.0):
+# sudo pacman -U velo-*.pkg.tar.zst
+```
+
 Then open **Velo** from your app menu and scan the QR code. On another distribution, extract `velo-1.7.0-linux-x86_64.tar.gz` and run `./velo` (`./install-desktop.sh` adds it to your menu).
 
 ### Mac (Apple Silicon)
@@ -328,7 +335,7 @@ Download **[Velo-1.7.0-macos-arm64.dmg](https://github.com/Ruchin-Audichya/velo/
 
 ### Updating and removing
 
-Velo tells you when an update is out: click **Update** in the sidebar. To remove it, use *Settings → Apps* on Windows, or `sudo apt remove velo` / `sudo dnf remove velo` on Linux. Your chats are kept on your computer (`%LOCALAPPDATA%\velo` or `~/.local/share/velo`) until you delete that folder.
+Velo tells you when an update is out: click **Update** in the sidebar. To remove it, use *Settings → Apps* on Windows, or `sudo apt remove velo` / `sudo dnf remove velo` / `sudo pacman -R velo` on Linux. Your chats are kept on your computer (`%LOCALAPPDATA%\velo` or `~/.local/share/velo`) until you delete that folder.
 
 What changed in each version is in the **[release notes](https://github.com/Ruchin-Audichya/velo/releases)**.
 
@@ -422,6 +429,10 @@ The full guide, with the house rules that keep the code tidy, is in **[CONTRIBUT
   <tr>
     <td><a href="https://github.com/onecboyina"><img src="https://avatars.githubusercontent.com/u/93427316?v=4&amp;s=112" width="56" height="56" alt="GitHub profile photo of @onecboyina"></a></td>
     <td><strong><a href="https://github.com/onecboyina">@onecboyina</a></strong> reported Ubuntu notification and tray issues and suggested message pinning and tray shortcuts.</td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/ok-rupesh"><img src="https://avatars.githubusercontent.com/u/121383558?v=4&amp;s=112" width="56" height="56" alt="GitHub profile photo of Rupesh (@ok-rupesh)"></a></td>
+    <td><strong><a href="https://github.com/ok-rupesh">Rupesh (@ok-rupesh)</a></strong> contributed Arch Linux <code>.pkg.tar.zst</code> packaging, <code>PKGBUILD</code>, in-app <code>pacman</code> updates, and CI verification. <a href="https://github.com/Ruchin-Audichya/velo/pull/23">PR #23</a></td>
   </tr>
 </table>
 

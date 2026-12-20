@@ -1,0 +1,68 @@
+# Maintainer: Velo Project <https://github.com/Ruchin-Audichya/velo>
+
+pkgname=velo
+pkgver=1.7.0
+pkgrel=1
+pkgdesc='Fast, native WhatsApp client for the desktop'
+arch=('x86_64' 'aarch64')
+url='https://github.com/Ruchin-Audichya/velo'
+license=('MIT')
+depends=(
+    'alsa-lib'
+    'fontconfig'
+    'freetype2'
+    'gcc-libs'
+    'glibc'
+    'libxcb'
+    'libxkbcommon'
+    'libxkbcommon-x11'
+    'ttf-dejavu'
+    'vulkan-icd-loader'
+    'wayland'
+)
+makedepends=(
+    'cargo'
+    'clang'
+    'cmake'
+    'lld'
+    'pkgconf'
+    'protobuf'
+)
+optdepends=(
+    'vulkan-driver: hardware or software Vulkan driver for GPU rendering'
+    'xdg-desktop-portal: native file pickers and desktop integration'
+    'polkit: password prompt for in-app package updates'
+)
+options=('!lto')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('4b6d895554e3eb19da2a933dcee403984bc0e63b6ac92db97f2726803aefdb50')
+
+# Note: if building with rustup (instead of Arch's rust package), cargo reads
+# rust-toolchain.toml and requires that pinned toolchain to be installed.
+prepare() {
+    cd "$pkgname-$pkgver"
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "$pkgname-$pkgver"
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --release --bin velo --bin velod --bin velo-cli
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    local app_id=io.github.RuchinAudichya.Velo
+    install -Dm755 target/release/velo "$pkgdir/usr/bin/velo"
+    install -Dm755 target/release/velod "$pkgdir/usr/bin/velod"
+    install -Dm755 target/release/velo-cli "$pkgdir/usr/bin/velo-cli"
+    install -Dm644 "packaging/linux/$app_id.png" \
+        "$pkgdir/usr/share/icons/hicolor/256x256/apps/$app_id.png"
+    install -Dm644 "packaging/linux/$app_id.desktop" \
+        "$pkgdir/usr/share/applications/$app_id.desktop"
+    install -Dm644 "packaging/linux/$app_id.metainfo.xml" \
+        "$pkgdir/usr/share/metainfo/$app_id.metainfo.xml"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 THIRD-PARTY-NOTICES.txt \
+        "$pkgdir/usr/share/licenses/$pkgname/THIRD-PARTY-NOTICES.txt"
+}
