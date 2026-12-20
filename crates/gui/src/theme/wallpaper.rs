@@ -70,6 +70,12 @@ pub enum Wallpaper {
     DeepSpace,
     FrostedPeaks,
     LiquidRibbons,
+    LagoonFold,
+    OrchidSilk,
+    AlpineDawn,
+    PacificMist,
+    SolarBloom,
+    LunarEclipse,
     GoldenCoast,
 }
 
@@ -78,7 +84,7 @@ const SUNSET: (u32, u32) = (0xfb923c, 0xec4899);
 
 impl Wallpaper {
     /// In the order Settings offers them.
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 34] = [
         Self::Classic,
         Self::Mist,
         Self::Plain,
@@ -93,6 +99,12 @@ impl Wallpaper {
         Self::DeepSpace,
         Self::FrostedPeaks,
         Self::LiquidRibbons,
+        Self::LagoonFold,
+        Self::OrchidSilk,
+        Self::AlpineDawn,
+        Self::PacificMist,
+        Self::SolarBloom,
+        Self::LunarEclipse,
         Self::GoldenCoast,
         Self::Dots,
         Self::Aurora,
@@ -139,6 +151,12 @@ impl Wallpaper {
             Self::DeepSpace => "deep-space",
             Self::FrostedPeaks => "frosted-peaks",
             Self::LiquidRibbons => "liquid-ribbons",
+            Self::LagoonFold => "lagoon-fold",
+            Self::OrchidSilk => "orchid-silk",
+            Self::AlpineDawn => "alpine-dawn",
+            Self::PacificMist => "pacific-mist",
+            Self::SolarBloom => "solar-bloom",
+            Self::LunarEclipse => "lunar-eclipse",
             Self::GoldenCoast => "golden-coast",
         }
     }
@@ -172,6 +190,12 @@ impl Wallpaper {
             Self::DeepSpace => "Deep Space",
             Self::FrostedPeaks => "Frosted Peaks",
             Self::LiquidRibbons => "Liquid Ribbons",
+            Self::LagoonFold => "Lagoon Fold",
+            Self::OrchidSilk => "Orchid Silk",
+            Self::AlpineDawn => "Alpine Dawn",
+            Self::PacificMist => "Pacific Mist",
+            Self::SolarBloom => "Solar Bloom",
+            Self::LunarEclipse => "Lunar Eclipse",
             Self::GoldenCoast => "Golden Coast",
         }
     }
@@ -189,6 +213,12 @@ impl Wallpaper {
             Self::DeepSpace => Some("wallpapers/deep-space.jpg"),
             Self::FrostedPeaks => Some("wallpapers/frosted-peaks.jpg"),
             Self::LiquidRibbons => Some("wallpapers/liquid-ribbons.jpg"),
+            Self::LagoonFold => Some("wallpapers/lagoon-fold.jpg"),
+            Self::OrchidSilk => Some("wallpapers/orchid-silk.jpg"),
+            Self::AlpineDawn => Some("wallpapers/alpine-dawn.jpg"),
+            Self::PacificMist => Some("wallpapers/pacific-mist.jpg"),
+            Self::SolarBloom => Some("wallpapers/solar-bloom.jpg"),
+            Self::LunarEclipse => Some("wallpapers/lunar-eclipse.jpg"),
             Self::GoldenCoast => Some("wallpapers/golden-coast.jpg"),
             _ => None,
         }
@@ -215,6 +245,12 @@ impl Wallpaper {
             | Self::DeepSpace
             | Self::FrostedPeaks
             | Self::LiquidRibbons
+            | Self::LagoonFold
+            | Self::OrchidSilk
+            | Self::AlpineDawn
+            | Self::PacificMist
+            | Self::SolarBloom
+            | Self::LunarEclipse
             | Self::GoldenCoast => {
                 return None;
             }
@@ -250,6 +286,12 @@ impl Wallpaper {
             Self::DeepSpace => Rgb(0x7646bb),
             Self::FrostedPeaks => Rgb(0x999dd4),
             Self::LiquidRibbons => Rgb(0xe2458d),
+            Self::LagoonFold => Rgb(0x128caf),
+            Self::OrchidSilk => Rgb(0x9964d9),
+            Self::AlpineDawn => Rgb(0xe59781),
+            Self::PacificMist => Rgb(0x497e98),
+            Self::SolarBloom => Rgb(0xeb6760),
+            Self::LunarEclipse => Rgb(0x5252ac),
             Self::GoldenCoast => Rgb(0xf98a46),
             Self::Mist => palette.background.mix(palette.ring, 0.16),
             _ => self.tint(true).unwrap_or(palette.background),
