@@ -790,7 +790,9 @@ impl WhatsAppClient {
                         let body = msg.message?;
                         let id = msg
                             .message_id
-                            .unwrap_or_else(|| msg.server_id.to_string().into());
+                            .map(|m| m.to_string())
+                            .unwrap_or_else(|| msg.server_id.to_string())
+                            .into();
                         let timestamp = chrono::DateTime::from_timestamp(msg.timestamp as i64, 0)
                             .unwrap_or_else(chrono::Utc::now);
                         let source = wacore::types::message::MessageSource {
@@ -806,12 +808,12 @@ impl WhatsAppClient {
                             timestamp,
                             ..Default::default()
                         };
-                        Some(wacore::types::events::InboundMessage {
-                            message: std::sync::Arc::new(body),
-                            info: std::sync::Arc::new(info),
-                            ephemeral_expiration: None,
-                            comment_parent_key: None,
-                        })
+                        Some(
+                            wacore::types::events::InboundMessage::builder()
+                                .message(std::sync::Arc::new(body))
+                                .info(std::sync::Arc::new(info))
+                                .build(),
+                        )
                     })
                     .collect();
                 if !batch.is_empty() {
@@ -883,7 +885,9 @@ impl WhatsAppClient {
                         let body = msg.message?;
                         let id = msg
                             .message_id
-                            .unwrap_or_else(|| msg.server_id.to_string().into());
+                            .map(|m| m.to_string())
+                            .unwrap_or_else(|| msg.server_id.to_string())
+                            .into();
                         let timestamp = chrono::DateTime::from_timestamp(msg.timestamp as i64, 0)
                             .unwrap_or_else(chrono::Utc::now);
                         let source = wacore::types::message::MessageSource {
@@ -899,12 +903,12 @@ impl WhatsAppClient {
                             timestamp,
                             ..Default::default()
                         };
-                        Some(wacore::types::events::InboundMessage {
-                            message: std::sync::Arc::new(body),
-                            info: std::sync::Arc::new(info),
-                            ephemeral_expiration: None,
-                            comment_parent_key: None,
-                        })
+                        Some(
+                            wacore::types::events::InboundMessage::builder()
+                                .message(std::sync::Arc::new(body))
+                                .info(std::sync::Arc::new(info))
+                                .build(),
+                        )
                     })
                     .collect();
                 if !batch.is_empty() {

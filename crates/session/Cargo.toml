@@ -14,6 +14,7 @@ test-support = ["whatsapp-rust/test-support"]
 [dependencies]
 async-channel = "2.5.0"
 async-trait = { workspace = true }
+chrono = { workspace = true }
 # What an outgoing picture says about itself: its dimensions, and the small
 # JPEG that rides on the message so the other side draws something before it
 # has downloaded anything. The formats a file picker actually hands over — the
