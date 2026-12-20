@@ -305,7 +305,7 @@ That's it: your chats appear and you're in. Prefer no installer? Use the **porta
 
 ### Linux
 
-Tested on **Ubuntu 22.04 and 24.04, Debian 12, Fedora and Arch Linux**, with in-app updates, notification sounds, ringing calls and start at sign-in. A few Windows-only extras (the notification self-check) are listed in [docs/capabilities.md](docs/capabilities.md).
+Tested on **Ubuntu 22.04 and 24.04, Debian 12 and Fedora**, with in-app updates, notification sounds, ringing calls and start at sign-in. Arch Linux packaging (`.pkg.tar.zst` and `PKGBUILD`) and in-app `pacman` updates are also included; container verification lives in the manual Linux packages workflow. A few Windows-only extras (the notification self-check) are listed in [docs/capabilities.md](docs/capabilities.md).
 
 ```bash
 # Ubuntu, Debian, Linux Mint, Pop!_OS

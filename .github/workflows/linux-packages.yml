@@ -113,6 +113,7 @@ jobs:
           else
             pacman -Syu --noconfirm
             pacman -U --noconfirm ./dist/velo-*.pkg.tar.zst
+            pacman -Qkk velo
             pacman -S --noconfirm --needed xorg-server-xvfb xorg-xauth vulkan-swrast procps-ng which
           fi
 

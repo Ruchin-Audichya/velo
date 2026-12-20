@@ -377,11 +377,21 @@ mod imp {
                         release.version
                     )),
                     // Arch desktops typically have no GUI .pkg.tar.zst handler
-                    // (xdg-open opens an archive manager instead).
-                    _ if release.package == Package::Pacman => Err(format!(
-                        "Could not run pacman automatically. Install the downloaded package with: sudo pacman -U {}",
-                        path.display()
-                    )),
+                    // (xdg-open opens an archive manager instead). Keep the
+                    // verified package on disk and give the exact command.
+                    status if release.package == Package::Pacman => {
+                        let quoted = path.display().to_string().replace('\'', "'\\''");
+                        let reason = match status {
+                            Ok(s) if s.code() == Some(126) => {
+                                "Authentication was cancelled".to_string()
+                            }
+                            Ok(s) => format!("pacman failed ({s})"),
+                            Err(error) => format!("Could not start pkexec ({error})"),
+                        };
+                        Err(format!(
+                            "{reason}. Install the downloaded package with: sudo pacman -U '{quoted}'"
+                        ))
+                    }
                     // No pkexec, or the prompt was dismissed: hand the
                     // package to the desktop's own installer instead.
                     _ => {
@@ -561,12 +571,17 @@ mod tests {
         assert_eq!(expected_sum(&sums, "missing.exe"), None);
     }
 
+    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn arch_os_release_is_detected() {
         assert!(imp::is_arch_os_release("NAME=\"Arch Linux\"\nID=arch\n"));
         assert!(imp::is_arch_os_release("ID=\"arch\"\n"));
         assert!(imp::is_arch_os_release("ID=endeavouros\nID_LIKE=arch\n"));
         assert!(imp::is_arch_os_release("ID=manjaro\nID_LIKE=\"arch\"\n"));
+        assert!(imp::is_arch_os_release(
+            "ID=artix\nID_LIKE=\"arch linux\"\n"
+        ));
+        assert!(!imp::is_arch_os_release("# ID=arch\nID=debian\n"));
         assert!(!imp::is_arch_os_release("ID=ubuntu\nID_LIKE=debian\n"));
         assert!(!imp::is_arch_os_release("ID=fedora\n"));
         assert!(!imp::is_arch_os_release("ID=custom\nID_LIKE=monarch\n"));

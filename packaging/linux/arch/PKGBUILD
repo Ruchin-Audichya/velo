@@ -37,6 +37,8 @@ options=('!lto')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('4b6d895554e3eb19da2a933dcee403984bc0e63b6ac92db97f2726803aefdb50')
 
+# Note: if building with rustup (instead of Arch's rust package), cargo reads
+# rust-toolchain.toml and requires that pinned toolchain to be installed.
 prepare() {
     cd "$pkgname-$pkgver"
     cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
