@@ -792,14 +792,23 @@ impl WhatsAppClient {
     }
 
     /// Channel metadata behind an invite code, without following it.
-    /// Writes no mute state and no chat row: the account has not joined.
+    ///
+    /// A channel this account does not follow is read-only: no mute state and
+    /// no chat row. When the viewer already follows it, the same metadata is
+    /// used to materialize the local row, name and recent history, so the
+    /// prompt can say "Open" and land on messages instead of an empty chat.
     pub fn preview_channel_invite(&self, invite_code: String) -> Task<Result<ChannelView, String>> {
         let session = self.session.clone();
         self.exec.spawn(async move {
             let Some(live) = session.lock().await.clone() else {
                 return Err("no session yet".to_string());
             };
-            let meta = tokio::time::timeout(
+            let mute_snapshot = live
+                .chat_store
+                .channel_mute_snapshot()
+                .await
+                .map_err(|e| e.to_string())?;
+            let mut meta = tokio::time::timeout(
                 std::time::Duration::from_secs(15),
                 live.client
                     .newsletter()
@@ -808,6 +817,27 @@ impl WhatsAppClient {
             .await
             .map_err(|_| "channel invite preview timed out".to_string())?
             .map_err(|e| format!("invite preview failed: {e}"))?;
+            // The INVITE query can answer as a guest even when this account
+            // follows the channel. Ask by JID for the viewer's real role before
+            // saying "Follow channel", and treat a confirmed follow as the
+            // authoritative metadata (it also carries the name and mute state).
+            if !channel_is_subscribed(meta.role.as_ref()) {
+                let by_jid = tokio::time::timeout(
+                    std::time::Duration::from_secs(15),
+                    live.client.newsletter().get_metadata(&meta.jid),
+                )
+                .await;
+                if let Ok(Ok(followed)) = by_jid
+                    && channel_is_subscribed(followed.role.as_ref())
+                {
+                    meta = followed;
+                }
+            }
+            if channel_is_subscribed(meta.role.as_ref())
+                && let Err(e) = materialize_channel(&live, &meta.jid, &meta, mute_snapshot).await
+            {
+                log::warn!("could not materialize followed channel {}: {e}", meta.jid);
+            }
             Ok(channel_view_of(meta))
         })
     }
@@ -1313,9 +1343,14 @@ pub(super) async fn fetch_channel_history(
     chat_store: &velo_chat_store::ChatStore,
     channel: &Jid,
 ) {
-    let Ok(messages) = client.newsletter().get_messages(channel, 50, None).await else {
-        return;
+    let messages = match client.newsletter().get_messages(channel, 50, None).await {
+        Ok(messages) => messages,
+        Err(e) => {
+            log::warn!("channel history fetch failed for {channel}: {e}");
+            return;
+        }
     };
+    let returned = messages.len();
     let batch: Vec<wacore::types::events::InboundMessage> = messages
         .into_iter()
         .filter_map(|msg| {
@@ -1348,9 +1383,21 @@ pub(super) async fn fetch_channel_history(
             )
         })
         .collect();
-    if !batch.is_empty() {
-        let _ = chat_store.commit_inbound_batch(&batch).await;
-        let _ = chat_store.flush().await;
+    let built = batch.len();
+    if built == 0 {
+        log::debug!("channel history for {channel}: {returned} returned, none decodable");
+        return;
+    }
+    match chat_store.commit_inbound_batch(&batch).await {
+        Ok(()) => match chat_store.flush().await {
+            Ok(()) => {
+                log::debug!("channel history for {channel}: stored {built} of {returned}");
+            }
+            Err(e) => log::warn!("channel history flush failed for {channel}: {e}"),
+        },
+        Err(e) => {
+            log::warn!("channel history commit failed for {channel} ({built} messages): {e}");
+        }
     }
 }
 
@@ -1366,8 +1413,23 @@ async fn materialize_channel(
     live.chat_store
         .ensure_chat(channel)
         .map_err(|e| e.to_string())?;
-    if !meta.name.trim().is_empty() {
-        let _ = live.chat_store.set_chat_name(channel, meta.name.clone());
+    // The join response can omit the channel's name even though the JID query
+    // carries it. Without this fallback the row is created nameless and the
+    // header renders the generic "Channel" until some later pass renames it.
+    let mut name = meta.name.trim().to_owned();
+    if name.is_empty() {
+        match live.client.newsletter().get_metadata(&meta.jid).await {
+            Ok(fresh) if !fresh.name.trim().is_empty() => {
+                name = fresh.name.trim().to_owned();
+            }
+            Ok(_) => {}
+            Err(e) => {
+                log::debug!("could not fetch channel name for {}: {e}", meta.jid);
+            }
+        }
+    }
+    if !name.is_empty() {
+        let _ = live.chat_store.set_chat_name(channel, name);
     }
     if let Some(muted) = meta.muted {
         live.chat_store

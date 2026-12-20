@@ -1369,21 +1369,47 @@ async fn sync_subscribed_channels(
             return;
         }
     };
-    let mut names = Vec::new();
-    let mut mutes = Vec::new();
     for meta in &subscribed {
         if let Err(e) = chat_store.ensure_chat(&meta.jid) {
             warn!("could not create channel row for {}: {e}", meta.jid);
             continue;
         }
+        // Each channel's name and mute are queued and flushed before its
+        // history fetch, so a slow or failing channel cannot hold the names
+        // of the ones behind it hostage. The mute snapshot is read once
+        // before the loop; the writer compares per JID, so writing one entry
+        // at a time is the same compare-and-swap as writing them together.
+        let mut queued = false;
         if usable_name(&meta.name) {
-            names.push(velo_chat_store::ChatNameWrite::set(
+            let names = vec![velo_chat_store::ChatNameWrite::set(
                 meta.jid.clone(),
                 meta.name.clone(),
-            ));
+            )];
+            if let Err(e) = chat_store.apply_chat_names(names) {
+                warn!("could not queue channel name for {}: {e}", meta.jid);
+            } else {
+                queued = true;
+            }
         }
         if let Some(muted) = meta.muted {
-            mutes.push((meta.jid.to_string(), muted));
+            let mutes = vec![(meta.jid.to_string(), muted)];
+            if let Err(e) = chat_store.apply_channel_mute_metadata(mutes, snapshot.clone()) {
+                warn!("could not queue channel mute for {}: {e}", meta.jid);
+            } else {
+                queued = true;
+            }
+        }
+        if queued {
+            let flushed = chat_store.flush();
+            tokio::pin!(flushed);
+            tokio::select! {
+                out = &mut flushed => {
+                    if let Err(e) = out {
+                        warn!("channel metadata for {} did not commit: {e}", meta.jid);
+                    }
+                }
+                _ = stopping.changed() => return,
+            }
         }
         let empty = match chat_store.message_coverage(Some(&meta.jid)).await {
             Ok(coverage) => coverage.stored_count == 0,
@@ -1399,33 +1425,6 @@ async fn sync_subscribed_channels(
                 _ = &mut history => {}
                 _ = stopping.changed() => return,
             }
-        }
-    }
-    let mut queued = false;
-    if !names.is_empty() {
-        if let Err(e) = chat_store.apply_chat_names(names) {
-            warn!("subscribed channel sync could not queue names: {e}");
-        } else {
-            queued = true;
-        }
-    }
-    if !mutes.is_empty() {
-        if let Err(e) = chat_store.apply_channel_mute_metadata(mutes, snapshot) {
-            warn!("subscribed channel sync could not queue mute state: {e}");
-        } else {
-            queued = true;
-        }
-    }
-    if queued {
-        let flushed = chat_store.flush();
-        tokio::pin!(flushed);
-        tokio::select! {
-            out = &mut flushed => {
-                if let Err(e) = out {
-                    warn!("subscribed channel sync writes did not commit: {e}");
-                }
-            }
-            _ = stopping.changed() => {}
         }
     }
 }
