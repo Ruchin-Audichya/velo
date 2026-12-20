@@ -772,6 +772,9 @@ impl WhatsAppClient {
                 .get_metadata(&channel)
                 .await
                 .map_err(|e| e.to_string())?;
+            if !meta.name.trim().is_empty() {
+                let _ = live.chat_store.set_chat_name(&channel, meta.name.clone());
+            }
             if let Some(muted) = meta.muted {
                 live.chat_store
                     .apply_channel_mute_metadata(vec![(meta.jid.to_string(), muted)], mute_snapshot)
@@ -867,6 +870,9 @@ impl WhatsAppClient {
                 .join(&channel)
                 .await
                 .map_err(|e| e.to_string())?;
+            if !meta.name.trim().is_empty() {
+                let _ = live.chat_store.set_chat_name(&channel, meta.name.clone());
+            }
             if let Some(muted) = meta.muted {
                 live.chat_store
                     .apply_channel_mute_metadata(vec![(meta.jid.to_string(), muted)], mute_snapshot)
