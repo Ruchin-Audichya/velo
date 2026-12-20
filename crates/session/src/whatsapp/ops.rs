@@ -794,7 +794,7 @@ impl WhatsAppClient {
                             .unwrap_or_else(|| msg.server_id.to_string())
                             .into();
                         let timestamp = chrono::DateTime::from_timestamp(msg.timestamp as i64, 0)
-                            .unwrap_or_else(chrono::Utc::now);
+                            .unwrap_or_else(wacore::time::now_utc);
                         let source = wacore::types::message::MessageSource {
                             chat: channel.clone(),
                             sender: channel.clone(),
@@ -889,7 +889,7 @@ impl WhatsAppClient {
                             .unwrap_or_else(|| msg.server_id.to_string())
                             .into();
                         let timestamp = chrono::DateTime::from_timestamp(msg.timestamp as i64, 0)
-                            .unwrap_or_else(chrono::Utc::now);
+                            .unwrap_or_else(wacore::time::now_utc);
                         let source = wacore::types::message::MessageSource {
                             chat: channel.clone(),
                             sender: channel.clone(),
