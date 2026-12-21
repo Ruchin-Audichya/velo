@@ -338,12 +338,16 @@ impl WhatsAppApp {
 
     // Open immediately even when the new group sorts beyond the first page.
     // The store's scoped update will merge the durable row and any history.
-    fn ensure_invited_group(&mut self, jid: &str, name: String) {
+    pub(super) fn ensure_invited_group(&mut self, jid: &str, name: String) {
         if !name.trim().is_empty() {
+            if let Some(chat) = self.find_chat_mut(jid) {
+                chat.set_name_if_better(name.clone(), 2);
+            }
             self.name_cache.insert(jid.to_owned(), name);
         }
         self.departed_chats.remove(jid);
         self.ensure_chat(jid);
+        self.invalidate_chat_cache();
     }
 
     /// Open the chat an accepted invite asked for once its row is in the list.

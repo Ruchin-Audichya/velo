@@ -171,7 +171,9 @@ impl WhatsAppClient {
                     GroupReply::Accepted
                 }
                 GroupCommand::Leave => {
-                    groups.leave(&group).await.map_err(|_| UNCONFIRMED)?;
+                    super::leave_confirmed(&live.client, &group)
+                        .await
+                        .map_err(|_| UNCONFIRMED)?;
                     ensure_current(&session, &live).await?;
                     live.resolve_chat_names.group_changed(&group, false);
                     let _ = ui.send(velo_core::UiEvent::GroupMembershipChanged {

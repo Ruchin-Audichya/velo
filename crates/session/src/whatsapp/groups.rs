@@ -28,10 +28,14 @@ pub(super) async fn materialize_group(
     store: &velo_chat_store::ChatStore,
     signal: &super::chat_names::ChatNameResolveSignal,
     group: &Jid,
+    at_ms: i64,
 ) {
-    if let Err(e) = store.ensure_chat(group) {
+    if let Err(e) = store.group_joined(group, at_ms) {
         log::warn!("could not queue joined group: {e}");
         return;
+    }
+    if let Some(name) = signal.take_subject(group) {
+        let _ = store.set_chat_name(group, name);
     }
     if let Err(e) = store.flush().await {
         log::warn!("could not commit joined group: {e}");
@@ -60,6 +64,28 @@ pub(super) fn own_membership_change(
                 .any(|alias| mine.contains(&alias.to_non_ad_string()))
         })
         .then_some(joined)
+}
+
+/// The leave IQ acknowledgement has no membership payload. Check the
+/// participating overview before publishing success, allowing propagation
+/// once without replaying the mutation or downloading any participant lists.
+async fn leave_confirmed(
+    client: &std::sync::Arc<whatsapp_rust::Client>,
+    group: &Jid,
+) -> Result<(), String> {
+    let groups = client.groups();
+    let sent = groups.leave(group).await;
+    for attempt in 0..2 {
+        if attempt == 1 {
+            crate::exec::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        match groups.list_participating().await {
+            Ok(list) if !list.iter().any(|entry| entry.id == *group) => return Ok(()),
+            Ok(_) => {}
+            Err(_) => return sent.map_err(|e| e.to_string()),
+        }
+    }
+    Err("WhatsApp still lists this account as a group member".to_owned())
 }
 
 enum RosterRead {
@@ -624,7 +650,28 @@ impl WhatsAppClient {
                 .get_invite_info(&invite_code)
                 .await
                 .map_err(|_| "this invite link is invalid or has expired".to_string())?;
-            let is_member = participants_include_self(&meta.participants, &own_jids(&live.client));
+            // Invite previews can omit our participant even after a successful
+            // join. Check the participating overview by group ID in that case.
+            let mut is_member =
+                participants_include_self(&meta.participants, &own_jids(&live.client));
+            let mut count = meta.participants.len();
+            if !is_member {
+                is_member = match live.client.groups().list_participating().await {
+                    Ok(groups) => groups.iter().any(|entry| {
+                        if entry.id != meta.id {
+                            return false;
+                        }
+                        if let Some(total) = entry.participant_count {
+                            count = total as usize;
+                        }
+                        true
+                    }),
+                    Err(_) => live.resolve_chat_names.known_member(&meta.id),
+                };
+            }
+            if let Some(name) = meta.subject.as_deref() {
+                live.resolve_chat_names.remember_subject(&meta.id, name);
+            }
             if is_member {
                 // An invite to a group this account already belongs to is an
                 // "Open", so make sure the local chat list has its row even
@@ -644,7 +691,7 @@ impl WhatsAppClient {
                 subject: meta.subject.unwrap_or_default(),
                 description: meta.description,
                 owner_jid: meta.creator.map(|j| j.to_string()),
-                participant_count: meta.participants.len(),
+                participant_count: count,
                 participants: Vec::new(),
                 announce_only: meta.is_announcement,
                 locked: meta.is_locked,
@@ -672,7 +719,13 @@ impl WhatsAppClient {
             {
                 JoinGroupResult::Joined(jid) => {
                     live.resolve_chat_names.group_changed(&jid, true);
-                    materialize_group(&live.chat_store, &live.resolve_chat_names, &jid).await;
+                    materialize_group(
+                        &live.chat_store,
+                        &live.resolve_chat_names,
+                        &jid,
+                        wacore::time::now_millis(),
+                    )
+                    .await;
                     let _ = ui.send(velo_core::UiEvent::GroupMembershipChanged {
                         jid: jid.to_string(),
                         joined: true,
@@ -701,11 +754,7 @@ impl WhatsAppClient {
             let Some(live) = session.lock().await.clone() else {
                 return Err("no session yet".to_string());
             };
-            live.client
-                .groups()
-                .leave(&group)
-                .await
-                .map_err(|e| e.to_string())?;
+            leave_confirmed(&live.client, &group).await?;
             live.resolve_chat_names.group_changed(&group, false);
             let _ = ui.send(velo_core::UiEvent::GroupMembershipChanged {
                 jid: group_jid,

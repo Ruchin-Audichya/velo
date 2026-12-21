@@ -48,6 +48,17 @@ impl WhatsAppApp {
                 if joined {
                     self.departed_chats.remove(&jid);
                     self.ensure_chat(&jid);
+                    // A group can have no message to supply a sidebar sort
+                    // key. Give it a slot while the committed row loads.
+                    if let Some(chat) = self.find_chat_mut(&jid)
+                        && chat.last_message_time.is_none()
+                    {
+                        chat.last_message_time = Some(wacore::time::now_utc());
+                        self.chats
+                            .sort_by(|a, b| super::chats::chat_list_order(a, b));
+                        self.invalidate_chat_cache();
+                    }
+                    self.demand_avatars_for(std::slice::from_ref(&jid));
                     self.group_rosters.remove(&jid);
                     if selected {
                         self.request_group_members(&jid);
@@ -70,7 +81,7 @@ impl WhatsAppApp {
                 }
                 cx.notify();
             }
-            UiEvent::ChannelRemoved { jid } => {
+            UiEvent::ChannelRemoved { jid } | UiEvent::GroupChatRemoved { jid } => {
                 // An explicit deletion also retires the open conversation.
                 // Normal history pagination still defers visible chats.
                 if self.visible_chat.as_deref() == Some(jid.as_str()) {
@@ -667,7 +678,11 @@ mod group_sync_tests {
                 joined,
             };
             app.handle_event(membership(true), cx);
-            assert!(app.find_chat(&jid).is_some());
+            let row = app.find_chat(&jid).unwrap();
+            assert!(row.last_message_time.is_some());
+            assert!(row.messages.is_empty());
+            app.ensure_invited_group(&jid, "Test".to_owned());
+            assert_eq!(app.find_chat(&jid).unwrap().name, "Test");
             app.selected_chat = Some(jid.clone());
             app.rosters_in_flight.insert(jid.clone());
             app.handle_event(membership(false), cx);
@@ -680,6 +695,10 @@ mod group_sync_tests {
             app.handle_event(membership(true), cx);
             assert!(app.group_members(&jid).is_none());
             assert_eq!(app.chats.iter().filter(|chat| chat.jid == jid).count(), 1);
+            app.visible_chat = Some(jid.clone());
+            app.handle_event(UiEvent::GroupChatRemoved { jid: jid.clone() }, cx);
+            assert!(app.find_chat(&jid).is_none());
+            assert!(app.selected_chat.is_none());
         });
     }
 }

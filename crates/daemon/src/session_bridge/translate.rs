@@ -418,7 +418,7 @@ impl Bridge {
                 // was deleted. See `StateHub::store_backed_chat_jids`.
                 vec![Change::live(DaemonEvent::ChatUpdated(summary))]
             }
-            UiEvent::ChannelRemoved { jid } => {
+            UiEvent::ChannelRemoved { jid } | UiEvent::GroupChatRemoved { jid } => {
                 vec![Change::from_store(DaemonEvent::ChatRemoved { jid })]
             }
             UiEvent::HistoryLoaded {

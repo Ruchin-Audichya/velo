@@ -186,6 +186,7 @@ pub(crate) enum WriterMsg {
     /// so a channel followed elsewhere is visible in the chat list before its
     /// first history page lands.
     EnsureChat(Jid),
+    GroupJoined(Jid, i64),
     RestoreChannel(Jid),
     /// Delete local rows for channels the server no longer lists as followed.
     /// Candidates are the local newsletter JIDs observed before the server
@@ -1147,6 +1148,13 @@ impl ChatStore {
     pub fn ensure_chat(&self, chat: &Jid) -> Result<()> {
         self.tx
             .send(WriterMsg::EnsureChat(chat.clone()))
+            .map_err(|error| ChatStoreError::Store(StoreError::Validation(error.to_string())))
+    }
+
+    /// Record join activity even before the first message arrives.
+    pub fn group_joined(&self, group: &Jid, at_ms: i64) -> Result<()> {
+        self.tx
+            .send(WriterMsg::GroupJoined(group.clone(), at_ms))
             .map_err(|error| ChatStoreError::Store(StoreError::Validation(error.to_string())))
     }
 

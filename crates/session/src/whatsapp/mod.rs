@@ -2360,7 +2360,13 @@ impl WhatsAppClient {
                         && let (Some(store), Some(signal)) =
                             (names.chat_store(), resolve_chat_names.as_ref())
                     {
-                        groups::materialize_group(store, signal, &update.group_jid).await;
+                        groups::materialize_group(
+                            store,
+                            signal,
+                            &update.group_jid,
+                            update.timestamp.timestamp_millis(),
+                        )
+                        .await;
                     }
                     let _ = ui_tx.send(UiEvent::GroupMembershipChanged {
                         jid: update.group_jid.to_string(),

@@ -365,6 +365,9 @@ pub enum UiEvent {
         jid: String,
         joined: bool,
     },
+    GroupChatRemoved {
+        jid: String,
+    },
 }
 
 /// One chat's resolved profile picture, inside [`UiEvent::AvatarsResolved`].

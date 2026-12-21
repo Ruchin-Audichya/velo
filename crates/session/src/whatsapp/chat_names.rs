@@ -355,6 +355,8 @@ impl<T: MetadataSource + ?Sized> MetadataSource for Arc<T> {
 #[derive(Clone, Default)]
 pub(super) struct ChatNameResolveSignal {
     group_revision: Arc<AtomicU64>,
+    // Keep only the last preview's subject, never the invite code.
+    preview_subject: Arc<std::sync::Mutex<Option<(Jid, String)>>>,
     memberships: Arc<std::sync::Mutex<Option<HashSet<String>>>>,
     online: Arc<AtomicBool>,
     channels: Arc<Notify>,
@@ -410,6 +412,31 @@ impl ChatNameResolveSignal {
         if self.online.load(Ordering::SeqCst) && !self.hint_pending.swap(true, Ordering::SeqCst) {
             self.channel_hint.notify_one();
         }
+    }
+
+    pub(super) fn remember_subject(&self, jid: &Jid, name: &str) {
+        if usable_stored_group_name(name) {
+            *self
+                .preview_subject
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some((jid.clone(), name.to_owned()));
+        }
+    }
+
+    pub(super) fn take_subject(&self, jid: &Jid) -> Option<String> {
+        self.preview_subject
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take_if(|(key, _)| key == jid)
+            .map(|(_, name)| name)
+    }
+
+    pub(super) fn known_member(&self, jid: &Jid) -> bool {
+        self.memberships
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|groups| groups.contains(&jid.to_string()))
     }
 
     pub(super) fn group_changed(&self, jid: &Jid, joined: bool) {
@@ -559,36 +586,41 @@ impl NameResolver {
         revision: u64,
         store: &ChatStore,
         listed: &HashMap<String, ResolvedGroupOverview>,
-        stored: Option<&HashSet<String>>,
     ) {
         let Some(ui) = &self.group_ui else { return };
         let mut known = signal.memberships.lock().unwrap_or_else(|e| e.into_inner());
         if signal.group_revision.load(Ordering::SeqCst) != revision {
             return;
         }
-        if let Some(previous) = known.as_ref() {
-            if previous.len() == listed.len() && listed.keys().all(|key| previous.contains(key)) {
-                return;
-            }
-            for jid in previous.iter().filter(|key| !listed.contains_key(*key)) {
-                let _ = ui.send(velo_core::UiEvent::GroupMembershipChanged {
-                    jid: jid.clone(),
-                    joined: false,
-                });
-            }
+        // The first successful list includes memberships whose chats were
+        // deliberately deleted. Only a later addition proves a fresh join.
+        let Some(previous) = known.as_ref() else {
+            *known = Some(listed.keys().cloned().collect());
+            return;
+        };
+        if previous.len() == listed.len() && listed.keys().all(|key| previous.contains(key)) {
+            return;
+        }
+        for jid in previous.iter().filter(|key| !listed.contains_key(*key)) {
+            let _ = ui.send(velo_core::UiEvent::GroupMembershipChanged {
+                jid: jid.clone(),
+                joined: false,
+            });
         }
         for (key, meta) in listed {
-            if known
-                .as_ref()
-                .or(stored)
-                .is_some_and(|set| set.contains(key))
-            {
+            if previous.contains(key) {
                 continue;
             }
             let Ok(jid) = key.parse::<Jid>() else {
                 continue;
             };
-            if !jid.is_group() || store.ensure_chat(&jid).is_err() {
+            if !jid.is_group() {
+                continue;
+            }
+            if store
+                .group_joined(&jid, wacore::time::now_millis())
+                .is_err()
+            {
                 continue;
             }
             if let Some(name) = meta.subject.as_deref().filter(|name| usable_name(name)) {
@@ -861,8 +893,8 @@ pub(super) async fn run_pass<S: MetadataSource + ?Sized>(
     let mut pre_hierarchy_json: HashMap<String, Option<String>> = HashMap::new();
     let mut groups: Vec<Jid> = Vec::new();
     let mut channels: Vec<Jid> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
     {
+        let mut seen: HashSet<String> = HashSet::new();
         // `push` borrows `seen`/`resolver`/`pre`/the vecs; the sighting
         // loop below needs `seen` back for its contains-check, so it is
         // scoped to the full-pass fill and the sightings push inline.
@@ -1006,13 +1038,7 @@ pub(super) async fn run_pass<S: MetadataSource + ?Sized>(
                     && signal.group_revision.load(Ordering::SeqCst) == revision
                     && signal.online.load(Ordering::SeqCst)
                 {
-                    resolver.reconcile_groups(
-                        signal,
-                        revision,
-                        chat_store,
-                        &participating,
-                        Some(&seen),
-                    );
+                    resolver.reconcile_groups(signal, revision, chat_store, &participating);
                 }
                 let mut fallback = Vec::new();
                 for jid in selective_groups {
@@ -1678,7 +1704,7 @@ impl WhatsAppClient {
                             {
                                 match list {
                                     Ok(groups) => resolver.reconcile_groups(
-                                        &signal, revision, &chat_store, &groups, None,
+                                        &signal, revision, &chat_store, &groups,
                                     ),
                                     Err(retry) if retry.scope == RetryScope::Global => {
                                         resolver.cool_global(generation, retry.retry_after);

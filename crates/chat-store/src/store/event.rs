@@ -404,6 +404,20 @@ pub(super) fn apply_event(
         Event::DeleteChatUpdate(update) => {
             let chat = crate::lid::route_chat_key(conn, device_id, &update.jid.to_string(), cs)?;
             let bound = range_bound(&update.action.message_range);
+            // Locally generated join/leave notice IDs cannot appear in the
+            // phone's message range. Retire notices through the delete time
+            // while preserving later activity and unrelated message keys.
+            if chat.ends_with("@g.us") && bound.is_some() {
+                use schema::messages::dsl as m;
+                diesel::delete(
+                    m::messages
+                        .filter(m::device_id.eq(device_id))
+                        .filter(m::chat_jid.eq(&chat))
+                        .filter(m::group_membership.is_not_null())
+                        .filter(m::timestamp_ms.le(update.timestamp.timestamp_millis())),
+                )
+                .execute(conn)?;
+            }
             delete_chat_rows(conn, device_id, &chat, true, bound.as_ref())?;
             // A delayed delete only covers up to its range: when newer
             // messages were already materialized locally, the chat survives
@@ -422,8 +436,8 @@ pub(super) fn apply_event(
                 }
                 _ => {
                     diesel::delete(chat_row(device_id, &chat)).execute(conn)?;
-                    if chat.ends_with("@newsletter") {
-                        cs.removed_channels.insert(chat.clone());
+                    if chat.ends_with("@newsletter") || chat.ends_with("@g.us") {
+                        cs.removed_chats.insert(chat.clone());
                     }
                 }
             }

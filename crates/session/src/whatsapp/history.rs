@@ -87,9 +87,7 @@ impl ReloadScope {
             // refresh chats stuck on the JID placeholder, and naming is
             // resolved for the whole list at load time.
             None
-            | Some(
-                StoreChange::Chats | StoreChange::Contacts | StoreChange::ChannelRemoved { .. },
-            ) => {
+            | Some(StoreChange::Chats | StoreChange::Contacts | StoreChange::ChatRemoved { .. }) => {
                 self.everything = true;
             }
             Some(StoreChange::Messages { chat }) => {
@@ -165,8 +163,12 @@ impl WhatsAppClient {
             // A partial history page cannot convey deletion. Forward exact
             // removals in store order, before the next debounced snapshot.
             let observe = |scope: &mut ReloadScope, change: StoreChange| {
-                if let StoreChange::ChannelRemoved { jid } = change {
-                    let _ = ui_tx.send(UiEvent::ChannelRemoved { jid });
+                if let StoreChange::ChatRemoved { jid } = change {
+                    let _ = ui_tx.send(if jid.ends_with("@g.us") {
+                        UiEvent::GroupChatRemoved { jid }
+                    } else {
+                        UiEvent::ChannelRemoved { jid }
+                    });
                 } else {
                     scope.widen(Some(&change));
                 }
