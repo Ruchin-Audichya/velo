@@ -98,6 +98,14 @@ pub struct ProductTheme {
     pub preset: Preset,
     favourites: Vec<Preset>,
     recent: Vec<Preset>,
+    /// The manual theme. `preset` and `palette` above are what is drawn,
+    /// which differs while following the system; Settings saves these.
+    chosen_preset: Preset,
+    chosen_palette: Palette,
+    /// The follow-system choice, carried so Settings and reloads keep it.
+    follow_system: bool,
+    light_theme: Preset,
+    dark_theme: Preset,
     /// What the conversation is drawn on.
     pub wallpaper: wallpaper::Wallpaper,
     /// How much the interface moves.
@@ -124,28 +132,35 @@ impl Global for ProductTheme {}
 impl ProductTheme {
     fn from_settings(
         settings: ThemeSettings,
+        system_dark: bool,
         fit: f32,
         metrics: Metrics,
         loaded_at: Option<config::Revision>,
     ) -> Self {
         let location = config::config_location();
+        let drawn = settings.effective(system_dark);
         let glass = if settings.reduce_transparency {
             None
         } else {
-            material::Glass::resolve(settings.preset, settings.palette, settings.wallpaper)
+            material::Glass::resolve(drawn.preset, drawn.palette, settings.wallpaper)
         };
-        let ticks = Ticks::resolve(settings.palette, glass.as_ref());
+        let ticks = Ticks::resolve(drawn.palette, glass.as_ref());
         Self {
+            chosen_preset: settings.preset,
+            chosen_palette: settings.palette,
             metrics,
             base_font_size: settings.font_size,
             language: settings.language,
             fit,
-            palette: settings.palette,
+            palette: drawn.palette,
             glass,
             ticks,
-            preset: settings.preset,
+            preset: drawn.preset,
             favourites: settings.favourites,
             recent: settings.recent,
+            follow_system: settings.follow_system,
+            light_theme: settings.light_theme,
+            dark_theme: settings.dark_theme,
             wallpaper: settings.wallpaper,
             motion: settings.motion,
             reduce_transparency: settings.reduce_transparency,
@@ -160,10 +175,13 @@ impl ProductTheme {
     /// and write back.
     pub fn settings(&self) -> ThemeSettings {
         ThemeSettings {
-            preset: self.preset,
+            preset: self.chosen_preset,
             favourites: self.favourites.clone(),
             recent: self.recent.clone(),
-            palette: self.palette,
+            follow_system: self.follow_system,
+            light_theme: self.light_theme,
+            dark_theme: self.dark_theme,
+            palette: self.chosen_palette,
             density: self.metrics.density(),
             font_size: self.base_font_size,
             message_scale: self.metrics.message_scale,
@@ -290,11 +308,41 @@ fn install_resolved(
     });
     let metrics = Metrics::new(settings.font_size * fit, settings.density)
         .with_message_scale(settings.message_scale);
-    apply::apply(&settings, metrics.rem_size(), cx);
+    let system_dark = system_is_dark(cx);
+    apply::apply(&settings.effective(system_dark), metrics.rem_size(), cx);
     cx.set_global(ProductTheme::from_settings(
-        settings, fit, metrics, loaded_at,
+        settings,
+        system_dark,
+        fit,
+        metrics,
+        loaded_at,
     ));
     material::refresh_backdrop(cx);
+}
+
+/// Whether the operating system is currently in dark mode.
+pub fn system_is_dark(cx: &App) -> bool {
+    matches!(
+        cx.window_appearance(),
+        gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+    )
+}
+
+/// Re-theme after the system switched light/dark, when following it.
+///
+/// Returns whether the theme was replaced, so the caller can refresh.
+pub fn follow_appearance(cx: &mut App) -> bool {
+    let current = cx.global::<ProductTheme>();
+    if !current.follow_system {
+        return false;
+    }
+    let (settings, fit, loaded_at) = (current.settings(), current.fit, current.loaded_at);
+    let drawn = settings.effective(system_is_dark(cx));
+    if drawn.preset == current.preset && drawn.palette == current.palette {
+        return false;
+    }
+    install_resolved(settings, fit, loaded_at, cx);
+    true
 }
 
 /// Whether there is a `theme.json` worth polling at all.
@@ -330,4 +378,33 @@ pub fn reload_if_changed(cx: &mut App) -> bool {
     let fit = cx.global::<ProductTheme>().fit;
     install_resolved(settings, fit, modified, cx);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_round_trip_keeps_manual_preset() {
+        let manual = config::ThemeSettings {
+            preset: Preset::Dracula,
+            palette: Preset::Dracula.palette(),
+            follow_system: true,
+            light_theme: Preset::GitHubLight,
+            dark_theme: Preset::Nord,
+            ..config::ThemeSettings::default()
+        };
+        let metrics = Metrics::new(16.0, manual.density);
+        let product = ProductTheme::from_settings(manual, false, 1.0, metrics, None);
+        assert_eq!(product.preset, Preset::GitHubLight);
+        assert_eq!(product.palette, Preset::GitHubLight.palette());
+        let back = product.settings();
+        assert_eq!(back.preset, Preset::Dracula);
+        assert_eq!(back.palette, Preset::Dracula.palette());
+        assert!(back.follow_system);
+        assert_eq!(
+            (back.light_theme, back.dark_theme),
+            (Preset::GitHubLight, Preset::Nord)
+        );
+    }
 }

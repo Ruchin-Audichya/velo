@@ -370,6 +370,9 @@ hindi_catalog! {
     LogLevel => "लॉग स्तर";
     CloseSettings => "सेटिंग्स बंद करें";
     ThemePreset => "थीम";
+    MatchSystemAppearance => "सिस्टम लाइट/डार्क के अनुसार";
+    LightThemeSlot => "लाइट थीम";
+    DarkThemeSlot => "डार्क थीम";
     Custom => "कस्टम";
     Density => "घनत्व";
     MessageTextSize => "संदेश के अक्षरों का आकार";

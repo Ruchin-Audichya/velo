@@ -413,6 +413,9 @@ catalog! {
     KeptInThisBrowserEachOneSaysWhatItMayDo => ("Kept in this browser. Each one says what it may do.", "Salvos neste navegador. Cada um informa o que pode fazer.");
     KeptInThisBrowserAndLoadedByTheTabHoldingThisAccount => ("Kept in this browser, and loaded by the tab holding this account.", "Salvos neste navegador e carregados pela aba responsável por esta conta.");
     ThemePreset => ("Theme preset", "Tema");
+    MatchSystemAppearance => ("Match system light/dark", "Seguir claro/escuro do sistema");
+    LightThemeSlot => ("Light theme", "Tema claro");
+    DarkThemeSlot => ("Dark theme", "Tema escuro");
     EditedByHand => ("edited by hand", "editado manualmente");
     Custom => ("Custom", "Personalizado");
     Density => ("Density", "Densidade");
