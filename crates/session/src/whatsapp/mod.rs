@@ -1689,6 +1689,7 @@ impl WhatsAppClient {
         Self::spawn_chat_name_resolver(
             bot.client(),
             chat_store.clone(),
+            ui_tx.clone(),
             resolve_chat_names,
             stopping,
         );
@@ -2349,6 +2350,23 @@ impl WhatsAppClient {
             // would notice become a row; the rest is bookkeeping, and a line
             // for each would bury the conversation.
             Event::GroupUpdate(update) => {
+                if let Some(joined) =
+                    groups::own_membership_change(&update.action, &history::own_jids(&client))
+                {
+                    if let Some(signal) = &resolve_chat_names {
+                        signal.group_changed(&update.group_jid, joined);
+                    }
+                    if joined
+                        && let (Some(store), Some(signal)) =
+                            (names.chat_store(), resolve_chat_names.as_ref())
+                    {
+                        groups::materialize_group(store, signal, &update.group_jid).await;
+                    }
+                    let _ = ui_tx.send(UiEvent::GroupMembershipChanged {
+                        jid: update.group_jid.to_string(),
+                        joined,
+                    });
+                }
                 if let Some(mut event) = velo_core::GroupMembership::from_update(update) {
                     // Identified notices come from the committed store, including
                     // their first live projection. Anonymous notices have no safe

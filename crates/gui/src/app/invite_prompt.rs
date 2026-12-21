@@ -219,6 +219,7 @@ impl WhatsAppApp {
 
     pub(super) fn cancel_invite_prompt(&mut self, cx: &mut Context<Self>) -> bool {
         if self.invite_prompt.take().is_some() {
+            self.next_invite_generation();
             cx.notify();
             true
         } else {
@@ -237,23 +238,20 @@ impl WhatsAppApp {
         };
         let is_channel = prompt.invite.is_channel();
         let code = prompt.invite.code().to_string();
-        let already_joined =
-            prompt.already_joined || (!is_channel && self.find_chat(&jid).is_some());
-        if already_joined && (!is_channel || self.find_chat(&jid).is_some()) {
+        if prompt.joining {
+            return;
+        }
+        // A retained conversation can belong to a group we have left.
+        let generation = self.invite_generation;
+        let name = prompt.name.clone();
+        if prompt.already_joined && (!is_channel || self.find_chat(&jid).is_some()) {
             self.invite_prompt = None;
             if is_channel {
                 self.set_destination(Destination::Channels, window, cx);
-            }
-            if self.find_chat(&jid).is_some() {
-                self.select_chat(jid, ChatOpen::ToPreview, window, cx);
             } else {
-                // A group joined elsewhere whose row has not hydrated yet.
-                if let Some(client) = self.client.as_ref() {
-                    client.load_chats(None, false);
-                }
-                self.pending_invite_chat = Some(jid);
-                self.retry_pending_invite_chat(cx);
+                self.ensure_invited_group(&jid, name);
             }
+            self.select_chat(jid, ChatOpen::ToPreview, window, cx);
             cx.notify();
             return;
         }
@@ -274,17 +272,38 @@ impl WhatsAppApp {
         };
         let handle = window.window_handle();
         cx.spawn(async move |entity, cx| {
-            let result = answer.await;
+            let result = if is_channel {
+                Some(answer.await)
+            } else {
+                crate::platform::with_timeout(answer, std::time::Duration::from_secs(30)).await
+            };
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = entity.update(cx, |app, cx| {
-                    let Ok(Ok(joined)) = result else {
-                        if let Some(prompt) = app.invite_prompt.as_mut() {
-                            prompt.joining = false;
-                            prompt.error =
-                                Some("This invite link is invalid or has expired.".to_string());
-                        }
-                        cx.notify();
+                    if app.invite_generation != generation {
                         return;
+                    }
+                    let joined = match result {
+                        Some(Ok(Ok(joined))) => joined,
+                        failure => {
+                            if let Some(prompt) = app.invite_prompt.as_mut() {
+                                prompt.joining = false;
+                                prompt.error = Some(match failure {
+                                    Some(Ok(Err(reason))) if !is_channel => {
+                                        format!("Could not join: {reason}")
+                                    }
+                                    None => {
+                                        "Join not confirmed. Reopen the invite to check membership."
+                                            .to_string()
+                                    }
+                                    Some(Err(_)) => {
+                                        "Connection lost. Please try again.".to_string()
+                                    }
+                                    _ => "This invite link is invalid or has expired.".to_string(),
+                                });
+                            }
+                            cx.notify();
+                            return;
+                        }
                     };
                     app.invite_prompt = None;
                     if joined.pending_approval {
@@ -299,6 +318,8 @@ impl WhatsAppApp {
                         }
                         if is_channel {
                             app.set_destination(Destination::Channels, window, cx);
+                        } else {
+                            app.ensure_invited_group(&joined.jid, name);
                         }
                         if app.find_chat(&joined.jid).is_some() {
                             app.select_chat(joined.jid, ChatOpen::ToPreview, window, cx);
@@ -313,6 +334,16 @@ impl WhatsAppApp {
         })
         .detach();
         cx.notify();
+    }
+
+    // Open immediately even when the new group sorts beyond the first page.
+    // The store's scoped update will merge the durable row and any history.
+    fn ensure_invited_group(&mut self, jid: &str, name: String) {
+        if !name.trim().is_empty() {
+            self.name_cache.insert(jid.to_owned(), name);
+        }
+        self.departed_chats.remove(jid);
+        self.ensure_chat(jid);
     }
 
     /// Open the chat an accepted invite asked for once its row is in the list.

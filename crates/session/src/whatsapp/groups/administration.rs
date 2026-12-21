@@ -69,6 +69,7 @@ impl WhatsAppClient {
         actor: String,
         command: GroupCommand,
     ) -> Task<Result<GroupReply, String>> {
+        let ui = self.ui_sender.clone();
         let session = self.session.clone();
         self.exec.spawn(async move {
             let group = group_jid.parse::<Jid>().map_err(|_| CHANGED)?;
@@ -171,6 +172,12 @@ impl WhatsAppClient {
                 }
                 GroupCommand::Leave => {
                     groups.leave(&group).await.map_err(|_| UNCONFIRMED)?;
+                    ensure_current(&session, &live).await?;
+                    live.resolve_chat_names.group_changed(&group, false);
+                    let _ = ui.send(velo_core::UiEvent::GroupMembershipChanged {
+                        jid: group_jid,
+                        joined: false,
+                    });
                     GroupReply::Accepted
                 }
             };

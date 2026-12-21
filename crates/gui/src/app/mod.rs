@@ -1161,6 +1161,8 @@ pub struct WhatsAppApp {
     /// answer is on the way does not ask again. Emptied by the answer, or by
     /// the refusal that stands in for one.
     rosters_in_flight: std::collections::HashSet<String>,
+    // Responses requested before a self join/leave cannot restore old permissions.
+    stale_rosters: std::collections::HashSet<String>,
     /// System notices whose conversation has not arrived yet.
     ///
     /// "You were added to a group" reaches this window before the group does,
@@ -1649,7 +1651,9 @@ impl WhatsAppApp {
                     }),
                     // Who is in a group, for the line under its name.
                     FromDaemon::Members(roster) => entity.update(cx, |app, cx| {
-                        app.rosters_in_flight.remove(&roster.jid);
+                        if app.finish_stale_roster(&roster.jid) {
+                            return;
+                        }
                         app.group_rosters.insert(roster.jid.clone(), roster);
                         cx.notify();
                     }),
@@ -1660,7 +1664,9 @@ impl WhatsAppApp {
                     // answer is no longer confirmed: the composer stays out
                     // until a new answer lands.
                     FromDaemon::MembersLost { jid } => entity.update(cx, |app, cx| {
-                        app.rosters_in_flight.remove(&jid);
+                        if app.finish_stale_roster(&jid) {
+                            return;
+                        }
                         if let Some(roster) = app.group_rosters.get_mut(&jid) {
                             roster.posting_known = false;
                         }
@@ -1925,6 +1931,7 @@ impl WhatsAppApp {
             group_rosters: HashMap::new(),
             member_writes: HashMap::new(),
             rosters_in_flight: std::collections::HashSet::new(),
+            stale_rosters: std::collections::HashSet::new(),
             pending_notices: HashMap::new(),
             video_players: HashMap::new(),
             video_update_task: None,
@@ -3179,6 +3186,7 @@ impl WhatsAppApp {
         self.member_writes.clear();
         self.chat_confirmation = None;
         self.rosters_in_flight.clear();
+        self.stale_rosters.clear();
         self.watched_status.clear();
         self.pending_notices.clear();
         // Anything mid-flight against a message id that is about to be gone.
@@ -3246,6 +3254,7 @@ impl WhatsAppApp {
         // confirmed is no longer confirmed, so the composer waits for the new
         // answer instead of trusting a stale one.
         self.rosters_in_flight.clear();
+        self.stale_rosters.clear();
         for roster in self.group_rosters.values_mut() {
             roster.posting_known = false;
         }
@@ -4064,12 +4073,19 @@ impl WhatsAppApp {
         cx.notify();
     }
 
-    /// Ask who is in `jid`, if it is a group and nobody is asking already.
-    ///
-    /// On every open rather than once per session: membership changes while
-    /// the window is running, and the answer normally costs nothing — the
-    /// daemon's connection keeps the list because sending needs one. What is
-    /// already known stays on screen until the new answer lands.
+    /// Discard a roster fetched before our membership changed.
+    fn finish_stale_roster(&mut self, jid: &str) -> bool {
+        self.rosters_in_flight.remove(jid);
+        if !self.stale_rosters.remove(jid) {
+            return false;
+        }
+        if self.selected_chat.as_deref() == Some(jid) && !self.group_rosters.contains_key(jid) {
+            self.request_group_members(jid);
+        }
+        true
+    }
+
+    /// Refresh membership on open unless a request is already pending.
     fn request_group_members(&mut self, jid: &str) {
         // Channels too: they have no members to list, but the same answer
         // says whether this account may post in one.
@@ -5716,16 +5732,9 @@ impl Render for WhatsAppApp {
                 // Same modal surface and focus rules as the confirmations
                 // above; an invite prompt never shows beside them.
                 self.invite_prompt.as_ref().map(|prompt| {
-                    let is_channel = prompt.invite.is_channel();
-                    let already_joined = prompt.already_joined
-                        || (!is_channel
-                            && prompt
-                                .jid
-                                .as_deref()
-                                .is_some_and(|jid| self.find_chat(jid).is_some()));
                     invite_prompt::render_invite_prompt(
                         prompt,
-                        already_joined,
+                        prompt.already_joined,
                         cx.entity().clone(),
                         &self.message_delete_focus,
                         cx,

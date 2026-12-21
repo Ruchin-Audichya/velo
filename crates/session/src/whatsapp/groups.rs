@@ -22,6 +22,46 @@ use super::WhatsAppClient;
 use super::history::own_jids;
 use crate::exec::Task;
 
+/// Persist the row before requesting a scoped subject lookup. This also
+/// works for groups with no messages and no participant notice yet.
+pub(super) async fn materialize_group(
+    store: &velo_chat_store::ChatStore,
+    signal: &super::chat_names::ChatNameResolveSignal,
+    group: &Jid,
+) {
+    if let Err(e) = store.ensure_chat(group) {
+        log::warn!("could not queue joined group: {e}");
+        return;
+    }
+    if let Err(e) = store.flush().await {
+        log::warn!("could not commit joined group: {e}");
+        return;
+    }
+    signal.request_forced([group.to_string()]);
+}
+
+pub(super) fn own_membership_change(
+    action: &wacore::stanza::groups::GroupNotificationAction,
+    mine: &[String],
+) -> Option<bool> {
+    use wacore::stanza::groups::GroupNotificationAction as Action;
+    let joined = match action {
+        Action::Create { .. } => return Some(true),
+        Action::Add { .. } => true,
+        Action::Remove { .. } => false,
+        _ => return None,
+    };
+    crate::group_notice::participants_of(action)
+        .iter()
+        .any(|p| {
+            [Some(&p.jid), p.lid.as_ref(), p.phone_number.as_ref()]
+                .into_iter()
+                .flatten()
+                .any(|alias| mine.contains(&alias.to_non_ad_string()))
+        })
+        .then_some(joined)
+}
+
 enum RosterRead {
     CacheOnly,
     AllowNetwork,
@@ -617,6 +657,7 @@ impl WhatsAppClient {
     pub fn join_group(&self, invite_code: String) -> Task<Result<JoinGroupView, String>> {
         use whatsapp_rust::wacore::iq::groups::JoinGroupResult;
 
+        let ui = self.ui_sender.clone();
         let session = self.session.clone();
         self.exec.spawn(async move {
             let Some(live) = session.lock().await.clone() else {
@@ -629,10 +670,18 @@ impl WhatsAppClient {
                 .await
                 .map_err(|e| e.to_string())?
             {
-                JoinGroupResult::Joined(jid) => Ok(JoinGroupView {
-                    jid: jid.to_string(),
-                    pending_approval: false,
-                }),
+                JoinGroupResult::Joined(jid) => {
+                    live.resolve_chat_names.group_changed(&jid, true);
+                    materialize_group(&live.chat_store, &live.resolve_chat_names, &jid).await;
+                    let _ = ui.send(velo_core::UiEvent::GroupMembershipChanged {
+                        jid: jid.to_string(),
+                        joined: true,
+                    });
+                    Ok(JoinGroupView {
+                        jid: jid.to_string(),
+                        pending_approval: false,
+                    })
+                }
                 JoinGroupResult::PendingApproval(jid) => Ok(JoinGroupView {
                     jid: jid.to_string(),
                     pending_approval: true,
@@ -643,6 +692,7 @@ impl WhatsAppClient {
 
     /// Leave a group.
     pub fn leave_group(&self, group_jid: String) -> Task<Result<(), String>> {
+        let ui = self.ui_sender.clone();
         let session = self.session.clone();
         self.exec.spawn(async move {
             let group: Jid = group_jid
@@ -653,9 +703,15 @@ impl WhatsAppClient {
             };
             live.client
                 .groups()
-                .leave(group)
+                .leave(&group)
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string())?;
+            live.resolve_chat_names.group_changed(&group, false);
+            let _ = ui.send(velo_core::UiEvent::GroupMembershipChanged {
+                jid: group_jid,
+                joined: false,
+            });
+            Ok(())
         })
     }
 
@@ -823,6 +879,29 @@ fn parse_participant(raw: &str) -> Result<Jid, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_membership_tracks_only_our_own_add_and_remove() {
+        use wacore::stanza::groups::{GroupNotificationAction, GroupParticipantInfo};
+        let mine = vec!["123@lid".to_owned()];
+        let participant = |id: &str| {
+            GroupParticipantInfo::builder()
+                .jid(id.parse().unwrap())
+                .build()
+        };
+        let add = GroupNotificationAction::add()
+            .participants(vec![participant("123@lid")])
+            .build();
+        let other = GroupNotificationAction::remove()
+            .participants(vec![participant("456@lid")])
+            .build();
+        let leave = GroupNotificationAction::remove()
+            .participants(vec![participant("123@lid")])
+            .build();
+        assert_eq!(own_membership_change(&add, &mine), Some(true));
+        assert_eq!(own_membership_change(&other, &mine), None);
+        assert_eq!(own_membership_change(&leave, &mine), Some(false));
+    }
 
     #[test]
     fn only_admins_post_in_an_announcement_group() {

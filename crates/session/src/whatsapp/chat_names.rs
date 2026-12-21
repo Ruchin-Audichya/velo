@@ -354,6 +354,8 @@ impl<T: MetadataSource + ?Sized> MetadataSource for Arc<T> {
 /// revalidates rather than trusting it.
 #[derive(Clone, Default)]
 pub(super) struct ChatNameResolveSignal {
+    group_revision: Arc<AtomicU64>,
+    memberships: Arc<std::sync::Mutex<Option<HashSet<String>>>>,
     online: Arc<AtomicBool>,
     channels: Arc<Notify>,
     channel_hint: Arc<Notify>,
@@ -407,6 +409,18 @@ impl ChatNameResolveSignal {
     pub(super) fn request_channels(&self) {
         if self.online.load(Ordering::SeqCst) && !self.hint_pending.swap(true, Ordering::SeqCst) {
             self.channel_hint.notify_one();
+        }
+    }
+
+    pub(super) fn group_changed(&self, jid: &Jid, joined: bool) {
+        let mut known = self.memberships.lock().unwrap_or_else(|e| e.into_inner());
+        self.group_revision.fetch_add(1, Ordering::SeqCst);
+        if let Some(groups) = known.as_mut() {
+            if joined {
+                groups.insert(jid.to_string());
+            } else {
+                groups.remove(&jid.to_string());
+            }
         }
     }
 
@@ -525,6 +539,7 @@ impl ChatNameResolveSignal {
 /// on every message, and never before the server's own backoff.
 #[derive(Default)]
 pub(super) struct NameResolver {
+    group_ui: Option<super::UiEventSender>,
     asked: HashMap<String, u64>,
     cooling: HashMap<String, (u64, wacore::time::Instant)>,
     global_cooling: Option<(u64, wacore::time::Instant)>,
@@ -536,6 +551,57 @@ pub(super) struct NameResolver {
 }
 
 impl NameResolver {
+    // Compare only successful participating lists. A local chat alone says
+    // nothing about membership because leaving preserves the conversation.
+    fn reconcile_groups(
+        &self,
+        signal: &ChatNameResolveSignal,
+        revision: u64,
+        store: &ChatStore,
+        listed: &HashMap<String, ResolvedGroupOverview>,
+        stored: Option<&HashSet<String>>,
+    ) {
+        let Some(ui) = &self.group_ui else { return };
+        let mut known = signal.memberships.lock().unwrap_or_else(|e| e.into_inner());
+        if signal.group_revision.load(Ordering::SeqCst) != revision {
+            return;
+        }
+        if let Some(previous) = known.as_ref() {
+            if previous.len() == listed.len() && listed.keys().all(|key| previous.contains(key)) {
+                return;
+            }
+            for jid in previous.iter().filter(|key| !listed.contains_key(*key)) {
+                let _ = ui.send(velo_core::UiEvent::GroupMembershipChanged {
+                    jid: jid.clone(),
+                    joined: false,
+                });
+            }
+        }
+        for (key, meta) in listed {
+            if known
+                .as_ref()
+                .or(stored)
+                .is_some_and(|set| set.contains(key))
+            {
+                continue;
+            }
+            let Ok(jid) = key.parse::<Jid>() else {
+                continue;
+            };
+            if !jid.is_group() || store.ensure_chat(&jid).is_err() {
+                continue;
+            }
+            if let Some(name) = meta.subject.as_deref().filter(|name| usable_name(name)) {
+                let _ = store.set_chat_name(&jid, name.to_owned());
+            }
+            let _ = ui.send(velo_core::UiEvent::GroupMembershipChanged {
+                jid: key.clone(),
+                joined: true,
+            });
+        }
+        *known = Some(listed.keys().cloned().collect());
+    }
+
     pub(super) fn new() -> Self {
         Self::default()
     }
@@ -795,8 +861,8 @@ pub(super) async fn run_pass<S: MetadataSource + ?Sized>(
     let mut pre_hierarchy_json: HashMap<String, Option<String>> = HashMap::new();
     let mut groups: Vec<Jid> = Vec::new();
     let mut channels: Vec<Jid> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
     {
-        let mut seen: HashSet<String> = HashSet::new();
         // `push` borrows `seen`/`resolver`/`pre`/the vecs; the sighting
         // loop below needs `seen` back for its contains-check, so it is
         // scoped to the full-pass fill and the sightings push inline.
@@ -900,7 +966,8 @@ pub(super) async fn run_pass<S: MetadataSource + ?Sized>(
             }
         }
     }
-    if groups.is_empty() && channels.is_empty() {
+    let check_membership = request.full && resolver.group_ui.is_some();
+    if groups.is_empty() && channels.is_empty() && !check_membership {
         return;
     }
     // `stop` races the network below, not just the wait for the next
@@ -926,6 +993,7 @@ pub(super) async fn run_pass<S: MetadataSource + ?Sized>(
     // not refresh the account-wide group list just to learn one subject.
     let mut selective_groups = groups;
     if request.full {
+        let revision = signal.group_revision.load(Ordering::SeqCst);
         let listed = source.participating_groups();
         tokio::pin!(listed);
         let listed = tokio::select! {
@@ -934,6 +1002,18 @@ pub(super) async fn run_pass<S: MetadataSource + ?Sized>(
         };
         match listed {
             Ok(participating) => {
+                if signal.generation() == generation
+                    && signal.group_revision.load(Ordering::SeqCst) == revision
+                    && signal.online.load(Ordering::SeqCst)
+                {
+                    resolver.reconcile_groups(
+                        signal,
+                        revision,
+                        chat_store,
+                        &participating,
+                        Some(&seen),
+                    );
+                }
                 let mut fallback = Vec::new();
                 for jid in selective_groups {
                     match participating.get(&jid.to_string()) {
@@ -1489,6 +1569,7 @@ impl WhatsAppClient {
     pub(super) fn spawn_chat_name_resolver(
         client: Arc<Client>,
         chat_store: Arc<ChatStore>,
+        group_ui: super::UiEventSender,
         signal: ChatNameResolveSignal,
         stopping: watch::Receiver<()>,
     ) {
@@ -1536,7 +1617,12 @@ impl WhatsAppClient {
             }
         });
         spawn_owned(async move {
-            let mut resolver = NameResolver::new();
+            let mut resolver = NameResolver {
+                group_ui: Some(group_ui),
+                ..NameResolver::new()
+            };
+            let interval = std::time::Duration::from_secs(60);
+            let mut last_list = wacore::time::Instant::now();
             let mut stopping = stopping;
             loop {
                 let generation = signal.generation();
@@ -1578,12 +1664,39 @@ impl WhatsAppClient {
                 } else {
                     tokio::select! {
                         request = signal.next() => request,
+                        _ = sleep(interval.saturating_sub(last_list.elapsed())),
+                            if signal.online.load(Ordering::SeqCst) => {
+                            let revision = signal.group_revision.load(Ordering::SeqCst);
+                            let list = tokio::select! {
+                                result = client.participating_groups() => result,
+                                _ = stopping.changed() => return,
+                            };
+                            last_list = wacore::time::Instant::now();
+                            if signal.generation() == generation
+                                && signal.online.load(Ordering::SeqCst)
+                                && signal.group_revision.load(Ordering::SeqCst) == revision
+                            {
+                                match list {
+                                    Ok(groups) => resolver.reconcile_groups(
+                                        &signal, revision, &chat_store, &groups, None,
+                                    ),
+                                    Err(retry) if retry.scope == RetryScope::Global => {
+                                        resolver.cool_global(generation, retry.retry_after);
+                                    }
+                                    Err(_) => {}
+                                }
+                            }
+                            continue;
+                        }
                         _ = stopping.changed() => return,
                     }
                 };
                 // The pass itself races teardown too: `stopping` is threaded
                 // through so a shutdown mid-lookup ends the pass instead of
                 // holding the close grace behind hundreds of network calls.
+                if request.full {
+                    last_list = wacore::time::Instant::now();
+                }
                 run_pass(
                     &client,
                     &chat_store,

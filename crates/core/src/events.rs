@@ -360,6 +360,11 @@ pub enum UiEvent {
     ChannelRemoved {
         jid: String,
     },
+    /// This account joined or left a group. Leaving preserves history.
+    GroupMembershipChanged {
+        jid: String,
+        joined: bool,
+    },
 }
 
 /// One chat's resolved profile picture, inside [`UiEvent::AvatarsResolved`].
