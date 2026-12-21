@@ -1345,58 +1345,19 @@ fn channel_view_of(meta: whatsapp_rust::features::NewsletterMetadata) -> Channel
 /// whole channel sync pass behind it.
 const CHANNEL_HISTORY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
-/// Append one diagnostic line about channel history beside the database.
-///
-/// The daemon discards stderr when the window starts it, so warnings about a
-/// failing channel are invisible on a normal desktop run. This file is
-/// temporary: it lets a hand-test pin down where a channel's history dies.
-fn record_channel_history(channel: &Jid, line: &str) {
-    #[cfg(not(target_family = "wasm"))]
-    {
-        let Some(dir) = crate::store::data_directory() else {
-            return;
-        };
-        let path = dir.join("channel-history.log");
-        if std::fs::metadata(&path).is_ok_and(|meta| meta.len() > 256 * 1024) {
-            let _ = std::fs::remove_file(&path);
-        }
-        use std::io::Write as _;
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-        {
-            let at = wacore::time::now_utc().to_rfc3339();
-            let _ = writeln!(file, "{at} {channel} {line}");
-        }
-    }
-    #[cfg(target_family = "wasm")]
-    {
-        let _ = (channel, line);
-    }
-}
-
-// An empty local channel has no real anchor. Ask the phone for posts before
-// now with an empty ID. A successful send only queues the request. Any reply
-// arrives asynchronously through the normal history-sync handler.
+/// Ask the phone for recent posts of an empty channel through the on-demand
+/// history sync path. An empty local channel has no real anchor, so the
+/// request asks for posts before now with an empty ID. A successful send only
+/// queues the request; any reply arrives asynchronously through the normal
+/// history-sync handler.
 async fn request_channel_backfill(client: &std::sync::Arc<whatsapp_rust::Client>, channel: &Jid) {
-    let newsletter = client.newsletter();
-    let metadata = newsletter.get_metadata(channel);
-    let detail = match tokio::time::timeout(CHANNEL_HISTORY_TIMEOUT, metadata).await {
-        Ok(Ok(meta)) => format!("role={:?} subscribers={}", meta.role, meta.subscriber_count),
-        Ok(Err(e)) => format!("metadata error: {e}"),
-        Err(_) => "metadata timed out".to_owned(),
-    };
     let now = wacore::time::now_utc().timestamp_millis();
     let request = client.fetch_message_history(channel, "", false, now, 50);
-    let outcome = match tokio::time::timeout(CHANNEL_HISTORY_TIMEOUT, request).await {
-        Ok(Ok(_)) => "phone history requested".to_owned(),
-        Ok(Err(e)) => format!("phone history request failed: {e}"),
-        Err(_) => "phone history request timed out".to_owned(),
-    };
-    let line = format!("empty server history, {detail}, {outcome}");
-    log::warn!("channel history for {channel}: {line}");
-    record_channel_history(channel, &line);
+    match tokio::time::timeout(CHANNEL_HISTORY_TIMEOUT, request).await {
+        Ok(Ok(_)) => log::debug!("requested channel history from phone for {channel}"),
+        Ok(Err(e)) => log::warn!("phone history request failed for {channel}: {e}"),
+        Err(_) => log::warn!("phone history request timed out for {channel}"),
+    }
 }
 
 /// Fetch the latest page of a channel's messages and commit it. Best-effort:
@@ -1415,12 +1376,10 @@ pub(super) async fn fetch_channel_history(
     let messages = match fetched {
         Ok(Ok(messages)) => messages,
         Ok(Err(e)) => {
-            record_channel_history(channel, &format!("fetch error: {e}"));
             log::warn!("channel history fetch failed for {channel}: {e}");
             return;
         }
         Err(_) => {
-            record_channel_history(channel, "fetch timed out");
             log::warn!("channel history fetch timed out for {channel}");
             return;
         }
