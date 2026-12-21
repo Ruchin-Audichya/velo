@@ -921,6 +921,9 @@ pub struct WhatsAppApp {
     keyboard_owner: Option<KeyboardOwner>,
     window_focused: bool,
     window_activation: Option<gpui::Subscription>,
+    /// Re-themes when the system switches light/dark. See
+    /// `theme::follow_appearance`.
+    system_appearance: Option<gpui::Subscription>,
     /// Keeps [`window_state::Shared`] current while the window moves. Held
     /// because dropping a subscription cancels it; `None` until the window
     /// opens, and in tests, which never place one.
@@ -1815,6 +1818,7 @@ impl WhatsAppApp {
             keyboard_owner: None,
             window_focused: false,
             window_activation: None,
+            system_appearance: None,
             window_place_observer: None,
             notified_messages: IndexMap::new(),
             notification_window: None,
@@ -2919,6 +2923,17 @@ impl WhatsAppApp {
         if moved {
             self.sweep_retained_media(cx);
         }
+    }
+
+    fn observe_system_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.system_appearance.is_some() {
+            return;
+        }
+        self.system_appearance = Some(cx.observe_window_appearance(window, |_, window, cx| {
+            if crate::theme::follow_appearance(cx) {
+                window.refresh();
+            }
+        }));
     }
 
     fn observe_window_activation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -5434,6 +5449,7 @@ impl Render for WhatsAppApp {
             .update(cx, |search, cx| search.refresh_language(window, cx));
         self.reconcile_media_owner(cx);
         self.observe_window_activation(window, cx);
+        self.observe_system_appearance(window, cx);
         if self.showing_settings(cx) {
             self.presence.forget_availability();
         }

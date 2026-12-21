@@ -716,7 +716,9 @@ mod tests {
         assert_eq!(s.light_theme, Preset::ClassicLight);
         assert_eq!(s.dark_theme, Preset::ClassicDark);
         let file = s.to_file();
-        assert!(file.follow_system.is_none() && file.light_theme.is_none() && file.dark_theme.is_none());
+        assert!(
+            file.follow_system.is_none() && file.light_theme.is_none() && file.dark_theme.is_none()
+        );
     }
 
     #[test]
@@ -728,14 +730,20 @@ mod tests {
         assert!(s.problems.is_empty(), "{:?}", s.problems);
         let again = ThemeSettings::resolve(&s.to_file());
         assert!(again.follow_system);
-        assert_eq!((again.light_theme, again.dark_theme), (Preset::GitHubLight, Preset::Nord));
+        assert_eq!(
+            (again.light_theme, again.dark_theme),
+            (Preset::GitHubLight, Preset::Nord)
+        );
         assert_eq!(again.preset, Preset::Dracula);
     }
 
     #[test]
     fn wrong_kind_of_theme_falls_back() {
         let s = resolve(r##"{ "light_theme": "dracula", "dark_theme": "nope" }"##);
-        assert_eq!((s.light_theme, s.dark_theme), (Preset::ClassicLight, Preset::ClassicDark));
+        assert_eq!(
+            (s.light_theme, s.dark_theme),
+            (Preset::ClassicLight, Preset::ClassicDark)
+        );
         assert_eq!(s.problems.len(), 2, "{:?}", s.problems);
     }
 
