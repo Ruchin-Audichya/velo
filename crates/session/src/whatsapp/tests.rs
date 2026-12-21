@@ -339,6 +339,15 @@ fn the_live_data_lane_subscribes_to_server_acks() {
 }
 
 #[test]
+fn channel_hints_exclude_unrelated_control_traffic() {
+    assert!(super::channel_operation("NotificationNewsletterJoin"));
+    assert!(super::channel_operation("newsletter_leave"));
+    assert!(!super::channel_operation(
+        "NotificationUserReachoutTimelockUpdate"
+    ));
+}
+
+#[test]
 fn transport_disconnections_reach_the_control_feed() {
     use whatsapp_rust::wacore::types::events::{Disconnected, EventHandler};
     let (handler, receiver, _) = super::interested_channel(super::CONTROL_EVENT_KINDS, 8);

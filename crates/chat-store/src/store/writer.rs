@@ -778,6 +778,9 @@ fn apply_writer_msg(
             }
             let chat = route_chat(conn, device_id, chat.to_string(), cs)?;
             if crate::store::chat_rows::ensure_preference_chat(conn, device_id, &chat)? {
+                if matches!(msg, WriterMsg::RestoreChannel(_)) {
+                    cs.chats = true;
+                }
                 cs.message_chats.insert(chat);
             }
             Ok(())

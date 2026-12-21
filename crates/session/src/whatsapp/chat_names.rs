@@ -356,6 +356,8 @@ impl<T: MetadataSource + ?Sized> MetadataSource for Arc<T> {
 pub(super) struct ChatNameResolveSignal {
     online: Arc<AtomicBool>,
     channels: Arc<Notify>,
+    channel_hint: Arc<Notify>,
+    hint_pending: Arc<AtomicBool>,
     ask: Arc<Notify>,
     state: Arc<std::sync::Mutex<PendingNames>>,
     generation: Arc<AtomicU64>,
@@ -398,6 +400,14 @@ impl ChatNameResolveSignal {
     /// answers rather than writing them over newer metadata.
     pub(super) fn generation(&self) -> u64 {
         self.generation.load(Ordering::SeqCst)
+    }
+
+    /// Collapse a burst of companion notifications into one list request.
+    /// Unlike a full repair, a hint never retries history for existing rows.
+    pub(super) fn request_channels(&self) {
+        if self.online.load(Ordering::SeqCst) && !self.hint_pending.swap(true, Ordering::SeqCst) {
+            self.channel_hint.notify_one();
+        }
     }
 
     pub(super) fn disconnected(&self) {
@@ -1473,6 +1483,14 @@ impl WhatsAppClient {
                 let full = tokio::select! {
                     _ = stop.changed() => return,
                     _ = channels.channels.notified() => true,
+                    _ = channels.channel_hint.notified() => {
+                        tokio::select! {
+                            _ = stop.changed() => return,
+                            _ = sleep(std::time::Duration::from_millis(250)) => {}
+                        }
+                        channels.hint_pending.store(false, Ordering::SeqCst);
+                        false
+                    }
                     _ = sleep(std::time::Duration::from_secs(60)), if online => false,
                 };
                 if !channels.online.load(Ordering::SeqCst) {
@@ -1558,6 +1576,25 @@ mod tests {
     use std::sync::Mutex as StdMutex;
     use std::sync::atomic::AtomicUsize;
     use std::time::Duration;
+
+    #[tokio::test]
+    async fn channel_hints_coalesce_without_requesting_full_history() {
+        let signal = ChatNameResolveSignal::new();
+        signal.request_channels();
+        assert!(!signal.hint_pending.load(Ordering::SeqCst));
+        signal.new_connection();
+        signal.channels.notified().await;
+        signal.request_channels();
+        signal.channel_hint.notified().await;
+        signal.request_channels();
+        assert!(signal.hint_pending.load(Ordering::SeqCst));
+        tokio::select! {
+            biased;
+            _ = signal.channels.notified() => panic!("unnecessary full pass"),
+            _ = signal.channel_hint.notified() => panic!("duplicate hint"),
+            _ = std::future::ready(()) => {}
+        }
+    }
 
     #[test]
     fn a_name_match_does_not_settle_when_the_requested_hierarchy_did_not_land() {
