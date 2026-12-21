@@ -17,6 +17,15 @@ use crate::theme::{ActiveProductTheme as _, Metrics, Preset};
 
 use super::panes::{group, label};
 
+/// Which choice a preset card makes when clicked.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PresetSlot {
+    /// The theme in force when not following the system.
+    Manual,
+    Light,
+    Dark,
+}
+
 /// The gallery's All / Dark / Light filter.
 static THEME_FILTER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
@@ -67,6 +76,66 @@ fn render_presets(
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
+    let follow = settings.draft.follow_system;
+    let toggle = entity.clone();
+    let switch = gpui_component::switch::Switch::new("follow-system")
+        .label(crate::tr!(MatchSystemAppearance))
+        .accessibility_label(crate::tr!(MatchSystemAppearance))
+        .large()
+        .checked(follow)
+        .cursor_pointer()
+        .on_click(move |on, window, cx| {
+            toggle.update(cx, |app, cx| app.set_follow_system(*on, window, cx));
+        });
+    if follow {
+        let slot_row = |slot: PresetSlot, chosen: Preset, title: &'static str| {
+            let entity = entity.clone();
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(metrics.space_sm())
+                .child(label(title, metrics, cx))
+                .child(
+                    div().flex().flex_wrap().gap(metrics.space_lg()).children(
+                        Preset::ALL
+                            .into_iter()
+                            .filter(move |preset| preset.is_dark() == (slot == PresetSlot::Dark))
+                            .map(move |preset| {
+                                render_preset_card(
+                                    preset,
+                                    preset == chosen,
+                                    slot,
+                                    entity.clone(),
+                                    metrics,
+                                    cx,
+                                )
+                            }),
+                    ),
+                )
+        };
+        return group(
+            label(crate::tr!(ThemePreset), metrics, cx),
+            div()
+                .flex()
+                .flex_col()
+                .gap(metrics.space_lg())
+                .child(switch)
+                .child(slot_row(
+                    PresetSlot::Light,
+                    settings.draft.light_theme,
+                    crate::tr!(LightThemeSlot),
+                ))
+                .child(slot_row(
+                    PresetSlot::Dark,
+                    settings.draft.dark_theme,
+                    crate::tr!(DarkThemeSlot),
+                ))
+                .into_any_element(),
+            metrics,
+        );
+    }
+
     let active = settings.draft.preset;
     // A palette that no longer matches its preset is a custom theme, whether
     // it got that way through this screen or through the file. An accent
@@ -119,6 +188,7 @@ fn render_presets(
             .flex()
             .flex_wrap()
             .gap(metrics.space_lg())
+            .child(div().w_full().child(switch))
             .child(
                 div()
                     .w_full()
@@ -150,6 +220,7 @@ fn render_presets(
                         .child(render_preset_card(
                             preset,
                             preset == active && !is_custom,
+                            PresetSlot::Manual,
                             entity.clone(),
                             metrics,
                             cx,
@@ -173,7 +244,8 @@ fn render_presets(
             )
             .when(is_custom && filter == 0, |el| {
                 el.child(render_custom_card(metrics, cx))
-            }),
+            })
+            .into_any_element(),
         metrics,
     )
 }
@@ -181,6 +253,7 @@ fn render_presets(
 fn render_preset_card(
     preset: Preset,
     is_selected: bool,
+    slot: PresetSlot,
     entity: Entity<WhatsAppApp>,
     metrics: Metrics,
     cx: &App,
@@ -194,7 +267,12 @@ fn render_preset_card(
     // the button as a column styles the frame and not the content — so a
     // preview with a relative width had nothing to be relative to and
     // collapsed into a strip beside its own label.
-    Button::new(SharedString::from(format!("preset-{}", preset.id())))
+    let id = match slot {
+        PresetSlot::Manual => format!("preset-{}", preset.id()),
+        PresetSlot::Light => format!("preset-light-{}", preset.id()),
+        PresetSlot::Dark => format!("preset-dark-{}", preset.id()),
+    };
+    Button::new(SharedString::from(id))
         .ghost()
         .selected(is_selected)
         .w(metrics.preset_card_width())
@@ -238,7 +316,11 @@ fn render_preset_card(
         )
         .cursor_pointer()
         .on_click(move |_, window, cx| {
-            entity.update(cx, |app, cx| app.set_theme_preset(preset, window, cx));
+            entity.update(cx, |app, cx| match slot {
+                PresetSlot::Manual => app.set_theme_preset(preset, window, cx),
+                PresetSlot::Light => app.set_light_theme(preset, window, cx),
+                PresetSlot::Dark => app.set_dark_theme(preset, window, cx),
+            });
         })
 }
 

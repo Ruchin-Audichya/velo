@@ -142,6 +142,9 @@ impl SettingsState {
             || self.draft.wallpaper != self.original.wallpaper
             || self.draft.motion != self.original.motion
             || self.draft.reduce_transparency != self.original.reduce_transparency
+            || self.draft.follow_system != self.original.follow_system
+            || self.draft.light_theme != self.original.light_theme
+            || self.draft.dark_theme != self.original.dark_theme
     }
 
     /// Where the theme document is kept, for the pane that names it.
@@ -445,6 +448,54 @@ impl Settings {
     ) {
         if let Some(settings) = &mut self.open {
             settings.draft.reduce_transparency = reduce;
+        }
+        self.apply_draft(window, cx);
+    }
+
+    pub(super) fn set_follow_system(
+        &mut self,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(settings) = &mut self.open {
+            settings.draft.follow_system = on;
+            settings.save_choice(
+                |saved, draft| saved.follow_system = draft.follow_system,
+                crate::theme::config::save,
+            );
+        }
+        self.apply_draft(window, cx);
+    }
+
+    pub(super) fn set_light_theme(
+        &mut self,
+        preset: crate::theme::Preset,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(settings) = &mut self.open {
+            settings.draft.light_theme = preset;
+            settings.save_choice(
+                |saved, draft| saved.light_theme = draft.light_theme,
+                crate::theme::config::save,
+            );
+        }
+        self.apply_draft(window, cx);
+    }
+
+    pub(super) fn set_dark_theme(
+        &mut self,
+        preset: crate::theme::Preset,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(settings) = &mut self.open {
+            settings.draft.dark_theme = preset;
+            settings.save_choice(
+                |saved, draft| saved.dark_theme = draft.dark_theme,
+                crate::theme::config::save,
+            );
         }
         self.apply_draft(window, cx);
     }
@@ -891,6 +942,26 @@ mod tests {
         assert_eq!(state.original.wallpaper, state.draft.wallpaper);
         assert!(state.draft.problems.is_empty());
         assert!(state.is_dirty());
+    }
+
+    #[test]
+    fn follow_system_choices_are_dirty_and_saved_alone() {
+        use crate::theme::Preset;
+        let mut state = SettingsState::new(ThemeSettings::default());
+        state.draft.follow_system = true;
+        state.draft.dark_theme = Preset::Nord;
+        assert!(state.is_dirty());
+        let mut written = None;
+        state.save_choice(
+            |saved, draft| saved.follow_system = draft.follow_system,
+            |s| {
+                written = Some(s.clone());
+                Ok(String::new())
+            },
+        );
+        let written = written.unwrap();
+        assert!(written.follow_system);
+        assert_eq!(written.dark_theme, Preset::ClassicDark);
     }
 
     #[test]
