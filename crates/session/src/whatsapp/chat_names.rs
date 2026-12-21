@@ -36,7 +36,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use log::{debug, warn};
-use portable_atomic::{AtomicU64, Ordering};
+use portable_atomic::{AtomicBool, AtomicU64, Ordering};
 use tokio::sync::{Notify, watch};
 use velo_chat_store::ChatStore;
 use whatsapp_rust::client::Client;
@@ -354,6 +354,8 @@ impl<T: MetadataSource + ?Sized> MetadataSource for Arc<T> {
 /// revalidates rather than trusting it.
 #[derive(Clone, Default)]
 pub(super) struct ChatNameResolveSignal {
+    online: Arc<AtomicBool>,
+    channels: Arc<Notify>,
     ask: Arc<Notify>,
     state: Arc<std::sync::Mutex<PendingNames>>,
     generation: Arc<AtomicU64>,
@@ -398,10 +400,14 @@ impl ChatNameResolveSignal {
         self.generation.load(Ordering::SeqCst)
     }
 
-    /// A connection was established: advance the generation counter and ask
-    /// for a full pass, because a subject can change while the process is
-    /// offline and the previous socket's answers say nothing about this one.
+    pub(super) fn disconnected(&self) {
+        self.online.store(false, Ordering::SeqCst);
+        self.channels.notify_one();
+    }
+
+    /// Advance the generation and revalidate metadata after reconnecting.
     pub(super) fn new_connection(&self) {
+        self.online.store(true, Ordering::SeqCst);
         let _generation_lock = self
             .generation_lock
             .lock()
@@ -422,6 +428,7 @@ impl ChatNameResolveSignal {
     /// now, so re-cover it without advancing the generation — the answers
     /// still belong to this socket.
     pub(super) fn request_full(&self) {
+        self.channels.notify_one();
         self.set(|pending| pending.full = true);
     }
 
@@ -1343,40 +1350,27 @@ pub(super) async fn run_pass<S: MetadataSource + ?Sized>(
 /// name, mute state and at least one page of history. A channel followed on
 /// the phone has no local row until something mentions it, so the full pass
 /// materializes it here.
-async fn sync_subscribed_channels(
-    client: &Arc<Client>,
-    chat_store: &Arc<ChatStore>,
-    stopping: &mut watch::Receiver<()>,
-) {
-    let snapshot = match chat_store.channel_mute_snapshot().await {
-        Ok(snapshot) => snapshot,
+async fn sync_subscribed_channels(client: &Arc<Client>, chat_store: &Arc<ChatStore>, full: bool) {
+    let local = match chat_store.channel_sync_rows().await {
+        Ok(rows) => rows,
         Err(e) => {
-            warn!("subscribed channel sync could not read mute snapshot: {e}");
+            warn!("subscribed channel sync could not read channel snapshot: {e}");
             return;
         }
     };
     // Local channel rows observed before the server list is requested. A
     // channel joined while the request is in flight is not in this snapshot,
     // so a stale list can never prune it.
-    let local_channels: Vec<String> = match chat_store.special_chat_names().await {
-        Ok(rows) => rows
-            .into_iter()
-            .filter(|(jid, _, _)| jid.is_newsletter())
-            .map(|(jid, _, _)| jid.to_string())
-            .collect(),
-        Err(e) => {
-            warn!("subscribed channel sync could not read local channels: {e}");
-            Vec::new()
-        }
-    };
-    let newsletter = client.newsletter();
-    let listed = newsletter.list_subscribed();
-    tokio::pin!(listed);
-    let listed = tokio::select! {
-        out = &mut listed => out,
-        _ = stopping.changed() => return,
-    };
-    let subscribed = match listed {
+    let snapshot: velo_chat_store::ChannelMuteSnapshot = local
+        .iter()
+        .map(|(jid, _, _, revision)| (jid.clone(), *revision))
+        .collect();
+    let now = wacore::time::now_utc().timestamp_millis();
+    let local: HashMap<_, _> = local
+        .into_iter()
+        .map(|(jid, name, until, _)| (jid, (name, until.is_some_and(|ms| ms > now))))
+        .collect();
+    let subscribed = match client.newsletter().list_subscribed().await {
         Ok(subscribed) => subscribed,
         Err(e) => {
             debug!("subscribed channel sync could not list channels: {e}");
@@ -1387,28 +1381,22 @@ async fn sync_subscribed_channels(
     // server, so its local row and history go. Only a successful list is
     // authoritative; a failed call returned above without pruning anything.
     let keep: HashSet<String> = subscribed.iter().map(|meta| meta.jid.to_string()).collect();
-    let stale: Vec<String> = local_channels
-        .into_iter()
-        .filter(|jid| !keep.contains(jid))
+    let stale: Vec<String> = local
+        .keys()
+        .filter(|jid| !keep.contains(*jid))
+        .cloned()
         .collect();
     if !stale.is_empty() {
         if let Err(e) = chat_store.prune_newsletter_chats(stale) {
             warn!("subscribed channel sync could not prune unfollowed channels: {e}");
-        } else {
-            let flushed = chat_store.flush();
-            tokio::pin!(flushed);
-            tokio::select! {
-                out = &mut flushed => {
-                    if let Err(e) = out {
-                        warn!("unfollowed channel cleanup did not commit: {e}");
-                    }
-                }
-                _ = stopping.changed() => return,
-            }
+        } else if let Err(e) = chat_store.flush().await {
+            warn!("unfollowed channel cleanup did not commit: {e}");
         }
     }
     for meta in &subscribed {
-        if let Err(e) = chat_store.restore_channel(&meta.jid) {
+        let current = local.get(&meta.jid.to_string());
+        let new = current.is_none();
+        if new && let Err(e) = chat_store.restore_channel(&meta.jid) {
             warn!("could not create channel row for {}: {e}", meta.jid);
             continue;
         }
@@ -1417,8 +1405,10 @@ async fn sync_subscribed_channels(
         // of the ones behind it hostage. The mute snapshot is read once
         // before the loop; the writer compares per JID, so writing one entry
         // at a time is the same compare-and-swap as writing them together.
-        let mut queued = false;
-        if usable_name(&meta.name) {
+        let mut queued = new;
+        if usable_name(&meta.name)
+            && current.and_then(|(name, _)| name.as_ref()) != Some(&meta.name)
+        {
             let names = vec![velo_chat_store::ChatNameWrite::set(
                 meta.jid.clone(),
                 meta.name.clone(),
@@ -1429,7 +1419,9 @@ async fn sync_subscribed_channels(
                 queued = true;
             }
         }
-        if let Some(muted) = meta.muted {
+        if let Some(muted) = meta.muted
+            && current.is_none_or(|(_, stored)| *stored != muted)
+        {
             let mutes = vec![(meta.jid.to_string(), muted)];
             if let Err(e) = chat_store.apply_channel_mute_metadata(mutes, snapshot.clone()) {
                 warn!("could not queue channel mute for {}: {e}", meta.jid);
@@ -1437,17 +1429,11 @@ async fn sync_subscribed_channels(
                 queued = true;
             }
         }
-        if queued {
-            let flushed = chat_store.flush();
-            tokio::pin!(flushed);
-            tokio::select! {
-                out = &mut flushed => {
-                    if let Err(e) = out {
-                        warn!("channel metadata for {} did not commit: {e}", meta.jid);
-                    }
-                }
-                _ = stopping.changed() => return,
-            }
+        if queued && let Err(e) = chat_store.flush().await {
+            warn!("channel metadata for {} did not commit: {e}", meta.jid);
+        }
+        if !full && !new {
+            continue;
         }
         let empty = match chat_store.message_coverage(Some(&meta.jid)).await {
             Ok(coverage) => coverage.stored_count == 0,
@@ -1457,12 +1443,7 @@ async fn sync_subscribed_channels(
             }
         };
         if empty {
-            let history = super::ops::fetch_channel_history(client, chat_store, &meta.jid);
-            tokio::pin!(history);
-            tokio::select! {
-                _ = &mut history => {}
-                _ = stopping.changed() => return,
-            }
+            super::ops::fetch_channel_history(client, chat_store, &meta.jid).await;
         }
     }
 }
@@ -1480,6 +1461,34 @@ impl WhatsAppClient {
         signal: ChatNameResolveSignal,
         stopping: watch::Receiver<()>,
     ) {
+        // One serial loop per session. Notifications coalesce, and a slow
+        // request never causes a burst of missed timer ticks.
+        let channels = signal.clone();
+        let channel_client = client.clone();
+        let channel_store = chat_store.clone();
+        let mut stop = stopping.clone();
+        spawn_owned(async move {
+            loop {
+                let online = channels.online.load(Ordering::SeqCst);
+                let full = tokio::select! {
+                    _ = stop.changed() => return,
+                    _ = channels.channels.notified() => true,
+                    _ = sleep(std::time::Duration::from_secs(60)), if online => false,
+                };
+                if !channels.online.load(Ordering::SeqCst) {
+                    continue;
+                }
+                tokio::select! {
+                    _ = stop.changed() => return,
+                    _ = channels.channels.notified() => {
+                        if channels.online.load(Ordering::SeqCst) {
+                            channels.channels.notify_one();
+                        }
+                    }
+                    _ = sync_subscribed_channels(&channel_client, &channel_store, full) => {}
+                }
+            }
+        });
         spawn_owned(async move {
             let mut resolver = NameResolver::new();
             let mut stopping = stopping;
@@ -1529,7 +1538,6 @@ impl WhatsAppClient {
                 // The pass itself races teardown too: `stopping` is threaded
                 // through so a shutdown mid-lookup ends the pass instead of
                 // holding the close grace behind hundreds of network calls.
-                let full = request.full;
                 run_pass(
                     &client,
                     &chat_store,
@@ -1539,9 +1547,6 @@ impl WhatsAppClient {
                     &mut stopping,
                 )
                 .await;
-                if full {
-                    sync_subscribed_channels(&client, &chat_store, &mut stopping).await;
-                }
             }
         });
     }

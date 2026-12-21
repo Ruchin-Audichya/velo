@@ -1840,7 +1840,11 @@ impl WhatsAppClient {
         match &*event {
             // The dispatch boundary already retired calls and published this
             // before any older call lane can resume its asynchronous work.
-            Event::Disconnected(_) => {}
+            Event::Disconnected(_) => {
+                if let Some(resolve) = resolve_chat_names {
+                    resolve.disconnected();
+                }
+            }
             Event::RawNode(node) => calls.accept_advertisement(node).await,
             Event::PairingQrCode(qr) => {
                 info!("QR code received");
@@ -1909,6 +1913,9 @@ impl WhatsAppClient {
                 let _ = ui_tx.send(account_event(&client));
             }
             Event::LoggedOut(logged_out) => {
+                if let Some(resolve) = resolve_chat_names {
+                    resolve.disconnected();
+                }
                 info!("Logged out from WhatsApp: {:?}", logged_out.reason);
                 // Not a Disconnected: reconnecting reuses the credentials the
                 // server just rejected, which is the 401 loop.

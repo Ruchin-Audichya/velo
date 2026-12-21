@@ -878,6 +878,25 @@ impl ChatStore {
             .await?)
     }
 
+    /// Local subscription state and mute revisions in one device-scoped read.
+    pub async fn channel_sync_rows(
+        &self,
+    ) -> Result<Vec<(String, Option<String>, Option<i64>, i64)>> {
+        use schema::chats::dsl;
+        let device_id = self.device_id();
+        self.db()
+            .read(move |conn| {
+                dsl::chats
+                    .filter(dsl::device_id.eq(device_id))
+                    .filter(dsl::jid.like("%@newsletter"))
+                    .select((dsl::jid, dsl::name, dsl::muted_until, dsl::mute_revision))
+                    .load(conn)
+                    .map_err(db_err)
+            })
+            .await
+            .map_err(Into::into)
+    }
+
     /// Every special chat's identity columns, in one read.
     ///
     /// The chat-name resolver's full pass works from this, not from the
