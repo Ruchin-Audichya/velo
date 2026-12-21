@@ -65,7 +65,20 @@ pub struct ThemeFile {
     pub rail: Option<String>,
     pub favourites: Vec<String>,
     pub recent: Vec<String>,
+    /// Follow the system's light/dark appearance with the two presets below.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follow_system: Option<bool>,
+    /// Preset used while the system is light. Must be a light preset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub light_theme: Option<String>,
+    /// Preset used while the system is dark. Must be a dark preset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dark_theme: Option<String>,
 }
+
+/// The defaults for the two follow-system slots.
+pub const DEFAULT_LIGHT_THEME: Preset = Preset::ClassicLight;
+pub const DEFAULT_DARK_THEME: Preset = Preset::ClassicDark;
 
 /// A resolved, always-valid theme.
 #[derive(Debug, Clone)]
@@ -83,6 +96,11 @@ pub struct ThemeSettings {
     pub rail_expanded: bool,
     pub favourites: Vec<Preset>,
     pub recent: Vec<Preset>,
+    /// `preset` and `palette` are the manual choice; while this is on, the
+    /// theme drawn is [`ThemeSettings::effective`] instead.
+    pub follow_system: bool,
+    pub light_theme: Preset,
+    pub dark_theme: Preset,
     /// What the file asked for that could not be honoured, in the order the
     /// keys appear. Empty means the file was fully applied — or absent.
     pub problems: Vec<String>,
@@ -104,7 +122,35 @@ impl Default for ThemeSettings {
             rail_expanded: false,
             favourites: Vec::new(),
             recent: Vec::new(),
+            follow_system: false,
+            light_theme: DEFAULT_LIGHT_THEME,
+            dark_theme: DEFAULT_DARK_THEME,
             problems: Vec::new(),
+        }
+    }
+}
+
+/// A follow-system slot: a preset of the right kind, or the default with a
+/// problem reported.
+fn slot(name: Option<&str>, dark: bool, problems: &mut Vec<String>) -> Preset {
+    let (key, fallback) = if dark {
+        ("dark_theme", DEFAULT_DARK_THEME)
+    } else {
+        ("light_theme", DEFAULT_LIGHT_THEME)
+    };
+    let Some(name) = name else {
+        return fallback;
+    };
+    match name.parse::<Preset>() {
+        Ok(preset) if preset.is_dark() == dark => preset,
+        Ok(_) => {
+            let kind = if dark { "dark" } else { "light" };
+            problems.push(format!("{key} {name:?} is not a {kind} theme"));
+            fallback
+        }
+        Err(err) => {
+            problems.push(format!("{key}: {err}"));
+            fallback
         }
     }
 }
@@ -145,6 +191,9 @@ impl ThemeSettings {
                 }
             },
         };
+
+        let light_theme = slot(file.light_theme.as_deref(), false, &mut problems);
+        let dark_theme = slot(file.dark_theme.as_deref(), true, &mut problems);
 
         let mut palette = preset.palette();
         apply_overrides(
@@ -237,8 +286,37 @@ impl ThemeSettings {
             rail_expanded,
             favourites: known_presets(&file.favourites, Preset::ALL.len()),
             recent: known_presets(&file.recent, 5),
+            follow_system: file.follow_system.unwrap_or_default(),
+            light_theme,
+            dark_theme,
             problems,
         }
+    }
+
+    /// The theme to draw while the system is `system_dark`: these settings
+    /// unchanged unless following the system, otherwise the slot's preset in
+    /// its own palette. Hand-edited `colors` are a diff against the manual
+    /// preset and stay with it; the Classic accent travels between the two
+    /// Classic presets exactly as picking one in Settings does.
+    pub fn effective(&self, system_dark: bool) -> ThemeSettings {
+        let mut out = self.clone();
+        if !self.follow_system {
+            return out;
+        }
+        let target = if system_dark {
+            self.dark_theme
+        } else {
+            self.light_theme
+        };
+        out.preset = target;
+        out.palette = target.palette();
+        let carried = crate::app::settings::is_classic(self.preset)
+            .then(|| super::accent::Accent::of(&self.palette, self.preset.is_dark()))
+            .flatten();
+        if let Some(accent) = carried.filter(|_| crate::app::settings::is_classic(target)) {
+            accent.apply(&mut out.palette, target.is_dark());
+        }
+        out
     }
 
     /// The file that would reproduce these settings, written as overrides on
@@ -268,6 +346,11 @@ impl ThemeSettings {
             wallpaper: Some(self.wallpaper.id().to_string()),
             motion: Some(self.motion.id().to_string()),
             reduce_transparency: self.reduce_transparency.then_some(true),
+            follow_system: self.follow_system.then_some(true),
+            light_theme: (self.light_theme != DEFAULT_LIGHT_THEME)
+                .then(|| self.light_theme.id().to_string()),
+            dark_theme: (self.dark_theme != DEFAULT_DARK_THEME)
+                .then(|| self.dark_theme.id().to_string()),
             rail: Some(
                 if self.rail_expanded {
                     "expanded"
@@ -557,6 +640,9 @@ mod tests {
             rail_expanded: true,
             favourites: vec![Preset::ClassicDark],
             recent: vec![Preset::TokyoNightStorm],
+            follow_system: false,
+            light_theme: DEFAULT_LIGHT_THEME,
+            dark_theme: DEFAULT_DARK_THEME,
             problems: Vec::new(),
         };
         settings.palette.primary = Rgb(0xff00ff);
@@ -621,5 +707,70 @@ mod tests {
             (key.set)(&mut palette, Rgb(0x123456));
             assert_eq!((key.get)(&palette), Rgb(0x123456), "{}", key.name);
         }
+    }
+
+    #[test]
+    fn old_files_resolve_without_follow_system() {
+        let s = resolve(r##"{ "extends": "dracula" }"##);
+        assert!(!s.follow_system);
+        assert_eq!(s.light_theme, Preset::ClassicLight);
+        assert_eq!(s.dark_theme, Preset::ClassicDark);
+        let file = s.to_file();
+        assert!(file.follow_system.is_none() && file.light_theme.is_none() && file.dark_theme.is_none());
+    }
+
+    #[test]
+    fn follow_system_round_trips() {
+        let s = resolve(
+            r##"{ "extends": "dracula", "follow_system": true,
+                "light_theme": "github-light", "dark_theme": "nord" }"##,
+        );
+        assert!(s.problems.is_empty(), "{:?}", s.problems);
+        let again = ThemeSettings::resolve(&s.to_file());
+        assert!(again.follow_system);
+        assert_eq!((again.light_theme, again.dark_theme), (Preset::GitHubLight, Preset::Nord));
+        assert_eq!(again.preset, Preset::Dracula);
+    }
+
+    #[test]
+    fn wrong_kind_of_theme_falls_back() {
+        let s = resolve(r##"{ "light_theme": "dracula", "dark_theme": "nope" }"##);
+        assert_eq!((s.light_theme, s.dark_theme), (Preset::ClassicLight, Preset::ClassicDark));
+        assert_eq!(s.problems.len(), 2, "{:?}", s.problems);
+    }
+
+    #[test]
+    fn effective_picks_by_appearance() {
+        let s = resolve(
+            r##"{ "extends": "dracula", "follow_system": true,
+                "light_theme": "github-light", "dark_theme": "nord" }"##,
+        );
+        assert_eq!(s.effective(false).preset, Preset::GitHubLight);
+        assert_eq!(s.effective(true).preset, Preset::Nord);
+        assert_eq!(s.effective(true).palette, Preset::Nord.palette());
+        let off = resolve(r##"{ "extends": "dracula" }"##);
+        assert_eq!(off.effective(false).preset, Preset::Dracula);
+    }
+
+    #[test]
+    fn effective_ignores_manual_overrides() {
+        let s = resolve(
+            r##"{ "extends": "tokyo-night", "colors": { "scrim": "#101010" },
+                "follow_system": true, "dark_theme": "nord" }"##,
+        );
+        assert_eq!(s.effective(true).palette, Preset::Nord.palette());
+    }
+
+    #[test]
+    fn effective_carries_classic_accent() {
+        use crate::theme::accent::Accent;
+        let mut s = ThemeSettings {
+            follow_system: true,
+            ..ThemeSettings::default()
+        };
+        Accent::Violet.apply(&mut s.palette, s.preset.is_dark());
+        let light = s.effective(false);
+        assert_eq!(light.preset, Preset::ClassicLight);
+        assert_eq!(Accent::of(&light.palette, false), Some(Accent::Violet));
     }
 }

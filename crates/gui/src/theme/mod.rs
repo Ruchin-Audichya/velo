@@ -56,6 +56,10 @@ pub struct ProductTheme {
     pub preset: Preset,
     favourites: Vec<Preset>,
     recent: Vec<Preset>,
+    /// The follow-system choice, carried so Settings and reloads keep it.
+    follow_system: bool,
+    light_theme: Preset,
+    dark_theme: Preset,
     /// What the conversation is drawn on.
     pub wallpaper: wallpaper::Wallpaper,
     /// How much the interface moves.
@@ -101,6 +105,9 @@ impl ProductTheme {
             preset: settings.preset,
             favourites: settings.favourites,
             recent: settings.recent,
+            follow_system: settings.follow_system,
+            light_theme: settings.light_theme,
+            dark_theme: settings.dark_theme,
             wallpaper: settings.wallpaper,
             motion: settings.motion,
             reduce_transparency: settings.reduce_transparency,
@@ -118,6 +125,9 @@ impl ProductTheme {
             preset: self.preset,
             favourites: self.favourites.clone(),
             recent: self.recent.clone(),
+            follow_system: self.follow_system,
+            light_theme: self.light_theme,
+            dark_theme: self.dark_theme,
             palette: self.palette,
             density: self.metrics.density(),
             font_size: self.base_font_size,
