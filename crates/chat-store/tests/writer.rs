@@ -107,6 +107,9 @@ async fn a_pin_names_its_chat_instead_of_the_whole_list() {
                 named = true;
             }
             Ok(Ok(StoreChange::Chats)) => panic!("a pin must not buy the whole list"),
+            Ok(Ok(StoreChange::ChannelRemoved { jid })) => {
+                panic!("pinning a chat unexpectedly removed channel {jid}")
+            }
             Ok(Ok(StoreChange::Contacts)) => {}
             Ok(Err(_)) | Err(_) => break,
         }
