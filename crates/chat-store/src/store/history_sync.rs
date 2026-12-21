@@ -65,6 +65,9 @@ fn apply_history_conversation(
     cs: &mut ChangeSet,
 ) -> QueryResult<()> {
     let chat = &crate::lid::route_chat_key(conn, device_id, conv.id.as_str(), cs)?;
+    if super::chat_rows::is_pruned(conn, device_id, chat)? {
+        return Ok(());
+    }
     let removed = apply_removal_tombstone_to_history(conn, device_id, conv.id.as_str())?;
     let last_ts_ms = conv
         .conversation_timestamp

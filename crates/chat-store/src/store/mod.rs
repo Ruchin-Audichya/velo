@@ -186,6 +186,7 @@ pub(crate) enum WriterMsg {
     /// so a channel followed elsewhere is visible in the chat list before its
     /// first history page lands.
     EnsureChat(Jid),
+    RestoreChannel(Jid),
     /// Delete local rows for channels the server no longer lists as followed.
     /// Candidates are the local newsletter JIDs observed before the server
     /// list was requested, so a channel joined while that request was in
@@ -1146,6 +1147,13 @@ impl ChatStore {
     pub fn ensure_chat(&self, chat: &Jid) -> Result<()> {
         self.tx
             .send(WriterMsg::EnsureChat(chat.clone()))
+            .map_err(|error| ChatStoreError::Store(StoreError::Validation(error.to_string())))
+    }
+
+    /// Only a confirmed subscription can supersede a prior prune.
+    pub fn restore_channel(&self, chat: &Jid) -> Result<()> {
+        self.tx
+            .send(WriterMsg::RestoreChannel(chat.clone()))
             .map_err(|error| ChatStoreError::Store(StoreError::Validation(error.to_string())))
     }
 

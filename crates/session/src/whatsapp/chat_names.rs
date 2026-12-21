@@ -1408,7 +1408,7 @@ async fn sync_subscribed_channels(
         }
     }
     for meta in &subscribed {
-        if let Err(e) = chat_store.ensure_chat(&meta.jid) {
+        if let Err(e) = chat_store.restore_channel(&meta.jid) {
             warn!("could not create channel row for {}: {e}", meta.jid);
             continue;
         }

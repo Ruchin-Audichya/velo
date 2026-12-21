@@ -280,12 +280,24 @@ fn bump_chat_target(
     Ok(())
 }
 
+pub(super) fn is_pruned(conn: &mut SqliteConnection, device: i32, chat: &str) -> QueryResult<bool> {
+    use schema::pruned_channels::dsl;
+    if !chat.ends_with("@newsletter") {
+        return Ok(false);
+    }
+    let key = dsl::device_id.eq(device).and(dsl::jid.eq(chat));
+    diesel::select(diesel::dsl::exists(dsl::pruned_channels.filter(key))).get_result(conn)
+}
+
 pub(super) fn ensure_chat(
     conn: &mut SqliteConnection,
     device_id: i32,
     chat: &str,
 ) -> QueryResult<()> {
     use schema::chats::dsl;
+    if is_pruned(conn, device_id, chat)? {
+        return Ok(());
+    }
     diesel::insert_into(dsl::chats)
         .values((dsl::device_id.eq(device_id), dsl::jid.eq(chat)))
         .on_conflict_do_nothing()
@@ -302,6 +314,9 @@ pub(super) fn ensure_preference_chat(
     chat: &str,
 ) -> QueryResult<bool> {
     use schema::chats::dsl;
+    if is_pruned(conn, device_id, chat)? {
+        return Ok(false);
+    }
     Ok(diesel::insert_into(dsl::chats)
         .values((
             dsl::device_id.eq(device_id),

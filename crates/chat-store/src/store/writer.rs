@@ -768,7 +768,14 @@ fn apply_writer_msg(
         WriterMsg::ChatNames(names) => {
             crate::store::chat_names::apply_chat_names(conn, device_id, names, cs)
         }
-        WriterMsg::EnsureChat(chat) => {
+        WriterMsg::EnsureChat(chat) | WriterMsg::RestoreChannel(chat) => {
+            if matches!(msg, WriterMsg::RestoreChannel(_)) && chat.is_newsletter() {
+                use schema::pruned_channels::dsl;
+                let key = dsl::device_id
+                    .eq(device_id)
+                    .and(dsl::jid.eq(chat.to_string()));
+                diesel::delete(dsl::pruned_channels.filter(key)).execute(conn)?;
+            }
             let chat = route_chat(conn, device_id, chat.to_string(), cs)?;
             if crate::store::chat_rows::ensure_preference_chat(conn, device_id, &chat)? {
                 cs.message_chats.insert(chat);
@@ -781,14 +788,14 @@ fn apply_writer_msg(
                 if !jid.ends_with("@newsletter") {
                     continue;
                 }
-                let exists: Option<String> = dsl::chats
-                    .filter(dsl::device_id.eq(device_id).and(dsl::jid.eq(jid.as_str())))
-                    .select(dsl::jid)
-                    .first(conn)
-                    .optional()?;
-                if exists.is_none() {
-                    continue;
-                }
+                use schema::pruned_channels::dsl as pruned;
+                diesel::insert_into(pruned::pruned_channels)
+                    .values((
+                        pruned::device_id.eq(device_id),
+                        pruned::jid.eq(jid.as_str()),
+                    ))
+                    .on_conflict_do_nothing()
+                    .execute(conn)?;
                 crate::store::chat_rows::delete_chat_rows(conn, device_id, jid, true, None)?;
                 diesel::delete(
                     dsl::chats.filter(dsl::device_id.eq(device_id).and(dsl::jid.eq(jid.as_str()))),
