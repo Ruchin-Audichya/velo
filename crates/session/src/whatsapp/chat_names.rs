@@ -1360,12 +1360,17 @@ pub(super) async fn run_pass<S: MetadataSource + ?Sized>(
 /// name, mute state and at least one page of history. A channel followed on
 /// the phone has no local row until something mentions it, so the full pass
 /// materializes it here.
-async fn sync_subscribed_channels(client: &Arc<Client>, chat_store: &Arc<ChatStore>, full: bool) {
+/// Returns true when a successful list showed no membership change.
+async fn sync_subscribed_channels(
+    client: &Arc<Client>,
+    chat_store: &Arc<ChatStore>,
+    full: bool,
+) -> bool {
     let local = match chat_store.channel_sync_rows().await {
         Ok(rows) => rows,
         Err(e) => {
             warn!("subscribed channel sync could not read channel snapshot: {e}");
-            return;
+            return false;
         }
     };
     // Local channel rows observed before the server list is requested. A
@@ -1380,13 +1385,21 @@ async fn sync_subscribed_channels(client: &Arc<Client>, chat_store: &Arc<ChatSto
         .into_iter()
         .map(|(jid, name, until, _)| (jid, (name, until.is_some_and(|ms| ms > now))))
         .collect();
-    let subscribed = match client.newsletter().list_subscribed().await {
+    let mut subscribed = match client.newsletter().list_subscribed().await {
         Ok(subscribed) => subscribed,
         Err(e) => {
             debug!("subscribed channel sync could not list channels: {e}");
-            return;
+            return false;
         }
     };
+    // Only an explicit guest role contradicts membership. Keep entries
+    // whose role was omitted from the response.
+    subscribed.retain(|meta| {
+        !matches!(
+            meta.role,
+            Some(whatsapp_rust::features::NewsletterRole::Guest)
+        )
+    });
     // A channel unfollowed on another device stays subscribed nowhere on the
     // server, so its local row and history go. Only a successful list is
     // authoritative; a failed call returned above without pruning anything.
@@ -1396,6 +1409,13 @@ async fn sync_subscribed_channels(client: &Arc<Client>, chat_store: &Arc<ChatSto
         .filter(|jid| !keep.contains(*jid))
         .cloned()
         .collect();
+    let unchanged = stale.is_empty() && local.len() == keep.len();
+    debug!(
+        "channel sync: local={}, subscribed={}, stale={}",
+        local.len(),
+        keep.len(),
+        stale.len()
+    );
     if !stale.is_empty() {
         if let Err(e) = chat_store.prune_newsletter_chats(stale) {
             warn!("subscribed channel sync could not prune unfollowed channels: {e}");
@@ -1456,6 +1476,7 @@ async fn sync_subscribed_channels(client: &Arc<Client>, chat_store: &Arc<ChatSto
             super::ops::fetch_channel_history(client, chat_store, &meta.jid).await;
         }
     }
+    unchanged
 }
 
 /// The resolver's whole life: wait for a pass, resolve, repeat.
@@ -1478,21 +1499,26 @@ impl WhatsAppClient {
         let channel_store = chat_store.clone();
         let mut stop = stopping.clone();
         spawn_owned(async move {
+            let mut confirm = false;
             loop {
                 let online = channels.online.load(Ordering::SeqCst);
-                let full = tokio::select! {
+                // A phone notification may beat the subscription list update.
+                // Retry a no-change hint once, never a timer or a failed list.
+                let delay = std::time::Duration::from_secs(if confirm { 2 } else { 60 });
+                let (full, hint) = tokio::select! {
                     _ = stop.changed() => return,
-                    _ = channels.channels.notified() => true,
+                    _ = channels.channels.notified() => (true, false),
                     _ = channels.channel_hint.notified() => {
                         tokio::select! {
                             _ = stop.changed() => return,
                             _ = sleep(std::time::Duration::from_millis(250)) => {}
                         }
                         channels.hint_pending.store(false, Ordering::SeqCst);
-                        false
+                        (false, true)
                     }
-                    _ = sleep(std::time::Duration::from_secs(60)), if online => false,
+                    _ = sleep(delay), if online => (false, false),
                 };
+                confirm = false;
                 if !channels.online.load(Ordering::SeqCst) {
                     continue;
                 }
@@ -1503,7 +1529,9 @@ impl WhatsAppClient {
                             channels.channels.notify_one();
                         }
                     }
-                    _ = sync_subscribed_channels(&channel_client, &channel_store, full) => {}
+                    unchanged = sync_subscribed_channels(&channel_client, &channel_store, full) => {
+                        confirm = hint && unchanged;
+                    }
                 }
             }
         });

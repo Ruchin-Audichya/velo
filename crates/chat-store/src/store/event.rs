@@ -422,6 +422,9 @@ pub(super) fn apply_event(
                 }
                 _ => {
                     diesel::delete(chat_row(device_id, &chat)).execute(conn)?;
+                    if chat.ends_with("@newsletter") {
+                        cs.removed_channels.insert(chat.clone());
+                    }
                 }
             }
             cs.chats = true;

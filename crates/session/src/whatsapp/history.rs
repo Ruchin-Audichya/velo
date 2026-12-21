@@ -86,7 +86,10 @@ impl ReloadScope {
             // Contacts too: a push name landing after the chat row must
             // refresh chats stuck on the JID placeholder, and naming is
             // resolved for the whole list at load time.
-            None | Some(StoreChange::Chats | StoreChange::Contacts) => {
+            None
+            | Some(
+                StoreChange::Chats | StoreChange::Contacts | StoreChange::ChannelRemoved { .. },
+            ) => {
                 self.everything = true;
             }
             Some(StoreChange::Messages { chat }) => {
@@ -159,6 +162,15 @@ impl WhatsAppClient {
         let client = bot.client();
         let ui_tx = ui_tx.clone();
         crate::exec::spawn_owned(async move {
+            // A partial history page cannot convey deletion. Forward exact
+            // removals in store order, before the next debounced snapshot.
+            let observe = |scope: &mut ReloadScope, change: StoreChange| {
+                if let StoreChange::ChannelRemoved { jid } = change {
+                    let _ = ui_tx.send(UiEvent::ChannelRemoved { jid });
+                } else {
+                    scope.widen(Some(&change));
+                }
+            };
             let mut open = true;
             while open {
                 let mut scope = ReloadScope::empty();
@@ -168,7 +180,7 @@ impl WhatsAppClient {
                 let mut asked = false;
                 tokio::select! {
                     change = changes.recv() => match change {
-                        Ok(change) => scope.widen(Some(&change)),
+                        Ok(change) => observe(&mut scope, change),
                         Err(RecvError::Lagged(_)) => scope.widen(None),
                         Err(RecvError::Closed) => break,
                     },
@@ -201,7 +213,7 @@ impl WhatsAppClient {
                         _ = stopping.changed() => return,
                         change = crate::exec::with_timeout(changes.recv(), Self::RELOAD_DEBOUNCE) => {
                             match change {
-                                Some(Ok(change)) => scope.widen(Some(&change)),
+                                Some(Ok(change)) => observe(&mut scope, change),
                                 Some(Err(RecvError::Lagged(_))) => scope.widen(None),
                                 Some(Err(RecvError::Closed)) => {
                                     // Reload once more: these changes were committed.

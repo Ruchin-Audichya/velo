@@ -35,6 +35,16 @@ impl WhatsAppApp {
                 self.ensure_heartbeat(cx);
                 cx.notify();
             }
+            UiEvent::ChannelRemoved { jid } => {
+                // An explicit deletion also retires the open conversation.
+                // Normal history pagination still defers visible chats.
+                if self.visible_chat.as_deref() == Some(jid.as_str()) {
+                    self.visible_chat = None;
+                }
+                self.departed_chats.insert(jid);
+                self.prune_departed_chats(cx);
+                cx.notify();
+            }
             UiEvent::HistoryLoaded {
                 chats,
                 complete,
@@ -604,6 +614,30 @@ mod presence_tests {
             app.account_jid = Some(peer.into());
             app.handle_event(update(peer), cx);
             assert!(app.availability_of(peer).is_none());
+        });
+    }
+}
+
+#[cfg(test)]
+mod channel_tests {
+    use super::*;
+
+    #[gpui::test]
+    fn unfollow_removes_open_channel_without_a_complete_page(cx: &mut gpui::TestAppContext) {
+        let app = cx.new(WhatsAppApp::new);
+        app.update(cx, |app, cx| {
+            let jid = "123@newsletter".to_owned();
+            let other = "456@newsletter";
+            for id in [jid.as_str(), other] {
+                app.chats
+                    .push(Arc::new(Chat::from_store(id.into(), "Channel".into(), 0)));
+            }
+            app.selected_chat = Some(jid.clone());
+            app.visible_chat = Some(jid.clone());
+            app.handle_event(UiEvent::ChannelRemoved { jid: jid.clone() }, cx);
+            assert!(app.find_chat(&jid).is_none());
+            assert!(app.find_chat(other).is_some());
+            assert!(app.selected_chat.is_none());
         });
     }
 }

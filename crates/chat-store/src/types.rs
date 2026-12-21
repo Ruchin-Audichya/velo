@@ -638,6 +638,8 @@ impl ChatNameWrite {
 /// data (query + invalidation, not cache duplication).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreChange {
+    /// A committed channel deletion, independent of chat-list pagination.
+    ChannelRemoved { jid: String },
     /// List-wide change, including deletions/archival that can require pruning.
     /// Ordering, previews and unread counts confined to one chat use `Messages`.
     Chats,

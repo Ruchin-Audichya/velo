@@ -356,6 +356,10 @@ pub enum UiEvent {
     /// Control events were lost. The daemon must replace this session while
     /// retaining its credentials and durable history.
     SessionResyncRequired(String),
+    /// Confirmed store deletion, even when the visible history page is partial.
+    ChannelRemoved {
+        jid: String,
+    },
 }
 
 /// One chat's resolved profile picture, inside [`UiEvent::AvatarsResolved`].
