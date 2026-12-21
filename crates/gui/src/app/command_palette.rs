@@ -143,8 +143,7 @@ impl WhatsAppApp {
                     // open; from the palette the theme is changed and kept
                     // directly, or the choice was silently dropped.
                     let mut theme = cx.product().settings();
-                    theme.preset = preset;
-                    theme.palette = preset.palette();
+                    theme.choose_preset(preset);
                     theme.remember_preset();
                     if let Err(error) = crate::theme::config::save(&theme) {
                         self.notify_user(

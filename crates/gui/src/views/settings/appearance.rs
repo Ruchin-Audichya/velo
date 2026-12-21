@@ -44,18 +44,20 @@ pub fn render(
         .max_w(metrics.reading_width())
         .child(render_language(settings, entity.clone(), metrics, cx))
         .child(render_presets(settings, entity.clone(), metrics, cx))
-        .when(
-            crate::app::settings::is_classic(settings.draft.preset),
-            |el| el.child(render_accents(settings, entity.clone(), metrics, cx)),
-        )
-        .when(settings.draft.preset.is_clear(), |el| {
-            el.child(
-                div()
-                    .text_size(metrics.text_small())
-                    .text_color(cx.theme().muted_foreground)
-                    .child(crate::tr!(ClearHint)),
-            )
+        .when(crate::app::settings::shows_accents(&settings.draft), |el| {
+            el.child(render_accents(settings, entity.clone(), metrics, cx))
         })
+        .when(
+            !settings.draft.follow_system && settings.draft.preset.is_clear(),
+            |el| {
+                el.child(
+                    div()
+                        .text_size(metrics.text_small())
+                        .text_color(cx.theme().muted_foreground)
+                        .child(crate::tr!(ClearHint)),
+                )
+            },
+        )
         .child(render_wallpapers(settings, entity.clone(), metrics, cx))
         // Each control group gets the reading column. Translated descriptions
         // must wrap within it instead of sizing a neighbouring flex column.

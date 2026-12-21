@@ -94,6 +94,7 @@ impl SettingsState {
             |saved, draft| {
                 saved.preset = draft.preset;
                 saved.palette = draft.palette;
+                saved.follow_system = draft.follow_system;
             },
             write,
         );
@@ -392,8 +393,7 @@ impl Settings {
             let carried = is_classic(settings.draft.preset)
                 .then(|| Accent::of(&settings.draft.palette, settings.draft.preset.is_dark()))
                 .flatten();
-            settings.draft.preset = preset;
-            settings.draft.palette = preset.palette();
+            settings.draft.choose_preset(preset);
             if let Some(accent) = carried.filter(|_| is_classic(preset)) {
                 accent.apply(&mut settings.draft.palette, preset.is_dark());
             }
@@ -841,6 +841,12 @@ impl WhatsAppApp {
 
 /// The presets the accent picker is offered for: the ones whose accent is
 /// the messenger green, which the accents were measured against.
+/// Whether Appearance offers the accent picker. Not while following the
+/// system: the accent belongs to the manual theme, which is not on screen.
+pub(crate) fn shows_accents(draft: &ThemeSettings) -> bool {
+    !draft.follow_system && is_classic(draft.preset)
+}
+
 pub(crate) fn is_classic(preset: crate::theme::Preset) -> bool {
     matches!(
         preset,
@@ -962,6 +968,32 @@ mod tests {
         let written = written.unwrap();
         assert!(written.follow_system);
         assert_eq!(written.dark_theme, Preset::ClassicDark);
+    }
+
+    #[test]
+    fn saving_a_picked_preset_also_saves_follow_off() {
+        use crate::theme::Preset;
+        let mut state = SettingsState::new(ThemeSettings {
+            follow_system: true,
+            ..ThemeSettings::default()
+        });
+        state.draft.choose_preset(Preset::Nord);
+        let mut written = None;
+        state.save_theme(|s| {
+            written = Some(s.clone());
+            Ok(String::new())
+        });
+        let written = written.unwrap();
+        assert_eq!(written.preset, Preset::Nord);
+        assert!(!written.follow_system);
+    }
+
+    #[test]
+    fn accent_picker_hidden_while_following() {
+        let mut draft = ThemeSettings::default();
+        assert!(shows_accents(&draft));
+        draft.follow_system = true;
+        assert!(!shows_accents(&draft));
     }
 
     #[test]

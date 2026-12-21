@@ -169,6 +169,14 @@ fn known_presets(ids: &[String], limit: usize) -> Vec<Preset> {
 }
 
 impl ThemeSettings {
+    /// Pick one preset to use from now on. Choosing a specific theme stops
+    /// following the system, or the pick would have no visible effect.
+    pub fn choose_preset(&mut self, preset: Preset) {
+        self.preset = preset;
+        self.palette = preset.palette();
+        self.follow_system = false;
+    }
+
     pub fn remember_preset(&mut self) {
         self.recent.retain(|preset| *preset != self.preset);
         self.recent.insert(0, self.preset);
@@ -767,6 +775,18 @@ mod tests {
                 "follow_system": true, "dark_theme": "nord" }"##,
         );
         assert_eq!(s.effective(true).palette, Preset::Nord.palette());
+    }
+
+    #[test]
+    fn choosing_a_preset_stops_following_the_system() {
+        let mut s = ThemeSettings {
+            follow_system: true,
+            ..ThemeSettings::default()
+        };
+        s.choose_preset(Preset::Dracula);
+        assert!(!s.follow_system);
+        assert_eq!(s.preset, Preset::Dracula);
+        assert_eq!(s.effective(false).preset, Preset::Dracula);
     }
 
     #[test]
