@@ -1379,7 +1379,7 @@ fn record_channel_history(channel: &Jid, line: &str) {
 // An empty local channel has no real anchor. Ask the phone for posts before
 // now with an empty ID. A successful send only queues the request. Any reply
 // arrives asynchronously through the normal history-sync handler.
-async fn request_channel_backfill(client: &whatsapp_rust::Client, channel: &Jid) {
+async fn request_channel_backfill(client: &std::sync::Arc<whatsapp_rust::Client>, channel: &Jid) {
     let newsletter = client.newsletter();
     let metadata = newsletter.get_metadata(channel);
     let detail = match tokio::time::timeout(CHANNEL_HISTORY_TIMEOUT, metadata).await {
@@ -1402,7 +1402,7 @@ async fn request_channel_backfill(client: &whatsapp_rust::Client, channel: &Jid)
 /// Fetch the latest page of a channel's messages and commit it. Best-effort:
 /// a failure leaves the row and name already stored.
 pub(super) async fn fetch_channel_history(
-    client: &whatsapp_rust::Client,
+    client: &std::sync::Arc<whatsapp_rust::Client>,
     chat_store: &velo_chat_store::ChatStore,
     channel: &Jid,
 ) {
