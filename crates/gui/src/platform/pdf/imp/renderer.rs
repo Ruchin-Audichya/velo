@@ -134,7 +134,10 @@ pub(super) async fn load(
         if query.len() > 512 {
             return Err("Use a shorter search term.");
         }
+        #[cfg(windows)]
         let mut cmd = std::process::Command::new(std::env::current_exe().map_err(|_| ERROR)?);
+        #[cfg(not(windows))]
+        let cmd = std::process::Command::new(std::env::current_exe().map_err(|_| ERROR)?);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt as _;
