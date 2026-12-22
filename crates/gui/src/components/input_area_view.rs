@@ -232,6 +232,7 @@ impl EventEmitter<InputAreaEvent> for InputAreaView {}
 
 impl InputAreaView {
     pub fn init_bindings(cx: &mut App) {
+        mentions::init_bindings(cx);
         // Only this textarea treats Control+Enter as a newline. Other fields
         // retain the component library's secondary-confirm shortcut.
         cx.bind_keys([gpui::KeyBinding::new(
@@ -306,7 +307,11 @@ impl InputAreaView {
     ) {
         match event {
             InputEvent::PressEnter { shift: false, .. } => {
-                self.submit_input(window, cx);
+                if self.mentions.visible() {
+                    self.accept_mention(window, cx);
+                } else {
+                    self.submit_input(window, cx);
+                }
             }
             InputEvent::Change => {
                 // Handle typing indicator - minimal work, no notify
@@ -1127,7 +1132,11 @@ impl InputAreaView {
             .any(|c| !c.is_whitespace());
 
         div()
-            .key_context("MessageComposer")
+            .key_context(if self.mentions.visible() {
+                "MessageComposer MentionPicker"
+            } else {
+                "MessageComposer"
+            })
             .on_action(|action: &Enter, _, cx| {
                 if !action.shift {
                     // The textarea propagates submission. Consume it here so
@@ -1901,6 +1910,82 @@ mod tests {
             cx,
             attachment_categories,
             _events: events,
+        }
+    }
+
+    #[test]
+    fn enter_accepts_the_highlighted_mention_before_sending() {
+        let ComposerFixture {
+            mut cx,
+            window,
+            input,
+            ..
+        } = setup();
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let observed = sent.clone();
+        let _subscription = cx.update(|cx| {
+            cx.subscribe(&input, move |_, event: &InputAreaEvent, _| {
+                if let InputAreaEvent::SendMessage(_, _, display) = event {
+                    observed.borrow_mut().push(display.clone());
+                }
+            })
+        });
+        let roster = velo_core::GroupRoster {
+            jid: "123@g.us".into(),
+            members: vec![velo_core::GroupMember {
+                jid: "42@lid".into(),
+                name: Some("Heet".into()),
+                is_self: false,
+                is_admin: false,
+            }],
+            posting_known: true,
+            posting_blocked: None,
+            details: None,
+        };
+        for (keys, expected) in [
+            (vec!["enter"], "@all "),
+            (vec!["down", "enter"], "@Heet "),
+            (vec!["down", "up", "enter"], "@all "),
+        ] {
+            cx.update_window(*window, |_, window, cx| {
+                input.update(cx, |view, cx| {
+                    view.set_mention_group(Some(&roster.jid), Some(&roster), cx);
+                    view.input.update(cx, |field, cx| {
+                        field.set_value("@", window, cx);
+                        field.set_cursor_position(
+                            gpui_component::input::Position::new(0, 1),
+                            window,
+                            cx,
+                        );
+                    });
+                    view.refresh_mentions(cx);
+                });
+            })
+            .unwrap();
+            cx.run_until_parked();
+            for key in keys {
+                cx.update_window(*window, |_, window, cx| {
+                    window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+                })
+                .unwrap();
+                cx.run_until_parked();
+            }
+            assert!(sent.borrow().is_empty());
+            cx.update(|cx| {
+                let view = input.read(cx);
+                assert!(!view.mentions.visible());
+                let field = view.input.read(cx);
+                assert_eq!(field.text().to_string(), expected);
+                assert_eq!(field.cursor(), expected.len());
+                assert_eq!(field.tokens().len(), 1);
+            });
+            cx.update_window(*window, |_, window, cx| {
+                window.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            assert_eq!(&*sent.borrow(), &[expected]);
+            sent.borrow_mut().clear();
         }
     }
 

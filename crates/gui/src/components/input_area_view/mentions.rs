@@ -3,6 +3,16 @@ use gpui_component::input::{InlineToken, InputContent};
 use std::ops::Range;
 use velo_core::{GroupMember, GroupRoster, OutgoingMentions};
 
+gpui::actions!(velo, [NextMention, PreviousMention]);
+
+pub(super) fn init_bindings(cx: &mut App) {
+    let context = Some("MentionPicker > Input");
+    cx.bind_keys([
+        gpui::KeyBinding::new("down", NextMention, context),
+        gpui::KeyBinding::new("up", PreviousMention, context),
+    ]);
+}
+
 #[derive(Default)]
 pub(super) struct Picker {
     group: Option<String>,
@@ -138,6 +148,22 @@ impl InputAreaView {
         cx.notify();
     }
 
+    fn move_mention(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let picker = &mut self.mentions;
+        let len = picker.matches.len();
+        if len == 0 {
+            return;
+        }
+        let step = if forward { 1 } else { len - 1 };
+        picker.selected = (picker.selected + step) % len;
+        picker.scroll.scroll_to_item(picker.selected);
+        cx.notify();
+    }
+
+    pub(super) fn accept_mention(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick_mention(self.mentions.selected, window, cx);
+    }
+
     fn pick_mention(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let token = self.mentions.matches.get(index).cloned();
         self.dismiss_mentions(cx);
@@ -217,25 +243,24 @@ impl InputAreaView {
         let entity = cx.entity();
         el.relative()
             .child(popup)
+            .on_action(cx.listener(|view, _: &NextMention, _, cx| {
+                view.move_mention(true, cx);
+            }))
+            .on_action(cx.listener(|view, _: &PreviousMention, _, cx| {
+                view.move_mention(false, cx);
+            }))
             .capture_key_down(move |event, window, cx| {
                 let key = event.keystroke.key.as_str();
                 if event.keystroke.modifiers != gpui::Modifiers::default() {
                     return;
                 }
                 entity.update(cx, |view, cx| {
-                    let picker = &mut view.mentions;
-                    let len = picker.matches.len();
-                    if len == 0 {
+                    if !view.mentions.visible() {
                         return;
                     }
                     match key {
-                        "down" => picker.selected = (picker.selected + 1) % len,
-                        "up" => picker.selected = (picker.selected + len - 1) % len,
                         "escape" => view.dismiss_mentions(cx),
-                        "enter" | "tab" => {
-                            let index = picker.selected;
-                            view.pick_mention(index, window, cx);
-                        }
+                        "tab" => view.accept_mention(window, cx),
                         "left" | "right" | "home" | "end" => {
                             view.dismiss_mentions(cx);
                             return;
@@ -244,10 +269,6 @@ impl InputAreaView {
                     }
                     cx.stop_propagation();
                     window.prevent_default();
-                    if view.mentions.visible() {
-                        view.mentions.scroll.scroll_to_item(view.mentions.selected);
-                    }
-                    cx.notify();
                 });
             })
     }
