@@ -36,20 +36,22 @@
 
 ## What's new in 1.7.1
 
-Open a PDF, pick any emoji, catch up on unread chats, play a video, and follow a channel from its address.
+**Real phone numbers, a PDF reader and every emoji.** People you haven't saved no longer show up as "Unknown contact".
 
-| In Velo | Try it |
+| | What you get |
 | --- | --- |
-| **PDF reader** | Open a PDF from a chat or Downloads. Scroll, zoom, search, copy text, and press **Ctrl+G** or **Command+G** to jump to a page. |
-| **Emoji** | Search the full emoji set by name, mood or flag, including skin tones. The reaction picker uses the same list. |
-| **Chatting** | Open a chat on the unread divider, jump back with a count, mention someone in a group with **@**, and react from a chip on the message. |
-| **Messages** | React from the message menu. Links stay in the text, with one **⋯** button for Open and Copy. |
-| **Video** | Play a clip in the conversation. Pause, resume and replay reuse the file already downloaded. |
-| **Channels** | Follow a channel with its `@newsletter` address. Channel info shows the subscriber count, description and posting permission. Channel posts show reaction totals. |
+| **Real phone numbers** | Unsaved people show their number in chats, replies, member lists and **@** mentions. A number WhatsApp hides stays hidden. |
+| **PDF reader** | Open a PDF without leaving Velo. Scroll, zoom, search, copy text, and press **Ctrl+G** or **Command+G** to jump to a page. |
+| **Every emoji** | Skin tones and flags included, with search in English, हिन्दी, Português and Hinglish. Reactions use the same picker. |
+| **Smoother chats** | Start at your first unread message, jump back with a count, mention people with **@**, and react from the message itself. |
+| **Inline video** | Play clips at a larger size. Pause, resume and replay without downloading again. |
+| **Light and dark** | Match your system automatically, with a theme you pick for each. |
+| **Clearer ticks** | Delivered and read are easy to tell apart in every theme. |
+| **Channels** | Follow a channel by its `@newsletter` address and see its description, subscribers and reaction totals. |
 
-**Already using Velo?** Windows and Linux check for updates automatically. You choose when to install. On macOS, replace Velo in Applications using the new disk image. Reopen **What’s new** from Advanced settings.
+**Already using Velo?** Windows and Linux offer the update inside the app, and you choose when to install it. On a Mac, replace Velo in Applications using the new disk image. You stay signed in, and **What's new** is always in Advanced settings.
 
-[Release notes](CHANGELOG.md) · [Published 1.7.1 downloads](https://github.com/Ruchin-Audichya/velo/releases/tag/v1.7.1)
+[Release notes and downloads](https://github.com/Ruchin-Audichya/velo/releases/tag/v1.7.1) · [Full changelog](CHANGELOG.md)
 
 ## Highlights
 
@@ -341,7 +343,7 @@ Or install and upgrade with **[Homebrew](https://github.com/Ruchin-Audichya/home
 brew install --cask Ruchin-Audichya/velo/velo
 ```
 
-> Velo isn't notarised by Apple yet, so the first time, **right-click Velo → Open** and confirm. After that it opens normally.
+> Velo isn't notarised by Apple yet, so macOS may block it the first time. Open **System Settings → Privacy & Security**, choose **Open Anyway** and confirm. After that it opens normally.
 
 ### Updating and removing
 
@@ -434,7 +436,7 @@ The full guide, with the house rules that keep the code tidy, is in **[CONTRIBUT
 <table>
   <tr>
     <td><a href="https://github.com/yugdabgar21"><img src="https://avatars.githubusercontent.com/u/170228956?v=4&amp;s=112" width="56" height="56" alt="GitHub profile photo of Yug Dabgar"></a></td>
-    <td><strong><a href="https://github.com/yugdabgar21">Yug Dabgar</a></strong> contributed Escape-key conversation navigation and window size, position, and maximized-state persistence. <a href="https://github.com/Ruchin-Audichya/velo/pull/10">PR #10</a> · <a href="https://github.com/Ruchin-Audichya/velo/pull/11">PR #11</a></td>
+    <td><strong><a href="https://github.com/yugdabgar21">Yug Dabgar</a></strong> contributed clearer message ticks in every theme, Escape-key conversation navigation and window size, position, and maximized-state persistence. <a href="https://github.com/Ruchin-Audichya/velo/pull/10">PR #10</a> · <a href="https://github.com/Ruchin-Audichya/velo/pull/11">PR #11</a> · <a href="https://github.com/Ruchin-Audichya/velo/pull/22">PR #22</a></td>
   </tr>
   <tr>
     <td><a href="https://github.com/onecboyina"><img src="https://avatars.githubusercontent.com/u/93427316?v=4&amp;s=112" width="56" height="56" alt="GitHub profile photo of @onecboyina"></a></td>
@@ -443,6 +445,14 @@ The full guide, with the house rules that keep the code tidy, is in **[CONTRIBUT
   <tr>
     <td><a href="https://github.com/ok-rupesh"><img src="https://avatars.githubusercontent.com/u/121383558?v=4&amp;s=112" width="56" height="56" alt="GitHub profile photo of Rupesh (@ok-rupesh)"></a></td>
     <td><strong><a href="https://github.com/ok-rupesh">Rupesh (@ok-rupesh)</a></strong> contributed Arch Linux <code>.pkg.tar.zst</code> packaging, <code>PKGBUILD</code>, in-app <code>pacman</code> updates, and CI verification. <a href="https://github.com/Ruchin-Audichya/velo/pull/23">PR #23</a></td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/Zureor"><img src="https://github.com/Zureor.png?size=112" width="56" height="56" alt="GitHub profile photo of @Zureor"></a></td>
+    <td><strong><a href="https://github.com/Zureor">@Zureor</a></strong> contributed system light and dark matching, with a theme for each. <a href="https://github.com/Ruchin-Audichya/velo/pull/30">PR #30</a></td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/SVz"><img src="https://github.com/SVz.png?size=112" width="56" height="56" alt="GitHub profile photo of @SVz"></a></td>
+    <td><strong><a href="https://github.com/SVz">@SVz</a></strong> found and fixed the macOS menu-bar clicks. <a href="https://github.com/Ruchin-Audichya/velo/issues/27">Issue #27</a></td>
   </tr>
 </table>
 
