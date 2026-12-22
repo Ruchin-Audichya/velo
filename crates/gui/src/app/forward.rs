@@ -841,82 +841,82 @@ impl WhatsAppApp {
                 .take(CONTACTS_SHOWN)
                 .collect();
             let have_contacts = !shown_contacts.is_empty();
-            let mut contact_choices = own
-                .iter()
-                .chain(shown_contacts.iter().copied())
-                .map(|contact| {
-                    Some(PickerChoice::Contact {
-                        jid: contact.jid.clone(),
-                        name: contact.name.clone(),
-                    })
-                });
-            let mut contact_rows = own
-                .iter()
-                .chain(shown_contacts.iter().copied())
-                .map(|contact| {
-                    let entity = entity.clone();
-                    let target = contact.jid.clone();
-                    let name = contact.name.clone();
-                    let (label, number) = if new_chat && self.is_own_number(&target) {
-                        (
-                            crate::app::chat_row::display_name(&name, true),
-                            crate::tr!(MessageYourself).to_string(),
-                        )
-                    } else {
-                        let digits = target.split('@').next().unwrap_or_default();
-                        (name.clone(), format!("+{digits}"))
-                    };
-                    let picture = self
-                        .find_chat(&contact.jid)
-                        .and_then(|chat| chat.avatar_cache_key.clone());
-                    div()
-                        .id(SharedString::from(format!("contact-{}", contact.jid)))
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap(metrics.space_lg())
-                        .px(metrics.space_lg())
-                        .py(metrics.space_sm())
-                        .rounded(metrics.radius_lg())
-                        .cursor_pointer()
-                        .hover(move |style| style.bg(hover))
-                        .on_click(move |_, window, cx| {
-                            let target = target.clone();
-                            let name = name.clone();
-                            entity.update(cx, |app, cx| {
-                                app.pick_contact(target, Some(name), window, cx)
-                            });
+            let mut contact_choices =
+                own.iter()
+                    .chain(shown_contacts.iter().copied())
+                    .map(|contact| {
+                        Some(PickerChoice::Contact {
+                            jid: contact.jid.clone(),
+                            name: contact.name.clone(),
                         })
-                        .child(
-                            crate::components::Avatar::new(
-                                contact.jid.clone(),
-                                &contact.name,
-                                avatar_size,
+                    });
+            let mut contact_rows =
+                own.iter()
+                    .chain(shown_contacts.iter().copied())
+                    .map(|contact| {
+                        let entity = entity.clone();
+                        let target = contact.jid.clone();
+                        let name = contact.name.clone();
+                        let (label, number) = if new_chat && self.is_own_number(&target) {
+                            (
+                                crate::app::chat_row::display_name(&name, true),
+                                crate::tr!(MessageYourself).to_string(),
                             )
-                            .picture(picture, media.clone()),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .truncate()
-                                        .text_size(metrics.text_body())
-                                        .text_color(theme.foreground)
-                                        .child(label),
+                        } else {
+                            let digits = target.split('@').next().unwrap_or_default();
+                            (name.clone(), format!("+{digits}"))
+                        };
+                        let picture = self
+                            .find_chat(&contact.jid)
+                            .and_then(|chat| chat.avatar_cache_key.clone());
+                        div()
+                            .id(SharedString::from(format!("contact-{}", contact.jid)))
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .gap(metrics.space_lg())
+                            .px(metrics.space_lg())
+                            .py(metrics.space_sm())
+                            .rounded(metrics.radius_lg())
+                            .cursor_pointer()
+                            .hover(move |style| style.bg(hover))
+                            .on_click(move |_, window, cx| {
+                                let target = target.clone();
+                                let name = name.clone();
+                                entity.update(cx, |app, cx| {
+                                    app.pick_contact(target, Some(name), window, cx)
+                                });
+                            })
+                            .child(
+                                crate::components::Avatar::new(
+                                    contact.jid.clone(),
+                                    &contact.name,
+                                    avatar_size,
                                 )
-                                .child(
-                                    div()
-                                        .text_size(metrics.text_small())
-                                        .text_color(theme.muted_foreground)
-                                        .child(number),
-                                ),
-                        )
-                        .into_any_element()
-                });
+                                .picture(picture, media.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .text_size(metrics.text_body())
+                                            .text_color(theme.foreground)
+                                            .child(label),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(metrics.text_small())
+                                            .text_color(theme.muted_foreground)
+                                            .child(number),
+                                    ),
+                            )
+                            .into_any_element()
+                    });
             let mut list: Vec<AnyElement> = Vec::new();
             let mut list_choices = Vec::new();
             if own.is_some() {
