@@ -167,14 +167,14 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 # along through its muda re-export rather than a second direct dependency.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 tray-icon = { version = "0.26.1", default-features = false }
-# The main thread's runloop, which the macOS tray is pumped through. AppKit
+# The main thread's event loop, which the macOS tray is pumped through. AppKit
 # dispatches a status item's clicks and menus there and nowhere else, and
 # `tray-icon` owns the window but runs no loop of its own. Already in the
-# graph transitively; declared because this crate imports it directly.
+# graph transitively; declared because this crate imports them directly.
 [target.'cfg(target_os = "macos")'.dependencies]
-core-foundation = "0.10.1"
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSRunningApplication"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSEvent", "NSResponder", "NSRunningApplication"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSDate", "NSRunLoop", "NSString", "std"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true }

@@ -1718,6 +1718,9 @@ impl WhatsAppApp {
                     }
                     FromDaemon::ShowWindow => {
                         cx.update(|cx| {
+                            // The application first: on macOS a window ordered
+                            // front stays behind the active application's.
+                            cx.activate(true);
                             // Every window on its own: one that closed
                             // between listing and raising must not fail the
                             // rest, and a close racing this request is

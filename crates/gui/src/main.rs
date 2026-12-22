@@ -178,7 +178,12 @@ fn open_the_window() {
         }) {
             log::error!("Failed to open main window: {error}");
             cx.quit();
+            return;
         }
+        // The tray starts this process from a daemon that is never the active
+        // application, and macOS then leaves the new window behind whatever is
+        // in front: a click on the icon would seem to do nothing.
+        cx.activate(true);
     };
 
     let application = crate::platform::application().with_assets(assets::Assets);
