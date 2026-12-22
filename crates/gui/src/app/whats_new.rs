@@ -128,7 +128,7 @@ pub(super) fn render(
         (ProductIcon::MessageSquare, crate::tr!(NewsSave)),
         (ProductIcon::Film, crate::tr!(NewsDocument)),
         (ProductIcon::Channels, crate::tr!(NewsChat)),
-        (ProductIcon::Grid, crate::tr!(NewsPalette)),
+        (ProductIcon::Users, crate::tr!(NewsPalette)),
     ];
     let card = div()
         .id("release-highlights")

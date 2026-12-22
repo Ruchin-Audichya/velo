@@ -167,7 +167,7 @@ catalog! {
     NewsGroup => ("Pick any emoji, including skin tones and flags, for messages and reactions.", "Escolha qualquer emoji, inclusive tons de pele e bandeiras, nas mensagens e reações.");
     NewsTheme => ("Open a PDF, search it, copy text and jump to a page.", "Abra um PDF, busque, copie o texto e vá para uma página.");
     NewsChat => ("Follow a channel by its address. Channel info shows subscribers and posting permission.", "Siga um canal pelo endereço. Os dados do canal mostram inscritos e permissão para publicar.");
-    NewsPalette => ("React from a chip on the message. Channel posts still show reaction totals.", "Reaja pelo chip na mensagem. Publicações de canal continuam mostrando o total de reações.");
+    NewsPalette => ("People you haven’t saved show their phone number, and Velo can match your system’s light or dark mode.", "Quem não está salvo aparece com o número de telefone, e o Velo pode seguir o modo claro ou escuro do sistema.");
     NewsContinue => ("Continue", "Continuar");
     KeepInVelo => ("Download to Velo", "Baixar no Velo");
     SaveToDownloads => ("Download", "Baixar");
