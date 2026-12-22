@@ -47,6 +47,7 @@ mod imp {
     use objc2::define_class;
     use objc2::msg_send;
     use objc2::runtime::{AnyObject, NSObject};
+    use objc2::sel;
     use objc2_foundation::{NSAppleEventManager, NSString};
 
     use super::queue;
@@ -72,10 +73,22 @@ mod imp {
     pub(super) fn install_url_handler() {
         static HANDLER: std::sync::OnceLock<objc2::rc::Retained<VeloUrlHandler>> =
             std::sync::OnceLock::new();
-        let handler = HANDLER.get_or_init(|| VeloUrlHandler::alloc().init());
+        let handler = HANDLER.get_or_init(|| -> objc2::rc::Retained<VeloUrlHandler> {
+            // SAFETY: `VeloUrlHandler` inherits `NSObject` and has no ivars,
+            // so the inherited `init` returns a valid instance of `Self`.
+            unsafe { msg_send![VeloUrlHandler::alloc(), init] }
+        });
         let manager = NSAppleEventManager::sharedAppleEventManager();
+        let handler_ref: &AnyObject = (&**handler).as_ref();
+        let selector = sel!(handleGetURLEvent:withReplyEvent:);
         unsafe {
-            manager.setEventHandler(handler, GET_URL, GET_URL);
+            let _: () = msg_send![
+                &*manager,
+                setEventHandler: handler_ref,
+                andSelector: selector,
+                forEventClass: GET_URL,
+                andEventID: GET_URL
+            ];
         }
     }
 }
