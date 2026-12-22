@@ -4278,7 +4278,7 @@ impl WhatsAppApp {
         let Some(roster) = self.group_members(jid) else {
             return text.to_string();
         };
-        let pairs: Vec<(&str, &str)> = roster
+        let pairs: Vec<(&str, String)> = roster
             .members
             .iter()
             .filter(|member| mentions.iter().any(|jid| jid == &member.jid))
@@ -4291,13 +4291,12 @@ impl WhatsAppApp {
                     .split([':', '.'])
                     .next()
                     .unwrap_or(member.jid.as_str());
-                let name = member
-                    .name
-                    .as_deref()
-                    .filter(|name| !name.is_empty())
-                    .unwrap_or(user);
-                (user, name)
+                (user, crate::components::member_label(member))
             })
+            .collect();
+        let pairs: Vec<(&str, &str)> = pairs
+            .iter()
+            .map(|(user, label)| (*user, label.as_str()))
             .collect();
         velo_core::format_mentions(text, &pairs)
     }

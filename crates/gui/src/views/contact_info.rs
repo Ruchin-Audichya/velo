@@ -377,7 +377,7 @@ fn directory(
                                 .find_chat(&member.jid)
                                 .and_then(|c| c.avatar_cache_key.clone());
                             let person = member.jid.clone();
-                            // The new-chat fallback prefixes a raw address with +.
+                            // The new-chat fallback knows only the address.
                             // Pass the visible label even for unnamed privacy IDs.
                             let person_name = Some(label.clone());
                             let dm = entity.clone();

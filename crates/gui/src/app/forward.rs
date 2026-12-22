@@ -502,8 +502,10 @@ impl WhatsAppApp {
             // it with the first message; until then the window holds it so
             // there is somewhere to type.
             let mut chat = Chat::new(jid.clone());
-            chat.name =
-                name.unwrap_or_else(|| format!("+{}", jid.split('@').next().unwrap_or_default()));
+            // A privacy ID is not a number, so it is never written as one.
+            chat.name = name
+                .or_else(|| crate::views::contact_info::describe_address(&jid).0)
+                .unwrap_or_else(|| crate::tr!(UnknownContact).into());
             self.chats.insert(0, Arc::new(chat));
             self.invalidate_chat_cache();
             self.unwritten_chat = Some(jid.clone());

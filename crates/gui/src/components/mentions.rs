@@ -38,16 +38,23 @@ pub fn mention_query(text: &str, cursor: usize) -> Option<(usize, String)> {
 /// listed: a group mention is of someone in the group.
 pub fn matching_members(members: &[MentionCandidate], query: &str) -> Vec<MentionCandidate> {
     let needle = query.trim().to_lowercase();
+    // A number is typed with whatever spacing its owner likes.
+    let compact: String = needle.split_whitespace().collect();
     members
         .iter()
-        .filter(|member| needle.is_empty() || member.label.to_lowercase().contains(&needle))
+        .filter(|member| {
+            needle.is_empty()
+                || member.label.to_lowercase().contains(&needle)
+                || (velo_core::is_phone_label(&member.label) && member.label.contains(&compact))
+        })
         .take(8)
         .cloned()
         .collect()
 }
 
-/// Display label for a roster row: the name if anyone has one, otherwise the
-/// address's user part.
+/// Display label for a roster row: the name if anyone has one, then their
+/// number. Only somebody whose number WhatsApp hides falls back to the address,
+/// which keeps two such people apart when a mention is sent.
 pub fn member_label(member: &GroupMember) -> String {
     member
         .name
@@ -55,6 +62,15 @@ pub fn member_label(member: &GroupMember) -> String {
         .map(str::trim)
         .filter(|name| !name.is_empty())
         .map(ToOwned::to_owned)
+        .or_else(|| {
+            let digits = match member.phone.as_deref() {
+                Some(phone) => phone,
+                None if member.jid.ends_with("@s.whatsapp.net") => jid_user(&member.jid),
+                None => return None,
+            };
+            let digits: String = digits.chars().filter(char::is_ascii_digit).collect();
+            (!digits.is_empty()).then(|| format!("+{digits}"))
+        })
         .unwrap_or_else(|| jid_user(&member.jid).to_string())
 }
 
@@ -161,6 +177,33 @@ fn token_ranges<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unsaved_member_is_offered_by_number() {
+        let member = |jid: &str, phone: Option<&str>| GroupMember {
+            jid: jid.into(),
+            name: None,
+            phone: phone.map(Into::into),
+            is_admin: false,
+            is_self: false,
+        };
+        let known = member("100200300@lid", Some("+15550001234"));
+        assert_eq!(member_label(&known), "+15550001234");
+        let addressed = member("15550005678@s.whatsapp.net", None);
+        assert_eq!(member_label(&addressed), "+15550005678");
+        let hidden = member("100200301@lid", None);
+        assert_eq!(member_label(&hidden), "100200301");
+
+        let offered = candidates_from_members(&[known, addressed, hidden]);
+        assert_eq!(matching_members(&offered, "+1 555 000 1234").len(), 1);
+        assert_eq!(
+            rewrite_from_roster("ask @+15550001234", &offered),
+            (
+                "ask @100200300".to_string(),
+                vec!["100200300@lid".to_string()]
+            )
+        );
+    }
 
     #[test]
     fn an_at_after_a_letter_is_not_a_mention_query() {
