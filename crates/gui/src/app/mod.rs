@@ -3681,7 +3681,9 @@ impl WhatsAppApp {
             return;
         }
         let chat = match self.name_cache.get(jid) {
-            Some(name) => Chat::with_name(jid.to_string(), name.clone()),
+            Some(name) => {
+                Chat::with_name_priority(jid.to_string(), name.clone(), sender_name_priority(name))
+            }
             None => Chat::new(jid.to_string()),
         };
         // Into its sidebar slot, not index 0: a fresh chat carries no pin
@@ -4783,15 +4785,15 @@ impl WhatsAppApp {
 
         // Cache the sender's name if provided
         if let Some(ref name) = sender_name {
-            self.name_cache.insert(message.sender.clone(), name.clone());
+            self.cache_name(&message.sender, name);
         }
 
         // For group chats — and the status broadcast, which is likewise a
         // stream of other people's rows — set sender_name for display.
         if (is_group || is_status) && !message.is_from_me {
-            message.sender_name = sender_name
-                .clone()
-                .or_else(|| self.name_cache.get(&message.sender).cloned());
+            // The cache was just offered this name, and holds a better one
+            // where the envelope only had a number.
+            message.sender_name = self.name_cache.get(&message.sender).cloned();
         }
 
         // Capture the user-facing part before the message moves into its
@@ -4853,7 +4855,7 @@ impl WhatsAppApp {
                     && let Some(ref name) = sender_name
                     && !message.is_from_me
                 {
-                    chat.set_name_if_not_worse(name.clone(), 2);
+                    chat.set_name_if_not_worse(name.clone(), sender_name_priority(name));
                 }
             }
             // Status broadcasts: don't update any names
@@ -4893,7 +4895,8 @@ impl WhatsAppApp {
             };
 
             let mut new_chat = if let Some(name) = display_name {
-                Chat::with_name(chat_jid.clone(), name)
+                let priority = sender_name_priority(&name);
+                Chat::with_name_priority(chat_jid.clone(), name, priority)
             } else {
                 Chat::new(chat_jid.clone())
             };
@@ -5217,6 +5220,14 @@ impl WhatsAppApp {
         }
     }
 
+    /// Remember what somebody is called, unless all that is on offer is a
+    /// number and a name is already held.
+    fn cache_name(&mut self, jid: &str, name: &str) {
+        if velo_core::outranks_label(name, self.name_cache.get(jid).map(String::as_str)) {
+            self.name_cache.insert(jid.to_owned(), name.to_owned());
+        }
+    }
+
     /// Someone started or stopped typing.
     fn handle_chat_presence(
         &mut self,
@@ -5253,19 +5264,24 @@ impl WhatsAppApp {
                 // walks the timeline.
                 let name = match sender_name {
                     Some(name) => {
-                        if self
+                        let current = self
                             .find_chat(&chat_jid)
-                            .and_then(|chat| chat.participant_name(&sender_jid))
-                            != Some(name.as_str())
+                            .and_then(|chat| chat.participant_name(&sender_jid));
+                        if let Some(better) = current
+                            .filter(|current| !velo_core::outranks_label(&name, Some(current)))
                         {
-                            self.name_cache.insert(sender_jid.clone(), name.clone());
-                            if let Some(chat) = self.find_chat_mut(&chat_jid) {
-                                chat.update_participant(sender_jid.clone(), name.clone());
+                            better.to_owned()
+                        } else {
+                            if current != Some(name.as_str()) {
+                                self.cache_name(&sender_jid, &name);
+                                if let Some(chat) = self.find_chat_mut(&chat_jid) {
+                                    chat.update_participant(sender_jid.clone(), name.clone());
+                                }
+                                // Rows that were waiting for this name have it now.
+                                self.invalidate_message_cache(&chat_jid, cx);
                             }
-                            // Rows that were waiting for this name have it now.
-                            self.invalidate_message_cache(&chat_jid, cx);
+                            name
                         }
-                        name
                     }
                     // No answer in this event: memory of earlier ones, and
                     // the JID is the honest last resort.
@@ -6176,6 +6192,16 @@ fn evict_stale_timelines(cache: &mut HashMap<String, MessageListCache>, keep: &s
 /// there is more than a viewport left to cap. See [`MIN_DECODED_IMAGES`].
 fn over_budget(held: usize, entries: usize) -> bool {
     entries >= MAX_DECODED_IMAGES || (held > DECODED_IMAGE_BUDGET && entries > MIN_DECODED_IMAGES)
+}
+
+/// How much a name carried by a message is worth as a chat's title: a bare
+/// number is the last resort, and anything that knows a name replaces it.
+fn sender_name_priority(name: &str) -> u8 {
+    if velo_core::is_phone_label(name) {
+        0
+    } else {
+        2
+    }
 }
 
 /// Where `chat` belongs in a sidebar-ordered list that does not contain it:

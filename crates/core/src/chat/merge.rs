@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use super::Chat;
 use super::message::ChatMessage;
+use super::{Chat, outranks_label};
 use crate::message_status::MessageStatus;
 
 impl Chat {
@@ -280,7 +280,12 @@ impl Chat {
             {
                 message.edited |= existing.edited;
             }
-            if message.sender_name.is_none() {
+            if let Some(known) = existing.sender_name.as_deref()
+                && message
+                    .sender_name
+                    .as_deref()
+                    .is_none_or(|label| !outranks_label(label, Some(known)))
+            {
                 message.sender_name = existing.sender_name.clone();
             }
             unchanged = existing == message;

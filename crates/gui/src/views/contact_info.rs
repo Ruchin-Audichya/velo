@@ -110,8 +110,7 @@ fn member_order(roster: &GroupRoster, query: &str) -> Vec<usize> {
             let matches = query.is_empty()
                 || member_label(member).to_lowercase().contains(&query)
                 || (by_number
-                    && describe_address(&member.jid)
-                        .0
+                    && member_number(member)
                         .is_some_and(|number| number.replace(' ', "").contains(&digits)));
             matches.then_some(ix)
         })
@@ -127,6 +126,13 @@ fn member_order(roster: &GroupRoster, query: &str) -> Vec<usize> {
     indices
 }
 
+/// Their number, whether the address spells it or the daemon knew it.
+fn member_number(member: &GroupMember) -> Option<String> {
+    describe_address(&member.jid)
+        .0
+        .or_else(|| member.phone.clone())
+}
+
 fn member_label(member: &GroupMember) -> String {
     if member.is_self {
         crate::tr!(You).into()
@@ -134,7 +140,7 @@ fn member_label(member: &GroupMember) -> String {
         member
             .name
             .clone()
-            .or_else(|| describe_address(&member.jid).0)
+            .or_else(|| member_number(member))
             .unwrap_or_else(|| crate::tr!(UnknownGroupMember).into())
     }
 }
@@ -361,7 +367,7 @@ fn directory(
                             // A nameless privacy ID cannot be distinguished safely.
                             let manageable = access == DirectoryAccess::Admin
                                 && (member.name.as_ref().is_some_and(|s| !s.trim().is_empty())
-                                    || describe_address(&member.jid).0.is_some())
+                                    || member_number(member).is_some())
                                 && !member.is_self
                                 && roster
                                     .details
@@ -1027,6 +1033,7 @@ mod tests {
             .map(|ix| GroupMember {
                 jid: format!("fixture-{ix}@example.invalid"),
                 name: Some(format!("Member {ix}")),
+                phone: None,
                 is_self: ix == 0,
                 is_admin: ix == 349,
             })
@@ -1034,12 +1041,14 @@ mod tests {
         members.push(GroupMember {
             jid: "777777777777@lid".into(),
             name: None,
+            phone: None,
             is_self: false,
             is_admin: false,
         });
         members.push(GroupMember {
             jid: "12025550192@s.whatsapp.net".into(),
             name: Some("Sample".into()),
+            phone: None,
             is_self: false,
             is_admin: false,
         });
@@ -1066,6 +1075,7 @@ mod tests {
             members: vec![GroupMember {
                 jid: "1@lid".into(),
                 name: None,
+                phone: None,
                 is_self: true,
                 is_admin: true,
             }],

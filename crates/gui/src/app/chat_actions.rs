@@ -739,12 +739,14 @@ mod tests {
                             velo_core::GroupMember {
                                 jid: "1@lid".into(),
                                 name: None,
+                                phone: None,
                                 is_admin: true,
                                 is_self: true,
                             },
                             velo_core::GroupMember {
                                 jid: target.into(),
                                 name: Some("Sample".into()),
+                                phone: None,
                                 is_admin: false,
                                 is_self: false,
                             },

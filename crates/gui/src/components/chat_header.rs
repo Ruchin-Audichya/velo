@@ -609,6 +609,7 @@ mod tests {
             .map(|(i, name)| GroupMember {
                 jid: format!("{i}@s.whatsapp.net"),
                 name: Some((*name).to_string()),
+                phone: None,
                 is_self: false,
                 is_admin: false,
             })
@@ -616,6 +617,7 @@ mod tests {
         members.extend((0..unnamed).map(|i| GroupMember {
             jid: format!("{i}@lid"),
             name: None,
+            phone: None,
             is_self: false,
             is_admin: false,
         }));
@@ -623,6 +625,7 @@ mod tests {
             members.push(GroupMember {
                 jid: "me@s.whatsapp.net".to_string(),
                 name: None,
+                phone: None,
                 is_self: true,
                 is_admin: false,
             });

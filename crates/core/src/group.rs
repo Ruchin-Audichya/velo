@@ -81,6 +81,13 @@ pub struct GroupMember {
     /// been given a number can never be improved by a name arriving later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Their number, ready to draw, when `jid` is a privacy ID that hides it
+    /// and the server has told this account which number is behind it.
+    ///
+    /// Beside `name` rather than in it, so a front end can still tell a
+    /// person somebody has named from one it only has a number for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<String>,
     /// Whether this member is the account reading it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_self: bool,
@@ -252,6 +259,7 @@ mod tests {
             members: vec![GroupMember {
                 jid: actor.into(),
                 name: None,
+                phone: None,
                 is_self: true,
                 is_admin: true,
             }],
@@ -310,6 +318,7 @@ mod tests {
         let member = |jid: &str, is_self, is_admin| GroupMember {
             jid: jid.into(),
             name: None,
+            phone: None,
             is_self,
             is_admin,
         };

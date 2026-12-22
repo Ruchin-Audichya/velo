@@ -1190,7 +1190,7 @@ impl WhatsAppClient {
             quoted.sender.clone_from(&identity.canonical_jid);
             if quoted.sender_name.is_empty()
                 && !me.iter().any(|own| *own == identity.canonical_jid)
-                && let Some(name) = names.known(client, &jid, None).await
+                && let Some(name) = names.labelled(client, &jid, None).await
             {
                 quoted.sender_name = name;
             }
@@ -1239,8 +1239,13 @@ impl WhatsAppClient {
             // phone number could never be renamed by the push name that
             // arrives a second later, and the same person would read as a
             // number on their reloaded bubbles and by name on their new ones.
-            // Drawing a number where nothing is known is the *renderer's* job.
-            msg.sender_name = names.named(chat_store, &jid, None, &identity).await;
+            // Drawing a number where nothing is known is the *renderer's* job,
+            // except behind a LID, where the renderer has no number to draw:
+            // that label is one `update_participant` knows to replace.
+            msg.sender_name = names
+                .named(chat_store, &jid, None, &identity)
+                .await
+                .or_else(|| crate::names::number_behind(&jid, &identity));
         }
     }
 }

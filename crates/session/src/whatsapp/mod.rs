@@ -2274,7 +2274,7 @@ impl WhatsAppClient {
                 // line sits directly under this person's bubbles, and a name
                 // picked by a different rule is the same person twice.
                 let sender_name = match composing {
-                    Some(_) => names.known(&client, &sender, None).await,
+                    Some(_) => names.labelled(&client, &sender, None).await,
                     // Nobody draws the name of someone who stopped.
                     None => None,
                 };
@@ -2373,7 +2373,7 @@ impl WhatsAppClient {
                     // Resolved, or the same last resort every other surface
                     // falls back to: a notice naming somebody by the digits of
                     // a LID reads as a phone number that is not one.
-                    if let Some(name) = names.known(&client, &jid, None).await {
+                    if let Some(name) = names.labelled(&client, &jid, None).await {
                         named.insert(key, name);
                     }
                 }
@@ -2602,6 +2602,12 @@ impl WhatsAppClient {
         // ever appear: an unreadable mapping falls back to the address the
         // message arrived under — which is the chat it would have been filed
         // in before any of this existed — rather than dropping it.
+        // The library learned this pair from the envelope before dispatching,
+        // and says so to nobody.
+        if info.source.sender_alt.is_some() {
+            names.forget_miss(&info.source.sender);
+        }
+
         let chat_jid = match names.chat_key(client, &info.source.chat).await {
             Some(key) => key,
             None => {
@@ -2637,7 +2643,7 @@ impl WhatsAppClient {
             None
         } else {
             names
-                .known(
+                .labelled(
                     client,
                     &info.source.sender,
                     Some(info.push_name.as_str()).filter(|name| !name.is_empty()),

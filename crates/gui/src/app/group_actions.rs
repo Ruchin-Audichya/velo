@@ -395,6 +395,7 @@ mod tests {
                         members: vec![GroupMember {
                             jid: actor.into(),
                             name: None,
+                            phone: None,
                             is_self: true,
                             is_admin: true,
                         }],

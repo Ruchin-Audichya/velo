@@ -301,6 +301,57 @@ impl NameBook {
         self.named(&store, jid, offered, &identity).await
     }
 
+    /// What to write on a row whose author's address cannot be read as a
+    /// number: [`known`](Self::known), then the number behind a privacy ID.
+    ///
+    /// Only for a LID. A phone-number address carries its own number, so the
+    /// renderer still draws that one; a LID row reaches the renderer with
+    /// nothing to draw but "Unknown contact", although this process holds the
+    /// pair. [`velo_core::is_phone_label`] keeps the number replaceable by the
+    /// first real name.
+    pub(crate) async fn labelled<S: LidPnSource + ?Sized>(
+        &self,
+        client: &S,
+        jid: &Jid,
+        offered: Option<&str>,
+    ) -> Option<String> {
+        if let Some(name) = self.known(client, jid, offered).await {
+            return Some(name);
+        }
+        let identity = self.identity(client, jid).await;
+        number_behind(jid, &identity)
+    }
+
+    /// The number behind a privacy ID, formatted for a list of people.
+    pub(crate) async fn phone_behind<S: LidPnSource + ?Sized>(
+        &self,
+        client: &S,
+        jid: &Jid,
+    ) -> Option<String> {
+        if !jid.is_lid() {
+            return None;
+        }
+        self.identity(client, jid)
+            .await
+            .contact_jids
+            .iter()
+            .filter(|alias| alias.is_pn())
+            .find_map(|pn| velo_core::format_phone_jid(&pn.to_string()))
+    }
+
+    /// Drop the remembered answer for `jid` if it was "no number known".
+    ///
+    /// The library learns pairs on its own, from the envelope of a message or
+    /// a group's routing list, and announces none of it. An envelope that
+    /// names both addresses is proof that an earlier miss is out of date.
+    pub(crate) fn forget_miss(&self, jid: &Jid) {
+        let key = jid.to_non_ad_string();
+        let mut cache = lock(&self.cache);
+        if cache.identities.get(&key).is_some_and(|id| !id.has_phone) {
+            cache.identities.remove(&key);
+        }
+    }
+
     /// The address book's answer for one alias.
     async fn contact_name(&self, store: &ChatStore, jid: &Jid) -> Option<String> {
         let key = jid.to_string();
@@ -368,6 +419,11 @@ async fn build_identity<S: LidPnSource + ?Sized>(client: &S, jid: &Jid) -> ChatI
         has_phone,
         settled,
     }
+}
+
+/// The number to label a privacy ID with, when the pair is known.
+pub(crate) fn number_behind(jid: &Jid, identity: &ChatIdentity) -> Option<String> {
+    (jid.is_lid() && identity.has_phone).then(|| identity.fallback_name.clone())
 }
 
 /// Whether a name is worth carrying.
@@ -680,6 +736,55 @@ mod tests {
             2,
             "a contact/mapping invalidation re-reads the learned pair"
         );
+    }
+
+    /// The reported bug: the pair was known and the row still said "Unknown
+    /// contact", because only an address-book or push name ever reached it.
+    #[tokio::test]
+    async fn a_nameless_privacy_id_is_labelled_with_its_number() {
+        let pairs = Pairs::knowing("111000011112222", "559900000001");
+        let book = book();
+
+        assert_eq!(book.known(&pairs, &jid(PEER_LID), None).await, None);
+        assert_eq!(
+            book.labelled(&pairs, &jid(PEER_LID), None).await.as_deref(),
+            Some("+559900000001")
+        );
+        assert_eq!(
+            book.labelled(&pairs, &jid(PEER_LID), Some("Ana"))
+                .await
+                .as_deref(),
+            Some("Ana")
+        );
+        // A phone-number address already says its own number.
+        assert_eq!(book.labelled(&pairs, &jid(PEER), None).await, None);
+        assert!(book.phone_behind(&pairs, &jid(PEER_LID)).await.is_some());
+
+        // And a pair nobody has told us is never turned into digits.
+        let unknown = LearningPairs::unknown();
+        let book = self::book();
+        assert_eq!(book.labelled(&unknown, &jid(PEER_LID), None).await, None);
+        assert_eq!(book.phone_behind(&unknown, &jid(PEER_LID)).await, None);
+    }
+
+    #[tokio::test]
+    async fn an_envelope_that_names_both_addresses_retires_the_miss() {
+        let pairs = LearningPairs::unknown();
+        let book = book();
+        assert_eq!(book.labelled(&pairs, &jid(PEER_LID), None).await, None);
+
+        pairs.learns("111000011112222", "559900000001");
+        book.forget_miss(&jid(PEER_LID));
+        assert_eq!(
+            book.labelled(&pairs, &jid(PEER_LID), None).await.as_deref(),
+            Some("+559900000001")
+        );
+
+        // A pair already known costs nothing to be told again.
+        let reads = pairs.reads.load(Ordering::Relaxed);
+        book.forget_miss(&jid(PEER_LID));
+        book.identity(&pairs, &jid(PEER_LID)).await;
+        assert_eq!(pairs.reads.load(Ordering::Relaxed), reads);
     }
 
     #[tokio::test]

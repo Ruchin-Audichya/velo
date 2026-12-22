@@ -2778,12 +2778,14 @@ mod tests {
                     velo_core::GroupMember {
                         jid: "559900000001@s.whatsapp.net".into(),
                         name: Some("Ana".into()),
+                        phone: None,
                         is_self: false,
                         is_admin: false,
                     },
                     velo_core::GroupMember {
                         jid: "559900000002@s.whatsapp.net".into(),
                         name: None,
+                        phone: None,
                         is_self: true,
                         is_admin: false,
                     },

@@ -289,6 +289,7 @@ fn review_group(app: &mut WhatsAppApp, window: &mut Window, cx: &mut Context<Wha
                 .map(|i| velo_core::GroupMember {
                     jid: format!("sample{i}@example.invalid"),
                     name: Some(format!("Studio member {i:03}")),
+                    phone: None,
                     is_self: i == 0,
                     is_admin: i < 3,
                 })
@@ -431,18 +432,21 @@ fn seed_group_review_chat(app: &mut WhatsAppApp) {
                 velo_core::GroupMember {
                     jid: "sample0@example.invalid".into(),
                     name: Some("You".into()),
+                    phone: None,
                     is_self: true,
                     is_admin: true,
                 },
                 velo_core::GroupMember {
                     jid: "sample1@example.invalid".into(),
                     name: Some("Mira".into()),
+                    phone: None,
                     is_self: false,
                     is_admin: false,
                 },
                 velo_core::GroupMember {
                     jid: "sample2@example.invalid".into(),
                     name: Some("Kai".into()),
+                    phone: None,
                     is_self: false,
                     is_admin: false,
                 },
