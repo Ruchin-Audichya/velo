@@ -58,6 +58,11 @@ fn review_settings() -> ThemeSettings {
             |v| v.parse().unwrap(),
         ),
         reduce_transparency: std::env::var_os("VELO_REVIEW_OPAQUE").is_some(),
+        motion: if std::env::var_os("VELO_REVIEW_STILL").is_some() {
+            crate::motion::MotionLevel::Off
+        } else {
+            Default::default()
+        },
         wallpaper: std::env::var("VELO_REVIEW_WALLPAPER").map_or_else(
             |_| Default::default(),
             |id| id.parse().expect("review wallpaper"),
@@ -124,6 +129,12 @@ fn seed_chats(app: &mut WhatsAppApp) {
             .take(history)
             .chain(std::iter::once(last));
         for (j, body) in texts.enumerate() {
+            let body = if i == 0 && j == history && std::env::var_os("VELO_REVIEW_LINKS").is_some()
+            {
+                "Studio handoff\n\nRead the brief at https://example.invalid/studio/preview.pdf\n\nGallery https://example.invalid/gallery\n\nSchedule https://example.invalid/calendar"
+            } else {
+                body
+            };
             let id = format!("review-{i}-{j}");
             let mut msg = if j % 2 == 0 {
                 ChatMessage::new_incoming(id, jid.clone(), body.into())
@@ -301,6 +312,149 @@ fn review_group(app: &mut WhatsAppApp, window: &mut Window, cx: &mut Context<Wha
     }
 }
 
+/// Isolated chat-path fixtures for unread, group avatars, reactions and `@`.
+fn review_chat_polish(
+    app: &mut WhatsAppApp,
+    window: &mut Window,
+    cx: &mut Context<WhatsAppApp>,
+    mode: &str,
+) {
+    match mode {
+        "unread" | "jump" => {
+            seed_unread_review_chat(app);
+            app.select_chat(
+                "fixture1@example.invalid".into(),
+                ChatOpen::ToCompose,
+                window,
+                cx,
+            );
+        }
+        "group" | "reaction" | "mention" => {
+            seed_group_review_chat(app);
+            app.select_chat("review-chat@g.us".into(), ChatOpen::ToCompose, window, cx);
+            if mode == "mention" {
+                app.ensure_input_area(window, cx);
+                if let Some(input) = app.input_area() {
+                    input.update(cx, |view, cx| view.review_open_mentions(window, cx));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn seed_unread_review_chat(app: &mut WhatsAppApp) {
+    let jid = "fixture1@example.invalid";
+    let Some(at) = app.chats.iter().position(|chat| chat.jid == jid) else {
+        return;
+    };
+    let chat = Arc::make_mut(&mut app.chats[at]);
+    chat.messages.clear();
+    let now = wacore::time::now_utc();
+    let rows = [
+        (false, "The map looks good.", true),
+        (true, "I'll bring the printed version.", true),
+        (false, "Can you check the north entrance?", false),
+        (false, "Two more seats left", false),
+    ];
+    for (i, (from_me, body, read)) in rows.into_iter().enumerate() {
+        let id = format!("review-unread-{i}");
+        let mut msg = if from_me {
+            ChatMessage::new_outgoing(id, body.into())
+        } else {
+            ChatMessage::new_incoming(id, jid.into(), body.into())
+        };
+        msg.timestamp = now - chrono::TimeDelta::minutes(12 - i as i64);
+        msg.is_read = read;
+        chat.messages.push(msg);
+    }
+    chat.unread_count = 2;
+    app.invalidate_chat_cache();
+}
+
+fn seed_group_review_chat(app: &mut WhatsAppApp) {
+    let jid = "review-chat@g.us";
+    let mut group = Chat::new(jid.into());
+    group.is_group = true;
+    group.name = "Studio collective".into();
+    let now = wacore::time::now_utc();
+    let rows = [
+        (
+            "sample1@example.invalid",
+            "Mira",
+            "How is the exhibition coming along?",
+            false,
+        ),
+        (
+            "sample1@example.invalid",
+            "Mira",
+            "We finished hanging the prints this morning.",
+            false,
+        ),
+        (
+            "sample2@example.invalid",
+            "Kai",
+            "I can help with the lighting.",
+            false,
+        ),
+        ("", "", "Around four would be perfect.", true),
+        (
+            "sample1@example.invalid",
+            "Mira",
+            "@Kai thank you — I'll leave the side door open.",
+            false,
+        ),
+    ];
+    for (i, (sender, name, body, from_me)) in rows.into_iter().enumerate() {
+        let id = format!("review-group-{i}");
+        let mut msg = if from_me {
+            ChatMessage::new_outgoing(id, body.into())
+        } else {
+            ChatMessage::new_incoming(id, sender.into(), body.into())
+        };
+        if !from_me {
+            msg.sender_name = Some(name.into());
+        }
+        msg.timestamp = now - chrono::TimeDelta::minutes(10 - i as i64);
+        if i == 4 {
+            msg.reactions
+                .insert("👍".into(), vec!["sample2@example.invalid".into()]);
+        }
+        group.messages.push(msg);
+    }
+    app.chats.push(Arc::new(group));
+    app.group_rosters.insert(
+        jid.into(),
+        velo_core::GroupRoster {
+            jid: jid.into(),
+            members: vec![
+                velo_core::GroupMember {
+                    jid: "sample0@example.invalid".into(),
+                    name: Some("You".into()),
+                    is_self: true,
+                    is_admin: true,
+                },
+                velo_core::GroupMember {
+                    jid: "sample1@example.invalid".into(),
+                    name: Some("Mira".into()),
+                    is_self: false,
+                    is_admin: false,
+                },
+                velo_core::GroupMember {
+                    jid: "sample2@example.invalid".into(),
+                    name: Some("Kai".into()),
+                    is_self: false,
+                    is_admin: false,
+                },
+            ],
+            posting_blocked: None,
+            details: None,
+            posting_known: true,
+        },
+    );
+    app.invalidate_chat_cache();
+}
+
 #[test]
 #[ignore = "interactive GPUI review using synthetic chats"]
 fn synthetic_desktop() {
@@ -363,6 +517,9 @@ fn synthetic_desktop() {
                 assert!(cx.product().glass.is_none());
                 assert!(cx.product().settings().reduce_transparency);
             }
+            if let Ok(mode) = std::env::var("VELO_REVIEW_PDF") {
+                return crate::platform::pdf::review(&mode, window, cx);
+            }
             if let Ok(phase) = std::env::var("VELO_REVIEW_GRID") {
                 let phase = phase.parse::<u8>().expect("grid phase");
                 let grid = cx.new(|_| PrismGrid(phase));
@@ -420,6 +577,9 @@ fn synthetic_desktop() {
                     window,
                     cx,
                 );
+                if let Ok(mode) = std::env::var("VELO_REVIEW_CHAT") {
+                    review_chat_polish(app, window, cx, &mode);
+                }
                 if std::env::var_os("VELO_REVIEW_GALLERY").is_some() {
                     app.files_open = std::env::var_os("VELO_REVIEW_VIEWER").is_none();
                 }
@@ -454,6 +614,62 @@ fn synthetic_desktop() {
                             ..Default::default()
                         });
                     });
+                });
+            }
+            if std::env::var_os("VELO_REVIEW_MENU").is_some() {
+                let target = app.clone();
+                window.on_next_frame(move |window, cx| {
+                    if let Some(builder) = message_menu::REVIEW_MENU.take() {
+                        let viewport = window.viewport_size();
+                        target.update(cx, |app, cx| {
+                            if let Ok(mode) = std::env::var("VELO_REVIEW_MENU")
+                                && mode == "cycle"
+                            {
+                                for _ in 0..12 {
+                                    app.open_message_menu(
+                                        "review-0-5",
+                                        gpui::point(viewport.width * 0.99, viewport.height * 0.95),
+                                        builder.clone(),
+                                        window,
+                                        cx,
+                                    );
+                                    assert!(app.close_message_menu(window, cx));
+                                }
+                            }
+                            app.open_message_menu(
+                                "review-0-5",
+                                gpui::point(viewport.width * 0.69, viewport.height * 0.35),
+                                builder,
+                                window,
+                                cx,
+                            );
+                            if let Ok(variant) = std::env::var("VELO_REVIEW_MENU_THEME") {
+                                let preset = variant.parse::<Preset>().expect("review menu theme");
+                                crate::theme::install(
+                                    ThemeSettings {
+                                        preset,
+                                        palette: preset.palette(),
+                                        ..review_settings()
+                                    },
+                                    cx,
+                                );
+                            }
+                        });
+                    }
+                });
+            }
+            if let Ok(mood) = std::env::var("VELO_REVIEW_EMOJI") {
+                app.update(cx, |app, cx| {
+                    let id = app
+                        .find_chat("fixture0@example.invalid")
+                        .and_then(|chat| chat.messages.last())
+                        .map(|message| message.id.clone());
+                    if let Some(id) = id {
+                        app.open_full_reaction_picker(&id, window, cx);
+                        if let Some(input) = &app.reaction_picker_search {
+                            input.update(cx, |state, cx| state.set_value(mood, window, cx));
+                        }
+                    }
                 });
             }
             if std::env::var_os("VELO_REVIEW_RECORDER").is_some() {

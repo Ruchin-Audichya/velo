@@ -170,7 +170,6 @@ pub enum Surface {
     Composer,
     Popover,
     Date,
-    Menu,
 }
 
 /// Reuse the theme's resolved tint on full-height panes. Compact cards
@@ -247,11 +246,6 @@ pub fn glass_panel<T: Styled>(el: T, kind: Surface, cx: &App) -> T {
             Surface::Chrome => el
                 .border_color(edge)
                 .shadow(vec![rim(shine), reflected(shine * 0.45)]),
-            Surface::Menu => el
-                .border_1()
-                .border_color(edge)
-                .rounded(m.radius_lg())
-                .shadow(vec![rim(shine), reflected(shine * 0.55)]),
             Surface::Composer | Surface::Popover | Surface::Date => {
                 let ambient = BoxShadow::new(
                     gpui::Pixels::default(),
@@ -294,11 +288,6 @@ pub fn glass_panel<T: Styled>(el: T, kind: Surface, cx: &App) -> T {
             BoxShadow::new(-line, -line, ink(p.ring).opacity(0.16)).inset(),
         ]),
         Surface::Chrome => el.border_color(edge).shadow(vec![rim(0.35)]),
-        Surface::Menu => el
-            .border_1()
-            .border_color(edge)
-            .rounded(m.radius_md())
-            .shadow(vec![rim(0.42)]),
         Surface::Composer | Surface::Popover | Surface::Date => {
             let ambient = BoxShadow::new(
                 gpui::Pixels::default(),

@@ -327,7 +327,7 @@ pub(super) fn render_schedule_picker(
         .debug_selector(|| "schedule-picker".into())
         .child(crate::motion::rise_in(
             card("schedule-card", metrics, cx)
-                .child(title("Schedule message", metrics, cx))
+                .child(title(crate::tr!(ScheduleMessage), metrics, cx))
                 .child(
                     div()
                         .p(metrics.space_md())

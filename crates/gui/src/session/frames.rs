@@ -303,6 +303,20 @@ impl<'a> Frames<'a> {
                     archived,
                 })?;
             }
+            DaemonMessage::Channels { id, channels } => match take_pending(self.pending, id) {
+                Some(Awaiting::Channels(tx)) => {
+                    let _ = tx.send(Ok(channels));
+                }
+                Some(waiting) => self.fail(waiting, &Failure::permanent("unexpected channel list")),
+                None => debug!("a channel list arrived for {id}, which nobody is waiting on"),
+            },
+            DaemonMessage::Channel { id, channel } => match take_pending(self.pending, id) {
+                Some(Awaiting::Channel(tx)) => {
+                    let _ = tx.send(Ok(channel));
+                }
+                Some(waiting) => self.fail(waiting, &Failure::permanent("unexpected channel")),
+                None => debug!("a channel arrived for {id}, which nobody is waiting on"),
+            },
             DaemonMessage::GroupMembers { id, roster } => {
                 if take_pending(self.pending, id).is_none() {
                     debug!("a group's members arrived for {id}, which nobody is waiting on");

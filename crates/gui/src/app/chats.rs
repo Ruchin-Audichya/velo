@@ -51,7 +51,7 @@ impl ChatFilter {
         match self {
             Self::All => crate::tr!(All),
             Self::Unread => crate::tr!(Unread),
-            Self::Personal => "Personal",
+            Self::Personal => crate::tr!(Personal),
             Self::Groups => crate::tr!(Groups),
             Self::Archived => crate::tr!(Archived),
         }
@@ -220,6 +220,7 @@ impl WhatsAppApp {
                         && crate::platform::application_is_active()
                         && self.visible_chat.as_deref() == Some(jid.as_str())
                     {
+                        self.capture_open_unread(&jid);
                         Arc::make_mut(&mut self.chats[at]).mark_as_read();
                     }
                     // The read a row without messages could not bound. Spent

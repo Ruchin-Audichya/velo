@@ -255,7 +255,54 @@ pub fn render_message_list(
         // edge comes from the list reaching that edge, which is why the gutter
         // is on the rows.
         .child(div().absolute().inset_0().child(Scrollbar::vertical(state)))
+        .when(!cx.reduce_motion() && cache.items.len() > 8, |el| {
+            el.when_some(sticky_date_label(&cache, state), |el, label| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top(metrics.space_sm())
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .child(
+                            div()
+                                .px(metrics.space_lg())
+                                .py(metrics.space_xs())
+                                .rounded_full()
+                                .bg(cx.theme().secondary)
+                                .border_1()
+                                .border_color(cx.theme().border)
+                                .font_features(crate::components::parts::tabular())
+                                .text_size(metrics.text_micro())
+                                .text_color(parts::subtle(cx))
+                                .map(|el| liquid_glass::glass_panel(el, Surface::Date, cx))
+                                .child(label),
+                        ),
+                )
+            })
+        })
         .into_any_element()
+}
+
+fn sticky_date_label(cache: &MessageListCache, state: &gpui::ListState) -> Option<String> {
+    let top = state.logical_scroll_top().item_ix;
+    if top == 0 {
+        return None;
+    }
+    let mut stamp = None;
+    for item in cache.items.iter().take(top.saturating_add(1)) {
+        match item {
+            TimelineItem::DateDivider(at) => stamp = Some(*at),
+            TimelineItem::Message { ix, .. } => {
+                if let Some(message) = cache.messages.get(*ix) {
+                    stamp = Some(message.timestamp);
+                }
+            }
+            _ => {}
+        }
+    }
+    stamp.map(|at| format_date_divider(&at))
 }
 
 /// One row, whatever kind it is.
@@ -286,6 +333,9 @@ fn render_row(
 
     match item {
         TimelineItem::DateDivider(at) => render_date_divider(*at, metrics, cx).into_any_element(),
+        TimelineItem::UnreadDivider { count } => {
+            render_unread_divider(*count, metrics, cx).into_any_element()
+        }
         TimelineItem::Typing(summary) => {
             render_typing(summary, is_group, metrics, cx).into_any_element()
         }
@@ -296,7 +346,11 @@ fn render_row(
             .py(metrics.space_md())
             .child(render_encryption_notice(metrics, cx))
             .into_any_element(),
-        TimelineItem::Message { ix, starts_run } => {
+        TimelineItem::Message {
+            ix,
+            starts_run,
+            ends_run,
+        } => {
             // `ids` is built from these same messages and indexed the same
             // way, so the two are asked for together: a row that cannot find
             // one cannot find the other either.
@@ -376,6 +430,7 @@ fn render_row(
                     .as_ref()
                     .is_some_and(|quote| quote.sender == "Me" || app.is_own_number(&quote.sender)),
                 starts_run: *starts_run,
+                ends_run: *ends_run,
                 video_player_state: app.video_player_state(message_id),
                 video_frame: app.video_current_frame(message_id),
                 decoded_image,
@@ -397,6 +452,15 @@ fn render_row(
                     .iter()
                     .any(|(chat, id)| chat == chat_jid && id == message_id),
                 is_preparing: app.is_audio_preparing(message_id),
+                reaction_names: msg
+                    .reactions
+                    .values()
+                    .flatten()
+                    .filter_map(|jid| {
+                        app.reaction_sender_label(jid)
+                            .map(|name| (jid.clone(), name))
+                    })
+                    .collect(),
             };
 
             let bubble = render_message_bubble(props, entity.clone(), layout, cx);
@@ -427,6 +491,35 @@ fn render_row(
             }
         }
     }
+}
+
+/// Where this opening's unread messages begin.
+fn render_unread_divider(count: u32, metrics: Metrics, cx: &App) -> impl IntoElement + use<> {
+    let label = if count == 1 {
+        crate::tr!(OneUnreadMessage).to_string()
+    } else {
+        crate::tr!(unread_messages, count)
+    };
+    div()
+        .w_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .py(metrics.space_md())
+        .child(
+            div()
+                .px(metrics.space_lg())
+                .py(metrics.space_xs())
+                .rounded_full()
+                .bg(cx.theme().primary.opacity(0.14))
+                .border_1()
+                .border_color(cx.theme().primary.opacity(0.28))
+                .font_features(crate::components::parts::tabular())
+                .text_size(metrics.text_micro())
+                .text_color(cx.theme().primary)
+                .map(|el| liquid_glass::glass_panel(el, Surface::Date, cx))
+                .child(label),
+        )
 }
 
 /// A day's heading, pinned into the flow as its own row.

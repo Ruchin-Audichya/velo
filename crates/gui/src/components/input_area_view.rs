@@ -18,7 +18,12 @@ use gpui_component::{
     input::{Enter, Input, InputEvent, InputState, Textarea, TextareaState},
 };
 
-use crate::components::{ProductIcon, command_button::CommandButton, parts};
+use crate::components::{
+    Avatar, ProductIcon,
+    command_button::CommandButton,
+    mentions::{MentionCandidate, matching_members, mention_query, rewrite_chosen},
+    parts,
+};
 use crate::platform::picker::AttachmentCategory;
 use crate::theme::{ActiveProductTheme as _, Metrics};
 use gpui::AnimationExt as _;
@@ -27,7 +32,10 @@ use gpui::AnimationExt as _;
 #[derive(Clone, Debug)]
 pub enum InputAreaEvent {
     /// User wants to send the current message
-    SendMessage(String),
+    SendMessage {
+        text: String,
+        mentions: Vec<String>,
+    },
     /// User picked an attachment category from the composer menu.
     ///
     /// Which conversation is the app's to know, and the files are chosen
@@ -223,6 +231,16 @@ pub struct InputAreaView {
     /// configured and closed, real work, on every render of the composer,
     /// for a value that cannot change while the tab is open.
     can_record: bool,
+    /// Group members the `@` picker can name. Empty in a one-to-one chat.
+    mention_members: Vec<MentionCandidate>,
+    mention_open: bool,
+    mention_index: usize,
+    mention_query: String,
+    mention_at: usize,
+    /// Names inserted from the picker, kept so send can rewrite them.
+    chosen_mentions: Vec<(String, String)>,
+    /// Voice-effect chips stay behind this control until asked for.
+    voice_fx_open: bool,
 }
 
 impl EventEmitter<InputAreaEvent> for InputAreaView {}
@@ -257,7 +275,8 @@ impl InputAreaView {
         cx.subscribe_in(&input, window, Self::handle_input_event)
             .detach();
 
-        let emoji_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search emoji…"));
+        let emoji_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(super::emoji_grid::placeholder()));
         cx.subscribe(&emoji_search, |_, _, _: &InputEvent, cx| cx.notify())
             .detach();
         Self {
@@ -289,6 +308,13 @@ impl InputAreaView {
             // to send what it encodes: a daemon over the bridge, the tab
             // holding the account, or the page's own session.
             can_record: velo_audio::can_record(),
+            mention_members: Vec::new(),
+            mention_open: false,
+            mention_index: 0,
+            mention_query: String::new(),
+            mention_at: 0,
+            chosen_mentions: Vec::new(),
+            voice_fx_open: false,
         }
     }
 
@@ -302,12 +328,17 @@ impl InputAreaView {
     ) {
         match event {
             InputEvent::PressEnter { shift: false, .. } => {
-                self.submit_input(window, cx);
+                if self.mention_open {
+                    self.pick_mention(window, cx);
+                } else {
+                    self.submit_input(window, cx);
+                }
             }
             InputEvent::Change => {
                 // Handle typing indicator - minimal work, no notify
                 self.on_keystroke(cx);
                 self.follow_quick_replies(window, cx);
+                self.follow_mentions(cx);
             }
             _ => {}
         }
@@ -355,6 +386,161 @@ impl InputAreaView {
         if matches != self.quick_matches {
             self.quick_matches = matches;
             cx.notify();
+        }
+    }
+
+    /// Open the `@` picker on a synthetic `@`, for the isolated review window.
+    #[cfg(test)]
+    pub(crate) fn review_open_mentions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.swap_text("@", window, cx);
+        self.follow_mentions(cx);
+    }
+
+    /// Who the open group can mention. Called when the conversation or its
+    /// roster changes, never from the parent's per-frame layout pass.
+    pub fn set_mention_members(&mut self, members: Vec<MentionCandidate>, cx: &mut Context<Self>) {
+        if self.mention_members != members {
+            self.mention_members = members;
+            if self.mention_open {
+                self.refresh_mention_matches();
+            }
+            cx.notify();
+        }
+    }
+
+    fn close_mentions(&mut self) {
+        self.mention_open = false;
+        self.mention_index = 0;
+        self.mention_query.clear();
+    }
+
+    fn follow_mentions(&mut self, cx: &mut Context<Self>) {
+        if self.mention_members.is_empty() || self.editing {
+            if self.mention_open {
+                self.close_mentions();
+                cx.notify();
+            }
+            return;
+        }
+        let text = self.input.read(cx).text().to_string();
+        let cursor = self.input.read(cx).cursor();
+        match mention_query(&text, cursor) {
+            Some((at, query)) => {
+                let matches = matching_members(&self.mention_members, &query);
+                if matches.is_empty() {
+                    if self.mention_open {
+                        self.close_mentions();
+                        cx.notify();
+                    }
+                    return;
+                }
+                let changed =
+                    !self.mention_open || self.mention_query != query || self.mention_at != at;
+                self.mention_open = true;
+                self.mention_query = query;
+                self.mention_at = at;
+                if changed {
+                    self.mention_index = 0;
+                } else if self.mention_index >= matches.len() {
+                    self.mention_index = matches.len() - 1;
+                }
+                cx.notify();
+            }
+            None => {
+                if self.mention_open {
+                    self.close_mentions();
+                    cx.notify();
+                }
+            }
+        }
+    }
+
+    fn refresh_mention_matches(&mut self) {
+        let matches = matching_members(&self.mention_members, &self.mention_query);
+        if matches.is_empty() {
+            self.close_mentions();
+        } else if self.mention_index >= matches.len() {
+            self.mention_index = matches.len() - 1;
+        }
+    }
+
+    fn mention_matches(&self) -> Vec<MentionCandidate> {
+        matching_members(&self.mention_members, &self.mention_query)
+    }
+
+    fn pick_mention(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let matches = self.mention_matches();
+        let Some(choice) = matches.get(self.mention_index).cloned() else {
+            self.close_mentions();
+            cx.notify();
+            return;
+        };
+        let text = self.input.read(cx).text().to_string();
+        let cursor = self.input.read(cx).cursor().min(text.len());
+        let at = self.mention_at.min(cursor);
+        if at > text.len() || !text.is_char_boundary(at) || !text.is_char_boundary(cursor) {
+            self.close_mentions();
+            return;
+        }
+        let mut next = String::new();
+        next.push_str(&text[..at]);
+        next.push('@');
+        next.push_str(&choice.label);
+        next.push(' ');
+        next.push_str(&text[cursor..]);
+        let caret = at + 1 + choice.label.len() + 1;
+        self.input.update(cx, |state, cx| {
+            state.set_value(&next, window, cx);
+            state.set_cursor_position(position_at(&next, caret), window, cx);
+        });
+        if !self
+            .chosen_mentions
+            .iter()
+            .any(|(label, jid)| label == &choice.label && jid == &choice.jid)
+        {
+            self.chosen_mentions
+                .push((choice.label.clone(), choice.jid.clone()));
+        }
+        self.close_mentions();
+        window.focus(&self.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    fn handle_mention_key(
+        &mut self,
+        key: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.mention_open {
+            return false;
+        }
+        let count = self.mention_matches().len();
+        if count == 0 {
+            self.close_mentions();
+            return false;
+        }
+        match key {
+            "down" => {
+                self.mention_index = (self.mention_index + 1) % count;
+                cx.notify();
+                true
+            }
+            "up" => {
+                self.mention_index = (self.mention_index + count - 1) % count;
+                cx.notify();
+                true
+            }
+            "escape" => {
+                self.close_mentions();
+                cx.notify();
+                true
+            }
+            "tab" => {
+                self.pick_mention(window, cx);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -455,7 +641,14 @@ impl InputAreaView {
         let old = self.input.read(cx).text().to_string();
         self.input.update(cx, |state, cx| {
             state.set_value(new_text, window, cx);
+            // Multi-line `set_value` parks the caret at the start. A restored
+            // draft is continued from its end, including an unfinished `@`.
+            state.set_cursor_position(position_at(new_text, new_text.len()), window, cx);
         });
+        self.close_mentions();
+        self.chosen_mentions.clear();
+        self.voice_fx_open = false;
+        self.follow_mentions(cx);
         old
     }
 
@@ -476,11 +669,18 @@ impl InputAreaView {
             text = expansion.to_string();
         }
         self.quick_matches.clear();
+        let (text, mentions) = if self.editing {
+            (text, Vec::new())
+        } else {
+            rewrite_chosen(&text, &self.chosen_mentions)
+        };
+        self.chosen_mentions.clear();
+        self.close_mentions();
         self.input.update(cx, |state, cx| {
             state.set_value("", window, cx);
         });
         self.stop_typing_internal(cx);
-        cx.emit(InputAreaEvent::SendMessage(text));
+        cx.emit(InputAreaEvent::SendMessage { text, mentions });
     }
 
     /// Empty the field, once what was in it has been handed elsewhere.
@@ -587,21 +787,25 @@ impl Render for InputAreaView {
 
         if is_recording {
             return div()
-                .relative()
-                .h(height)
+                .min_h(height)
                 .flex_shrink_0()
-                .child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .bottom_0()
-                        .flex()
-                        .justify_center()
-                        .px(metrics.space_md())
-                        .pb(metrics.space_sm())
-                        .child(self.render_recording(control, metrics, cx)),
-                )
+                .flex()
+                .flex_col()
+                .justify_center()
+                .py(metrics.space_sm())
+                .px(metrics.space_md())
+                .occlude()
+                .rounded(metrics.composer_radius())
+                .bg(cx.theme().popover)
+                .when(!liquid_glass::active(cx), |el| el.shadow_md())
+                .when(liquid_glass::active(cx), |el| {
+                    liquid_glass::glass_panel(
+                        liquid_glass::composer_glints(el, cx),
+                        Surface::Composer,
+                        cx,
+                    )
+                })
+                .child(self.render_recording(control, metrics, cx))
                 .into_any_element();
         }
         div()
@@ -654,6 +858,10 @@ impl Render for InputAreaView {
             )
             .children(
                 (self.emoji_open && !is_recording).then(|| self.render_emoji_picker(metrics, cx)),
+            )
+            .children(
+                (self.mention_open && !is_recording)
+                    .then(|| self.render_mention_picker(metrics, cx)),
             )
             .when(!self.quick_matches.is_empty() && !is_recording, |el| {
                 let hover = cx.theme().secondary;
@@ -749,7 +957,12 @@ impl InputAreaView {
                     el.text_color(cx.theme().muted_foreground)
                         .hover(|style| style.bg(cx.theme().secondary))
                 })
-                .on_click(cx.listener(move |view, _, _, cx| {
+                .on_click(cx.listener(move |view, _, window, cx| {
+                    if view.picker_tab != which {
+                        view.emoji_search
+                            .update(cx, |state, cx| state.set_value("", window, cx));
+                        window.focus(&view.emoji_search.read(cx).focus_handle(cx), cx);
+                    }
                     view.picker_tab = which;
                     cx.notify();
                 }))
@@ -758,9 +971,13 @@ impl InputAreaView {
         let tabs = div()
             .flex()
             .gap(metrics.space_sm())
-            .child(tab_button(PickerTab::Emoji, "Emoji", cx))
-            .child(tab_button(PickerTab::Stickers, "Stickers", cx))
-            .child(tab_button(PickerTab::Gifs, "GIFs", cx));
+            .child(tab_button(PickerTab::Emoji, crate::tr!(PickerEmoji), cx))
+            .child(tab_button(
+                PickerTab::Stickers,
+                crate::tr!(PickerStickers),
+                cx,
+            ))
+            .child(tab_button(PickerTab::Gifs, crate::tr!(PickerGifs), cx));
         let page = match tab {
             PickerTab::Emoji => self.render_emoji_page(metrics, cx).into_any_element(),
             PickerTab::Stickers | PickerTab::Gifs => self
@@ -987,7 +1204,7 @@ impl InputAreaView {
                         .child(if stickers {
                             "Nothing here yet. Stickers you send or receive show up under From chats, and Attach → Sticker from image makes your own."
                         } else {
-                            "GIFs you send or receive show up here. To send one, use Attach → GIF or looping video."
+                            crate::tr!(GifPickerEmpty)
                         }),
                 )
             })
@@ -998,85 +1215,87 @@ impl InputAreaView {
         metrics: Metrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        #[derive(serde::Deserialize)]
-        struct Emoji {
-            emoji: String,
-            name: String,
-        }
-        static EMOJI: std::sync::OnceLock<Vec<Emoji>> = std::sync::OnceLock::new();
-        let entries = EMOJI.get_or_init(|| {
-            serde_json::from_str(include_str!("../../assets/emoji.json"))
-                .expect("bundled Unicode emoji data")
-        });
-        let query = self.emoji_search.read(cx).value().to_lowercase();
-        let matches: Vec<_> = entries
-            .iter()
-            .filter(|item| {
-                query.is_empty()
-                    || item.name.to_lowercase().contains(&query)
-                    || item.emoji.contains(&query)
-            })
-            .take(240)
-            .collect();
+        let entity = cx.entity();
+        let query = self.emoji_search.read(cx).value();
+        let dismiss = entity.clone();
+        div().pb(metrics.space_md()).child(super::emoji_grid::grid(
+            "composer-grid",
+            &query,
+            self.emoji_search.clone(),
+            metrics,
+            cx,
+            move |emoji, window, cx| {
+                entity.update(cx, |view, cx| {
+                    view.input.update(cx, |state, cx| {
+                        state.replace_text_in_range(None, emoji, window, cx)
+                    });
+                    super::emoji_grid::record(emoji);
+                    window.focus(&view.focus_handle(cx), cx);
+                    cx.notify();
+                });
+            },
+            move |window, cx| {
+                dismiss.update(cx, |view, cx| {
+                    view.emoji_open = false;
+                    window.focus(&view.focus_handle(cx), cx);
+                    cx.notify();
+                })
+            },
+        ))
+    }
+
+    fn render_mention_picker(
+        &self,
+        metrics: Metrics,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let matches = self.mention_matches();
+        let selected = self.mention_index;
+        let hover = cx.theme().secondary;
         div()
             .flex()
             .flex_col()
-            .gap(metrics.space_sm())
-            .pb(metrics.space_md())
+            .gap(metrics.space_xxs())
+            .pb(metrics.space_sm())
             .child(
                 div()
+                    .px(metrics.space_md())
+                    .text_size(metrics.text_micro())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(crate::tr!(MentionSomeone)),
+            )
+            .children(matches.into_iter().enumerate().map(|(index, member)| {
+                let pick = member.clone();
+                div()
+                    .id(("mention-choice", index))
+                    .debug_selector(move || format!("mention-{index}"))
                     .flex()
                     .items_center()
-                    .gap(metrics.space_sm())
-                    .child(div().flex_1().child(Input::new(&self.emoji_search)))
+                    .gap(metrics.space_md())
+                    .px(metrics.space_md())
+                    .py(metrics.space_xs())
+                    .rounded(metrics.radius_md())
+                    .cursor_pointer()
+                    .when(index == selected, |row| row.bg(hover))
+                    .hover(move |style| style.bg(hover))
+                    .child(Avatar::new(
+                        member.jid.clone(),
+                        &member.label,
+                        metrics.avatar_inline(),
+                    ))
                     .child(
-                        Button::new("emoji-close")
-                            .icon(IconName::Close)
-                            .ghost()
-                            .on_click(cx.listener(|view, _, window, cx| {
-                                view.emoji_open = false;
-                                window.focus(&view.focus_handle(cx), cx);
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .child(
-                div()
-                    .id("emoji-grid")
-                    .h(metrics.touch_target() * 5.0)
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_wrap()
-                    .gap(metrics.space_xs())
-                    .children(matches.into_iter().enumerate().map(|(index, item)| {
-                        let emoji = item.emoji.clone();
-                        // Large enough to tell apart at a glance, as on a
-                        // phone: at label size the faces were a blur.
-                        Button::new(("emoji-pick", index))
-                            .child(
-                                div()
-                                    .text_size(metrics.touch_target() * 0.62)
-                                    .line_height(metrics.touch_target())
-                                    .child(item.emoji.clone()),
-                            )
-                            .tooltip(item.name.clone())
-                            .ghost()
-                            .size(metrics.touch_target() * 1.3)
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                view.input.update(cx, |state, cx| {
-                                    state.replace_text_in_range(None, &emoji, window, cx)
-                                });
-                                window.focus(&view.focus_handle(cx), cx);
-                                cx.notify();
-                            }))
-                    })),
-            )
-            .child(
-                div()
-                    .text_size(metrics.text_small())
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Search to find more emoji, including skin tones and flags."),
-            )
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(metrics.text_body())
+                            .child(member.label.clone()),
+                    )
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        view.mention_index = index;
+                        view.mention_query = pick.label.clone();
+                        view.pick_mention(window, cx);
+                    }))
+            }))
     }
 
     /// The ordinary state: attach, field, emoji, and either record or send.
@@ -1103,6 +1322,12 @@ impl InputAreaView {
 
         div()
             .key_context("MessageComposer")
+            .capture_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, window, cx| {
+                if view.handle_mention_key(event.keystroke.key.as_str(), window, cx) {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                }
+            }))
             .on_action(|action: &Enter, _, cx| {
                 if !action.shift {
                     // The textarea propagates submission. Consume it here so
@@ -1169,13 +1394,17 @@ impl InputAreaView {
                 parts::icon_button(
                     "emoji",
                     Icon::new(ProductIcon::Smile),
-                    "Emoji, GIFs and stickers",
+                    crate::tr!(EmojiGifsStickers),
                     control,
                 )
                 .disabled(self.edit_pending)
-                .on_click(cx.listener(|view, _, _, cx| {
+                .on_click(cx.listener(|view, _, window, cx| {
                     view.emoji_open = !view.emoji_open;
                     if view.emoji_open {
+                        super::emoji_grid::reset_cursor();
+                        if view.picker_tab == PickerTab::Emoji {
+                            window.focus(&view.emoji_search.read(cx).focus_handle(cx), cx);
+                        }
                         cx.emit(InputAreaEvent::PickerOpened);
                     }
                     cx.notify();
@@ -1188,10 +1417,10 @@ impl InputAreaView {
                 let schedule = entity.clone();
                 Button::new("schedule")
                     .rounded_full()
-                    .accessibility_label("Schedule message")
+                    .accessibility_label(crate::tr!(ScheduleMessage))
                     .icon(ProductIcon::CalendarClock)
                     .ghost()
-                    .tooltip("Schedule message")
+                    .tooltip(crate::tr!(ScheduleMessage))
                     .w(control)
                     .h(control)
                     .cursor_pointer()
@@ -1301,7 +1530,7 @@ impl InputAreaView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let theme = cx.theme();
-        let rows: [(ProductIcon, &'static str, gpui::Hsla, AttachChoice); 7] = [
+        let rows: [(ProductIcon, &'static str, gpui::Hsla, AttachChoice); 8] = [
             (
                 ProductIcon::AttachDocument,
                 if cfg!(target_family = "wasm") {
@@ -1317,6 +1546,12 @@ impl InputAreaView {
                 crate::tr!(PhotosAndVideos),
                 theme.blue,
                 AttachChoice::Files(AttachmentCategory::PhotosVideos),
+            ),
+            (
+                ProductIcon::Film,
+                crate::tr!(AttachGif),
+                theme.blue.blend(theme.magenta.opacity(0.45)),
+                AttachChoice::Files(AttachmentCategory::Gif),
             ),
             (
                 ProductIcon::AttachCamera,
@@ -1482,92 +1717,28 @@ impl InputAreaView {
         let chosen = crate::labs::current().voice_effect;
         let entity = cx.entity();
         let cancel = entity.clone();
-        let primary = cx.theme().primary;
+        let send = entity.clone();
         let ink = cx.theme().foreground;
-        let quiet = cx.theme().muted_foreground;
-        let panel = div()
-            .occlude()
-            .w_full()
-            .min_w_0()
-            .max_w(metrics.scaled(480.))
+        let fx_open = self.voice_fx_open;
+        div()
             .flex()
             .flex_col()
-            .gap(metrics.space_md())
-            .p(metrics.space_lg())
-            .rounded(metrics.radius_xl())
-            .bg(cx.theme().popover)
-            .border_1()
-            .border_color(cx.theme().border)
-            .shadow_lg()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(metrics.space_md())
-                    .child(
-                        div()
-                            .size(metrics.space_md())
-                            .rounded_full()
-                            .bg(cx.theme().danger),
-                    )
-                    .child(
-                        div()
-                            .text_size(metrics.text_secondary())
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(ink)
-                            .child(crate::tr!(Recording)),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .font_features(parts::tabular())
-                            .text_color(ink)
-                            .child(self.recording_elapsed()),
-                    ),
-            )
-            .child(render_level(self.levels, metrics, cx))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .text_size(metrics.text_small())
-                    .text_color(quiet)
-                    .child(crate::tr!(VoiceChanger))
-                    .child(div().text_color(primary).child(chosen.label())),
-            )
-            .children(
-                VoiceEffect::ALL
-                    .chunks(3)
-                    .enumerate()
-                    .map(|(row, effects)| {
-                        div().flex().w_full().gap(metrics.space_sm()).children(
-                            effects.iter().copied().enumerate().map(|(col, effect)| {
+            .gap(metrics.space_sm())
+            .when(fx_open, |el| {
+                el.child(
+                    div().flex().flex_wrap().gap(metrics.space_xs()).children(
+                        VoiceEffect::ALL
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, effect)| {
                                 let active = effect == chosen;
-                                let tint = [
-                                    cx.theme().primary,
-                                    cx.theme().danger,
-                                    cx.theme().warning,
-                                    cx.theme().info,
-                                    cx.theme().success,
-                                ][(row * 3 + col) % 5];
-                                Button::new(("voice-effect", row * 3 + col))
+                                Button::new(("voice-effect", index))
                                     .ghost()
                                     .small()
                                     .label(effect.label())
                                     .accessibility_label(effect.label())
                                     .toggled(active)
-                                    .flex_1()
-                                    .min_w_0()
                                     .rounded(metrics.radius_md())
-                                    .border_1()
-                                    .border_color(if active { primary } else { cx.theme().border })
-                                    .bg(if active {
-                                        tint.opacity(0.26)
-                                    } else {
-                                        tint.opacity(0.14)
-                                    })
-                                    .text_color(ink)
                                     .cursor_pointer()
                                     .on_click(cx.listener(move |_, _, _, cx| {
                                         if crate::labs::update(move |labs| {
@@ -1582,20 +1753,14 @@ impl InputAreaView {
                                         cx.notify();
                                     }))
                             }),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .text_size(metrics.text_meta())
-                    .text_color(quiet)
-                    .child(crate::tr!(VoiceEffectHint)),
-            )
+                    ),
+                )
+            })
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(metrics.space_lg())
+                    .gap(metrics.space_md())
                     .child(
                         parts::icon_button(
                             "cancel-recording",
@@ -1610,20 +1775,51 @@ impl InputAreaView {
                         }),
                     )
                     .child(
-                        Button::new("send-recording")
-                            .primary()
-                            .flex_1()
+                        div()
+                            .size(metrics.space_md())
                             .rounded_full()
-                            .label(crate::tr!(SendVoiceMessage))
-                            .icon(IconName::ArrowRight)
-                            .h(control)
-                            .cursor_pointer()
-                            .on_click(move |_, _, cx| {
-                                entity.update(cx, |view, cx| view.toggle_recording(cx))
-                            }),
+                            .bg(cx.theme().danger)
+                            .flex_shrink_0(),
+                    )
+                    .child(
+                        div()
+                            .font_features(parts::tabular())
+                            .text_color(ink)
+                            .flex_shrink_0()
+                            .child(self.recording_elapsed()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(render_level(self.levels, metrics, cx)),
+                    )
+                    .child(
+                        parts::icon_button(
+                            "voice-changer",
+                            Icon::new(ProductIcon::Mic),
+                            crate::tr!(VoiceChanger),
+                            control,
+                        )
+                        .cursor_pointer()
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.voice_fx_open = !view.voice_fx_open;
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        parts::icon_button(
+                            "send-recording",
+                            Icon::new(IconName::ArrowRight),
+                            crate::tr!(SendVoiceMessage),
+                            control,
+                        )
+                        .cursor_pointer()
+                        .on_click(move |_, _, cx| {
+                            send.update(cx, |view, cx| view.toggle_recording(cx))
+                        }),
                     ),
-            );
-        liquid_glass::glass_panel(panel, Surface::Popover, cx)
+            )
     }
 }
 
@@ -1649,6 +1845,18 @@ fn render_level(levels: [f32; 32], metrics: Metrics, cx: &App) -> impl IntoEleme
                     colours[1].mix(colours[2], (i - 16) as f32 / 15.)
                 }))
         }))
+}
+
+fn position_at(text: &str, byte_offset: usize) -> gpui_component::input::Position {
+    let clamped = byte_offset.min(text.len());
+    let before = if text.is_char_boundary(clamped) {
+        &text[..clamped]
+    } else {
+        text
+    };
+    let line = before.bytes().filter(|b| *b == b'\n').count();
+    let column = before.rsplit('\n').next().unwrap_or("").chars().count();
+    gpui_component::input::Position::new(line as u32, column as u32)
 }
 
 /// The message being replied to, above the field, with a way to drop it.
@@ -1886,7 +2094,7 @@ mod tests {
         let observed = sent.clone();
         let _subscription = cx.update(|cx| {
             cx.subscribe(&input, move |_, event: &InputAreaEvent, _| {
-                if let InputAreaEvent::SendMessage(text) = event {
+                if let InputAreaEvent::SendMessage { text, .. } = event {
                     observed.borrow_mut().push(text.clone());
                 }
             })
@@ -1939,7 +2147,7 @@ mod tests {
         let observed = sent.clone();
         let _subscription = cx.update(|cx| {
             cx.subscribe(&input, move |_, event: &InputAreaEvent, _| {
-                if let InputAreaEvent::SendMessage(text) = event {
+                if let InputAreaEvent::SendMessage { text, .. } = event {
                     observed.borrow_mut().push(text.clone());
                 }
             })
@@ -2043,6 +2251,32 @@ mod tests {
     }
 
     #[gpui::test]
+    fn emoji_grid_keyboard_inserts_a_mood_without_sending(test_cx: &mut gpui::TestAppContext) {
+        use gpui::Focusable as _;
+        let VisualComposerFixture {
+            mut cx,
+            input,
+            _events,
+            ..
+        } = visual_setup(test_cx);
+        cx.update(|window, cx| {
+            input.update(cx, |view, cx| {
+                view.emoji_open = true;
+                view.emoji_search
+                    .update(cx, |field, cx| field.set_value("khush", window, cx));
+                window.focus(&view.emoji_search.read(cx).focus_handle(cx), cx);
+                cx.notify();
+            });
+        });
+        cx.run_until_parked();
+        for key in ["down", "right", "enter"] {
+            cx.simulate_keystrokes(key);
+            cx.run_until_parked();
+        }
+        cx.read(|cx| assert_eq!(input.read(cx).input.read(cx).text(), "😊"));
+    }
+
+    #[gpui::test]
     fn attachment_menu_works_by_keyboard(test_cx: &mut gpui::TestAppContext) {
         let VisualComposerFixture {
             mut cx,
@@ -2120,5 +2354,99 @@ mod tests {
                 AttachmentCategory::PhotosVideos
             ]
         );
+
+        cx.simulate_click(attach.center(), gpui::Modifiers::default());
+        cx.run_until_parked();
+        let gif = cx
+            .debug_bounds("attach-2")
+            .expect("the card should list GIF after photos");
+        cx.simulate_click(gif.center(), gpui::Modifiers::default());
+        cx.run_until_parked();
+        assert_eq!(
+            attachment_categories.borrow().as_slice(),
+            [
+                AttachmentCategory::Document,
+                AttachmentCategory::PhotosVideos,
+                AttachmentCategory::Gif
+            ]
+        );
+    }
+
+    #[gpui::test]
+    fn at_opens_the_group_mention_picker_and_enter_inserts_without_sending(
+        test_cx: &mut gpui::TestAppContext,
+    ) {
+        let VisualComposerFixture {
+            mut cx,
+            input,
+            _events,
+            ..
+        } = visual_setup(test_cx);
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let observed = sent.clone();
+        cx.update(|_window, cx| {
+            cx.subscribe(&input, move |_, event: &InputAreaEvent, _| {
+                if let InputAreaEvent::SendMessage { text, .. } = event {
+                    observed.borrow_mut().push(text.clone());
+                }
+            })
+            .detach();
+            input.update(cx, |view, cx| {
+                view.set_mention_members(
+                    vec![crate::components::MentionCandidate {
+                        jid: "559900000002@s.whatsapp.net".into(),
+                        label: "Ana".into(),
+                    }],
+                    cx,
+                );
+            });
+        });
+        cx.update(|window, cx| {
+            input.update(cx, |view, cx| {
+                view.swap_text("@", window, cx);
+                view.follow_mentions(cx);
+            });
+            window.draw(cx).clear(cx);
+        });
+        cx.read(|cx| assert!(input.read(cx).mention_open));
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        cx.read(|cx| {
+            assert_eq!(input.read(cx).input.read(cx).text().to_string(), "@Ana ");
+            assert!(!input.read(cx).mention_open);
+        });
+        assert!(sent.borrow().is_empty(), "Enter picked a mention and sent");
+        cx.update(|window, cx| {
+            input.update(cx, |view, cx| view.submit_input(window, cx));
+        });
+        cx.run_until_parked();
+        assert_eq!(&*sent.borrow(), &["@559900000002 "]);
+    }
+
+    #[gpui::test]
+    fn switching_the_draft_clears_the_mention_picker(test_cx: &mut gpui::TestAppContext) {
+        let VisualComposerFixture {
+            mut cx,
+            input,
+            _events,
+            ..
+        } = visual_setup(test_cx);
+        cx.update(|window, cx| {
+            input.update(cx, |view, cx| {
+                view.set_mention_members(
+                    vec![crate::components::MentionCandidate {
+                        jid: "559900000002@s.whatsapp.net".into(),
+                        label: "Ana".into(),
+                    }],
+                    cx,
+                );
+                view.swap_text("@A", window, cx);
+                view.follow_mentions(cx);
+                assert!(view.mention_open);
+                view.swap_text("hello", window, cx);
+                assert!(!view.mention_open);
+                assert!(view.chosen_mentions.is_empty());
+            });
+        });
     }
 }

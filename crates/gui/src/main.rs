@@ -46,6 +46,9 @@ use crate::app::{WhatsAppApp, init_app_bindings};
 /// function — which is why the platform differences below are `cfg`s inside
 /// it rather than two entry points that would drift.
 fn main() {
+    if crate::platform::pdf::worker() {
+        return;
+    }
     // Before logging, which reads its stored level from the data folder and
     // would otherwise create that folder under the new name first.
     let renamed = velo_platform::legacy_names::migrate();

@@ -1,0 +1,733 @@
+//! One searchable catalog for composing messages and choosing reactions.
+use crate::theme::Metrics;
+use gpui::{
+    App, Entity, EntityInputHandler as _, Focusable as _, Window, div, prelude::*, uniform_list,
+};
+use gpui_component::{
+    ActiveTheme, Sizable as _,
+    button::{Button, ButtonVariants},
+    input::InputState,
+};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::OnceLock};
+
+#[derive(serde::Deserialize)]
+struct Emoji {
+    emoji: String,
+    name: String,
+    #[serde(skip)]
+    key: String,
+    #[serde(skip)]
+    tags: &'static str,
+}
+
+fn catalog() -> &'static [Emoji] {
+    static TABLE: OnceLock<Vec<Emoji>> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut items: Vec<Emoji> = serde_json::from_str(include_str!("../../assets/emoji.json"))
+            .expect("bundled Unicode data");
+        let keywords: HashMap<_, _> = include_str!("../../assets/emoji_keywords.tsv")
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .collect();
+        for item in &mut items {
+            item.tags = keywords
+                .get(item.emoji.replace('\u{fe0f}', "").as_str())
+                .copied()
+                .unwrap_or_default();
+            item.key = normalize(&item.name);
+        }
+        items
+    })
+}
+
+pub(super) fn glyph_index(text: &str) -> Option<usize> {
+    static MAP: OnceLock<HashMap<&'static str, usize>> = OnceLock::new();
+    if text.is_ascii() || text.len() > 64 {
+        return None;
+    }
+    MAP.get_or_init(|| {
+        catalog()
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e.emoji.as_str(), i))
+            .collect()
+    })
+    .get(text)
+    .copied()
+}
+
+// Group boundaries in the bundled Unicode keyboard order.
+const GROUPS: [(&str, &str, usize); 12] = [
+    ("All", "All", 0),
+    ("Recent", "Recent", 0),
+    ("Top", "Frequent", 0),
+    ("🙂", "Faces", 0),
+    ("👋", "People", 172),
+    ("🐾", "Nature", 2602),
+    ("🍎", "Food", 2763),
+    ("🚲", "Travel", 2895),
+    ("⚽", "Activities", 3116),
+    ("💡", "Objects", 3201),
+    ("🔣", "Symbols", 3469),
+    ("🏁", "Flags", 3693),
+];
+
+#[derive(Default)]
+struct History {
+    // A session preference shared by the composer and the reaction picker.
+    tone: usize,
+    recent: Vec<(usize, u32)>,
+    cached: Option<(String, Rc<Vec<usize>>)>,
+}
+thread_local! {static HISTORY:RefCell<History>=RefCell::default();}
+
+pub(crate) fn record(glyph: &str) {
+    if let Some(index) = catalog().iter().position(|item| item.emoji == glyph) {
+        HISTORY.with_borrow_mut(|h| {
+            let count = h
+                .recent
+                .iter()
+                .position(|(i, _)| *i == index)
+                .map_or(0, |p| h.recent.remove(p).1);
+            h.recent.insert(0, (index, count.saturating_add(1)));
+            h.recent.truncate(128);
+            h.cached = None;
+        });
+    }
+}
+
+pub(crate) fn placeholder() -> &'static str {
+    use crate::i18n::Language;
+    match Language::current() {
+        Language::Hindi => "भावना या इमोजी खोजें…",
+        Language::Portuguese => "Busque por emoção ou emoji…",
+        Language::English => "Search by mood or emoji…",
+    }
+}
+
+// An exact conversational phrase gets a small ranked shortlist before
+// ordinary name and CLDR matches. Keep catalog order for all other results.
+const MOODS: &[(&str, &str)] = &[
+    (
+        "happy|yay|happiness|joy|joyful|cheerful|glad|khush|khushi|खुश|खुशी|feliz|alegria",
+        "😄 😊 🥳 😁 😀 🤩",
+    ),
+    (
+        "sad|sadness|low|down|upset|unhappy|udas|udaas|dukh|उदास|दुखी|triste|tristeza",
+        "😢 😔 😞 🥺 😭 💔",
+    ),
+    (
+        "depressed|depression|lonely|alone|akela|अकेला|sozinho|solidao",
+        "😔 😞 🫂 💙 🥺",
+    ),
+    (
+        "angry|anger|mad|furious|annoyed|irritated|rage|gussa|गुस्सा|raiva|bravo",
+        "😡 😠 🤬 😤 💢",
+    ),
+    (
+        "love|romantic|pyar|pyaar|प्यार|amor|te amo|in love",
+        "❤️ 🥰 😍 😘 💕 🫶",
+    ),
+    (
+        "heartbroken|breakup|broken heart|dil toota|saudade|miss you|i miss you",
+        "💔 ❤️‍🩹 🥺 😭 🫂",
+    ),
+    (
+        "nervous|anxious|anxiety|worried|stress|stressed|tension|चिंता|ansioso|ansiedade",
+        "😰 😬 😟 🫨 😥",
+    ),
+    (
+        "excited|hyped|excite|pumped|josh|उत्साहित|animado",
+        "🤩 🥳 😆 🙌 🔥",
+    ),
+    (
+        "lol|lmao|rofl|haha|funny|laugh|laughing|laughter|hasi|hansi|हंसी|kkkk|rsrs|risos",
+        "😂 🤣 😆 😹",
+    ),
+    (
+        "sleepy|tired|exhausted|burnout|neend|thak gaya|थका|नींद|sono|cansado",
+        "😴 🥱 😪 🫩 😮‍💨",
+    ),
+    (
+        "awkward|oops|embarrassed|shy|sharam|शर्म|vergonha",
+        "😅 🫣 😳 🙈 🫠",
+    ),
+    (
+        "thanks|thank you|grateful|namaste|shukriya|dhanyavad|धन्यवाद|नमस्ते|obrigado|obrigada",
+        "🙏 🫶 💐 😊",
+    ),
+    ("sorry|apology|maaf|माफ|desculpa", "🥺 🙏 😔 🫂"),
+    ("hug|hugs|comfort|support|jhappi|गले|abraco", "🫂 🤗 ❤️‍🩹"),
+    ("confused|confusion|idk|huh|confuso|उलझन", "😕 🤔 🤷 🫤"),
+    ("scared|afraid|fear|dar|डर|medo", "😱 😨 🫣 😰"),
+    ("shocked|surprised|wow|omg|surpresa|हैरान", "😲 😮 🤯 😱"),
+    ("bored|boredom|meh|tedio|बोर", "🥱 😑 😒 🙄"),
+    ("proud|pride|garv|गर्व|orgulho", "🥹 😌 💪 👏"),
+    (
+        "peaceful|calm|relaxed|relieved|sukoon|शांति|calmo|paz",
+        "😌 😮‍💨 🧘 🕊️",
+    ),
+    (
+        "celebrate|celebration|celebrating|congrats|congratulations|badhai|बधाई|parabens",
+        "🎉 🥳 🎊 👏 🥂",
+    ),
+    ("sick|ill|unwell|bimar|बीमार|doente", "🤒 🤧 🤢 😷"),
+    ("hungry|bhook|भूख|fome", "😋 🤤 🍽️"),
+    ("cool|awesome|mast|मस्त|legal", "😎 🔥 🤘"),
+    ("cry|crying|rona|रोना|chorar", "😭 😢 🥲"),
+    (
+        "overwhelmed|breaking down|stressed out|pressure|दबाव|estresse|sobrecarregado",
+        "🫫 😵‍💫 🫠 😩",
+    ),
+    ("relief|finally|sigh|rahat|राहत|alivio", "😮‍💨 😌 🙏"),
+    ("jealous|envy|jalan|जलन|inveja", "😒 👀 💚"),
+    (
+        "surprised happy|happy tears|moved|emotional|emocionado|भावुक",
+        "🥹 🥲 🫶",
+    ),
+    ("sarcasm|sarcastic|irony|ironia", "🙃 🙄 😏"),
+    ("frustrated|frustration|fed up|irritado", "😤 😩 🤦 😫"),
+    ("cute|adorable|fofo|pyara|प्यारा", "🥰 🥺 🤗 😍"),
+];
+
+fn normalize(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'ã' | 'â' | 'à' => 'a',
+            'é' | 'ê' => 'e',
+            'í' => 'i',
+            'ó' | 'õ' | 'ô' => 'o',
+            'ú' | 'ü' => 'u',
+            'ç' => 'c',
+            _ => c,
+        })
+        .collect()
+}
+
+fn mood_match(lower: &str) -> Option<(&'static str, &'static str)> {
+    let phrase = [
+        "i am feeling ",
+        "i'm feeling ",
+        "i feel ",
+        "feeling ",
+        "i am ",
+        "i'm ",
+        "estou ",
+        "to ",
+    ]
+    .iter()
+    .find_map(|prefix| lower.strip_prefix(prefix))
+    .unwrap_or(lower)
+    .trim();
+    let mut completion = None;
+    for &(aliases, glyphs) in MOODS {
+        for word in aliases.split('|') {
+            if word == phrase {
+                return Some((word, glyphs));
+            }
+            if completion.is_none() && phrase.chars().nth(1).is_some() && word.starts_with(phrase) {
+                completion = Some((word, glyphs));
+            }
+        }
+    }
+    completion
+}
+
+fn search(data: &[Emoji], query: &str) -> Vec<usize> {
+    let lower = normalize(query);
+    let mut hits = Vec::new();
+    if let Some((_, glyphs)) = mood_match(&lower) {
+        for glyph in glyphs.split_whitespace() {
+            if let Some(index) = data.iter().position(|item| item.emoji == glyph) {
+                hits.push(index);
+            }
+        }
+    }
+    let ranked = hits.len();
+    let words: Vec<_> = lower.split_whitespace().collect();
+    for (index, item) in data.iter().enumerate() {
+        if (item.emoji.contains(query)
+            || words
+                .iter()
+                .all(|&word| item.key.contains(word) || item.tags.contains(word)))
+            && !hits[..ranked].contains(&index)
+        {
+            hits.push(index);
+        }
+    }
+    hits
+}
+
+const TONES: [(&str, &str); 6] = [
+    ("👋", "Default skin tone"),
+    ("👋🏻", "Light skin tone"),
+    ("👋🏼", "Medium-light skin tone"),
+    ("👋🏽", "Medium skin tone"),
+    ("👋🏾", "Medium-dark skin tone"),
+    ("👋🏿", "Dark skin tone"),
+];
+
+// In Unicode keyboard order, the five individual variants follow their
+// unmodified glyph. Check the sequence as well so an update cannot substitute
+// a different gesture, or alter a mixed-tone couple or an explicit tone query.
+fn prefer_tone(data: &[Emoji], ids: &mut Vec<usize>, tone: usize) {
+    if tone == 0 {
+        return;
+    }
+    let Some(modifier) = TONES.get(tone).and_then(|t| t.0.chars().nth(1)) else {
+        return;
+    };
+    let mut shown = vec![false; data.len()];
+    let mut ordered = Vec::with_capacity(ids.len());
+    for &index in ids.iter() {
+        if shown[index] {
+            continue;
+        }
+        // Couples use a 5x5 matrix. Only the diagonal carries a single tone.
+        for target in [index + tone, index + 1 + 6 * (tone - 1)] {
+            if let Some(item) = data.get(target)
+                && !shown[target]
+                && item.emoji.contains(modifier)
+                && item
+                    .emoji
+                    .chars()
+                    .filter(|&c| c != modifier && c != '\u{fe0f}')
+                    .eq(data[index].emoji.chars().filter(|&c| c != '\u{fe0f}'))
+            {
+                ordered.push(target);
+                shown[target] = true;
+                break;
+            }
+        }
+        ordered.push(index);
+        shown[index] = true;
+    }
+    *ids = ordered;
+}
+
+fn results(query: &str) -> Rc<Vec<usize>> {
+    HISTORY.with_borrow_mut(|h| {
+        if let Some((key, items)) = &h.cached
+            && key == query
+        {
+            return items.clone();
+        }
+        let data = catalog();
+        let mut ids: Vec<usize> = match query {
+            "#Recent" | "#Frequent" => {
+                let mut history = h.recent.clone();
+                if query == "#Frequent" {
+                    history.sort_by_key(|x| std::cmp::Reverse(x.1));
+                }
+                history.into_iter().map(|x| x.0).collect()
+            }
+            "" => (0..data.len()).collect(),
+            _ => {
+                if let Some(group) = GROUPS
+                    .iter()
+                    .position(|(_, name, _)| query.strip_prefix('#') == Some(*name))
+                {
+                    (GROUPS[group].2..GROUPS.get(group + 1).map_or(data.len(), |g| g.2)).collect()
+                } else {
+                    search(data, query)
+                }
+            }
+        };
+        if !matches!(query, "#Recent" | "#Frequent") {
+            prefer_tone(data, &mut ids, h.tone);
+        }
+        let ids = Rc::new(ids);
+        h.cached = Some((query.to_owned(), ids.clone()));
+        ids
+    })
+}
+
+#[derive(Default)]
+struct Cursor {
+    key: Option<(gpui::EntityId, String)>,
+    index: Option<usize>,
+    scroll: gpui::UniformListScrollHandle,
+}
+// Only one search box can have keyboard focus. Never retain the input entity.
+thread_local! {static CURSOR:RefCell<Cursor>=RefCell::default();}
+pub(crate) fn clear_session() {
+    HISTORY.with_borrow_mut(|h| *h = History::default());
+    reset_cursor();
+}
+
+pub(crate) fn reset_cursor() {
+    CURSOR.with_borrow_mut(|c| *c = Cursor::default());
+}
+
+fn step(key: &str, current: Option<usize>, len: usize) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    let last = len - 1;
+    let index = current.unwrap_or(0).min(last);
+    match key {
+        "down" => Some(current.map_or(0, |_| (index + 6).min(last))),
+        "up" => Some(current.map_or(last, |_| index.saturating_sub(6))),
+        "left" if current.is_some() => Some(index.saturating_sub(1)),
+        "right" if current.is_some() => Some((index + 1).min(last)),
+        _ => None,
+    }
+}
+
+// A partial final row keeps the same column centers as a full one.
+fn column(button: impl IntoElement) -> impl IntoElement {
+    div()
+        .w(gpui::relative(1.0 / 6.0))
+        .flex()
+        .justify_center()
+        .items_center()
+        .child(button)
+}
+
+pub(super) fn grid<
+    F: Fn(&str, &mut Window, &mut App) + 'static,
+    C: Fn(&mut Window, &mut App) + 'static,
+>(
+    id: &'static str,
+    query: &str,
+    search: Entity<InputState>,
+    metrics: Metrics,
+    cx: &App,
+    select: F,
+    close: C,
+) -> impl IntoElement + use<F, C> {
+    let query = query.trim();
+    let ids = results(query);
+    let select = Rc::new(select);
+    let cell = metrics.touch_target() * 1.15;
+    let (marked, handle) = CURSOR.with_borrow_mut(|cursor| {
+        if !matches!(&cursor.key,Some((id,s)) if *id==search.entity_id() && s==query) {
+            *cursor = Cursor {
+                key: Some((search.entity_id(), query.to_owned())),
+                ..Default::default()
+            };
+        }
+        (
+            cursor.index.and_then(|i| ids.get(i).copied()),
+            cursor.scroll.clone(),
+        )
+    });
+    let choices = ids.clone();
+    let pick = select.clone();
+    let field = search.clone();
+    let close = Rc::new(close);
+    let dismiss = close.clone();
+    let mut panel = div()
+        .flex()
+        .flex_col()
+        .gap(metrics.space_xs())
+        .capture_key_down(move |evt, window, cx| {
+            let key = evt.keystroke.key.as_str();
+            if !matches!(key, "enter" | "up" | "down" | "left" | "right" | "escape")
+                || evt.keystroke.modifiers != gpui::Modifiers::default()
+                || !field.read(cx).focus_handle(cx).is_focused(window)
+                || field.update(cx, |state, cx| {
+                    state.marked_text_range(window, cx).is_some()
+                })
+            {
+                return;
+            }
+            let current = CURSOR.with_borrow(|c| c.index);
+            match key {
+                "escape" => dismiss(window, cx),
+                "enter" => {
+                    if let Some(&index) = choices.get(current.unwrap_or(0)) {
+                        pick(&catalog()[index].emoji, window, cx);
+                    }
+                }
+                _ => {
+                    let Some(index) = step(key, current, choices.len()) else {
+                        return;
+                    };
+                    CURSOR.with_borrow_mut(|cursor| {
+                        cursor.index = Some(index);
+                        cursor
+                            .scroll
+                            .scroll_to_item(index / 6, gpui::ScrollStrategy::Center);
+                    });
+                    window.refresh();
+                }
+            }
+            window.prevent_default();
+            cx.stop_propagation();
+        })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(metrics.space_sm())
+                .child(
+                    div()
+                        .flex_1()
+                        .child(gpui_component::input::Input::new(&search)),
+                )
+                .child(
+                    Button::new("emoji-close")
+                        .icon(gpui_component::IconName::Close)
+                        .ghost()
+                        .on_click(move |_, window, cx| close(window, cx)),
+                ),
+        );
+    for row in GROUPS.chunks(6) {
+        let mut bar = div().flex().w_full();
+        for &(label, name, _) in row {
+            let value = if name == "All" {
+                String::new()
+            } else {
+                format!("#{name}")
+            };
+            let input = search.clone();
+            bar = bar.child(column(
+                Button::new(name)
+                    .ghost()
+                    .small()
+                    .rounded_full()
+                    .tooltip(name)
+                    .child(if label.is_ascii() {
+                        label.into_any_element()
+                    } else {
+                        super::emoji_art::symbol(label, metrics.text_title())
+                    })
+                    .when(query == value, |b| b.bg(cx.theme().secondary))
+                    .on_click(move |_, window, cx| {
+                        input.update(cx, |state, cx| {
+                            state.set_value(value.clone(), window, cx);
+                            state.select_all(window, cx);
+                        });
+                        window.focus(&input.read(cx).focus_handle(cx), cx);
+                    }),
+            ));
+        }
+        panel = panel.child(bar);
+    }
+    let tone = HISTORY.with_borrow(|h| h.tone);
+    let mut tones = div()
+        .flex()
+        .w_full()
+        .rounded_full()
+        .bg(cx.theme().secondary.opacity(0.45));
+    for (index, &(label, tip)) in TONES.iter().enumerate() {
+        let field = search.clone();
+        tones = tones.child(column(
+            Button::new(("emoji-tone", index))
+                .small()
+                .ghost()
+                .rounded_full()
+                .tooltip(tip)
+                .child(if label.is_ascii() {
+                    label.into_any_element()
+                } else {
+                    super::emoji_art::symbol(label, metrics.text_title())
+                })
+                .when(tone == index, |el| el.bg(cx.theme().primary.opacity(0.22)))
+                .on_click(move |_, window, cx| {
+                    HISTORY.with_borrow_mut(|h| {
+                        h.tone = index;
+                        h.cached = None;
+                    });
+                    reset_cursor();
+                    window.focus(&field.read(cx).focus_handle(cx), cx);
+                    window.refresh();
+                    cx.stop_propagation();
+                }),
+        ));
+    }
+    panel = panel.child(tones);
+    let normalized = normalize(query);
+    if let Some((word, _)) = mood_match(&normalized)
+        && word != normalized
+        && word.starts_with(&normalized)
+    {
+        let input = search.clone();
+        panel = panel.child(
+            div().flex().child(
+                Button::new("mood-suggestion")
+                    .small()
+                    .ghost()
+                    .rounded_full()
+                    .child(format!("↳ {word}"))
+                    .on_click(move |_, window, cx| {
+                        input.update(cx, |field, cx| field.set_value(word, window, cx));
+                        window.focus(&input.read(cx).focus_handle(cx), cx);
+                    }),
+            ),
+        );
+    }
+    if ids.is_empty() {
+        return panel.child(
+            div()
+                .p(metrics.space_md())
+                .text_color(cx.theme().muted_foreground)
+                .child(crate::tr!(NoMatches)),
+        );
+    }
+    let list = uniform_list(
+        gpui::SharedString::from(format!("{id}-{query}")),
+        ids.len().div_ceil(6),
+        move |range, _, cx| {
+            range
+                .map(|r| {
+                    let mut row = div().flex().w_full().h(cell);
+                    for &index in ids.iter().skip(r * 6).take(6) {
+                        let item = &catalog()[index];
+                        let pick = select.clone();
+                        row = row.child(column(
+                            Button::new((id, index))
+                                .ghost()
+                                .rounded_full()
+                                .size(cell)
+                                .when(marked == Some(index), |button| {
+                                    button.bg(cx.theme().primary.opacity(0.25))
+                                })
+                                .p_0()
+                                .tooltip(item.name.clone())
+                                .accessibility_label(item.name.clone())
+                                .child(super::emoji_art::glyph(index, cell * 0.66))
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    pick(&item.emoji, window, cx);
+                                }),
+                        ));
+                    }
+                    row
+                })
+                .collect()
+        },
+    )
+    .track_scroll(&handle)
+    .h(cell * 4.)
+    .w_full();
+    // Fade only when changing shelves or tone. Normal typing is immediate.
+    let shelf = if query.starts_with('#') { query } else { "" };
+    if cx.reduce_motion() {
+        return panel.child(list);
+    }
+    panel.child(crate::motion::pop_in(
+        div().w_full().child(list),
+        gpui::ElementId::Name(format!("{id}-shelf-{shelf}-{tone}").into()),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mood_and_language() {
+        for (query, first) in [
+            ("I feel sad", "😢"),
+            ("sad", "😢"),
+            ("laughing", "😂"),
+            ("celebration", "🎉"),
+            ("heartbroken", "💔"),
+            ("crying", "😭"),
+            ("love", "❤️"),
+            ("hApPy", "😄"),
+            ("gussa", "😡"),
+            ("प्यार", "❤️"),
+            ("saudade", "💔"),
+            ("abraço", "🫂"),
+            ("भारत", "🇮🇳"),
+            ("borboleta monarca", "🫌"),
+            ("प्रकाशस्तंभ", "🛙"),
+            ("feeling low", "😢"),
+        ] {
+            assert_eq!(catalog()[results(query)[0]].emoji, first, "{query}");
+        }
+        for &(aliases, glyphs) in MOODS {
+            let ids = results(aliases.split('|').next().unwrap());
+            for (&index, expected) in ids.iter().zip(glyphs.split_whitespace()) {
+                assert_eq!(catalog()[index].emoji, expected, "{aliases}");
+            }
+        }
+        assert_eq!(
+            catalog()
+                .iter()
+                .filter(|item| !item.tags.is_empty())
+                .count(),
+            3963
+        );
+    }
+
+    #[test]
+    fn tone_order_preserves_the_complete_pack_and_exact_choices() {
+        let data = catalog();
+        let mut ids: Vec<_> = (0..data.len()).collect();
+        prefer_tone(data, &mut ids, 3);
+        for (base, preferred) in [("👋", "👋🏽"), ("👩‍💻", "👩🏽‍💻"), ("🙏", "🙏🏽"), ("👭", "👭🏽")]
+        {
+            let at = ids.iter().position(|&i| data[i].emoji == base).unwrap();
+            assert_eq!(data[ids[at - 1]].emoji, preferred);
+        }
+        ids.sort_unstable();
+        assert!(ids.into_iter().eq(0..data.len()));
+        let mut exact = search(data, "👍🏻");
+        let original = exact.clone();
+        prefer_tone(data, &mut exact, 4);
+        assert_eq!(exact, original);
+        assert_eq!(mood_match("khus").unwrap().0, "khush");
+        assert_eq!(mood_match("feeling lone").unwrap().0, "lonely");
+        assert_eq!(mood_match("happy tears").unwrap().0, "happy tears");
+    }
+
+    #[test]
+    fn grid_keys() {
+        assert_eq!(step("up", None, 0), None);
+        assert_eq!(step("left", None, 9), None);
+        assert_eq!(step("down", None, 9), Some(0));
+        assert_eq!(step("right", Some(0), 9), Some(1));
+        assert_eq!(step("down", Some(1), 9), Some(7));
+        assert_eq!(step("down", Some(7), 9), Some(8));
+        assert_eq!(step("up", Some(8), 9), Some(2));
+    }
+
+    #[test]
+    fn search_cost() {
+        let _ = catalog();
+        let start = wacore::time::Instant::now();
+        for _ in 0..20 {
+            for q in [
+                "joy",
+                "h",
+                "pyaar",
+                "happy",
+                "हंसी",
+                "Brasil",
+                "🇮🇳",
+                "woman dark skin tone",
+                "cute",
+                "food",
+            ] {
+                std::hint::black_box(results(q));
+            }
+        }
+        eprintln!("200 alternating emoji queries in {:?}", start.elapsed());
+    }
+
+    #[test]
+    fn complete_grid_and_history() {
+        let all = results("");
+        assert_eq!(all.len(), 3963);
+        let grouped: Vec<_> = GROUPS[3..]
+            .iter()
+            .flat_map(|g| results(&format!("#{}", g.1)).as_ref().clone())
+            .collect();
+        assert_eq!(grouped, *all);
+        assert!(results("#Flags").contains(&3962));
+        assert!(!results("woman dark skin tone").is_empty());
+        assert!(!results("👩‍💻").is_empty());
+        for s in ["🙂", "🙂", "👋"] {
+            record(s);
+        }
+        assert_eq!(catalog()[results("#Frequent")[0]].emoji, "🙂");
+        assert_eq!(catalog()[results("#Recent")[0]].emoji, "👋");
+        clear_session();
+        assert!(results("#Recent").is_empty());
+        assert!(results("#Frequent").is_empty());
+    }
+}

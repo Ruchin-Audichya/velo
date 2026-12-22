@@ -13,7 +13,7 @@ use gpui::{
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
-use gpui_component::{Icon, IconName, VirtualListScrollHandle};
+use gpui_component::{Icon, IconName, Sizable as _, VirtualListScrollHandle};
 use gpui_component::{scroll::Scrollbar, v_virtual_list};
 
 use crate::app::{
@@ -42,6 +42,7 @@ pub struct ChatListProps<'a> {
     /// list means.
     pub is_searching: bool,
     pub search_input: Option<&'a Entity<InputState>>,
+    pub channel_follow: Option<&'a Entity<InputState>>,
     pub media: Option<Arc<dyn crate::session::MediaCache>>,
     /// Messages from every chat that match the search, when one is running.
     pub message_hits: Vec<crate::app::global_search::GlobalHit>,
@@ -132,6 +133,29 @@ pub fn render_chat_list(
                 .cloned()
                 .map(|input| render_search(input, metrics, cx)),
         )
+        .when(props.destination == Destination::Channels, |el| {
+            el.children(props.channel_follow.cloned().map(|input| {
+                let follow = entity.clone();
+                div()
+                    .flex_shrink_0()
+                    .px(metrics.space_lg())
+                    .pb(metrics.space_md())
+                    .flex()
+                    .gap(metrics.space_sm())
+                    .child(div().flex_1().child(Input::new(&input).rounded_full()))
+                    .child(
+                        Button::new("channel-follow")
+                            .outline()
+                            .small()
+                            .label(crate::tr!(FollowChannel))
+                            .tab_stop(true)
+                            .on_click(move |_, _window, cx| {
+                                let jid = input.read(cx).value().to_string();
+                                follow.update(cx, |app, cx| app.follow_channel(jid, cx));
+                            }),
+                    )
+            }))
+        })
         .when(props.destination == Destination::Chats, |el| {
             el.child(render_filters(
                 props.filter,
@@ -387,7 +411,7 @@ fn render_empty(
         EmptyState::new(match props.filter {
             ChatFilter::Unread => crate::tr!(NothingUnread),
             ChatFilter::Groups => crate::tr!(NoGroups),
-            ChatFilter::Personal => "No personal chats",
+            ChatFilter::Personal => crate::tr!(NoPersonalChats),
             ChatFilter::Archived => crate::tr!(NoArchivedChats),
             ChatFilter::All => crate::tr!(NoChats),
         })

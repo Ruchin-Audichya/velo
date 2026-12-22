@@ -7,7 +7,7 @@
 <p align="center">
   <b>WhatsApp for your desktop, built with Rust and GPUI.</b><br>
   An unofficial native client for Windows, Linux and Apple Silicon Macs.<br>
-  <a href="#install">Install</a> · <a href="#whats-new-in-170">What’s new</a> · <a href="#everything-velo-does">Features</a> · <a href="docs/building.md">Build from source</a>
+  <a href="#install">Install</a> · <a href="#whats-new-in-171">What’s new</a> · <a href="#everything-velo-does">Features</a> · <a href="docs/building.md">Build from source</a>
 </p>
 
 <p align="center">
@@ -20,13 +20,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.0/Velo-Setup-1.7.0-x64.exe"><b>⬇ Windows</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.1/Velo-Setup-1.7.1-x64.exe"><b>⬇ Windows</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.0/velo_1.7.0_amd64.deb"><b>⬇ Ubuntu / Debian</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.1/velo_1.7.1_amd64.deb"><b>⬇ Ubuntu / Debian</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.0/velo-1.7.0-1.x86_64.rpm"><b>⬇ Fedora</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.1/velo-1.7.1-1.x86_64.rpm"><b>⬇ Fedora</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.0/Velo-1.7.0-macos-arm64.dmg"><b>⬇ Mac (Apple Silicon)</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.1/Velo-1.7.1-macos-arm64.dmg"><b>⬇ Mac (Apple Silicon)</b></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/Ruchin-Audichya/velo/releases/latest">All downloads</a>
   <br><sub>Free and open source · Windows 10 &amp; 11 · Ubuntu 22.04+, Debian 12+, Fedora · macOS 12+ on Apple Silicon</sub>
@@ -34,30 +34,22 @@
 
 ---
 
-## What's new in 1.7.0
+## What's new in 1.7.1
 
-Find a photo from last week, save it without leaving the gallery, then get back to the conversation.
-
-![Velo Gallery with media grouped by date and download controls on each thumbnail](assets/readme/gallery-170.png)
+Open a PDF, pick any emoji, catch up on unread chats, play a video, and follow a channel from its address.
 
 | In Velo | Try it |
 | --- | --- |
-| **Gallery** | Browse by date, filter photos, videos or stickers, and search loaded chats by name, file name or caption. Pick a thumbnail size and save directly from a tile. |
-| **Photo viewer** | Press **F** for full screen. Use **←** and **→** or the thumbnail strip to switch photos. Scroll to zoom, drag to pan and press **Esc** to close. |
-| **Downloads** | See progress, transfer speed when available, and storage by file type. Pause a save, resume it, retry a failed save or open the file in its folder. A shared download can continue while a local save is paused. |
-| **Chat** | Search chats as you type. Select text across messages and choose **Copy selection**. Watch new messages, typing dots and reactions animate, or turn on reduced motion. |
-| **Appearance** | Choose from six new offline wallpapers. The updated sidebar and rounded composer leave more room for your conversation. |
-
-<p align="center">
-  <img src="assets/readme/viewer-170.png" width="49%" alt="Photo viewer with filmstrip and zoom controls">
-  <img src="assets/readme/downloads-170.png" width="49%" alt="Downloads showing storage, active and paused saves, and retry">
-</p>
-
-Velo now updates individual message rows as cached photos arrive and uses smaller textures for large JPEG previews. The viewer and saved files keep the original resolution. First launch and phone linking also have a refreshed layout.
+| **PDF reader** | Open a PDF from a chat or Downloads. Scroll, zoom, search, copy text, and press **Ctrl+G** or **Command+G** to jump to a page. |
+| **Emoji** | Search the full emoji set by name, mood or flag, including skin tones. The reaction picker uses the same list. |
+| **Chatting** | Open a chat on the unread divider, jump back with a count, mention someone in a group with **@**, and react from a chip on the message. |
+| **Messages** | React from the message menu. Links stay in the text, with one **⋯** button for Open and Copy. |
+| **Video** | Play a clip in the conversation. Pause, resume and replay reuse the file already downloaded. |
+| **Channels** | Follow a channel with its `@newsletter` address. Channel info shows the subscriber count, description and posting permission. Channel posts show reaction totals. |
 
 **Already using Velo?** Windows and Linux check for updates automatically. You choose when to install. On macOS, replace Velo in Applications using the new disk image. Reopen **What’s new** from Advanced settings.
 
-[Release notes](CHANGELOG.md) · [All 1.7.0 downloads](https://github.com/Ruchin-Audichya/velo/releases/tag/v1.7.0)
+[Release notes](CHANGELOG.md) · [Published 1.7.1 downloads](https://github.com/Ruchin-Audichya/velo/releases/tag/v1.7.1)
 
 ## Highlights
 
@@ -296,7 +288,7 @@ Record and play on whatever microphone and speakers actually work, your choice i
 
 ### Windows
 
-1. Download **[Velo-Setup-1.7.0-x64.exe](https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.0/Velo-Setup-1.7.0-x64.exe)** and run it. It installs just for you, with no administrator prompt.
+1. Download **[Velo-Setup-1.7.1-x64.exe](https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.1/Velo-Setup-1.7.1-x64.exe)** and run it. It installs just for you, with no administrator prompt.
 2. Open Velo, then on your phone go to **WhatsApp → Settings → Linked devices → Link a device** and scan the QR code.
 
 That's it: your chats appear and you're in. Prefer no installer? Use the **portable zip** from the [release page](https://github.com/Ruchin-Audichya/velo/releases/latest) and run `velo.exe`.
@@ -309,13 +301,13 @@ Tested on **Ubuntu 22.04 and 24.04, Debian 12 and Fedora**, with in-app updates,
 
 ```bash
 # Ubuntu, Debian, Linux Mint, Pop!_OS
-wget https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.0/velo_1.7.0_amd64.deb
-sudo apt install ./velo_1.7.0_amd64.deb
+wget https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.1/velo_1.7.1_amd64.deb
+sudo apt install ./velo_1.7.1_amd64.deb
 ```
 
 ```bash
 # Fedora
-sudo dnf install https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.0/velo-1.7.0-1.x86_64.rpm
+sudo dnf install https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.1/velo-1.7.1-1.x86_64.rpm
 ```
 
 ```bash
@@ -324,17 +316,17 @@ sudo pacman -S --needed base-devel git
 git clone https://github.com/Ruchin-Audichya/velo.git
 cd velo
 cd packaging/linux/arch && makepkg -si
-# Or install a release package (starting with the next release after 1.7.0):
-# sudo pacman -U velo-*.pkg.tar.zst
+# Or install the release package:
+# sudo pacman -U velo-1.7.1-1-x86_64.pkg.tar.zst
 # Remove the application, keeping your profile
 # sudo pacman -R velo
 ```
 
-Then open **Velo** from your app menu and scan the QR code. On another distribution, extract `velo-1.7.0-linux-x86_64.tar.gz` and run `./velo` (`./install-desktop.sh` adds it to your menu).
+Then open **Velo** from your app menu and scan the QR code. On another distribution, extract `velo-1.7.1-linux-x86_64.tar.gz` and run `./velo` (`./install-desktop.sh` adds it to your menu).
 
 ### Mac (Apple Silicon)
 
-Download **[Velo-1.7.0-macos-arm64.dmg](https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.0/Velo-1.7.0-macos-arm64.dmg)**, open it and drag **Velo** to Applications. It's built natively for M1 and later, with no Rosetta.
+Download **[Velo-1.7.1-macos-arm64.dmg](https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.1/Velo-1.7.1-macos-arm64.dmg)**, open it and drag **Velo** to Applications. It's built natively for M1 and later, with no Rosetta.
 
 > Velo isn't notarised by Apple yet, so the first time, **right-click Velo → Open** and confirm. After that it opens normally.
 

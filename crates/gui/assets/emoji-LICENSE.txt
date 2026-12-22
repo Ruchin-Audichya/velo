@@ -1,4 +1,4 @@
-Emoji data derived from https://www.unicode.org/Public/emoji/18.0/emoji-test.txt
+Emoji data derived from https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt
 © 2026 Unicode, Inc.
 
 UNICODE LICENSE V3

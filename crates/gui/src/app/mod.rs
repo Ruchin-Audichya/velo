@@ -11,6 +11,7 @@ mod body;
 mod call_devices;
 mod calls;
 mod calls_ctl;
+mod channels;
 pub(crate) mod chat_actions;
 pub mod chat_row;
 mod chats;
@@ -62,7 +63,7 @@ pub use chats::{
 };
 pub use media::RecordingState;
 pub(crate) use message_actions::can_delete_sent;
-pub use messages::{BubbleIds, MessageListCache, TimelineItem};
+pub use messages::{BubbleIds, MessageListCache, TimelineItem, UnreadMark};
 pub use paging::nearing_end;
 
 /// What the conversation list was last told about.
@@ -1059,6 +1060,15 @@ pub struct WhatsAppApp {
     /// conversation shows a button back down. Set by the list's own scroll
     /// handler, and only when it flips, so scrolling costs no extra frames.
     pub(crate) away_from_latest: bool,
+    /// Messages that arrived after the reader left the latest row.
+    jump_new_count: u32,
+    /// Message count when the reader last sat on the latest row.
+    latest_seen_messages: usize,
+    /// Unread snapshot for the chat currently open. Survives mark-as-read so
+    /// the divider stays until the reader leaves.
+    open_unread: Option<(String, UnreadMark)>,
+    /// Scroll to the unread divider on the next timeline sync.
+    pending_unread_scroll: bool,
     /// What `message_list` was last reset or spliced for, so a new message
     /// extends it and a new conversation replaces it.
     timeline_anchor: Option<TimelineAnchor>,
@@ -1154,6 +1164,11 @@ pub struct WhatsAppApp {
     /// Kept while a newer answer is in flight: a roster a moment out of date
     /// is a better header than an empty one.
     group_rosters: HashMap<String, velo_core::GroupRoster>,
+    /// Channel details the daemon answered, keyed by newsletter JID.
+    channel_details: HashMap<String, velo_ipc::ChannelInfo>,
+    channel_details_in_flight: std::collections::HashSet<String>,
+    channels_listed: bool,
+    pub(crate) channel_follow: Option<Entity<InputState>>,
     /// One confirmed write per group. Identity guards late answers after reset.
     pub(crate) member_writes: HashMap<String, Arc<()>>,
     /// The groups an ask is out for, so re-opening a conversation while its
@@ -1640,6 +1655,7 @@ impl WhatsAppApp {
                     FromDaemon::Members(roster) => entity.update(cx, |app, cx| {
                         app.rosters_in_flight.remove(&roster.jid);
                         app.group_rosters.insert(roster.jid.clone(), roster);
+                        app.sync_composer_mentions(cx);
                         cx.notify();
                     }),
                     // Released rather than remembered as a failure: the next
@@ -1853,6 +1869,14 @@ impl WhatsAppApp {
                     let _ = weak.update(cx, |app, cx| {
                         if app.away_from_latest != away {
                             app.away_from_latest = away;
+                            if !away {
+                                app.jump_new_count = 0;
+                                if let Some(jid) = app.selected_chat.clone()
+                                    && let Some(chat) = app.find_chat(&jid)
+                                {
+                                    app.latest_seen_messages = chat.messages.len();
+                                }
+                            }
                             cx.notify();
                         }
                     });
@@ -1860,6 +1884,10 @@ impl WhatsAppApp {
                 state
             },
             away_from_latest: false,
+            jump_new_count: 0,
+            latest_seen_messages: 0,
+            open_unread: None,
+            pending_unread_scroll: false,
             timeline_anchor: None,
             input_area: None,
             file_drop_listener: None,
@@ -1897,6 +1925,10 @@ impl WhatsAppApp {
             search: cx.new(|_| search::Search::new()),
             name_cache: HashMap::new(),
             group_rosters: HashMap::new(),
+            channel_details: HashMap::new(),
+            channel_details_in_flight: std::collections::HashSet::new(),
+            channels_listed: false,
+            channel_follow: None,
             member_writes: HashMap::new(),
             rosters_in_flight: std::collections::HashSet::new(),
             pending_notices: HashMap::new(),
@@ -2318,7 +2350,9 @@ impl WhatsAppApp {
             self.shared_files_open = false;
 
             if let Some(jid) = self.selected_chat.clone() {
-                self.learn_phone(jid, cx);
+                self.learn_phone(jid.clone(), cx);
+                self.request_group_members(&jid);
+                self.request_channel_info(&jid, cx);
             }
         }
         cx.notify();
@@ -2640,15 +2674,23 @@ impl WhatsAppApp {
                 return MessageListCache::new(&[], false, typing);
             };
             let (messages, is_group) = (chat.messages.as_slice(), chat.is_group);
+            let unread = self.unread_mark_for(chat_jid);
             let cached = {
                 let cache = self.message_list_cache.borrow();
                 cache
                     .get(chat_jid)
-                    .filter(|cached| cached.is_valid_for(messages.len(), is_group, typing.as_ref()))
+                    .filter(|cached| {
+                        cached.is_valid_for(
+                            messages.len(),
+                            is_group,
+                            typing.as_ref(),
+                            unread.as_ref(),
+                        )
+                    })
                     .cloned()
             };
             cached.unwrap_or_else(|| {
-                let built = MessageListCache::new(messages, is_group, typing);
+                let built = MessageListCache::with_unread(messages, is_group, typing, unread);
                 let mut cache = self.message_list_cache.borrow_mut();
                 cache.insert(chat_jid.to_string(), built.clone());
                 evict_stale_timelines(&mut cache, chat_jid);
@@ -2682,7 +2724,80 @@ impl WhatsAppApp {
                 width: layout.message_list_width(),
             },
         );
+        if self.pending_unread_scroll
+            && self.selected_chat.as_deref() == Some(chat_jid)
+            && let Some(row) = rows.unread_divider_row()
+        {
+            self.message_list.scroll_to_reveal_item(row);
+            self.pending_unread_scroll = false;
+            self.away_from_latest = true;
+        }
         rows
+    }
+
+    fn unread_mark_for(&self, chat_jid: &str) -> Option<UnreadMark> {
+        self.open_unread
+            .as_ref()
+            .filter(|(jid, mark)| jid == chat_jid && mark.count > 0)
+            .map(|(_, mark)| mark.clone())
+    }
+
+    fn capture_open_unread(&mut self, jid: &str) {
+        let Some(chat) = self.find_chat(jid) else {
+            return;
+        };
+        if chat.unread_count == 0 && !chat.manually_unread {
+            if self
+                .open_unread
+                .as_ref()
+                .is_some_and(|(open, _)| open != jid)
+            {
+                self.open_unread = None;
+                self.pending_unread_scroll = false;
+            }
+            return;
+        }
+        let first_id = chat
+            .messages
+            .iter()
+            .find(|message| !message.is_from_me && !message.is_read)
+            .map(|message| message.id.clone());
+        let count = chat.unread_count.max(u32::from(chat.manually_unread));
+        match &mut self.open_unread {
+            Some((open, mark)) if open == jid => {
+                if mark.first_id.is_none() {
+                    mark.first_id = first_id;
+                }
+                if mark.count == 0 {
+                    mark.count = count;
+                }
+            }
+            _ => {
+                self.open_unread = Some((jid.to_string(), UnreadMark { count, first_id }));
+                self.pending_unread_scroll = count > 0;
+            }
+        }
+    }
+
+    pub(crate) fn jump_badge_count(&self) -> u32 {
+        let arrived = self
+            .selected_chat
+            .as_deref()
+            .and_then(|jid| self.find_chat(jid))
+            .map(|chat| {
+                chat.messages
+                    .len()
+                    .saturating_sub(self.latest_seen_messages) as u32
+            })
+            .unwrap_or(0);
+        let mut count = self.jump_new_count.max(arrived);
+        if let Some((jid, mark)) = &self.open_unread
+            && self.selected_chat.as_deref() == Some(jid.as_str())
+            && self.away_from_latest
+        {
+            count = count.max(mark.count);
+        }
+        count
     }
 
     /// Whether the reader is close enough to the head of the timeline to want
@@ -3002,9 +3117,9 @@ impl WhatsAppApp {
         ) {
             return;
         }
-        let Some(client) = self.client.as_ref() else {
+        if self.client.is_none() {
             return;
-        };
+        }
         let Some(jid) = self.visible_chat.clone() else {
             return;
         };
@@ -3017,6 +3132,10 @@ impl WhatsAppApp {
         };
         let ReadBound::Now(newest) = read_bound(chat) else {
             self.owed_reads.insert(jid);
+            return;
+        };
+        self.capture_open_unread(&jid);
+        let Some(client) = self.client.as_ref() else {
             return;
         };
         client.mark_chat_read(&jid, newest);
@@ -3145,6 +3264,9 @@ impl WhatsAppApp {
         self.contact_info_open = false;
         self.shared_files_open = false;
         self.group_rosters.clear();
+        self.channel_details.clear();
+        self.channel_details_in_flight.clear();
+        self.channels_listed = false;
         self.member_writes.clear();
         self.chat_confirmation = None;
         self.rosters_in_flight.clear();
@@ -3484,6 +3606,27 @@ impl WhatsAppApp {
         self.chats.iter().find(|c| c.jid == jid)
     }
 
+    /// A name this window already knows for a reaction sender.
+    ///
+    /// Opaque ids stay unnamed: a tooltip that prints a JID is not a
+    /// breakdown.
+    pub(crate) fn reaction_sender_label(&self, jid: &str) -> Option<String> {
+        if self.is_own_number(jid) {
+            return Some(crate::tr!(You).to_string());
+        }
+        if let Some(name) = self
+            .name_cache
+            .get(jid)
+            .map(|name| name.trim())
+            .filter(|name| !name.is_empty())
+        {
+            return Some(name.to_string());
+        }
+        self.find_chat(jid)
+            .map(|chat| chat.name.trim().to_string())
+            .filter(|name| !name.is_empty())
+    }
+
     /// Find a chat by JID (mutable)
     fn find_chat_mut(&mut self, jid: &str) -> Option<&mut Chat> {
         self.chats
@@ -3503,6 +3646,9 @@ impl WhatsAppApp {
             if Arc::make_mut(&mut self.chats[index]).add_message(message) {
                 if let Some(id) = id {
                     self.arrivals.record(jid, &id);
+                }
+                if self.away_from_latest && self.selected_chat.as_deref() == Some(jid) {
+                    self.jump_new_count = self.jump_new_count.saturating_add(1);
                 }
                 self.reposition_chat(index);
             }
@@ -3698,6 +3844,12 @@ impl WhatsAppApp {
     pub(crate) fn jump_to_latest(&mut self, cx: &mut Context<Self>) {
         self.scroll_to_last_message();
         self.away_from_latest = false;
+        self.jump_new_count = 0;
+        if let Some(jid) = self.selected_chat.clone()
+            && let Some(chat) = self.find_chat(&jid)
+        {
+            self.latest_seen_messages = chat.messages.len();
+        }
         cx.notify();
     }
 
@@ -3959,7 +4111,14 @@ impl WhatsAppApp {
         if self.selected_chat.as_deref() != Some(jid.as_str()) && self.reply_to.is_some() {
             self.cancel_reply(cx);
         }
+        if self.selected_chat.as_deref() != Some(jid.as_str()) {
+            self.open_unread = None;
+            self.pending_unread_scroll = false;
+            self.jump_new_count = 0;
+            self.away_from_latest = false;
+        }
         self.selected_chat = Some(jid.clone());
+        self.sync_composer_mentions(cx);
         if let Some(chat) = self.find_chat(&jid).cloned() {
             self.demand_avatar_for_chat(&chat);
         }
@@ -3983,6 +4142,7 @@ impl WhatsAppApp {
         // action separately: the daemon owns both, along with the boundary
         // that keeps a read from swallowing anything newer. All it needs from
         // here is the message this side is looking at.
+        self.capture_open_unread(&jid);
         let mut mark_locally = false;
         let owed = self.owed_reads.contains(&jid);
         if open != ChatOpen::Restore
@@ -4027,9 +4187,18 @@ impl WhatsAppApp {
         }
 
         self.request_group_members(&jid);
+        self.request_channel_info(&jid, cx);
 
-        // Scroll to the last message
-        self.scroll_to_last_message();
+        if self.pending_unread_scroll {
+            // The divider is placed when the timeline is next built. Until
+            // then, stay off the latest row so the jump button can appear.
+            self.away_from_latest = true;
+        } else {
+            self.scroll_to_last_message();
+        }
+        if let Some(chat) = self.find_chat(&jid) {
+            self.latest_seen_messages = chat.messages.len();
+        }
         cx.notify();
     }
 
@@ -4056,6 +4225,62 @@ impl WhatsAppApp {
     /// Who is in `jid`, as far as this window has been told.
     pub fn group_members(&self, jid: &str) -> Option<&velo_core::GroupRoster> {
         self.group_rosters.get(jid)
+    }
+
+    /// Hand the composer the open group's roster, or clear it in a direct chat.
+    fn sync_composer_mentions(&mut self, cx: &mut Context<Self>) {
+        let Some(input) = self.input_area.clone() else {
+            return;
+        };
+        let members = self
+            .selected_chat
+            .as_deref()
+            .filter(|jid| self.find_chat(jid).is_some_and(|chat| chat.is_group))
+            .and_then(|jid| self.group_members(jid))
+            .map(|roster| crate::components::candidates_from_members(&roster.members))
+            .unwrap_or_default();
+        input.update(cx, |view, cx| view.set_mention_members(members, cx));
+    }
+
+    fn display_mention_text(&self, jid: &str, text: &str, mentions: &[String]) -> String {
+        if mentions.is_empty() {
+            return text.to_string();
+        }
+        let Some(roster) = self.group_members(jid) else {
+            return text.to_string();
+        };
+        let pairs: Vec<(&str, &str)> = roster
+            .members
+            .iter()
+            .filter(|member| mentions.iter().any(|jid| jid == &member.jid))
+            .map(|member| {
+                let user = member
+                    .jid
+                    .split('@')
+                    .next()
+                    .unwrap_or(member.jid.as_str())
+                    .split([':', '.'])
+                    .next()
+                    .unwrap_or(member.jid.as_str());
+                let name = member
+                    .name
+                    .as_deref()
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(user);
+                (user, name)
+            })
+            .collect();
+        velo_core::format_mentions(text, &pairs)
+    }
+
+    fn retry_mention_payload(&self, jid: &str, content: &str) -> (String, Vec<String>) {
+        let Some(roster) = self.group_members(jid) else {
+            return (content.to_string(), Vec::new());
+        };
+        crate::components::rewrite_from_roster(
+            content,
+            &crate::components::candidates_from_members(&roster.members),
+        )
     }
 
     /// Retry connection after an error
@@ -4207,6 +4432,7 @@ impl WhatsAppApp {
                 .detach();
 
             self.input_area = Some(input_area);
+            self.sync_composer_mentions(cx);
         }
         // NOTE: Do NOT call input_area.update() here - it would trigger re-renders
         // on every parent render, defeating the purpose of component isolation.
@@ -4222,11 +4448,11 @@ impl WhatsAppApp {
         cx: &mut Context<Self>,
     ) {
         match event {
-            InputAreaEvent::SendMessage(text) => {
+            InputAreaEvent::SendMessage { text, mentions } => {
                 if self.edit_draft.is_some() {
                     self.save_message_edit(text, window, cx);
                 } else {
-                    self.send_message(text, cx);
+                    self.send_message(text, mentions, cx);
                 }
             }
             InputAreaEvent::AttachFiles(category) => {
@@ -4313,11 +4539,11 @@ impl WhatsAppApp {
     }
 
     /// Send a message to the currently selected chat
-    fn send_message(&mut self, text: &str, cx: &mut Context<Self>) {
+    fn send_message(&mut self, text: &str, mentions: &[String], cx: &mut Context<Self>) {
         // Taken, not read: a reply is answered once. Leaving the draft in
         // place quoted the same message from every message that followed.
         let quoted = self.reply_to.take().map(QuotedMessage::from);
-        self.send_quoted(text, quoted, cx);
+        self.send_quoted(text, quoted, mentions, cx);
     }
 
     /// Send `text`, quoting whatever the caller says it quotes.
@@ -4326,7 +4552,13 @@ impl WhatsAppApp {
     /// the *original* message's quote: retrying is presented as sending the
     /// failed message again, and the reply draft that produced it was
     /// consumed when it was first sent.
-    fn send_quoted(&mut self, text: &str, quoted: Option<QuotedMessage>, cx: &mut Context<Self>) {
+    fn send_quoted(
+        &mut self,
+        text: &str,
+        quoted: Option<QuotedMessage>,
+        mentions: &[String],
+        cx: &mut Context<Self>,
+    ) {
         // Check if connected before attempting to send
         if !self.is_connected() {
             warn!("Cannot send message: not connected");
@@ -4342,7 +4574,9 @@ impl WhatsAppApp {
             warn!("Cannot send message: client is unavailable");
             return;
         };
-        client.send_message(&jid, text, local_id.clone(), quoted.clone());
+        let mentions = mentions.to_vec();
+        let display = self.display_mention_text(&jid, text, &mentions);
+        client.send_message(&jid, text, local_id.clone(), quoted.clone(), mentions);
         // Ghost mode with "blue ticks once you reply": replying is the
         // moment the sender learns you read, so the ticks go now.
         if crate::labs::current().receipts_after_reply() {
@@ -4355,7 +4589,7 @@ impl WhatsAppApp {
 
         // Add to local chat immediately for responsiveness; the client renames
         // it to the real id via MessageIdAssigned.
-        let mut msg = ChatMessage::new_outgoing(local_id, text.to_string());
+        let mut msg = ChatMessage::new_outgoing(local_id, display);
         // The bubble shows its own quote from the moment it is drawn, the way
         // the reply will look once it comes back from the store.
         msg.quoted = quoted;

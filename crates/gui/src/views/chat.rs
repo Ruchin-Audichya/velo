@@ -40,6 +40,10 @@ pub fn render_connected_view(
     app.ensure_file_drop(cx);
     app.ensure_input_area(window, cx);
     app.ensure_chat_search_input(window, cx);
+    if app.destination() == Destination::Channels {
+        app.ensure_channel_follow_input(window, cx);
+        app.refresh_channels(cx);
+    }
     // Before anything reads a plugin's tree: a field the plugin added this
     // frame needs somewhere to hold what is typed into it, and only the
     // render pass knows which widgets are on screen.
@@ -99,9 +103,11 @@ pub fn render_connected_view(
     let chat_list_scroll = app.chat_list_scroll().clone();
     let chat_list_focus = app.chat_list_focus().clone();
     let chat_search_input = app.chat_search_input(cx).cloned();
+    let channel_follow = app.channel_follow_input().cloned();
 
     let message_list = app.message_list().clone();
     let away_from_latest = app.away_from_latest;
+    let jump_count = app.jump_badge_count();
     let input_area = app.input_area();
     // The composer draws itself into the slot the layout gave it, and only
     // this side knows what that is: left to its own defaults it used the
@@ -144,6 +150,7 @@ pub fn render_connected_view(
         unread_count: app.unread_chat_count(),
         is_searching: app.is_searching(cx),
         search_input: chat_search_input.as_ref(),
+        channel_follow: channel_follow.as_ref(),
         media: media.clone(),
         message_hits: if app.global_search.hits.is_empty() {
             Vec::new()
@@ -492,6 +499,9 @@ pub fn render_connected_view(
                         typing: typing.as_ref(),
                         availability: availability.as_ref(),
                         members,
+                        channel_subscribers: selected_chat
+                            .and_then(|chat| app.channel_info(&chat.jid))
+                            .map(|info| info.subscriber_count),
                         search_bar,
                         input_area,
                         can_send,
@@ -501,6 +511,7 @@ pub fn render_connected_view(
                         plugin_actions,
                         media: media.clone(),
                         away_from_latest,
+                        jump_count,
                         scheduled: {
                             let here = app.scheduled_here();
                             here.first().map(|first| (here.len(), first.at_ms))
@@ -535,6 +546,7 @@ pub fn render_connected_view(
                     app.is_own_number(&chat.jid),
                     app.is_connected(),
                     app.known_phone(&chat.jid),
+                    app.channel_info(&chat.jid),
                     chat.messages
                         .iter()
                         .rev()
@@ -706,6 +718,8 @@ struct ChatAreaProps<'a> {
     /// Who is in the open conversation, when it is a group the daemon has
     /// answered for.
     members: Option<&'a velo_core::GroupRoster>,
+    /// Subscriber count for a channel, once the daemon has answered.
+    channel_subscribers: Option<u64>,
     search_bar: Option<gpui::AnyElement>,
     input_area: Option<Entity<InputAreaView>>,
     /// How many messages are scheduled here, and when the next one goes.
@@ -727,6 +741,8 @@ struct ChatAreaProps<'a> {
     media: Option<std::sync::Arc<dyn crate::session::MediaCache>>,
     /// Scrolled up from the newest message: show the jump-back button.
     away_from_latest: bool,
+    /// New or unread messages waiting below the fold.
+    jump_count: u32,
 }
 
 fn render_chat_area(
@@ -743,6 +759,7 @@ fn render_chat_area(
         typing,
         availability,
         members,
+        channel_subscribers,
         search_bar,
         input_area,
         can_send,
@@ -751,6 +768,7 @@ fn render_chat_area(
         is_own_number,
         plugin_actions,
         away_from_latest,
+        jump_count,
         media,
         scheduled,
     } = props;
@@ -818,6 +836,7 @@ fn render_chat_area(
                     typing,
                     availability,
                     members,
+                    channel_subscribers,
                     is_own_number,
                     can_send,
                     entity.clone(),
@@ -893,21 +912,59 @@ fn render_chat_area(
                         // Scrolled up: a round button back to the newest
                         // message, where WhatsApp keeps its own.
                         .when(away_from_latest, |el| {
+                            let jump_tip = if jump_count > 0 {
+                                crate::tr!(jump_new_messages, jump_count)
+                            } else {
+                                crate::tr!(JumpToLatest).to_string()
+                            };
                             el.child(
                                 div()
                                     .absolute()
                                     .right(metrics.space_xl())
                                     .bottom(metrics.space_lg() + overlap)
                                     .child(crate::motion::pop_in(
-                                        gpui_component::button::Button::new("jump-to-latest")
-                                            .icon(gpui_component::IconName::ChevronDown)
-                                            .tooltip("Jump to the latest message")
-                                            .rounded_full()
-                                            .size(metrics.icon_button() * 1.15)
-                                            .shadow_md()
-                                            .on_click(move |_, _, cx| {
-                                                jump_entity
-                                                    .update(cx, |app, cx| app.jump_to_latest(cx));
+                                        div()
+                                            .relative()
+                                            .child(
+                                                gpui_component::button::Button::new(
+                                                    "jump-to-latest",
+                                                )
+                                                .icon(gpui_component::IconName::ChevronDown)
+                                                .tooltip(jump_tip)
+                                                .rounded_full()
+                                                .size(metrics.icon_button() * 1.15)
+                                                .shadow_md()
+                                                .on_click(move |_, _, cx| {
+                                                    jump_entity.update(cx, |app, cx| {
+                                                        app.jump_to_latest(cx)
+                                                    });
+                                                }),
+                                            )
+                                            .when(jump_count > 0, |el| {
+                                                el.child(
+                                                    div()
+                                                        .absolute()
+                                                        .top(metrics.scaled(-4.))
+                                                        .right(metrics.scaled(-4.))
+                                                        .min_w(metrics.scaled(18.))
+                                                        .h(metrics.scaled(18.))
+                                                        .px(metrics.space_xs())
+                                                        .rounded_full()
+                                                        .bg(cx.theme().primary)
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_center()
+                                                        .font_features(
+                                                            crate::components::parts::tabular(),
+                                                        )
+                                                        .text_size(metrics.text_micro())
+                                                        .text_color(cx.theme().primary_foreground)
+                                                        .child(if jump_count > 99 {
+                                                            "99+".to_string()
+                                                        } else {
+                                                            jump_count.to_string()
+                                                        }),
+                                                )
                                             }),
                                         "jump-to-latest-in",
                                     )),

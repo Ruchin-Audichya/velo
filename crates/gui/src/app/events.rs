@@ -255,6 +255,7 @@ impl WhatsAppApp {
                 self.recovery.update(cx, |recovering, _| recovering.stop());
                 self.leave_connected_view(None, cx);
                 self.invalidate_document_downloads();
+                crate::components::emoji_grid::clear_session();
                 self.app_state = AppState::LoggedOut { message };
                 cx.notify();
             }

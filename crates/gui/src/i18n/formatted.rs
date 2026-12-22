@@ -21,6 +21,8 @@ formatted_catalog! {
     files(count) => ("{count} files", "{count} arquivos");
     messages_selected(count) => ("{count} selected", "{count} selecionadas");
     unread_chats(count) => ("{count} unread chats", "{count} conversas não lidas");
+    unread_messages(count) => ("{count} unread messages", "{count} mensagens não lidas", "{count} अपठित संदेश");
+    jump_new_messages(count) => ("{count} new messages", "{count} mensagens novas", "{count} नए संदेश");
     system_default_device(device) => ("{device} (system default)", "{device} (padrão do sistema)");
     requested_camera(width, height, fps) => ("Requested camera mode: {width} × {height} · {fps} FPS", "Modo de câmera solicitado: {width} × {height} · {fps} FPS");
     custom_camera(width, height, fps) => ("Custom · {width} × {height} · {fps} FPS", "Personalizado · {width} × {height} · {fps} FPS");
@@ -64,4 +66,7 @@ formatted_catalog! {
     confirm_demote_member(name, group) => ("Revoke {name}’s admin rights in {group}?", "Remover os direitos de admin de {name} em {group}?", "{group} में {name} के एडमिन अधिकार हटाएँ?");
     directory_total(count, total) => ("Members · {count} of {total}", "Membros · {count} de {total}", "सदस्य · {total} में से {count}");
     group_member_total(count) => ("Members · {count}", "Membros · {count}", "सदस्य · {count}");
+    channel_subscriber_total(count) => ("{count} subscribers", "{count} inscritos", "{count} सब्सक्राइबर");
+    channel_reaction_total(count) => ("{count} reactions", "{count} reações", "{count} रिएक्शन");
+    reaction_breakdown(emoji, names) => ("{emoji}: {names}", "{emoji}: {names}", "{emoji}: {names}");
 }

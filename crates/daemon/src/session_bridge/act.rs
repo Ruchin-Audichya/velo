@@ -809,6 +809,121 @@ impl Bridge {
                 });
                 None
             }
+            Action::ListChannels { id, answer_to } => {
+                let Some(permit) = self.permit() else {
+                    let _ = reply.send(too_busy());
+                    return None;
+                };
+                let channels = client.list_channels();
+                velo_session::spawn(async move {
+                    let answer = match channels.await {
+                        Ok(Ok(channels)) => Ok(DaemonMessage::Channels {
+                            id,
+                            channels: channels.into_iter().map(channel_view_to_info).collect(),
+                        }),
+                        Ok(Err(detail)) => Err(ProtocolError::Failed {
+                            detail,
+                            retryable: true,
+                        }),
+                        Err(_) => Err(ProtocolError::NoSession {
+                            detail: "the session stopped before the channels arrived".to_string(),
+                        }),
+                    };
+                    answer_now(&answer_to, answered(id, answer));
+                    let _ = reply.send(CommandOutcome::Accepted);
+                    drop(permit);
+                });
+                None
+            }
+            Action::GetChannelInfo {
+                id,
+                request: velo_ipc::ChannelRef { channel_jid },
+                answer_to,
+            } => {
+                let Some(permit) = self.permit() else {
+                    let _ = reply.send(too_busy());
+                    return None;
+                };
+                let channel = client.get_channel(channel_jid);
+                velo_session::spawn(async move {
+                    let answer = match channel.await {
+                        Ok(Ok(channel)) => Ok(DaemonMessage::Channel {
+                            id,
+                            channel: channel_view_to_info(channel),
+                        }),
+                        Ok(Err(detail)) => Err(ProtocolError::Failed {
+                            detail,
+                            retryable: true,
+                        }),
+                        Err(_) => Err(ProtocolError::NoSession {
+                            detail: "the session stopped before the channel arrived".to_string(),
+                        }),
+                    };
+                    answer_now(&answer_to, answered(id, answer));
+                    let _ = reply.send(CommandOutcome::Accepted);
+                    drop(permit);
+                });
+                None
+            }
+            Action::JoinChannel {
+                id,
+                request: velo_ipc::ChannelRef { channel_jid },
+                answer_to,
+            } => {
+                let Some(permit) = self.permit() else {
+                    let _ = reply.send(too_busy());
+                    return None;
+                };
+                let channel = client.join_channel(channel_jid);
+                velo_session::spawn(async move {
+                    let answer = match channel.await {
+                        Ok(Ok(channel)) => Ok(DaemonMessage::Channel {
+                            id,
+                            channel: channel_view_to_info(channel),
+                        }),
+                        Ok(Err(detail)) => Err(ProtocolError::Failed {
+                            detail,
+                            retryable: true,
+                        }),
+                        Err(_) => Err(ProtocolError::NoSession {
+                            detail: "the session stopped before the channel was followed"
+                                .to_string(),
+                        }),
+                    };
+                    answer_now(&answer_to, answered(id, answer));
+                    let _ = reply.send(CommandOutcome::Accepted);
+                    drop(permit);
+                });
+                None
+            }
+            Action::LeaveChannel {
+                id,
+                request: velo_ipc::ChannelRef { channel_jid },
+                answer_to,
+            } => {
+                let Some(permit) = self.permit() else {
+                    let _ = reply.send(too_busy());
+                    return None;
+                };
+                let left = client.leave_channel(channel_jid);
+                velo_session::spawn(async move {
+                    let answer = match left.await {
+                        Ok(Ok(())) => Ok(DaemonMessage::Accepted { id: Some(id) }),
+                        Ok(Err(detail)) => Err(ProtocolError::Failed {
+                            detail,
+                            retryable: true,
+                        }),
+                        Err(_) => Err(ProtocolError::NoSession {
+                            detail: "the session stopped before the channel was unfollowed"
+                                .to_string(),
+                        }),
+                    };
+                    answer_now(&answer_to, answered(id, answer));
+                    let _ = reply.send(CommandOutcome::Accepted);
+                    drop(permit);
+                });
+                None
+            }
             Action::Wire {
                 id,
                 request,
@@ -1857,6 +1972,7 @@ impl Bridge {
                 text,
                 local_id,
                 quoted,
+                mentions,
             }) => {
                 let Some(permit) = self.permit() else {
                     return too_busy();
@@ -1873,6 +1989,7 @@ impl Bridge {
                         &text,
                         local_id.unwrap_or_else(next_local_id),
                         quoted,
+                        mentions,
                     )],
                 );
                 CommandOutcome::Accepted
@@ -2066,7 +2183,11 @@ impl Bridge {
             | Action::LoadPinnedMessage { .. }
             | Action::SearchFiles { .. }
             | Action::LoadChats { .. }
-            | Action::GroupMembers { .. } => {
+            | Action::GroupMembers { .. }
+            | Action::ListChannels { .. }
+            | Action::GetChannelInfo { .. }
+            | Action::JoinChannel { .. }
+            | Action::LeaveChannel { .. } => {
                 CommandOutcome::Refused("a store read reached the wrong path".to_string())
             }
             Action::Typing(velo_ipc::Typing { jid, composing }) => {
@@ -2871,6 +2992,18 @@ fn poll_view_to_dto(poll: velo_session::PollView) -> PollDto {
     }
 }
 
+/// A subscribed channel as the desktop protocol's channel.
+fn channel_view_to_info(channel: velo_session::ChannelView) -> velo_ipc::ChannelInfo {
+    velo_ipc::ChannelInfo {
+        is_muted: channel.muted,
+        jid: channel.jid,
+        name: channel.name,
+        description: channel.description,
+        subscriber_count: channel.subscriber_count,
+        picture_url: channel.picture_url,
+    }
+}
+
 /// A subscribed channel as the protocol's channel.
 fn channel_view_to_dto(channel: velo_session::ChannelView) -> ChannelDto {
     ChannelDto {
@@ -3079,6 +3212,7 @@ mod tests {
             text: "oi".to_string(),
             local_id: None,
             quoted: None,
+            mentions: Vec::new(),
         })
     }
 

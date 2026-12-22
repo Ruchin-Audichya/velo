@@ -306,6 +306,16 @@ impl ResponsiveLayout {
         f32::from(upper.min(self.max_bubble_width()))
     }
 
+    /// Inline video uses the conversation bubble, not the smaller photo tile.
+    ///
+    /// Photos stay at [`Self::max_media_size`]. A clip is the message, so it
+    /// may grow to the padded bubble as long as that still fits the chat.
+    pub fn max_video_size(&self) -> f32 {
+        let padded = (self.max_bubble_width() - self.metrics.bubble_padding_x() * 2.0)
+            .max(gpui::Pixels::ZERO);
+        f32::from(padded).max(self.max_media_size())
+    }
+
     /// A fixed sticker canvas, capped to the space beside the hover actions.
     /// Reserve the largest action strip so captions do not resize stickers.
     pub fn sticker_size(&self) -> f32 {
@@ -457,6 +467,17 @@ mod sticker_tests {
         assert!(!narrow.show_sidebar());
         assert_eq!(narrow.chat_area_width(), 320.0);
         assert!(narrow.max_media_size() <= narrow.message_list_width());
+        assert!(narrow.max_video_size() >= narrow.max_media_size());
+        assert!(narrow.max_video_size() <= f32::from(narrow.max_bubble_width()));
+    }
+
+    #[test]
+    fn inline_video_uses_the_bubble_and_stays_inside_the_chat() {
+        let metrics = Metrics::new(16.0, Density::Comfortable);
+        let wide = ResponsiveLayout::new(size(px(1400.0), px(900.0)), MobilePanel::Chat, metrics);
+        assert!(wide.max_video_size() > wide.max_media_size());
+        assert!(wide.max_video_size() <= f32::from(wide.max_bubble_width()));
+        assert!(wide.max_video_size() <= wide.message_list_width());
     }
 
     #[test]
