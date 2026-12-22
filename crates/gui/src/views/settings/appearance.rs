@@ -35,6 +35,8 @@ pub fn render(
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
+    let drawn =
+        crate::app::settings::drawn_preset(&settings.draft, crate::theme::system_is_dark(cx));
     div()
         .w_full()
         .min_w_0()
@@ -44,20 +46,18 @@ pub fn render(
         .max_w(metrics.reading_width())
         .child(render_language(settings, entity.clone(), metrics, cx))
         .child(render_presets(settings, entity.clone(), metrics, cx))
-        .when(crate::app::settings::shows_accents(&settings.draft), |el| {
-            el.child(render_accents(settings, entity.clone(), metrics, cx))
-        })
         .when(
-            !settings.draft.follow_system && settings.draft.preset.is_clear(),
-            |el| {
-                el.child(
-                    div()
-                        .text_size(metrics.text_small())
-                        .text_color(cx.theme().muted_foreground)
-                        .child(crate::tr!(ClearHint)),
-                )
-            },
+            crate::app::settings::shows_accents(&settings.draft, drawn),
+            |el| el.child(render_accents(settings, entity.clone(), metrics, cx)),
         )
+        .when(drawn.is_clear(), |el| {
+            el.child(
+                div()
+                    .text_size(metrics.text_small())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(crate::tr!(ClearHint)),
+            )
+        })
         .child(render_wallpapers(settings, entity.clone(), metrics, cx))
         // Each control group gets the reading column. Translated descriptions
         // must wrap within it instead of sizing a neighbouring flex column.
@@ -329,15 +329,18 @@ fn render_preset_card(
 /// The accent: one swatch per colour, each a sent bubble in that colour so
 /// the choice shows what it changes.
 fn render_accents(
-    settings: &SettingsState,
+    _settings: &SettingsState,
     entity: Entity<WhatsAppApp>,
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
     use crate::theme::accent::Accent;
-    let dark = settings.draft.preset.is_dark();
-    let active = Accent::of(&settings.draft.palette, dark);
-    let ground = settings.draft.palette.background;
+    // Swatches follow the theme on screen. While matching the system that is
+    // the active slot, not the manual preset Settings still saves.
+    let drawn = crate::theme::ActiveProductTheme::product(cx);
+    let dark = drawn.preset.is_dark();
+    let active = Accent::of(&drawn.palette, dark);
+    let ground = drawn.palette.background;
     group(
         label("Accent colour", metrics, cx),
         div()

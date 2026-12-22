@@ -153,7 +153,7 @@ impl WhatsAppApp {
                         );
                     } else {
                         crate::theme::install(theme, cx);
-                        window.refresh();
+                        cx.refresh_windows();
                     }
                 }
             }

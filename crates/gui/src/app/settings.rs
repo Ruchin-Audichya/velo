@@ -565,15 +565,17 @@ impl Settings {
 
     /// Install the draft theme so the window shows the change while it is
     /// being chosen.
-    pub(super) fn apply_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn apply_draft(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(settings) = &self.open else {
             return;
         };
         let draft = settings.draft.clone();
         crate::theme::install(draft, cx);
         // The base font is the rem reference, so frames already laid out
-        // against the old one are stale.
-        window.refresh();
+        // against the old one are stale. Refresh every window: the tokens
+        // are global, and a second window would otherwise keep the previous
+        // palette until something else painted it.
+        cx.refresh_windows();
         cx.notify();
     }
 
@@ -619,14 +621,14 @@ impl Settings {
     }
 
     /// Re-read `theme.json` from disk, discarding the draft.
-    pub(super) fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reload(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let loaded = crate::theme::config::load();
         crate::theme::install(loaded.clone(), cx);
         if let Some(settings) = &mut self.open {
             settings.draft = loaded.clone();
             settings.original = loaded;
         }
-        window.refresh();
+        cx.refresh_windows();
         cx.notify();
     }
 }
@@ -841,10 +843,21 @@ impl WhatsAppApp {
 
 /// The presets the accent picker is offered for: the ones whose accent is
 /// the messenger green, which the accents were measured against.
-/// Whether Appearance offers the accent picker. Not while following the
-/// system: the accent belongs to the manual theme, which is not on screen.
-pub(crate) fn shows_accents(draft: &ThemeSettings) -> bool {
-    !draft.follow_system && is_classic(draft.preset)
+/// Whether Appearance offers the accent picker.
+///
+/// Accents live on the Classic presets. While following the system they still
+/// belong to the manual Classic palette and travel onto a Classic slot, so the
+/// picker stays available whenever the theme on screen is Classic and that
+/// carry can happen. A non-Classic manual theme has nowhere to store an accent
+/// without rewriting its own colours.
+pub(crate) fn shows_accents(draft: &ThemeSettings, drawn: crate::theme::Preset) -> bool {
+    is_classic(drawn) && (!draft.follow_system || is_classic(draft.preset))
+}
+
+/// The preset Appearance is drawing, which differs from the manual choice
+/// while the system is being followed.
+pub(crate) fn drawn_preset(draft: &ThemeSettings, system_dark: bool) -> crate::theme::Preset {
+    draft.effective(system_dark).preset
 }
 
 pub(crate) fn is_classic(preset: crate::theme::Preset) -> bool {
@@ -989,11 +1002,17 @@ mod tests {
     }
 
     #[test]
-    fn accent_picker_hidden_while_following() {
+    fn accent_picker_follows_the_drawn_classic_theme() {
+        use crate::theme::Preset;
         let mut draft = ThemeSettings::default();
-        assert!(shows_accents(&draft));
+        assert!(shows_accents(&draft, draft.preset));
         draft.follow_system = true;
-        assert!(!shows_accents(&draft));
+        assert!(shows_accents(&draft, Preset::ClassicLight));
+        assert!(shows_accents(&draft, Preset::ClassicDark));
+        assert!(!shows_accents(&draft, Preset::Nord));
+        draft.preset = Preset::Dracula;
+        draft.palette = Preset::Dracula.palette();
+        assert!(!shows_accents(&draft, Preset::ClassicDark));
     }
 
     #[test]

@@ -292,7 +292,8 @@ pub fn follow_appearance(cx: &mut App) -> bool {
         return false;
     }
     let (settings, fit, loaded_at) = (current.settings(), current.fit, current.loaded_at);
-    if settings.effective(system_is_dark(cx)).preset == current.preset {
+    let drawn = settings.effective(system_is_dark(cx));
+    if drawn.preset == current.preset && drawn.palette == current.palette {
         return false;
     }
     install_resolved(settings, fit, loaded_at, cx);

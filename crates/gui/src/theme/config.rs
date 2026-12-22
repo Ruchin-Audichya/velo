@@ -800,5 +800,55 @@ mod tests {
         let light = s.effective(false);
         assert_eq!(light.preset, Preset::ClassicLight);
         assert_eq!(Accent::of(&light.palette, false), Some(Accent::Violet));
+        let dark = s.effective(true);
+        assert_eq!(dark.preset, Preset::ClassicDark);
+        assert_eq!(Accent::of(&dark.palette, true), Some(Accent::Violet));
+    }
+
+    #[test]
+    fn every_preset_can_fill_its_follow_system_slot() {
+        for preset in Preset::ALL {
+            let key = if preset.is_dark() {
+                "dark_theme"
+            } else {
+                "light_theme"
+            };
+            // A non-Classic manual theme, so a Classic slot is the preset's
+            // own palette rather than one wearing the carried accent.
+            let s = resolve(&format!(
+                r##"{{ "extends": "dracula", "follow_system": true, "{key}": "{}" }}"##,
+                preset.id()
+            ));
+            assert!(s.problems.is_empty(), "{}: {:?}", preset.id(), s.problems);
+            if preset.is_dark() {
+                assert_eq!(s.dark_theme, preset);
+                assert_eq!(s.effective(true).preset, preset);
+                assert_eq!(s.effective(true).palette, preset.palette());
+            } else {
+                assert_eq!(s.light_theme, preset);
+                assert_eq!(s.effective(false).preset, preset);
+                assert_eq!(s.effective(false).palette, preset.palette());
+            }
+            assert_eq!(s.preset, Preset::Dracula);
+            assert!(s.follow_system);
+        }
+    }
+
+    #[test]
+    fn follow_system_keeps_wallpaper_and_manual_choice() {
+        let s = resolve(
+            r##"{ "extends": "classic-light", "wallpaper": "ocean",
+                "follow_system": true, "light_theme": "github-light",
+                "dark_theme": "nord" }"##,
+        );
+        assert!(s.problems.is_empty(), "{:?}", s.problems);
+        let drawn = s.effective(true);
+        assert_eq!(drawn.preset, Preset::Nord);
+        assert_eq!(drawn.wallpaper, s.wallpaper);
+        assert_eq!(s.preset, Preset::ClassicLight);
+        let file = s.to_file();
+        assert_eq!(file.extends.as_deref(), Some("classic-light"));
+        assert_eq!(file.wallpaper.as_deref(), Some("ocean"));
+        assert_eq!(file.follow_system, Some(true));
     }
 }

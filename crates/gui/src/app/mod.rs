@@ -2929,11 +2929,20 @@ impl WhatsAppApp {
         if self.system_appearance.is_some() {
             return;
         }
-        self.system_appearance = Some(cx.observe_window_appearance(window, |_, window, cx| {
+        self.system_appearance = Some(cx.observe_window_appearance(window, |_, _, cx| {
             if crate::theme::follow_appearance(cx) {
-                window.refresh();
+                // Theme tokens are global. Refresh every window, the same way
+                // a `theme.json` reload does, so a second window is not left
+                // on the previous palette until something else paints it.
+                cx.refresh_windows();
             }
         }));
+        // The first frame can land after a flip that happened between
+        // `theme::init` and this subscription. Catch that once, rather than
+        // waiting for the next change.
+        if crate::theme::follow_appearance(cx) {
+            cx.refresh_windows();
+        }
     }
 
     fn observe_window_activation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
