@@ -78,8 +78,7 @@ impl Picker {
 fn trigger(text: &str, cursor: usize) -> Option<Range<usize>> {
     let prefix = text.get(..cursor)?;
     let start = prefix.rfind('@')?;
-    if prefix[..start]
-        .ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '@'))
+    if prefix[..start].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '@'))
         || prefix[start + 1..].contains(char::is_whitespace)
     {
         return None;
