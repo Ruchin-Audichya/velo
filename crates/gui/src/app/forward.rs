@@ -478,8 +478,12 @@ impl WhatsAppApp {
                 let found = answer.await.ok().and_then(Result::ok).flatten();
                 let _ = entity.update_in(cx, |app, window, cx| {
                     let target = found
-                        .filter(|stored| app.find_chat(stored).is_some())
+                        .filter(|stored| {
+                            app.find_chat(stored).is_some()
+                                || (app.is_own_number(&jid) && app.is_own_number(stored))
+                        })
                         .unwrap_or(jid);
+                    let target = app.self_chat_key(target);
                     app.open_person_chat(target, name, window, cx);
                 });
             })
@@ -632,8 +636,8 @@ impl WhatsAppApp {
         .detach();
     }
 
-    /// Prefer the stored thread (often a LID). A new conversation needs the
-    /// account's bare number, never the address of this particular device.
+    /// The store prefers a known LID for new chats. Strip the device suffix
+    /// from either address before opening a conversation.
     fn self_contact(&self, query: &str) -> Option<velo_ipc::ContactSummary> {
         if self.account_jid.is_none() && self.account_lid.is_none() {
             return None;
@@ -651,7 +655,13 @@ impl WhatsAppApp {
         let existing = self.chats.iter().find(|chat| self.is_own_number(&chat.jid));
         let jid = match existing {
             Some(chat) => chat.jid.clone(),
-            None => format!("{}@s.whatsapp.net", number?),
+            None => self
+                .account_lid
+                .as_deref()
+                .and_then(|jid| jid.parse::<Jid>().ok())
+                .filter(|jid| jid.is_lid() && !jid.user_base().is_empty())
+                .map(|jid| format!("{}@lid", jid.user_base()))
+                .or_else(|| number.map(|digits| format!("{digits}@s.whatsapp.net")))?,
         };
         let name = self
             .account_name
@@ -1250,11 +1260,60 @@ mod tests {
             app.account_jid = Some("15550100199:57@s.whatsapp.net".into());
             app.account_lid = Some("123456789:57@lid".into());
             let lid = "123456789@lid";
+            assert_eq!(app.self_contact("").unwrap().jid, lid);
             let chat = Chat::with_name(lid.into(), "Ana".into());
             app.chats.push(Arc::new(chat));
             assert_eq!(app.self_contact("15550100199").unwrap().jid, lid);
             assert!(app.forward_candidates("", true).is_empty());
             assert_eq!(app.forward_candidates("", false).len(), 1);
+        });
+    }
+
+    #[gpui::test]
+    fn stored_self_chat_absorbs_pending_phone_row(cx: &mut gpui::TestAppContext) {
+        let app = cx.new(WhatsAppApp::new);
+        app.update(cx, |app, cx| {
+            let phone = "15550100199@s.whatsapp.net";
+            let lid = "123456789@lid";
+            app.account_jid = Some("15550100199:57@s.whatsapp.net".into());
+            app.account_lid = Some("123456789:57@lid".into());
+            app.selected_chat = Some(phone.into());
+            app.visible_chat = Some(phone.into());
+            let mut pending = Chat::new(phone.into());
+            let outgoing = |id: &str| ChatMessage::new_outgoing(id.into(), "hi".into());
+            pending.add_message(outgoing("sent"));
+            pending.add_message(outgoing("waiting"));
+            app.chats.push(Arc::new(pending));
+
+            let mut stored = Chat::from_store(lid.into(), "Ana".into(), 2);
+            stored.ready_avatar("photo".into());
+            let mut sent = outgoing("sent");
+            sent.status = velo_core::MessageStatus::Sent;
+            stored.add_message(sent);
+            app.merge_chats(vec![stored], cx);
+
+            assert_eq!(app.chats.len(), 1);
+            assert_eq!(app.visible_chat.as_deref(), Some(lid));
+            assert_eq!(app.selected_chat.as_deref(), Some(lid));
+            assert_eq!(app.self_chat_key(phone.into()), lid);
+            let chat = app.find_chat(lid).unwrap();
+            assert_eq!(chat.avatar_cache_key.as_deref(), Some("photo"));
+            assert_eq!(chat.messages.len(), 2);
+            let sent = chat.messages.iter().find(|m| m.id == "sent").unwrap();
+            assert_eq!(sent.status, velo_core::MessageStatus::Sent);
+            assert!(!app.is_own_number("15550100199@g.us"));
+
+            app.handle_event(
+                UiEvent::MessageIdAssigned {
+                    chat_jid: phone.into(),
+                    local_id: "waiting".into(),
+                    message_id: "assigned".into(),
+                },
+                cx,
+            );
+            let chat = app.find_chat(lid).unwrap();
+            assert_eq!(chat.messages.len(), 2);
+            assert!(chat.messages.iter().any(|m| m.id == "assigned"));
         });
     }
 

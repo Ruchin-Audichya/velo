@@ -1638,6 +1638,7 @@ impl WhatsAppApp {
                         app.account_name = account.as_ref().and_then(|a| a.name.clone());
                         app.account_jid = jid;
                         app.account_lid = lid;
+                        app.reconcile_self_chat(cx);
                         cx.notify();
                     }),
                     FromDaemon::Avatar { jid, key } => entity.update(cx, |app, cx| {
@@ -2728,7 +2729,19 @@ impl WhatsAppApp {
             .into_iter()
             .flatten()
             .filter_map(|own| own.parse::<Jid>().ok())
-            .any(|own| own.user_base() == other.user_base())
+            .any(|own| {
+                ((own.is_pn() && other.is_pn()) || (own.is_lid() && other.is_lid()))
+                    && own.user_base() == other.user_base()
+            })
+    }
+
+    fn self_chat_key(&self, jid: String) -> String {
+        if self.is_own_number(&jid)
+            && let Some(chat) = self.chats.iter().find(|chat| self.is_own_number(&chat.jid))
+        {
+            return chat.jid.clone();
+        }
+        jid
     }
 
     /// Whether this device is paired at all.
@@ -4900,6 +4913,7 @@ impl WhatsAppApp {
         metadata: IncomingMessageMetadata,
         cx: &mut App,
     ) {
+        let chat_jid = self.self_chat_key(chat_jid);
         // Parse JID to determine chat type
         let jid = chat_jid.parse::<Jid>().ok();
         let is_group = jid.as_ref().is_some_and(|j| j.is_group());

@@ -380,6 +380,7 @@ impl WhatsAppApp {
                 {
                     sent.0.clone_from(&message_id);
                 }
+                let chat_jid = self.self_chat_key(chat_jid);
                 if let Some(chat) = self.find_chat_mut(&chat_jid) {
                     // Re-insert, not mutate in place: messages sort by
                     // (timestamp, id) and the rename can reorder same-second
@@ -401,6 +402,7 @@ impl WhatsAppApp {
                 reason,
             } => {
                 self.upload_failed(&chat_jid, &message_id, cx);
+                let chat_jid = self.self_chat_key(chat_jid);
                 warn!(
                     "Send failed for {} in {}: {}",
                     message_id,
@@ -436,6 +438,7 @@ impl WhatsAppApp {
                     self.account_name = name;
                     self.account_jid = jid;
                     self.account_lid = lid;
+                    self.reconcile_self_chat(cx);
                     // The rows say "(You)" off this, so they are stale now.
                     self.invalidate_chat_cache();
                     cx.notify();
