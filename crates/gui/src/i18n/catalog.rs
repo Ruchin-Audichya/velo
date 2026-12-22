@@ -127,6 +127,7 @@ catalog! {
     VideoCall => ("Video call", "Chamada de vídeo");
     More => ("More", "Mais");
     You => ("You", "Você");
+    MessageYourself => ("Message yourself", "Envie uma mensagem para você");
     TypeAMessage => ("Type a message", "Digite uma mensagem");
     SavingEdit => ("Saving edit...", "Salvando edição...");
     EditingMessage => ("Editing message", "Editando mensagem");

@@ -632,9 +632,50 @@ impl WhatsAppApp {
         .detach();
     }
 
+    /// Prefer the stored thread (often a LID). A new conversation needs the
+    /// account's bare number, never the address of this particular device.
+    fn self_contact(&self, query: &str) -> Option<velo_ipc::ContactSummary> {
+        if self.account_jid.is_none() && self.account_lid.is_none() {
+            return None;
+        }
+        let account = self
+            .account_jid
+            .as_deref()
+            .and_then(|jid| jid.parse::<Jid>().ok())
+            .filter(|jid| jid.is_pn() && !jid.user_base().is_empty());
+        let number = account.as_ref().map(|jid| jid.user_base());
+        let labs = crate::labs::current();
+        if labs.enabled && labs.hidden_chats.iter().any(|jid| self.is_own_number(jid)) {
+            return None;
+        }
+        let existing = self.chats.iter().find(|chat| self.is_own_number(&chat.jid));
+        let jid = match existing {
+            Some(chat) => chat.jid.clone(),
+            None => format!("{}@s.whatsapp.net", number?),
+        };
+        let name = self
+            .account_name
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+            .or_else(|| existing.map(|chat| chat.name.as_str()))
+            .filter(|name| !name.trim().is_empty())
+            .map(str::to_owned)
+            .or_else(|| number.map(|digits| format!("+{digits}")))?;
+        let query = query.trim().to_lowercase();
+        let digits: String = query.chars().filter(char::is_ascii_digit).collect();
+        let matches = query.is_empty()
+            || crate::app::chat_row::display_name(&name, true)
+                .to_lowercase()
+                .contains(&query)
+            || crate::tr!(MessageYourself).to_lowercase().contains(&query)
+            || (!digits.is_empty() && number.is_some_and(|n| n.contains(&digits)))
+            || phone_jid(&query).is_some_and(|jid| self.is_own_number(&jid));
+        matches.then_some(velo_ipc::ContactSummary { jid, name })
+    }
+
     /// The chats the picker offers for `query`, most recent first, as the
     /// list already orders them.
-    fn forward_candidates(&self, query: &str) -> Vec<Arc<Chat>> {
+    fn forward_candidates(&self, query: &str, skip_self: bool) -> Vec<Arc<Chat>> {
         let query = query.trim().to_lowercase();
         let labs = crate::labs::current();
         self.chats
@@ -645,6 +686,7 @@ impl WhatsAppApp {
                     || chat.name.to_lowercase().contains(&query)
                     || chat.jid.contains(&query)
             })
+            .filter(|chat| !skip_self || !self.is_own_number(&chat.jid))
             .take(SHOWN)
             .cloned()
             .collect()
@@ -659,7 +701,9 @@ impl WhatsAppApp {
         let metrics = cx.product().metrics;
         let theme = cx.theme();
         let query = picker.input.read(cx).value().to_string();
-        let candidates = self.forward_candidates(&query);
+        let new_chat = matches!(picker.purpose, Purpose::NewChat);
+        let own = new_chat.then(|| self.self_contact(&query)).flatten();
+        let candidates = self.forward_candidates(&query, new_chat);
         let media = self.media_cache();
         let entity = cx.entity().clone();
         let close = entity.clone();
@@ -719,6 +763,7 @@ impl WhatsAppApp {
             .lists_people()
             .then(|| phone_jid(&query))
             .flatten()
+            .filter(|jid| !new_chat || !self.is_own_number(jid))
             .filter(|jid| self.find_chat(jid).is_none());
         let mut rows = rows;
         if let Some(jid) = new_number {
@@ -792,24 +837,35 @@ impl WhatsAppApp {
                         || contact.name.to_lowercase().contains(&trimmed)
                         || (digits.len() >= 3 && contact.jid.contains(&digits))
                 })
+                .filter(|contact| !new_chat || !self.is_own_number(&contact.jid))
                 .take(CONTACTS_SHOWN)
                 .collect();
-            let contact_choices: Vec<Option<PickerChoice>> = shown_contacts
+            let have_contacts = !shown_contacts.is_empty();
+            let mut contact_choices = own
                 .iter()
+                .chain(shown_contacts.iter().copied())
                 .map(|contact| {
                     Some(PickerChoice::Contact {
                         jid: contact.jid.clone(),
                         name: contact.name.clone(),
                     })
-                })
-                .collect();
-            let contact_rows: Vec<AnyElement> = shown_contacts
-                .into_iter()
+                });
+            let mut contact_rows = own
+                .iter()
+                .chain(shown_contacts.iter().copied())
                 .map(|contact| {
                     let entity = entity.clone();
                     let target = contact.jid.clone();
                     let name = contact.name.clone();
-                    let number = format!("+{}", contact.jid.split('@').next().unwrap_or_default());
+                    let (label, number) = if new_chat && self.is_own_number(&target) {
+                        (
+                            crate::app::chat_row::display_name(&name, true),
+                            crate::tr!(MessageYourself).to_string(),
+                        )
+                    } else {
+                        let digits = target.split('@').next().unwrap_or_default();
+                        (name.clone(), format!("+{digits}"))
+                    };
                     let picture = self
                         .find_chat(&contact.jid)
                         .and_then(|chat| chat.avatar_cache_key.clone());
@@ -850,7 +906,7 @@ impl WhatsAppApp {
                                         .truncate()
                                         .text_size(metrics.text_body())
                                         .text_color(theme.foreground)
-                                        .child(contact.name.clone()),
+                                        .child(label),
                                 )
                                 .child(
                                     div()
@@ -860,12 +916,14 @@ impl WhatsAppApp {
                                 ),
                         )
                         .into_any_element()
-                })
-                .collect();
-            let have_contacts = !contact_rows.is_empty();
+                });
             let mut list: Vec<AnyElement> = Vec::new();
-            let mut list_choices: Vec<Option<PickerChoice>> = vec![Some(PickerChoice::NewContact)];
-            // "New contact" leads, as on the phone, whatever is typed.
+            let mut list_choices = Vec::new();
+            if own.is_some() {
+                list.extend(contact_rows.next());
+                list_choices.extend(contact_choices.next());
+            }
+            list_choices.push(Some(PickerChoice::NewContact));
             let add_entity = entity.clone();
             list.push(
                 div()
@@ -1167,7 +1225,38 @@ impl WhatsAppApp {
 
 #[cfg(test)]
 mod tests {
-    use super::phone_jid;
+    use super::*;
+
+    #[gpui::test]
+    fn self_contact_uses_the_bare_number_before_the_first_message(cx: &mut gpui::TestAppContext) {
+        let app = cx.new(WhatsAppApp::new);
+        app.update(cx, |app, _| {
+            assert!(app.self_contact("").is_none());
+            app.account_jid = Some("15550100199:57@s.whatsapp.net".into());
+            let own = app.self_contact("+1 (555) 010-0199").unwrap();
+            assert_eq!(own.jid, "15550100199@s.whatsapp.net");
+            assert_eq!(own.name, "+15550100199");
+            app.account_name = Some("Ana".into());
+            assert_eq!(app.self_contact("ANA").unwrap().name, "Ana");
+            assert!(app.self_contact(crate::tr!(MessageYourself)).is_some());
+            assert!(app.self_contact("someone else").is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn new_chat_reuses_the_lid_and_keeps_forwarding_available(cx: &mut gpui::TestAppContext) {
+        let app = cx.new(WhatsAppApp::new);
+        app.update(cx, |app, _| {
+            app.account_jid = Some("15550100199:57@s.whatsapp.net".into());
+            app.account_lid = Some("123456789:57@lid".into());
+            let lid = "123456789@lid";
+            let chat = Chat::with_name(lid.into(), "Ana".into());
+            app.chats.push(Arc::new(chat));
+            assert_eq!(app.self_contact("15550100199").unwrap().jid, lid);
+            assert!(app.forward_candidates("", true).is_empty());
+            assert_eq!(app.forward_candidates("", false).len(), 1);
+        });
+    }
 
     #[test]
     fn a_typed_number_becomes_an_address_and_a_name_does_not() {

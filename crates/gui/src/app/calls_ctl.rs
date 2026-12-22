@@ -1244,6 +1244,9 @@ impl WhatsAppApp {
 
     /// Start a call to the specified JID.
     pub fn start_call(&mut self, recipient_jid: String, is_video: bool, cx: &mut Context<Self>) {
+        if self.is_own_number(&recipient_jid) {
+            return;
+        }
         let prepared_video =
             is_video && self.take_call_setup_approval(&recipient_jid, is_video, cx);
         // Offline is a read-only state, and the socket outlives it: the

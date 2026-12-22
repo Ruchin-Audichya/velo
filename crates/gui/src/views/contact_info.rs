@@ -690,7 +690,7 @@ pub fn render(
                         .flex_wrap()
                         .gap(metrics.space_sm())
                         .pt(metrics.space_lg())
-                        .when(!chat.is_group && !is_channel, |row| {
+                        .when(!chat.is_group && !is_channel && !is_own_number, |row| {
                             row.child(
                                 action(
                                     "info-call",

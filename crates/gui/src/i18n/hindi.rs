@@ -128,6 +128,7 @@ hindi_catalog! {
     VideoCall => "वीडियो कॉल";
     More => "और";
     You => "आप";
+    MessageYourself => "खुद को मैसेज करें";
     TypeAMessage => "संदेश लिखें";
     SavingEdit => "बदलाव सहेजा जा रहा है...";
     EditingMessage => "संदेश बदल रहे हैं";

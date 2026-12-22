@@ -188,7 +188,11 @@ pub fn render_chat_header(
     // A composing notice supersedes an earlier "last seen". Neither a
     // self-chat nor an offline window has a peer whose status we can show.
     let availability = availability.filter(|_| !is_own_number && can_send && typing.is_none());
-    let subtitle = subtitle(chat, typing, availability, members, channel_subscribers);
+    let subtitle = if is_own_number {
+        Some((crate::tr!(MessageYourself).to_string(), false))
+    } else {
+        subtitle(chat, typing, availability, members, channel_subscribers)
+    };
     // No badge until presence actually arrives. A contact who has told us
     // nothing is not "away": most contacts are in that state before the first
     // presence event, and a dot claiming otherwise is a made-up fact.
@@ -222,7 +226,7 @@ pub fn render_chat_header(
         ))
         .child(render_actions(
             chat,
-            can_send,
+            can_send && !is_own_number,
             plugin_actions,
             entity,
             layout,
