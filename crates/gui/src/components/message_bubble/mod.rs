@@ -949,17 +949,11 @@ fn render_meta(
     cx: &App,
 ) -> impl IntoElement + use<> {
     let product = cx.product();
-    // On the sent bubble the muted ink is unreadable against the brand
-    // colour, so the meta lifts out of the bubble's own hue instead.
-    let colour = if is_from_me && product.glass.is_some() {
-        product.hsla(product.palette.muted_foreground)
-    } else if is_from_me {
-        product.hsla(
-            product
-                .palette
-                .message_sent
-                .mix(product.palette.foreground, 0.55),
-        )
+    // On the sent bubble the meta uses the delivered tick's resolved ink: it
+    // lifts out of the bubble's own hue on solid themes and follows the
+    // glass rule on translucent ones.
+    let colour = if is_from_me {
+        product.hsla(product.ticks.sent.delivered)
     } else {
         parts::subtle(cx)
     };

@@ -36,11 +36,53 @@ pub use config::ThemeSettings;
 pub use metrics::Metrics;
 pub use palette::{Palette, Preset, Rgb};
 
+/// The two inks a status tick can take: the dull delivered one and the seen
+/// one that replaces it.
+#[derive(Debug, Clone, Copy)]
+pub struct TickInks {
+    pub delivered: Rgb,
+    pub read: Rgb,
+}
+
+/// Tick inks for each ground the product draws status ticks on, resolved once
+/// at install time so the colour search never runs in a render pass.
+#[derive(Debug, Clone, Copy)]
+pub struct Ticks {
+    pub sent: TickInks,
+    pub background: TickInks,
+    pub sidebar: TickInks,
+    pub list_active: TickInks,
+}
+
+impl Ticks {
+    fn resolve(palette: Palette, glass: Option<&material::Glass>) -> Self {
+        let (sent_delivered, sent_ground) = match glass {
+            Some(glass) => (palette.muted_foreground, glass.sent_ground),
+            None => (palette.bubble_tick(), palette.message_sent),
+        };
+        let off = |ground: Rgb| TickInks {
+            delivered: palette.subtle_foreground,
+            read: palette.read_tick(ground, palette.subtle_foreground),
+        };
+        Self {
+            sent: TickInks {
+                delivered: sent_delivered,
+                read: palette.read_tick(sent_ground, sent_delivered),
+            },
+            background: off(palette.background),
+            sidebar: off(palette.sidebar),
+            list_active: off(palette.list_active),
+        }
+    }
+}
+
 /// The product tokens that gpui-component's `Theme` has no field for, plus the
 /// resolved scale and the provenance Settings needs to explain itself.
 pub struct ProductTheme {
     pub palette: Palette,
     pub glass: Option<material::Glass>,
+    /// Delivered and read tick inks, precomputed for the grounds ticks use.
+    pub ticks: Ticks,
     /// The scale in force: the base font the user asked for, fitted to the
     /// window. Everything drawn reads this one.
     pub metrics: Metrics,
@@ -87,17 +129,20 @@ impl ProductTheme {
         loaded_at: Option<config::Revision>,
     ) -> Self {
         let location = config::config_location();
+        let glass = if settings.reduce_transparency {
+            None
+        } else {
+            material::Glass::resolve(settings.preset, settings.palette, settings.wallpaper)
+        };
+        let ticks = Ticks::resolve(settings.palette, glass.as_ref());
         Self {
             metrics,
             base_font_size: settings.font_size,
             language: settings.language,
             fit,
             palette: settings.palette,
-            glass: if settings.reduce_transparency {
-                None
-            } else {
-                material::Glass::resolve(settings.preset, settings.palette, settings.wallpaper)
-            },
+            glass,
+            ticks,
             preset: settings.preset,
             favourites: settings.favourites,
             recent: settings.recent,
