@@ -84,7 +84,7 @@ pub use media_budget::{
     DECODED_IMAGE_BUDGET_BYTES, MAX_AVATAR_DIMENSION, MAX_AVATAR_PIXELS,
     RETAINED_MEDIA_BUDGET_BYTES, WEB_MEDIA_BUDGET_BYTES,
 };
-pub use mentions::format_mentions;
+pub use mentions::{OutgoingMentions, format_mentions};
 pub use message_status::MessageStatus;
 pub use plugin::{PluginAction, PluginNode, PluginRoot, PluginSlot, PluginSurface, PluginWidget};
 pub use presence::{

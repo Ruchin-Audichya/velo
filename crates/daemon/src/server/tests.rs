@@ -733,6 +733,7 @@ async fn a_command_reaches_the_session_rather_than_being_refused() {
 
     let request = bare(ClientRequest::SendText(Box::new(velo_ipc::SendText {
         jid: "a@s.whatsapp.net".into(),
+        mentions: Default::default(),
         text: "hi".into(),
         local_id: None,
         quoted: None,
@@ -924,6 +925,7 @@ async fn a_session_lost_mid_command_is_reported_as_such() {
 
     let request = bare(ClientRequest::SendText(Box::new(velo_ipc::SendText {
         jid: "a@s.whatsapp.net".into(),
+        mentions: Default::default(),
         text: "hi".into(),
         local_id: None,
         quoted: None,
@@ -949,6 +951,7 @@ async fn a_command_is_refused_while_there_is_no_session_to_carry_it() {
 
     let request = bare(ClientRequest::SendText(Box::new(velo_ipc::SendText {
         jid: "a@s.whatsapp.net".into(),
+        mentions: Default::default(),
         text: "hi".into(),
         local_id: None,
         quoted: None,
@@ -1412,6 +1415,7 @@ fn the_local_actions_do_not_need_a_connection() {
     assert!(
         Action::SendText(velo_ipc::SendText {
             jid: "a@s.whatsapp.net".into(),
+            mentions: Default::default(),
             text: "hi".into(),
             local_id: None,
             quoted: None,
@@ -1702,6 +1706,7 @@ async fn a_refusal_names_the_request_it_refused() {
         id: Some(42),
         request: ClientRequest::SendText(Box::new(velo_ipc::SendText {
             jid: "a@s.whatsapp.net".into(),
+            mentions: Default::default(),
             text: "hi".into(),
             local_id: Some("local_1".into()),
             quoted: None,
@@ -2419,6 +2424,7 @@ async fn terminal_offline_requests_never_reach_the_session_channel() {
         },
         Action::SendText(velo_ipc::SendText {
             jid: "999000@s.whatsapp.net".into(),
+            mentions: Default::default(),
             text: "must stay local".into(),
             local_id: None,
             quoted: None,

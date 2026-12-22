@@ -336,6 +336,7 @@ impl Commands for Bridge {
     fn send_text(&self, jid: &str, text: &str, quoted: Option<&str>) -> Outcome {
         self.ask(Action::SendText(velo_ipc::SendText {
             jid: jid.to_owned(),
+            mentions: Default::default(),
             text: text.to_owned(),
             // The daemon invents one. A plugin has no bubble to rename, so a
             // local id would be a token nobody holds.

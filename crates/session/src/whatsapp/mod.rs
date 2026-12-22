@@ -2809,6 +2809,7 @@ impl WhatsAppClient {
         content: &str,
         local_id: String,
         quoted: Option<velo_core::QuotedMessage>,
+        mentions: velo_core::OutgoingMentions,
     ) -> Task<()> {
         let session = self.session.clone();
         let ui_sender = self.ui_sender.clone();
@@ -2837,26 +2838,21 @@ impl WhatsAppClient {
                 // A reply is the same send with a quote attached, which the
                 // wire carries as an extended text message: a bare
                 // `conversation` has nowhere to put the context.
-                let message = match &quoted {
-                    Some(quoted) => {
-                        let mut constructed: wa::Message = Default::default();
-                        constructed.extended_text_message =
-                            whatsapp_rust::buffa::MessageField::some({
-                                let mut constructed: wa::message::ExtendedTextMessage =
-                                    Default::default();
-                                constructed.text = Some(content.clone());
-                                constructed.context_info =
-                                    whatsapp_rust::buffa::MessageField::some(quote_context(quoted));
-                                constructed
-                            });
-                        constructed
+                let mut message = wa::Message::default();
+                if quoted.is_some() || !mentions.is_empty() {
+                    let mut context = quoted.as_ref().map(quote_context).unwrap_or_default();
+                    context.mentioned_jid = mentions.members;
+                    if mentions.everyone {
+                        context.non_jid_mentions = Some(1);
                     }
-                    None => {
-                        let mut constructed: wa::Message = Default::default();
-                        constructed.conversation = Some(content.clone());
-                        constructed
-                    }
-                };
+                    let mut extended = wa::message::ExtendedTextMessage::default();
+                    extended.text = Some(content.clone());
+                    extended.context_info = whatsapp_rust::buffa::MessageField::some(context);
+                    message.extended_text_message =
+                        whatsapp_rust::buffa::MessageField::some(extended);
+                } else {
+                    message.conversation = Some(content.clone());
+                }
 
                 // Record BEFORE sending: the server ack event fires during
                 // send_message, so a row recorded after it would stay

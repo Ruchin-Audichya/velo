@@ -1854,6 +1854,7 @@ impl Bridge {
             }
             Action::SendText(velo_ipc::SendText {
                 jid,
+                mentions,
                 text,
                 local_id,
                 quoted,
@@ -1873,6 +1874,7 @@ impl Bridge {
                         &text,
                         local_id.unwrap_or_else(next_local_id),
                         quoted,
+                        mentions,
                     )],
                 );
                 CommandOutcome::Accepted
@@ -3076,6 +3078,7 @@ mod tests {
     fn send_text() -> Action {
         Action::SendText(velo_ipc::SendText {
             jid: fixtures::PEER.to_string(),
+            mentions: Default::default(),
             text: "oi".to_string(),
             local_id: None,
             quoted: None,

@@ -1176,10 +1176,12 @@ impl SessionHandle {
         text: &str,
         local_id: String,
         quoted: Option<QuotedMessage>,
+        mentions: velo_core::OutgoingMentions,
     ) {
         self.ask(
             ClientRequest::SendText(Box::new(SendText {
                 jid: jid.to_string(),
+                mentions,
                 text: text.to_string(),
                 local_id: Some(local_id.clone()),
                 quoted,

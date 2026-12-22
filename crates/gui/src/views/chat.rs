@@ -398,6 +398,14 @@ pub fn render_connected_view(
     let members = open_chat.as_deref().and_then(|jid| app.group_members(jid));
     // Why the message box would only fail here, when the daemon has said.
     let composer_access = composer_access(open_chat.as_deref(), members);
+    if let Some(input) = &input_area {
+        let group = open_chat
+            .as_deref()
+            .filter(|jid| jid.ends_with("@g.us") && composer_access == ComposerAccess::Open);
+        input.update(cx, |view, cx| {
+            view.set_mention_group(group, members, cx);
+        });
+    }
     // The two panes, whichever destination they belong to.
     let panes = div()
         .flex()

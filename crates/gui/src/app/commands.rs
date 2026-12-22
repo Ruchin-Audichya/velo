@@ -544,8 +544,8 @@ impl WhatsAppApp {
         // stashing its text would silently discard a half-written message that
         // reopening the chat could no longer find.
         if let Some(input) = self.input_area.clone() {
-            let text = input.update(cx, |view, cx| view.swap_text("", window, cx));
-            if text.trim().is_empty() {
+            let text = input.update(cx, |view, cx| view.swap_content("".into(), window, cx));
+            if text.text().trim().is_empty() {
                 if self.drafts.remove(&jid).is_some() {
                     self.invalidate_chat_cache();
                 }

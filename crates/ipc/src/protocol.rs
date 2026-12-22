@@ -770,6 +770,8 @@ fn owns_a_window() -> bool {
 /// Send a text message. See [`ClientRequest::SendText`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SendText {
+    #[serde(default, skip_serializing_if = "velo_core::OutgoingMentions::is_empty")]
+    pub mentions: velo_core::OutgoingMentions,
     pub jid: String,
     pub text: String,
     /// The id to give the message until the server assigns a real one.
@@ -2300,6 +2302,7 @@ mod tests {
             (
                 ClientRequest::SendText(Box::new(SendText {
                     jid: "559900000001@s.whatsapp.net".into(),
+                    mentions: Default::default(),
                     text: "oi".into(),
                     local_id: Some("local-1".into()),
                     quoted: Some(quoted.clone()),
@@ -2309,6 +2312,7 @@ mod tests {
             (
                 ClientRequest::SendText(Box::new(SendText {
                     jid: "559900000001@s.whatsapp.net".into(),
+                    mentions: Default::default(),
                     text: "oi".into(),
                     local_id: None,
                     quoted: None,

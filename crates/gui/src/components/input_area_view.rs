@@ -3,6 +3,8 @@
 //! This component is designed for performance: when the user types,
 //! only this component re-renders, NOT the parent app.
 
+mod mentions;
+
 use crate::theme::liquid_glass::{self, Surface};
 use std::time::Duration;
 
@@ -27,7 +29,7 @@ use gpui::AnimationExt as _;
 #[derive(Clone, Debug)]
 pub enum InputAreaEvent {
     /// User wants to send the current message
-    SendMessage(String),
+    SendMessage(String, velo_core::OutgoingMentions, String),
     /// User picked an attachment category from the composer menu.
     ///
     /// Which conversation is the app's to know, and the files are chosen
@@ -189,6 +191,7 @@ pub struct InputAreaView {
     attach_menu_focus: gpui::FocusHandle,
     /// Quick replies matching the `/word` being typed.
     quick_matches: Vec<(String, String)>,
+    mentions: mentions::Picker,
     emoji_search: Entity<InputState>,
     picker_tab: PickerTab,
     recent_media: Vec<PickerMedia>,
@@ -267,6 +270,7 @@ impl InputAreaView {
             attach_focus: cx.focus_handle().tab_stop(true),
             attach_menu_focus: cx.focus_handle(),
             quick_matches: Vec::new(),
+            mentions: Default::default(),
             emoji_search,
             picker_tab: PickerTab::default(),
             recent_media: Vec::new(),
@@ -308,7 +312,9 @@ impl InputAreaView {
                 // Handle typing indicator - minimal work, no notify
                 self.on_keystroke(cx);
                 self.follow_quick_replies(window, cx);
+                self.refresh_mentions(cx);
             }
+            InputEvent::Blur => self.dismiss_mentions(cx),
             _ => {}
         }
     }
@@ -452,9 +458,21 @@ impl InputAreaView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> String {
-        let old = self.input.read(cx).text().to_string();
+        self.swap_content(new_text.into(), window, cx)
+            .text()
+            .to_string()
+    }
+
+    pub fn swap_content(
+        &mut self,
+        content: gpui_component::input::InputContent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_component::input::InputContent {
+        self.dismiss_mentions(cx);
+        let old = self.input.read(cx).content();
         self.input.update(cx, |state, cx| {
-            state.set_value(new_text, window, cx);
+            state.set_value(content, window, cx);
         });
         old
     }
@@ -475,16 +493,20 @@ impl InputAreaView {
         {
             text = expansion.to_string();
         }
+        let display = text.clone();
+        let mentions = self.encode_mentions(&mut text, cx);
+        self.dismiss_mentions(cx);
         self.quick_matches.clear();
         self.input.update(cx, |state, cx| {
             state.set_value("", window, cx);
         });
         self.stop_typing_internal(cx);
-        cx.emit(InputAreaEvent::SendMessage(text));
+        cx.emit(InputAreaEvent::SendMessage(text, mentions, display));
     }
 
     /// Empty the field, once what was in it has been handed elsewhere.
     pub fn clear_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_mentions(cx);
         self.input
             .update(cx, |state, cx| state.set_value("", window, cx));
         self.stop_typing_internal(cx);
@@ -655,6 +677,9 @@ impl Render for InputAreaView {
             .children(
                 (self.emoji_open && !is_recording).then(|| self.render_emoji_picker(metrics, cx)),
             )
+            .when(self.mentions.visible() && !self.editing, |el| {
+                self.with_mention_picker(el, metrics, cx)
+            })
             .when(!self.quick_matches.is_empty() && !is_recording, |el| {
                 let hover = cx.theme().secondary;
                 let muted = cx.theme().muted_foreground;
@@ -1122,6 +1147,11 @@ impl InputAreaView {
                     .px(metrics.space_lg())
                     .child(
                         Textarea::new(&self.input)
+                            .token(|token, _, cx| {
+                                div()
+                                    .text_color(cx.theme().primary)
+                                    .child(token.token().label().clone())
+                            })
                             .on_paste(move |item, _, cx| {
                                 // GPUI's text fallback concatenates ExternalPaths. Consume
                                 // the same snapshot that we pass to the attachment reader.
@@ -1886,7 +1916,7 @@ mod tests {
         let observed = sent.clone();
         let _subscription = cx.update(|cx| {
             cx.subscribe(&input, move |_, event: &InputAreaEvent, _| {
-                if let InputAreaEvent::SendMessage(text) = event {
+                if let InputAreaEvent::SendMessage(text, ..) = event {
                     observed.borrow_mut().push(text.clone());
                 }
             })
@@ -1939,7 +1969,7 @@ mod tests {
         let observed = sent.clone();
         let _subscription = cx.update(|cx| {
             cx.subscribe(&input, move |_, event: &InputAreaEvent, _| {
-                if let InputAreaEvent::SendMessage(text) = event {
+                if let InputAreaEvent::SendMessage(text, ..) = event {
                     observed.borrow_mut().push(text.clone());
                 }
             })

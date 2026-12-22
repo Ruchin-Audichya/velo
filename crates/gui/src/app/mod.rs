@@ -1070,7 +1070,7 @@ pub struct WhatsAppApp {
     composing_chat: Option<String>,
     /// Unsent input text stashed per chat on switch; the shared input view
     /// would otherwise carry chat A's draft into chat B and send it there
-    drafts: HashMap<String, String>,
+    drafts: HashMap<String, gpui_component::input::InputContent>,
     /// Background task for event polling (must be retained)
     #[allow(dead_code)]
     event_task: Option<Task<()>>,
@@ -2136,7 +2136,11 @@ impl WhatsAppApp {
                     chat,
                     self.presence.typing(&chat.jid),
                     (self.selected_chat.as_deref() != Some(chat.jid.as_str()))
-                        .then(|| self.drafts.get(&chat.jid).map(String::as_str))
+                        .then(|| {
+                            self.drafts
+                                .get(&chat.jid)
+                                .map(|draft| draft.text().as_str())
+                        })
                         .flatten(),
                     own,
                 ))
@@ -3911,12 +3915,15 @@ impl WhatsAppApp {
         if self.selected_chat.as_deref() != Some(jid.as_str())
             && let Some(ref input_area) = self.input_area
         {
-            let restored = self.drafts.remove(&jid).unwrap_or_default();
-            let old = input_area.update(cx, |view, cx| view.swap_text(&restored, window, cx));
+            let restored = self.drafts.remove(&jid);
+            let restoring = restored.is_some();
+            let old = input_area.update(cx, |view, cx| {
+                view.swap_content(restored.unwrap_or_else(|| "".into()), window, cx)
+            });
             let stashed = self
                 .selected_chat
                 .clone()
-                .filter(|_| !old.trim().is_empty());
+                .filter(|_| !old.text().trim().is_empty());
             if let Some(prev) = stashed.clone() {
                 self.drafts.insert(prev, old);
             }
@@ -3925,7 +3932,7 @@ impl WhatsAppApp {
             // saying so, the chat being left showed no draft and the one being
             // opened kept claiming one while its text was already back in the
             // composer.
-            if stashed.is_some() || !restored.is_empty() {
+            if stashed.is_some() || restoring {
                 self.invalidate_chat_cache();
             }
         }
@@ -4222,11 +4229,12 @@ impl WhatsAppApp {
         cx: &mut Context<Self>,
     ) {
         match event {
-            InputAreaEvent::SendMessage(text) => {
+            InputAreaEvent::SendMessage(text, mentions, display) => {
                 if self.edit_draft.is_some() {
                     self.save_message_edit(text, window, cx);
                 } else {
-                    self.send_message(text, cx);
+                    let quoted = self.reply_to.take().map(QuotedMessage::from);
+                    self.send_quoted(text, quoted, mentions.clone(), display, cx);
                 }
             }
             InputAreaEvent::AttachFiles(category) => {
@@ -4313,20 +4321,14 @@ impl WhatsAppApp {
     }
 
     /// Send a message to the currently selected chat
-    fn send_message(&mut self, text: &str, cx: &mut Context<Self>) {
-        // Taken, not read: a reply is answered once. Leaving the draft in
-        // place quoted the same message from every message that followed.
-        let quoted = self.reply_to.take().map(QuotedMessage::from);
-        self.send_quoted(text, quoted, cx);
-    }
-
-    /// Send `text`, quoting whatever the caller says it quotes.
-    ///
-    /// Split from [`send_message`](Self::send_message) so a retry can carry
-    /// the *original* message's quote: retrying is presented as sending the
-    /// failed message again, and the reply draft that produced it was
-    /// consumed when it was first sent.
-    fn send_quoted(&mut self, text: &str, quoted: Option<QuotedMessage>, cx: &mut Context<Self>) {
+    fn send_quoted(
+        &mut self,
+        text: &str,
+        quoted: Option<QuotedMessage>,
+        mentions: velo_core::OutgoingMentions,
+        display: &str,
+        cx: &mut Context<Self>,
+    ) {
         // Check if connected before attempting to send
         if !self.is_connected() {
             warn!("Cannot send message: not connected");
@@ -4342,7 +4344,7 @@ impl WhatsAppApp {
             warn!("Cannot send message: client is unavailable");
             return;
         };
-        client.send_message(&jid, text, local_id.clone(), quoted.clone());
+        client.send_message(&jid, text, local_id.clone(), quoted.clone(), mentions);
         // Ghost mode with "blue ticks once you reply": replying is the
         // moment the sender learns you read, so the ticks go now.
         if crate::labs::current().receipts_after_reply() {
@@ -4355,7 +4357,7 @@ impl WhatsAppApp {
 
         // Add to local chat immediately for responsiveness; the client renames
         // it to the real id via MessageIdAssigned.
-        let mut msg = ChatMessage::new_outgoing(local_id, text.to_string());
+        let mut msg = ChatMessage::new_outgoing(local_id, display.to_string());
         // The bubble shows its own quote from the moment it is drawn, the way
         // the reply will look once it comes back from the store.
         msg.quoted = quoted;

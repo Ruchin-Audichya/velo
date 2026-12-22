@@ -174,6 +174,7 @@ pub fn start(hub: Arc<StateHub>, commands: Commands) {
                 let (reply, answer) = tokio::sync::oneshot::channel();
                 let action = Action::SendText(velo_ipc::SendText {
                     jid: item.jid.clone(),
+                    mentions: Default::default(),
                     text: item.text.clone(),
                     local_id: None,
                     quoted: None,
