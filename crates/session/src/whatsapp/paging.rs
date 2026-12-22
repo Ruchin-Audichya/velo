@@ -566,7 +566,7 @@ impl WhatsAppClient {
         // reaches a row further back than the page justifies — one already
         // read, advertised as owing a receipt.
         let (mut page, unread) = store
-            .page_with_unread(&chat, before, limit)
+            .page_for_account(&chat, super::history::own_jids(client), before, limit)
             .await
             .map_err(|e| e.to_string())?;
         // A page shorter than it asked for is the start of the
@@ -601,7 +601,7 @@ impl WhatsAppClient {
 
         let limit = limit.clamp(1, Self::MESSAGE_PAGE);
         let page = store
-            .messages_after(&chat, after, limit)
+            .messages_after_for_account(&chat, super::history::own_jids(client), after, limit)
             .await
             .map_err(|e| e.to_string())?;
         let next = ((page.len() as i64) == limit)

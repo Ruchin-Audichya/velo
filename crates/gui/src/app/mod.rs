@@ -5339,6 +5339,7 @@ impl WhatsAppApp {
             return;
         };
 
+        let chat_jid = self.self_chat_key(chat_jid);
         let Some(chat) = self.find_chat_mut(&chat_jid) else {
             return;
         };

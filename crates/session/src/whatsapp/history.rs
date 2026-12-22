@@ -835,11 +835,12 @@ impl WhatsAppClient {
         // and an attaching front end asks for a hundred of them at once.
         // Sized per chat by what this side needs of it — see `attach_page`.
         let mut pages = chat_store
-            .pages(
+            .pages_for_account(
                 entries
                     .iter()
                     .map(|entry| (entry.jid.clone(), page_for(entry)))
                     .collect(),
+                own_jids(client),
             )
             .await?;
         let mut pins = std::collections::HashMap::<String, Vec<_>>::new();

@@ -14,6 +14,48 @@ mod common;
 use common::*;
 
 #[tokio::test]
+async fn account_pages_keep_both_addresses_before_contact_sync() {
+    let (_store, chat_store) = test_store().await;
+    let account = vec![PEER.to_string(), PEER_LID.to_string()];
+    feed(
+        &chat_store,
+        [
+            message_event(
+                wa::Message::text("older"),
+                incoming_info(PEER, PEER, "OLD", 1_700_000_000),
+            ),
+            message_event(
+                wa::Message::text("offline"),
+                incoming_info(PEER_LID, PEER_LID, "NEW", 1_700_000_100),
+            ),
+        ],
+    )
+    .await;
+    let pages = chat_store
+        .pages_for_account(vec![(jid(PEER_LID), 10)], account.clone())
+        .await
+        .unwrap();
+    assert_eq!(pages[PEER_LID].len(), 2);
+    let (head, _) = chat_store
+        .page_for_account(&jid(PEER), account.clone(), None, 1)
+        .await
+        .unwrap();
+    assert_eq!(head[0].id, "NEW");
+    let before = Some((&head[0]).into());
+    let (older, _) = chat_store
+        .page_for_account(&jid(PEER_LID), account.clone(), before, 1)
+        .await
+        .unwrap();
+    assert_eq!(older[0].id, "OLD");
+    let after = (&older[0]).into();
+    let newer = chat_store
+        .messages_after_for_account(&jid(PEER), account, after, 1)
+        .await
+        .unwrap();
+    assert_eq!(newer[0].id, "NEW");
+}
+
+#[tokio::test]
 async fn alias_reconcile_keeps_explicit_unmute_and_unarchive_over_history() {
     let (store, chat_store) = test_store().await;
     feed(

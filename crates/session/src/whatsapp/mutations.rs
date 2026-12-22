@@ -513,14 +513,8 @@ impl WhatsAppClient {
             ) {
                 log::warn!("a forwarded message could not be recorded: {error}");
             }
-            if let Err(error) = live
-                .chat_store
-                .record_operation(&target, result.message_id.as_str())
-            {
-                log::warn!(
-                    "message was forwarded but its acknowledgement could not be tracked: {error}"
-                );
-            }
+            // A forward creates a real outgoing message. Registering its ID
+            // as a separate operation too makes the server ack ambiguous.
             reload.notify_one();
             Ok(result.message_id.into_string())
         })
