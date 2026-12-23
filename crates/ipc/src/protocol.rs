@@ -564,7 +564,7 @@ pub enum DaemonMessage {
         result: Result<ChannelInvitePreview, String>,
     },
     /// The answer to [`ClientRequest::JoinGroupInvite`] and
-    /// [`ClientRequest::JoinChannel`].
+    /// [`ClientRequest::JoinChannelInvite`].
     InviteJoined {
         id: RequestId,
         result: Result<JoinedInvite, String>,
@@ -1550,7 +1550,7 @@ pub enum ClientRequest {
     },
     /// Follow a channel by its JID, as shown in a preview.
     /// Answered with [`DaemonMessage::InviteJoined`].
-    JoinChannel {
+    JoinChannelInvite {
         channel_jid: String,
     },
     /// Ask what this account is taking up on disk.
@@ -2616,6 +2616,12 @@ mod tests {
                     channel_jid: "123@newsletter".into(),
                 }),
                 r#"{"request":"join_channel","channel_jid":"123@newsletter"}"#.to_string(),
+            ),
+            (
+                ClientRequest::JoinChannelInvite {
+                    channel_jid: "123@newsletter".into(),
+                },
+                r#"{"request":"join_channel_invite","channel_jid":"123@newsletter"}"#.to_string(),
             ),
             (
                 ClientRequest::LeaveChannel(ChannelRef {

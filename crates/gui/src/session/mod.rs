@@ -2082,14 +2082,14 @@ impl SessionHandle {
         rx
     }
 
-    /// Follow a channel by its JID.
-    pub fn join_channel(
+    /// Follow a channel from its invite preview.
+    pub fn join_channel_invite(
         &self,
         channel_jid: String,
     ) -> oneshot::Receiver<Result<velo_ipc::JoinedInvite, String>> {
         let (tx, rx) = oneshot::channel();
         self.ask(
-            ClientRequest::JoinChannel { channel_jid },
+            ClientRequest::JoinChannelInvite { channel_jid },
             Awaiting::InviteJoined(tx),
         );
         rx

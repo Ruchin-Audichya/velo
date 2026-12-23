@@ -266,7 +266,7 @@ impl WhatsAppApp {
             return;
         };
         let answer = if is_channel {
-            client.join_channel(jid)
+            client.join_channel_invite(jid)
         } else {
             client.join_group_invite(code)
         };

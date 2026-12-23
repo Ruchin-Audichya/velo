@@ -316,7 +316,7 @@ pub(super) async fn handle_request(
             )
             .await
         }
-        ClientRequest::JoinChannel { channel_jid } => {
+        ClientRequest::JoinChannelInvite { channel_jid } => {
             let id = match addressed(id, "following a channel needs an id to answer under") {
                 Ok(id) => id,
                 Err(answer) => return answer,
