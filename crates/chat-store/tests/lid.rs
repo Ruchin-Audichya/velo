@@ -14,6 +14,35 @@ mod common;
 use common::*;
 
 #[tokio::test]
+async fn self_history_survives_a_desktop_send_and_reloading_either_address() {
+    let (_store, chat_store) = test_store().await;
+    let account = vec![PEER.replace('@', ":57@"), PEER_LID.replace('@', ":57@")];
+    let sends = [(PEER, "PHONE", 100), (PEER_LID, "PC", 200)];
+    for (key, id, offset) in sends {
+        let chat = jid(key);
+        let at = ts(1_700_000_000 + offset);
+        chat_store
+            .record_outgoing(&chat, id, &wa::Message::text("same text"), at)
+            .unwrap();
+        feed(&chat_store, [ack(id, chat)]).await;
+    }
+    for key in [PEER, PEER_LID] {
+        let pages = chat_store
+            .pages_for_account(vec![(jid(key), 8)], account.clone())
+            .await
+            .unwrap();
+        assert_eq!(pages[key].len(), 2);
+        let (rows, _) = chat_store
+            .page_for_account(&jid(key), account.clone(), None, 50)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].id, "PC");
+        assert_eq!(rows[1].id, "PHONE");
+    }
+}
+
+#[tokio::test]
 async fn account_pages_keep_both_addresses_before_contact_sync() {
     let (_store, chat_store) = test_store().await;
     let account = vec![PEER.to_string(), PEER_LID.to_string()];

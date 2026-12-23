@@ -1003,6 +1003,7 @@ impl ChatStore {
         limit: i64,
     ) -> Result<(Vec<StoredMessage>, i64)> {
         use schema::messages::dsl;
+        let account = account_history_keys(account);
         let limit = limit.max(0);
         let device_id = self.device_id();
         let chat = chat.to_string();
@@ -1109,6 +1110,7 @@ impl ChatStore {
         after: MessageCursor,
         limit: i64,
     ) -> Result<Vec<StoredMessage>> {
+        let account = account_history_keys(account);
         let limit = limit.max(0);
         if limit == 0 {
             return Ok(Vec::new());
@@ -1129,8 +1131,26 @@ impl ChatStore {
     }
 }
 
+/// A device snapshot can carry the device number inside the user field.
+/// Keep the original keys readable and include the bare keys used by sends.
+fn account_history_keys(mut account: Vec<String>) -> Vec<String> {
+    for index in 0..account.len() {
+        let Ok(jid) = account[index].parse::<Jid>() else {
+            continue;
+        };
+        if !(jid.is_pn() || jid.is_lid()) || jid.user_base().is_empty() {
+            continue;
+        }
+        let bare = Jid::new(jid.user_base(), jid.server).to_string();
+        if !account.contains(&bare) {
+            account.push(bare);
+        }
+    }
+    account
+}
+
 fn include_account_keys(keys: &mut Vec<String>, chat: &str, account: &[String]) {
-    if account.iter().any(|jid| jid == chat) {
+    if account.iter().any(|jid| jid == chat || keys.contains(jid)) {
         for jid in account {
             if !keys.contains(jid) {
                 keys.push(jid.clone());
@@ -1614,6 +1634,7 @@ impl ChatStore {
         wanted: Vec<(Jid, i64)>,
         account: Vec<String>,
     ) -> Result<HashMap<String, Vec<StoredMessage>>> {
+        let account = account_history_keys(account);
         let device_id = self.device_id();
         let wanted: Vec<(String, i64)> = wanted
             .iter()
