@@ -10491,6 +10491,7 @@ dependencies = [
  "gpui-base",
  "gpui-component",
  "gpui-fast",
+ "gpui-fast-apple",
  "gpui-fast-platform",
  "gpui-fast-wgpu",
  "gpui-fast-windows",

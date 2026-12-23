@@ -242,5 +242,13 @@ gpui_wgpu = { package = "gpui-fast-wgpu", version = "0.1.13" }
 # The same synthetic chats and messages every crate above core tests against.
 velo-core = { workspace = true, features = ["fixtures"] }
 
+# What the right-to-left tests shape with. A headless platform on Windows has
+# no real text system, and on macOS it can only be made on the main thread.
+[target.'cfg(windows)'.dev-dependencies]
+prism_windows = { package = "gpui-fast-windows", version = "=0.1.13", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_apple = { package = "gpui-fast-apple", version = "0.1.13", features = ["font-kit"] }
+
 [lints]
 workspace = true

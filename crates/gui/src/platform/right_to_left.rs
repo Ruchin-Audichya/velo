@@ -6,13 +6,24 @@
 
 use std::sync::Arc;
 
-use gpui::{Pixels, SharedString, TextRun, TextSystem, WindowTextSystem, WrappedLine, font, px};
+use gpui::{
+    Pixels, PlatformTextSystem, SharedString, TextRun, TextSystem, WindowTextSystem, WrappedLine,
+    font, px,
+};
 
 const SIZE: Pixels = px(16.);
 
+fn platform_text_system() -> Arc<dyn PlatformTextSystem> {
+    #[cfg(target_os = "windows")]
+    return prism_windows::direct_write_text_system().expect("DirectWrite starts");
+    #[cfg(target_os = "macos")]
+    return Arc::new(gpui_apple::AppleTextSystem::new());
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    return gpui_platform::current_platform(true).text_system();
+}
+
 fn shape(text: &str, width: Option<f32>) -> WrappedLine {
-    let platform = gpui_platform::current_platform(true);
-    let system = WindowTextSystem::new(Arc::new(TextSystem::new(platform.text_system())));
+    let system = WindowTextSystem::new(Arc::new(TextSystem::new(platform_text_system())));
     let run = TextRun {
         len: text.len(),
         font: font(if cfg!(target_os = "windows") {

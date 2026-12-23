@@ -46,4 +46,13 @@ pub(crate) use wrapper::*;
 
 pub use platform::WindowsPlatform;
 
+/// DirectWrite without a window or a graphics device, for tests that shape
+/// text. A platform made headless has a stand-in instead.
+pub fn direct_write_text_system()
+-> anyhow::Result<std::sync::Arc<dyn gpui::PlatformTextSystem>> {
+    Ok(std::sync::Arc::new(
+        direct_write::DirectWriteTextSystem::new(None)?,
+    ))
+}
+
 pub(crate) use windows::Win32::Foundation::HWND;
