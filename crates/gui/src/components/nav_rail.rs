@@ -61,7 +61,7 @@ pub fn render_nav_rail(
     // way into your profile and Settings, as in the desktop messengers.
     account: Option<crate::components::AccountSummary>,
     // A newer Velo, when one is out: drawn above Settings until installed.
-    update: Option<String>,
+    update: &crate::updates::UpdateState,
     entity: Entity<WhatsAppApp>,
     layout: ResponsiveLayout,
     cx: &App,
@@ -254,8 +254,9 @@ pub fn render_nav_rail(
         // Settings and your photo sit at the foot of the strip, apart from the
         // places you go between: they are about you, not about a conversation.
         .when(!is_mobile, |el| el.child(div().flex_1()))
-        .children(update.map(|version| {
-            crate::motion::pop_in(
+        .when_some(update.available(), |rail, release| {
+            let version = &release.version;
+            rail.child(crate::motion::pop_in(
                 div().child(render_item(
                     Item {
                         id: "nav-update".into(),
@@ -271,8 +272,48 @@ pub fn render_nav_rail(
                     move |_, cx| update_entity.update(cx, |app, cx| app.install_update(cx)),
                 )),
                 gpui::ElementId::Name(format!("nav-update-{version}").into()),
+            ))
+        })
+        .when_some(update.progress(), |rail, progress| {
+            let label = progress.label();
+            let action = if progress.verifying {
+                "Verifying"
+            } else {
+                "Downloading"
+            };
+            let ring = match progress.percent() {
+                Some(percent) if !progress.verifying => {
+                    gpui_component::progress::ProgressCircle::new("update-ring")
+                        .value(percent as f32)
+                        .accessibility_label(label.clone())
+                        .color(cx.theme().primary)
+                        .size(metrics.rail_icon())
+                        .into_any_element()
+                }
+                _ => parts::transfer_ring("update-activity".into(), cx),
+            };
+            let app = entity.clone();
+            rail.child(
+                Button::new("nav-update-progress")
+                    .ghost()
+                    .h(target)
+                    .w(target)
+                    .rounded_full()
+                    .accessibility_label(label.clone())
+                    .tooltip(label)
+                    .child(ring)
+                    .when(expanded, |button| {
+                        let button = button.w_full().justify_start();
+                        button.gap(gap).child(action)
+                    })
+                    .on_click(move |_, window, cx| {
+                        app.update(cx, |app, cx| {
+                            app.open_settings(window, cx);
+                            app.set_settings_section(crate::app::SettingsSection::Advanced, cx);
+                        });
+                    }),
             )
-        }))
+        })
         .child(render_item(
             Item {
                 id: "nav-settings".into(),
