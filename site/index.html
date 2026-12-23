@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Get Velo</title>
+<meta name="description" content="A light, free WhatsApp app for your computer. Windows, Mac and Linux. Unofficial and open source.">
+<meta property="og:title" content="Velo: WhatsApp on your computer, minus the drama">
+<link rel="canonical" href="https://ruchin-audichya.github.io/velo/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ruchin-audichya.github.io/velo/">
+<meta property="og:image" content="https://ruchin-audichya.github.io/velo/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:description" content="Free, light and open source. One click and it picks the right download for you.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect x='32' y='32' width='960' height='960' rx='236' fill='%2321c063'/%3E%3Cpath fill='%23fff' d='M512 196C686.5 196 828 337.5 828 512S686.5 828 512 828C462 828 414.8 816.4 372.8 795.6L236 836 276.6 704.2C245.8 655.6 196 590 196 512 196 337.5 337.5 196 512 196Z'/%3E%3Cpath d='M382 404 512 640 650 384' fill='none' stroke='%2321c063' stroke-width='84' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--green:#21c063;--deep:#06301c;--sun:#ffd84d;--bg:light-dark(#fff,#0c1410);--ink:light-dark(#0b1f15,#eaf5ee);--soft:light-dark(#4a5f54,#a5b8ad);--line:light-dark(#d5e3da,#26382e);--link:light-dark(#0b7a3b,#4fdd8b);--out:cubic-bezier(.16,1,.3,1);--pop:cubic-bezier(.34,1.56,.64,1)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Baloo 2",Figtree,system-ui,sans-serif;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(42px,5vw,64px);font-weight:800;letter-spacing:-.02em;line-height:.98}
+h2{font-size:clamp(34px,5vw,60px);font-weight:800;letter-spacing:-.015em}
+h3{font-size:23px;font-weight:700;line-height:1.2}
+p{margin:0}a{color:var(--link)}img{max-width:100%;height:auto;display:block}figure{margin:0}
+:focus-visible{outline:3px solid currentColor;outline-offset:3px;border-radius:6px}
+.band{padding:clamp(56px,8vw,120px) max(5vw,18px)}
+.in{max-width:1180px;margin:auto;position:relative}
+.green{background:var(--green);color:var(--deep)}.green a{color:inherit}
+header{display:flex;align-items:center;gap:8px 22px}
+header b{font:800 28px/1 "Baloo 2",sans-serif;display:flex;align-items:center;gap:10px;margin-right:auto}
+header svg{width:44px;height:44px;overflow:visible}
+header a,#still{font:600 16px Figtree,sans-serif;text-decoration:none;padding:10px 0;min-height:44px}header a:hover,#still:hover{text-decoration:underline}
+#still{background:none;border:0;color:inherit;cursor:pointer}
+/* hero */
+.top{padding-top:18px;overflow:clip;position:relative;min-height:min(100svh,900px);display:flex;flex-direction:column}
+.top .in{width:100%}.top main{flex:1;margin:auto;padding-top:clamp(28px,5vw,40px)}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:clamp(36px,5vw,72px);align-items:center}
+.hero p.sub{font-size:clamp(18px,1.8vw,21px);line-height:1.45;margin:20px 0 28px;max-width:32em}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:64px;padding:12px 32px;border-radius:32px;border:0;background:var(--deep);color:#fff!important;font:700 20px/1.2 Figtree,sans-serif;text-decoration:none;cursor:pointer;text-align:center;transition:transform .35s var(--pop),background .2s}
+.btn:hover{background:#0a4629;transform:translateY(-3px)}.btn:active{transform:scale(.97)}
+.btn svg{width:22px;height:22px;flex:none;overflow:visible}
+.alt{background:none;border:2px solid var(--deep);color:var(--deep)!important}.alt:hover{background:#1aab56}
+.row{display:flex;flex-wrap:wrap;gap:12px}
+.note{margin-top:16px;font-size:16px;max-width:36em}.small{margin-top:10px;font-size:15px}
+.fly{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.fly i{position:absolute;left:0;height:var(--h);width:var(--w);top:var(--y);border-radius:99px;background:#1bb159;transform:translateX(-60vw)}
+.fly i:nth-child(3n){background:#3bd07a}
+h1 span{display:inline-block}
+/* chat window */
+.stage3d{perspective:1400px}
+.win{--w:#111413;--side:#171a19;--in:#242726;--out2:#15503a;--a:#21c063;--t:#f1f5f3;--m:#a3aba7;background:var(--w);color:var(--t);border-radius:18px;overflow:hidden;box-shadow:0 40px 60px -24px #0439;font-size:15px;line-height:1.4;transform:rotateY(calc(var(--ry,0)*1deg)) rotateX(calc(var(--rx,0)*1deg));transition:background .6s}
+.win *{transition:background-color .6s,color .6s}
+.bar{display:flex;align-items:center;gap:8px;padding:10px 16px;font-size:14px;background:var(--side);color:var(--m)}
+.bar i{width:12px;height:12px;border-radius:50%;background:var(--a)}
+.body{display:grid;grid-template-columns:190px minmax(0,1fr)}
+.side{background:var(--side);padding:10px}
+.side div{display:grid;grid-template-columns:36px minmax(0,1fr);gap:0 10px;align-items:center;padding:9px 8px;border-radius:10px}
+.side div:first-child{background:var(--in)}
+.side i{grid-row:span 2;width:36px;height:36px;border-radius:50%}
+.side span{color:var(--m);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.side b{font-size:14px;font-weight:600}
+.chat{padding:20px 18px;display:flex;flex-direction:column;gap:9px;align-items:flex-start;position:relative}
+.chat p{background:var(--in);padding:9px 14px;border-radius:14px 14px 14px 4px;max-width:88%;transform-origin:0 100%}
+.chat p.me{background:var(--out2);align-self:flex-end;border-radius:14px 14px 4px 14px;transform-origin:100% 100%}
+.chat p.wait{visibility:hidden}
+.chat p.in1{animation:pop .5s var(--pop)}
+@keyframes pop{from{transform:translateY(16px) scale(.5);opacity:0}}
+.themes{display:flex;flex-wrap:wrap;gap:4px;padding:8px 12px;background:var(--side)}
+.themes button{min-height:44px;padding:0 12px;border:0;border-radius:22px;background:none;color:var(--m);font:600 14px Figtree,sans-serif;cursor:pointer}
+.themes button[aria-pressed=true]{background:var(--in);color:var(--t)}
+figcaption{margin-top:20px;font-size:14px}
+/* memory race */
+.race{height:260vh;background:var(--bg)}
+.pin{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:clamp(28px,6vh,64px) max(5vw,18px) 24px;gap:12px}
+.pin>*{width:100%;max-width:1180px;margin-inline:auto}
+.pin h2+p{margin-top:12px;color:var(--soft);max-width:44em}
+.balls{--d:min(60vw,54svh,540px);display:flex;align-items:flex-end;justify-content:center;gap:clamp(10px,5vw,100px)}
+.ball{text-align:center;font-weight:600;font-size:16px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.ball div{width:calc(var(--d)*var(--z));height:calc(var(--d)*var(--z));position:relative}
+.ball i{position:absolute;left:50%;bottom:0;width:var(--d);height:var(--d);margin-left:calc(var(--d)/-2);border-radius:50%;transform:scale(var(--s));transform-origin:50% 100%;display:grid;place-content:center;font:800 calc(var(--d)*.19)/1 "Baloo 2",sans-serif;font-style:normal;will-change:transform}
+.ball i small{font-size:.42em;display:block;margin-top:.1em}
+.off{--z:1;--s:1}.off i{background:light-dark(#cbd6d0,#3a4c42)}
+.vel{--z:.3594;--s:.3594}.vel i{background:var(--green);color:var(--deep);font-size:calc(var(--d)*.27)}.vel i small{font-size:.6em}
+.pin>p{font-size:15px;color:var(--soft)}
+/* features */
+.feats{background:var(--deep);padding-top:clamp(56px,8vw,110px)}
+.feats>h2{color:#eafbf1;padding:0 max(5vw,18px) clamp(28px,4vw,50px);max-width:calc(1180px + 10vw);margin:auto}
+.card{position:sticky;top:0;height:100vh;height:100svh;max-height:860px;min-height:520px;border-radius:clamp(26px,4vw,48px) clamp(26px,4vw,48px) 0 0;padding:clamp(28px,5vw,64px) max(5vw,18px);background:var(--c);color:var(--f);overflow:hidden}
+.card .in{height:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:24px clamp(24px,5vw,72px);align-items:center}
+.card p.t{font-size:clamp(18px,1.9vw,22px);line-height:1.45;margin-top:14px;max-width:28em}
+.card small{display:block;margin-top:14px;font-size:14px}
+.sc{height:100%;max-height:520px;min-height:0;display:grid;place-items:center;position:relative}
+.sc>svg{width:100%;height:100%;overflow:visible}
+.bub{font-size:clamp(19px,2.3vw,28px);font-weight:600;padding:.6em .95em;border-radius:1.1em 1.1em 1.1em .3em;background:#fff;color:#0b1f15;line-height:1.3}
+/* deleted */
+.flip{perspective:900px;width:min(100%,540px)}
+.flip>div{display:grid;transform-style:preserve-3d}
+.flip .bub{grid-area:1/1;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.flip .bub:first-child{background:#0d4a2b;color:#a9cbb8;font-style:italic;font-weight:500;transform:rotateX(180deg)}
+/* dots */
+.dots{display:grid;grid-template-columns:repeat(6,1fr);gap:clamp(8px,1.4vw,18px);width:min(100%,64svh,520px)}
+.dots i{aspect-ratio:1;border-radius:50% 50% 50% 14%;display:grid;place-items:center}
+.dots i::after{content:"";width:42%;height:42%;border-radius:50%;background:var(--k)}
+/* photos */
+.pics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:min(100%,60svh,520px)}
+.pics i{aspect-ratio:1;border-radius:16px;background:var(--g)}
+.pics i:nth-child(1),.pics i:nth-child(5),.pics i:nth-child(7){grid-column:span 2;aspect-ratio:auto}
+/* wave */
+.wave{display:flex;align-items:center;gap:clamp(3px,.6vw,7px);height:min(100%,230px);width:100%;justify-content:center}
+.wave i{flex:0 1 11px;height:100%;border-radius:9px;background:#fff;transform:scaleY(var(--v))}
+/* real shots */
+.shots{display:grid;grid-template-columns:minmax(0,2.12fr) minmax(0,1fr);gap:24px;margin-top:36px;align-items:start}
+.shots img{border-radius:14px;width:100%}
+.shots figcaption{margin-top:12px;color:var(--soft)}
+/* setup */
+.setup{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(24px,5vw,72px);align-items:center;margin-top:36px}
+.scene{background:light-dark(#e4f8ec,#bfe9cf);border-radius:28px;overflow:hidden}
+.scene svg{width:100%;display:block}
+.scene g{transition:transform .8s var(--out),opacity .4s}
+.scene .dl,.scene .qr,.scene .chats{opacity:0}
+.scene[data-s="0"] .dl{opacity:1}.scene[data-s="1"] .qr,.scene[data-s="2"] .chats{opacity:1}
+.scene .ph{transform:translate(0,330px)}.scene[data-s="1"] .ph{transform:none}.scene[data-s="2"] .ph{transform:translate(-128px,-64px) rotate(-7deg)}
+.scene .fill{transform-box:fill-box;transform-origin:0 50%}
+.scene .chats rect,.scene .chats circle{transform-box:fill-box}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.steps button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:20px;color:inherit;font:inherit;padding:18px 22px;cursor:pointer;transition:background .4s}
+.steps button[aria-pressed=true]{background:light-dark(#e4f8ec,#15301f)}
+.steps b{font:700 23px/1.2 "Baloo 2",sans-serif;display:block}.steps span{color:var(--soft);display:block;margin-top:4px}
+.warn{margin-top:44px;border-radius:24px;background:var(--sun);color:#2b2200;padding:clamp(22px,3vw,36px)}.warn a{color:inherit}
+.warn div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:20px 36px;margin-top:16px;font-size:16px}.warn b{display:block}
+details{border-top:1px solid var(--line)}details:last-child{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;padding:18px 0;font-weight:600;font-size:18px}
+details p{padding:0 0 20px;max-width:66ch;color:var(--soft)}
+.faq,.files{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:28px clamp(28px,5vw,72px)}
+.files{margin-top:clamp(48px,7vw,96px)}.files h2+p{margin-top:12px;color:var(--soft)}.faq h2,.files h2{font-size:clamp(30px,4vw,44px)}
+ul{list-style:none;margin:0;padding:0}
+li.f{border-top:1px solid var(--line)}li.f:last-child{border-bottom:1px solid var(--line)}
+li.f a{display:flex;justify-content:space-between;gap:16px;padding:15px 0;font-weight:600;text-decoration:none}li.f a:hover{text-decoration:underline}
+li.f span{color:var(--soft);font-weight:400;white-space:nowrap}
+.end{text-align:center;position:relative;overflow:clip}.end .row{justify-content:center;margin-top:26px}
+footer{margin-top:56px;font-size:15px;display:flex;flex-wrap:wrap;gap:6px 24px;justify-content:center}
+[hidden]{display:none!important}
+@media(max-width:900px){.hero,.faq,.files,.setup{grid-template-columns:minmax(0,1fr)}.top{min-height:0}
+.card .in{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);align-items:start}.card{max-height:720px}.sc{max-height:none}}
+@media(max-width:640px){.shots{grid-template-columns:minmax(0,1fr)}.body{grid-template-columns:minmax(0,1fr)}.side{display:none}.btn{width:100%}.shots figure+figure{max-width:300px}header a.gh{display:none}.race{height:220vh}}
+@media(max-height:560px){.card{position:relative;height:auto;max-height:none}.sc{height:300px}.race{height:auto}.pin{position:relative;height:auto;min-height:480px}}
+/* motion. Nothing here hides text for good: every keyframe ends or rests on the readable state. */
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.go .top::after{content:"";position:absolute;inset:-10% -30%;background:var(--deep);transform:skewX(-14deg);animation:wipe .75s cubic-bezier(.7,0,.2,1) both;pointer-events:none}
+@keyframes wipe{to{transform:translateX(125%) skewX(-14deg);visibility:hidden}}
+.go h1 span{animation:rise .8s calc(.2s + var(--i)*.07s) var(--out) backwards}
+@keyframes rise{from{transform:translateY(.7em) rotate(5deg);opacity:0}}
+.go header .v{stroke-dasharray:570;animation:draw .8s .5s var(--out) backwards}@keyframes draw{from{stroke-dashoffset:570}}
+.go .stage3d{animation:swoop 1.1s .25s var(--out) backwards}@keyframes swoop{from{transform:translateX(60vw) rotate(6deg)}}
+.go .run .btn .ar{animation:drop 1.8s infinite}@keyframes drop{0%,55%,100%{transform:none}25%{transform:translateY(5px)}}
+.go .run .fly i{animation:zoom var(--t) var(--l) linear infinite}@keyframes zoom{to{transform:translateX(130vw)}}
+.go .run .hand1{animation:spin 5s infinite cubic-bezier(.6,0,.2,1)}.go .run .hand2{animation:spin2 5s infinite cubic-bezier(.6,0,.2,1)}
+.hand1,.hand2{transform-origin:300px 200px}
+@keyframes spin{0%{transform:rotate(-720deg)}55%,100%{transform:none}}@keyframes spin2{0%{transform:rotate(-150deg)}55%,100%{transform:none}}
+.go .run .send{animation:send 5s infinite}@keyframes send{0%,48%{transform:translate(-60px,20px) scale(.9);opacity:.35}60%,86%{transform:none;opacity:1}100%{transform:translate(420px,-60px);opacity:0}}
+.go .run .flip>div{animation:flip 5s infinite var(--out)}@keyframes flip{0%,18%{transform:rotateX(180deg)}38%,88%{transform:none}100%{transform:rotateX(-180deg)}}
+.go .run .pupil{animation:look 5s infinite}@keyframes look{0%,20%,100%{transform:none}30%,48%{transform:translate(-26px,8px)}58%,85%{transform:translate(26px,8px)}}
+.go .run .lid{animation:blink 5s infinite}.lid{transform:scaleY(0);transform-origin:300px 20px}@keyframes blink{0%,50%,56%,100%{transform:scaleY(0)}53%{transform:scaleY(1)}}
+.go .run .dots i{animation:wob 2.6s calc(var(--n)*.07s) infinite var(--out)}@keyframes wob{0%,60%,100%{transform:none}20%{transform:scale(1.22) rotate(-14deg)}}
+.go .pics i{transform:translate(var(--x),var(--yy)) rotate(var(--r)) scale(.7);transition:transform .9s calc(var(--n)*.05s) var(--out)}.go .run .pics i{transform:none}
+.go .run .wave i{animation:wave var(--t) infinite alternate ease-in-out}@keyframes wave{to{transform:scaleY(calc(1.12 - var(--v)))}}
+.go .run .bot{animation:nod 1.1s infinite alternate ease-in-out}.bot{transform-origin:50% 100%}@keyframes nod{from{transform:rotate(-5deg)}to{transform:rotate(5deg)}}
+.go .run .scene[data-s="0"] .fill{animation:fill 2.4s var(--out)}@keyframes fill{from{transform:scaleX(0)}}
+.go .run .scene[data-s="1"] .scan{animation:scan 1.3s infinite alternate ease-in-out}@keyframes scan{from{transform:translateY(-44px)}to{transform:translateY(44px)}}
+.go .run .scene[data-s="2"] .chats g{animation:pop .5s calc(var(--n)*.12s) var(--pop) backwards}
+</style>
+</head>
+<body>
+<div class="green band top" data-run>
+<div class="fly" aria-hidden="true" id="fly"></div>
+<div class="in"><header>
+<b><svg viewBox="0 0 1024 1024" aria-hidden="true"><g transform="translate(-154 -154) scale(1.3)"><path fill="#fff" d="M512 196C686.5 196 828 337.5 828 512S686.5 828 512 828C462 828 414.8 816.4 372.8 795.6L236 836 276.6 704.2C245.8 655.6 196 590 196 512 196 337.5 337.5 196 512 196Z"/><path class="v" d="M382 404 512 640 650 384" fill="none" stroke="#21c063" stroke-width="84" stroke-linecap="round" stroke-linejoin="round"/></g></svg>Velo</b>
+<button id="still" type="button" hidden>Pause motion</button>
+<a class="gh" href="https://github.com/Ruchin-Audichya/velo">GitHub</a>
+<a href="https://discord.gg/BaYD2g4WCP">Discord</a>
+</header></div>
+<main class="in hero">
+<div>
+<h1 id="h1">WhatsApp on your computer, minus the drama</h1>
+<p class="sub">Velo is a small, quick app for your WhatsApp chats. It’s free, there are no ads, and you set it up by scanning one QR code.</p>
+<div id="desk">
+<a class="btn" data-get href="https://github.com/Ruchin-Audichya/velo/releases/latest"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="ar" d="M12 2v13m-5-5 5 5 5-5"/><path d="M5 21h14"/></svg><span data-label>Download Velo</span></a>
+<p class="note" id="note" role="status">Works on Windows, Mac and Linux.</p>
+</div>
+<div id="phone" hidden>
+<div class="row"><a class="btn" data-send href="https://wa.me/">Send it to my laptop</a><button class="btn alt" id="copy" type="button">Copy the link</button></div>
+<p class="note" id="pnote" role="status">Velo runs on computers, not phones. The first button opens WhatsApp: message the link to yourself, then open it on your laptop.</p>
+</div>
+<p class="small"><a href="#files">Pick a different download</a></p>
+<p class="small">Unofficial app, not made by WhatsApp or Meta. There’s a <a href="#risk">small risk to know about</a>.</p>
+</div>
+<figure class="stage3d">
+<div class="win" id="win">
+<div class="bar"><i></i>Velo</div>
+<div class="body">
+<div class="side" aria-hidden="true">
+<div><i style="background:#ffb3c4"></i><b>Mira</b><span>wait it’s already open??</span></div>
+<div><i style="background:#5be0b9"></i><b>Weekend hikes</b><span>Two more seats left</span></div>
+<div><i style="background:#8ecbf5"></i><b>Kai</b><span>Can you bring the camera?</span></div>
+<div><i style="background:#ffd27a"></i><b>Book club</b><span>Nobody read it, right?</span></div>
+</div>
+<div class="chat" id="chat">
+<p>why does your laptop sound like it’s taking off</p>
+<p class="me">whatsapp is open 😭</p>
+<p>just get Velo yaar</p>
+<p class="me">is it a whole setup thing</p>
+<p>download, scan the QR, done</p>
+<p class="me">wait it’s already open??</p>
+</div>
+</div>
+<div class="themes" id="themes" role="group" aria-label="Try a theme"></div>
+</div>
+<figcaption>Tap a theme. This window is a drawing, real screenshots are below.</figcaption>
+</figure>
+</main>
+</div>
+
+<section class="race" id="race"><div class="pin">
+<div><h2>It goes easy on your laptop</h2><p>This is how much memory each app holds on to while doing nothing. Less for Velo to hog, more for your 40 browser tabs.</p></div>
+<div class="balls">
+<div class="ball off"><div><i><span id="mb">1,053</span><small>MB</small></i></div>Official WhatsApp app</div>
+<div class="ball vel"><div><i>136<small>MB</small></i></div>Velo</div>
+</div>
+<p>Our own test: same Windows 11 laptop, same account, both apps sitting idle. Your numbers will vary.</p>
+</div></section>
+
+<section class="feats"><h2>Things you’ll actually use</h2>
+
+<article class="card" data-run style="--c:#ffd84d;--f:#2b2200"><div class="in">
+<div><h2>Send it later</h2><p class="t">Write the birthday message now and pick midnight. It sends even with the window closed, as long as your computer is on.</p></div>
+<div class="sc" aria-hidden="true"><svg viewBox="105 15 400 385"><circle cx="300" cy="208" r="180" fill="#e0b61f"/><circle cx="300" cy="200" r="180" fill="#fff"/><g stroke="#2b2200" stroke-width="10" stroke-linecap="round"><path d="M300 40v16M300 344v16M140 200h16M444 200h16"/><path class="hand2" d="M300 200v-86" stroke-width="18"/><path class="hand1" d="M300 200V66" stroke-width="10"/></g><circle cx="300" cy="200" r="15" fill="#21c063"/><g class="send"><path d="M182 268h296a30 30 0 0 1 30 30v46a30 30 0 0 1-30 30H200l-48 18 0-94a30 30 0 0 1 30-30z" fill="#06301c"/><text x="184" y="331" fill="#fff" font-family="Figtree,sans-serif" font-weight="700" font-size="29">happy birthday!! 🎂</text></g></svg></div>
+</div></article>
+
+<article class="card" data-run style="--c:#21c063;--f:#06301c"><div class="in">
+<div><h2>See what they deleted</h2><p class="t">“This message was deleted” doesn’t have to be the end of the story. Works for statuses too.</p><small>In Velo Labs: experimental, and off until you switch it on.</small></div>
+<div class="sc" aria-hidden="true"><div class="flip"><div><div class="bub">🚫 This message was deleted</div><div class="bub">ok fine, your cooking is better than mine</div></div></div></div>
+</div></article>
+
+<article class="card" data-run style="--c:#f4efe4;--f:#1c2620"><div class="in">
+<div><h2>Read without blue ticks</h2><p class="t">Hide the ticks, “typing…” and your online status. Reply when you feel like it.</p><small>In Velo Labs: experimental, and off until you switch it on.</small></div>
+<div class="sc" aria-hidden="true"><svg viewBox="80 30 440 375"><defs><clipPath id="eye"><path d="M90 150Q300-60 510 150 300 360 90 150z"/></clipPath></defs><g clip-path="url(#eye)"><path d="M0 0h600v320H0z" fill="#fff"/><g class="pupil"><circle cx="300" cy="150" r="82" fill="#21c063"/><circle cx="300" cy="150" r="42" fill="#06301c"/><circle cx="326" cy="122" r="16" fill="#fff"/></g><path class="lid" d="M60 20h480v290H60z" fill="#f4b9a0"/></g><path d="M90 150Q300-60 510 150 300 360 90 150z" fill="none" stroke="#1c2620" stroke-width="12" stroke-linejoin="round"/><path d="M172 308h256a28 28 0 0 1 28 28v36a28 28 0 0 1-28 28H172a28 28 0 0 1-28-28v-36a28 28 0 0 1 28-28z" fill="#06301c"/><text x="172" y="364" fill="#fff" font-family="Figtree,sans-serif" font-weight="600" font-size="27">did you see this?</text><path d="M392 356l9 9 18-20m-10 18 2 2 18-20" fill="none" stroke="#9db3a7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+</div></article>
+
+<article class="card" data-run style="--c:#1a1626;--f:#f5f1ff"><div class="in">
+<div><h2>29 themes</h2><p class="t">From pitch black to pastel, plus your own accent colour and chat wallpapers.</p></div>
+<div class="sc" aria-hidden="true"><div class="dots" id="dots"></div></div>
+</div></article>
+
+<article class="card" data-run style="--c:#ff7a59;--f:#2d0d04"><div class="in">
+<div><h2>All your photos in one place</h2><p class="t">Every photo, video and sticker from every chat in one grid. No more scrolling up for ten minutes.</p></div>
+<div class="sc" aria-hidden="true"><div class="pics" id="pics"></div></div>
+</div></article>
+
+<article class="card" data-run style="--c:#0a5a34;--f:#eafbf1"><div class="in">
+<div><h2>Voice notes in a robot voice</h2><p class="t">Or deep, or chipmunk. You can also play theirs at up to 2.5× speed.</p></div>
+<div class="sc" aria-hidden="true" style="grid-template-rows:minmax(0,1.3fr) minmax(0,1fr)"><svg viewBox="0 0 300 220"><g class="bot"><path d="M150 46V18" stroke="#ffd84d" stroke-width="9"/><circle cx="150" cy="14" r="13" fill="#ffd84d"/><rect x="52" y="104" width="196" height="46" rx="16" fill="#1a9f55"/><rect x="70" y="44" width="160" height="150" rx="40" fill="#fff"/><rect x="90" y="74" width="120" height="50" rx="25" fill="#06301c"/><circle cx="122" cy="99" r="12" fill="#21c063"/><circle cx="178" cy="99" r="12" fill="#21c063"/><path d="M118 152h64" stroke="#06301c" stroke-width="16" stroke-linecap="round" stroke-dasharray="1 21"/></g></svg><div class="wave" id="wave"></div></div>
+</div></article>
+</section>
+
+<section class="band"><div class="in">
+<h2>And here’s the real thing</h2>
+<div class="shots">
+<figure><img loading="lazy" src="gallery.webp" width="720" height="370" alt="Velo's media gallery showing a grid of photos from different chats"><figcaption>Every photo from every chat</figcaption></figure>
+<figure><img loading="lazy" src="call.webp" width="324" height="356" alt="Velo's call screen with camera, microphone, speaker and end call buttons"><figcaption>Voice and video calls, still in beta. No group calls yet.</figcaption></figure>
+</div>
+</div></section>
+
+<section class="band" id="setup" style="padding-top:0" data-run><div class="in">
+<h2>Up and running in three steps</h2>
+<div class="setup">
+<div class="scene" id="scene" data-s="1" aria-hidden="true"><svg viewBox="0 0 600 420">
+<rect x="90" y="60" width="420" height="272" rx="22" fill="#06301c"/><rect x="106" y="76" width="388" height="240" rx="10" fill="#fff"/><path d="M50 332h500l-22 30a16 16 0 0 1-13 6H85a16 16 0 0 1-13-6z" fill="#0b4a2b"/>
+<g class="dl"><rect x="106" y="76" width="388" height="240" rx="10" fill="#21c063"/><path d="M300 120v84m-36-34 36 36 36-36" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/><rect x="180" y="246" width="240" height="18" rx="9" fill="#17994d"/><rect class="fill" x="180" y="246" width="240" height="18" rx="9" fill="#fff"/></g>
+<g class="qr"><g transform="translate(232 128)"><g fill="#06301c"><path fill-rule="evenodd" d="M0 0h42v42H0zm10 10v22h22V10zM94 0h42v42H94zm10 10v22h22V10zM0 94h42v42H0zm10 10v22h22v-22z"/><path d="M15 15h12v12H15zM109 15h12v12h-12zM15 109h12v12H15zM54 0h14v22H54zM74 14h12v14H74zM52 36h20v12H52zM0 54h26v12H0zM34 54h14v24H34zM56 58h22v20H56zM88 54h14v14H88zM110 52h26v12h-26zM10 74h14v12H10zM88 78h22v12H88zM120 76h16v24h-16zM54 88h12v26H54zM76 92h16v14H76zM100 100h14v14h-14zM74 116h20v20H74zM54 124h12v12H54zM104 124h12v12h-12zM124 112h12v24h-12z"/></g></g><g class="scan"><path d="M212 196h176" stroke="#21c063" stroke-width="7" stroke-linecap="round"/></g></g>
+<g class="chats"><path d="M106 86a10 10 0 0 1 10-10h110v240H116a10 10 0 0 1-10-10z" fill="#e4f8ec"/><g style="--n:0"><circle cx="134" cy="108" r="15" fill="#ffb3c4"/><rect x="158" y="101" width="54" height="13" rx="6" fill="#9cc8af"/></g><g style="--n:1"><circle cx="134" cy="152" r="15" fill="#8ecbf5"/><rect x="158" y="145" width="42" height="13" rx="6" fill="#9cc8af"/></g><g style="--n:2"><circle cx="134" cy="196" r="15" fill="#ffd27a"/><rect x="158" y="189" width="50" height="13" rx="6" fill="#9cc8af"/></g><g style="--n:3"><rect x="246" y="100" width="130" height="36" rx="14" fill="#e6ece8"/></g><g style="--n:5"><rect x="352" y="150" width="122" height="36" rx="14" fill="#21c063"/></g><g style="--n:7"><rect x="246" y="200" width="160" height="36" rx="14" fill="#e6ece8"/></g><g style="--n:9"><rect x="312" y="250" width="162" height="36" rx="14" fill="#21c063"/></g></g>
+<g class="ph"><rect x="418" y="150" width="136" height="260" rx="24" fill="#06301c"/><rect x="427" y="160" width="118" height="240" rx="16" fill="#fff"/><path d="M427 176a16 16 0 0 1 16-16h86a16 16 0 0 1 16 16v26H427z" fill="#21c063"/><rect x="440" y="176" width="56" height="12" rx="6" fill="#fff"/><g fill="#cfe5d8"><rect x="440" y="220" width="86" height="13" rx="6"/><rect x="440" y="246" width="66" height="13" rx="6"/><rect x="440" y="324" width="80" height="13" rx="6"/></g><rect x="435" y="274" width="102" height="32" rx="10" fill="#21c063"/><text x="486" y="295" text-anchor="middle" font-family="Figtree,sans-serif" font-weight="700" font-size="13" fill="#06301c">Link a device</text></g>
+</svg></div>
+<ol class="steps" id="steps">
+<li><button type="button"><b>Download and open it</b><span>Click the button on your computer, then open the file it saves.</span></button></li>
+<li><button type="button"><b>Find Linked devices</b><span>On your phone, open WhatsApp. It’s in Settings on iPhone, or the three-dot menu on Android. Tap “Link a device”.</span></button></li>
+<li><button type="button"><b>Scan the code</b><span>Point your phone at the QR code on your screen. Your chats show up and you’re in.</span></button></li>
+</ol></div>
+<div class="warn"><h3>If your computer gives you a warning, that’s expected</h3>
+<p style="margin-top:8px;max-width:70ch">The certificates that make those warnings go away cost money, and Velo is free. Here’s how to get past them.</p>
+<div>
+<p><b>Windows says it protected your PC</b>Click “More info”, then “Run anyway”. If Smart App Control is on, Windows won’t run Velo at all.</p>
+<p><b>Windows says VCRUNTIME140.dll is missing</b>Install <a href="https://aka.ms/vc14/vc_redist.x64.exe">this free file from Microsoft</a>, then open Velo again.</p>
+<p><b>Mac won’t open it</b>Go to System Settings, then Privacy &amp; Security, and click “Open Anyway”.</p>
+</div></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="in">
+<div class="faq"><h2>Fair questions</h2><div>
+<details open id="risk"><summary>Can my WhatsApp account get in trouble?</summary><p>There’s a small but real chance. Velo is unofficial, and WhatsApp doesn’t love apps it didn’t make, so it could restrict an account that uses one. If your number is something you can’t risk, stick with the official app.</p></details>
+<details><summary>Can you read my chats?</summary><p>No. Velo links to your phone the way WhatsApp Web does, and messages stay end-to-end encrypted. Your chats are stored on your own computer. The code is public, so anyone can check.</p></details>
+<details><summary>Is it really free?</summary><p>Yes. No ads, no paid version. It’s an open source project by Ruchin Audichya and contributors.</p></details>
+<details><summary>Does my phone have to stay on?</summary><p>No. Like WhatsApp Web, it keeps working with your phone off for up to about two weeks.</p></details>
+<details><summary>Will it work on my computer?</summary><p>You need Windows 10 or 11, a Mac with an M1 chip or newer, or Linux (Ubuntu 22.04+, Debian 12+, Fedora or Arch). Intel Macs aren’t supported. On some Linux computers, voice notes and videos may not play yet.</p></details>
+<details><summary>How do I remove it?</summary><p>Uninstall it like any other app, then remove it from Linked devices on your phone. Your chats on the phone aren’t touched.</p></details>
+</div></div>
+<div class="files" id="files"><div><h2>All downloads</h2><p id="ver">Version 1.7.2</p></div><ul id="list"><li class="f"><a href="https://github.com/Ruchin-Audichya/velo/releases/latest">Every file is on GitHub</a></li></ul></div>
+</div></section>
+
+<section class="band green end" data-run><div class="fly" aria-hidden="true"></div><div class="in">
+<h2>Stuck, or found something broken?</h2>
+<p style="margin-top:12px">Come and tell us on Discord. Real people answer.</p>
+<div class="row"><a class="btn" href="https://discord.gg/BaYD2g4WCP">Join the Discord</a></div>
+<footer><span>Velo is independent and not affiliated with WhatsApp or Meta.</span><a href="https://github.com/Ruchin-Audichya/velo">Source code</a><a href="https://github.com/Ruchin-Audichya/velo/issues/new/choose">Report a bug</a></footer>
+</div></section>
+
+<script>
+{
+const $=s=>document.querySelector(s), REPO='Ruchin-Audichya/velo', BASE=`https://github.com/${REPO}/releases/`;
+// Known-good release. The page asks GitHub for a newer one when it loads and keeps these if that fails.
+let tag='1.7.2';
+const files=[
+ {id:'win',n:'Windows 10 or 11',m:56,f:'Velo-Setup-1.7.2-x64.exe',re:/^Velo-Setup-.*-x64\.exe$/},
+ {id:'mac',n:'Mac with an M1 chip or newer',m:43,f:'Velo-1.7.2-macos-arm64.dmg',re:/macos-arm64\.dmg$/},
+ {id:'linux',n:'Ubuntu, Debian or Mint',m:41,f:'velo_1.7.2_amd64.deb',re:/_amd64\.deb$/},
+ {id:'rpm',n:'Fedora',m:50,f:'velo-1.7.2-1.x86_64.rpm',re:/x86_64\.rpm$/},
+ {id:'arch',n:'Arch Linux',m:49,f:'velo-1.7.2-1-x86_64.pkg.tar.zst',re:/\.pkg\.tar\.zst$/},
+ {id:'tar',n:'Other Linux',m:50,f:'velo-1.7.2-linux-x86_64.tar.gz',re:/linux-x86_64\.tar\.gz$/},
+ {id:'zip',n:'Windows, without installing',m:44,f:'Velo-1.7.2-x64-portable.zip',re:/x64-portable\.zip$/}];
+for(const x of files)x.u=`${BASE}download/v${tag}/${x.f}`;
+
+const ua=navigator.userAgent, uad=navigator.userAgentData;
+let os=/Android|iPhone|iPad|iPod|Mobile/i.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1)?'phone'
+ :/Windows/.test(ua)?'win':/Macintosh/.test(ua)?'mac':/CrOS/.test(ua)?'other':/Linux|X11/.test(ua)?'linux':'other';
+const label={win:'Download for Windows',mac:'Download for Mac',linux:'Download for Linux'};
+const extra={win:'Windows 10 or 11',mac:'M1 chip or newer. Intel Macs aren’t supported',linux:'Ubuntu, Debian or Mint. Other Linux versions are in the full list'};
+let clicked=false;
+
+function draw(){
+ $('#desk').hidden=os==='phone';$('#phone').hidden=os!=='phone';
+ const x=files.find(f=>f.id===os);
+ if(x){$('[data-get]').href=x.u;$('[data-label]').textContent=label[os];
+  if(!clicked)$('#note').textContent=`${extra[os]}. ${x.m} MB, version ${tag}.`}
+ $('#ver').textContent='Version '+tag;
+ $('#list').replaceChildren(...files.map(f=>{const li=document.createElement('li'),a=document.createElement('a'),s=document.createElement('span');
+  li.className='f';a.href=f.u;a.textContent=f.n;s.textContent=f.m+' MB';a.append(s);li.append(a);return li}));
+}
+draw();
+
+// Chrome and Edge can tell an Intel Mac apart; Safari can't.
+if(os==='mac'&&uad?.getHighEntropyValues)uad.getHighEntropyValues(['architecture']).then(v=>{
+ if(v.architecture==='x86'){os='other';$('[data-get]').href='#files';$('[data-label]').textContent='See all downloads';
+  $('#note').textContent='This looks like an Intel Mac, and Velo only runs on Macs with an M1 chip or newer. Sorry!'}}).catch(()=>{});
+
+$('[data-get]').addEventListener('click',()=>{if(!label[os])return;clicked=true;
+ $('#note').innerHTML='Your download should be starting. When it’s done, open the file and <a href="#setup">follow the three steps</a>.'});
+
+// Opened from disk, share the release page instead.
+const hosted=location.protocol==='https:';
+const link=hosted?location.origin+location.pathname:BASE+'latest';
+$('[data-send]').href='https://wa.me/?text='+encodeURIComponent('Velo for my laptop: '+link);
+$('#copy').addEventListener('click',async()=>{
+ try{await navigator.clipboard.writeText(link);$('#copy').textContent='Copied'}
+ catch{$('#pnote').textContent='Copy this and open it on your laptop: '+link}});
+
+fetch(`https://api.github.com/repos/${REPO}/releases/latest`).then(r=>r.ok?r.json():Promise.reject()).then(r=>{
+ const v=/^v(\d+\.\d+\.\d+)$/.exec(r.tag_name);if(!v)return;
+ const next=files.map(f=>r.assets.find(a=>f.re.test(a.name)));
+ // A half-uploaded release keeps the older, complete set.
+ if(next.some(a=>!a||!a.browser_download_url.toLowerCase().startsWith(BASE.toLowerCase()+'download/')))return;
+ files.forEach((f,i)=>{f.u=next[i].browser_download_url;f.m=Math.round(next[i].size/1e6)});tag=v[1];draw();
+}).catch(()=>{});
+
+const themes={Velo:['#111413','#171a19','#242726','#15503a','#21c063','#f1f5f3','#a3aba7'],
+ Dracula:['#282a36','#21222c','#44475a','#5b4a86','#bd93f9','#f8f8f2','#b9bfd8'],
+ Nord:['#2e3440','#272c36','#434c5e','#3f6379','#88c0d0','#eceff4','#c0c8d6'],
+ AMOLED:['#000','#0a0a0a','#1c1c1c','#0d4a2b','#21c063','#fff','#a8a8a8'],
+ Light:['#f6faf8','#e8f1ec','#fff','#c9f2d9','#21c063','#0b1f15','#4a5f54']};
+const setTheme=k=>{['w','side','in','out2','a','t','m'].forEach((p,j)=>$('#win').style.setProperty('--'+p,themes[k][j]));
+ for(const o of $('#themes').children)o.setAttribute('aria-pressed',o.textContent===k)};
+let picked=false;
+$('#themes').append(...Object.keys(themes).map(k=>{const b=document.createElement('button');b.type='button';b.textContent=k;b.onclick=()=>{picked=true;setTheme(k)};return b}));
+setTheme('Velo');
+
+// Decorations that only repeat a shape.
+const many=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join(''), rnd=(i,a,b)=>a+(b-a)*((Math.sin(i*12.99+4)*43758.5%1+1)%1);
+for(const el of document.querySelectorAll('.fly'))el.innerHTML=many(9,i=>`<i style="--w:${rnd(i,90,340)|0}px;--h:${rnd(i+20,10,46)|0}px;--y:${4+i*11}%;--t:${rnd(i+40,2.6,7).toFixed(1)}s;--l:-${rnd(i+60,0,7).toFixed(1)}s"></i>`);
+const pal=['#21c063','#bd93f9','#88c0d0','#fab387','#ebbcba','#fabd2f','#268bd2','#ff79c6','#a6e3a1','#f38ba8'],inn=['#0c1410','#282a36','#2e3440','#1e1e2e','#fff'];
+$('#dots').innerHTML=many(29,i=>`<i style="--n:${i%6+(i/6|0)};background:${pal[i*3%10]};--k:${inn[i%5]}"></i>`);
+const sky=['#35d0c5,#0b4a7d','#2a1a5e,#ff9a62','#ffc46b,#b8325e','#8fd3ff,#2c6fbb','#d8f59a,#1f9d63','#ffd7e4,#c95d9b','#ffe27a,#ff7f3f','#8de3ff,#5a4fcf','#0d2b45,#5bd1b0'];
+$('#pics').innerHTML=many(9,i=>`<i style="--n:${i};--g:linear-gradient(${rnd(i,150,210)|0}deg,${sky[i]});--x:${rnd(i+5,-150,150)|0}px;--yy:${rnd(i+9,-140,160)|0}px;--r:${rnd(i+14,-50,50)|0}deg"></i>`);
+$('#wave').innerHTML=many(26,i=>`<i style="--v:${rnd(i,.14,.9).toFixed(2)};--t:${rnd(i+30,.28,.6).toFixed(2)}s"></i>`);
+
+// Motion. Off when the system asks for less of it; the button in the header stops it for everyone else.
+const root=document.documentElement, scene=$('#scene'), steps=[...$('#steps').querySelectorAll('button')], lines=[...$('#chat').children];
+let moving=!matchMedia('(prefers-reduced-motion:reduce)').matches, step=0, held=0, timer=0;
+const showStep=i=>{step=i;scene.dataset.s=i;steps.forEach((b,j)=>b.setAttribute('aria-pressed',i===j))};
+steps.forEach((b,i)=>b.onclick=()=>{held=Date.now();showStep(i)});showStep(0);
+const words=$('#h1').textContent.split(' ');$('#h1').innerHTML=words.map((w,i)=>`<span style="--i:${i}">${w}</span>`).join(' ');
+
+let line=0;
+const nextLine=()=>{if(!moving||line>=lines.length)return;lines[line].className=lines[line].className.replace('wait','in1');line++;timer=setTimeout(nextLine,line%2?900:1150)};
+if(moving){lines.forEach(p=>p.classList.add('wait'));timer=setTimeout(nextLine,950)}
+
+const seen=new Set, io=new IntersectionObserver(es=>{for(const e of es){e.target.classList.toggle('run',e.isIntersecting);seen[e.isIntersecting?'add':'delete'](e.target)}},{threshold:.12});
+for(const e of document.querySelectorAll('[data-run]'))io.observe(e);
+
+const names=Object.keys(themes);let beat=0;
+setInterval(()=>{if(!moving||document.hidden)return;beat++;
+ if(seen.has($('.top'))&&!picked&&line>=lines.length&&beat%2)setTheme(names[(beat>>1)%names.length]);
+ if(seen.has($('#setup'))&&Date.now()-held>9000)showStep((step+1)%3)},2600);
+
+const race=$('#race'), off=$('.off'), win=$('#win'), mb=$('#mb'), fine=matchMedia('(hover:hover) and (min-width:901px)').matches;
+let queued=false, px=0, py=0;
+const frame=()=>{queued=false;if(!moving)return;
+ const r=race.getBoundingClientRect(), room=r.height-innerHeight;
+ if(room>80&&r.top<innerHeight&&r.bottom>0){
+  const q=Math.min(1,Math.max(0,-r.top/room/.8)), n=Math.round(136+(1053-136)*q);
+  off.style.setProperty('--s',Math.sqrt(n/1053).toFixed(4));mb.textContent=n.toLocaleString('en')}
+ else if(room<=80){off.style.setProperty('--s',1);mb.textContent='1,053'}
+ if(fine&&scrollY<innerHeight){const k=Math.max(0,1-scrollY/500);win.style.setProperty('--ry',(-13*k+px*7).toFixed(2));win.style.setProperty('--rx',(5*k-py*5).toFixed(2))}};
+const ask=()=>{if(!queued){queued=true;requestAnimationFrame(frame)}};
+addEventListener('scroll',ask,{passive:true});addEventListener('resize',ask);
+if(fine)$('.top').addEventListener('pointermove',e=>{px=e.clientX/innerWidth-.5;py=e.clientY/innerHeight-.5;ask()});
+
+const apply=()=>{root.classList.toggle('go',moving);$('#still').textContent=moving?'Pause motion':'Play motion';
+ if(moving){ask();clearTimeout(timer);if(line<lines.length)timer=setTimeout(nextLine,950)}
+ else{lines.forEach(p=>p.classList.remove('wait'));line=lines.length;off.style.setProperty('--s',1);mb.textContent='1,053';win.style.setProperty('--ry',0);win.style.setProperty('--rx',0)}};
+$('#still').hidden=false;$('#still').onclick=()=>{moving=!moving;apply()};apply();
+}
+</script>
+</body>
+</html>
