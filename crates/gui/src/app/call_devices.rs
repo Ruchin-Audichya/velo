@@ -328,10 +328,9 @@ impl WhatsAppApp {
                 (s.devices.finish_request(succeeded), preview)
             });
             let _ = entity.update(cx, |app, cx| {
-                if app.call_card(cx).microphone_menu {
-                    if is_save && app.call_device_status(cx).is_empty() {
-                        app.show_microphones(false, cx);
-                    }
+                // Left open after a choice: the check moving is the answer,
+                // and the speaker is often the next thing to choose.
+                if app.call_card(cx).device_menu {
                     cx.notify();
                 }
             });

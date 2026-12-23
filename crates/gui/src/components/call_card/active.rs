@@ -1,12 +1,9 @@
-//! Connected audio call and shared live header. Video uses the same input selector.
+//! Connected audio call and shared live header.
 
-use gpui::{
-    App, Entity, InteractiveElement as _, IntoElement, ParentElement, Pixels,
-    StatefulInteractiveElement as _, Styled, div,
-};
+use gpui::{App, Entity, InteractiveElement as _, IntoElement, ParentElement, Styled, div};
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{Disableable as _, Icon, IconName, Selectable as _, Sizable as _};
+use gpui_component::{IconName, Sizable as _};
 
 use crate::app::WhatsAppApp;
 use crate::components::parts;
@@ -23,8 +20,7 @@ pub fn live_header(
     cx: &App,
 ) -> impl IntoElement + use<> {
     let minimize_entity = entity.clone();
-    let maximize_entity = entity.clone();
-    let end_entity = entity;
+    let maximize_entity = entity;
 
     div()
         .flex()
@@ -88,17 +84,6 @@ pub fn live_header(
                         .on_click(move |_, _window, cx| {
                             minimize_entity.update(cx, |app, cx| app.set_call_minimized(true, cx));
                         }),
-                )
-                .child(
-                    Button::new("call-close")
-                        .icon(ProductIcon::PhoneOff)
-                        .ghost()
-                        .xsmall()
-                        .tooltip(crate::tr!(EndCall))
-                        .cursor_pointer()
-                        .on_click(move |_, _window, cx| {
-                            end_entity.update(cx, |app, cx| app.hang_up(cx));
-                        }),
                 ),
         )
 }
@@ -107,9 +92,8 @@ pub fn active_audio(
     call: &ActiveCall,
     entity: Entity<WhatsAppApp>,
     metrics: Metrics,
-    asked_for_video: bool,
-    camera_coming_on: bool,
     maximized: bool,
+    app: &WhatsAppApp,
     cx: &App,
 ) -> impl IntoElement + use<> {
     div()
@@ -128,35 +112,30 @@ pub fn active_audio(
                 .flex_col()
                 .items_center()
                 .gap(metrics.space_lg())
-                .px(metrics.space_xxl())
-                .pt(metrics.space_xl())
-                .pb(metrics.space_xl())
-                .child(
-                    Avatar::new(
-                        call.peer_jid.clone(),
-                        &call.peer_name,
-                        metrics.avatar_call(),
-                    )
-                    .on(cx.theme().secondary),
-                )
+                .px(metrics.space_xl())
+                .py(metrics.space_xl())
+                .child(speaking_avatar(call, app, metrics, cx))
                 .child(
                     div()
+                        .w_full()
                         .flex()
                         .flex_col()
                         .items_center()
                         .gap(metrics.space_xs())
                         .child(
                             div()
+                                .max_w_full()
+                                .truncate()
                                 .text_size(metrics.text_heading())
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(cx.theme().foreground)
                                 .child(call.peer_name.clone()),
                         )
                         .child(
-                            // Monospace so the digits do not jitter as the
+                            // Tabular so the digits do not jitter as the
                             // seconds tick.
                             div()
-                                .font_features(crate::components::parts::tabular())
+                                .font_features(parts::tabular())
                                 // The number the person on a call is actually
                                 // looking for, so it is not set at the size of
                                 // a timestamp.
@@ -165,192 +144,47 @@ pub fn active_audio(
                                 .child(call.elapsed_label()),
                         ),
                 )
-                .child(
-                    div()
-                        .id("call-mic-state")
-                        .tooltip({
-                            let label = if call.muted {
-                                crate::tr!(YourMicrophoneIsMuted)
-                            } else {
-                                crate::tr!(YourMicrophoneIsOn)
-                            };
-                            move |window, cx| {
-                                gpui_component::tooltip::Tooltip::new(label).build(window, cx)
-                            }
-                        })
-                        .child(mic_state(call.muted, metrics, cx)),
-                )
-                .child(controls(
+                .children(super::dock::unheard_notice(
                     call,
-                    entity,
+                    entity.clone(),
+                    app,
                     metrics,
-                    asked_for_video,
-                    camera_coming_on,
                     cx,
-                )),
+                ))
+                .child(super::dock::microphone_state(
+                    call,
+                    entity.clone(),
+                    app,
+                    metrics,
+                    cx,
+                ))
+                .child(super::dock::dock(call, entity, app, metrics, cx)),
         )
 }
 
-/// A row of bars for the *microphone*, not for the peer's voice.
+/// The person on the other end, ringed while they are talking.
 ///
-/// It once claimed to be a level meter while being fed nothing but the mute
-/// flag, which made a silent line look like a talking one. Nothing in the
-/// library reports a peer's level, so this says only what is actually known:
-/// standing bars while the microphone is open, flat while it is muted. The
-/// row keeps its height either way, so the controls below do not jump.
-fn mic_state(muted: bool, metrics: Metrics, cx: &App) -> impl IntoElement + use<> {
-    // A fixed pattern, not a random one: it must be identical between frames
-    // or the bars flicker on every repaint of the duration.
-    const LEVELS: [f32; 8] = [0.35, 0.7, 1.0, 0.5, 0.85, 0.4, 0.95, 0.6];
-    let full: Pixels = metrics.space_xxl();
-    let colour = if muted {
-        parts::faint(cx)
-    } else {
-        cx.theme().primary
-    };
-
-    div()
-        .h(full)
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(metrics.space_xs())
-        .children(LEVELS.into_iter().map(move |level| {
-            div()
-                .w(metrics.bar())
-                .h(if muted { metrics.bar() } else { full * level })
-                .rounded_full()
-                .bg(colour)
-        }))
-}
-
-fn controls(
+/// The ring keeps its room when it is quiet, so nothing around it moves with
+/// their voice.
+fn speaking_avatar(
     call: &ActiveCall,
-    entity: Entity<WhatsAppApp>,
+    app: &WhatsAppApp,
     metrics: Metrics,
-    asked: bool,
-    coming_on: bool,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    let mute_entity = entity.clone();
-    let camera_entity = entity.clone();
-    let end_entity = entity;
-    let muted = call.muted;
-
-    let round = |id: &'static str, icon: Icon, tip: &'static str| {
-        parts::icon_button(id, icon, tip, metrics.call_control())
-    };
-
+    let level = app
+        .call_audio(cx)
+        .map_or(0., |status| f32::from(status.speaker_level) / 100.);
     div()
-        .w_full()
-        .flex()
-        .items_start()
-        .justify_center()
-        .gap(metrics.space_lg())
-        .child(labelled(
-            if muted {
-                crate::tr!(Unmute)
-            } else {
-                crate::tr!(Mute)
-            },
-            metrics,
-            cx,
-            super::microphone::control(mute_entity, muted, metrics),
-        ))
-        // Drawn and disabled: the shape of a call should not change the day
-        // these land, and a tooltip explains the state rather than leaving a
-        // dead button to be discovered.
-        .child(labelled(
-            crate::tr!(Output),
-            metrics,
-            cx,
-            round(
-                "call-audio-device",
-                ProductIcon::Volume.into(),
-                crate::tr!(ChoosingAnOutputDeviceIsNotSupportedYet),
-            )
-            .disabled(true),
-        ))
-        // The one gesture that turns an audio call into a video one: the
-        // camera coming on is what the peer is told, and it is also how their
-        // own request is answered.
-        //
-        // Selected while the camera is *coming* on as well as while a request
-        // is on the table: opening a device is seconds, and the first time a
-        // permission prompt, and a control that stayed unlit for all of it
-        // reads as a click that did nothing — so the next click cancels the
-        // enable it was meant to repeat.
-        .child(labelled(
-            crate::tr!(Video),
-            metrics,
-            cx,
-            round(
-                "call-video",
-                ProductIcon::Video.into(),
-                if coming_on {
-                    crate::tr!(TurningTheCameraOn)
-                } else if asked {
-                    crate::tr!(TheyAskedForVideoTurnTheCameraOn)
-                } else {
-                    crate::tr!(TurnTheCameraOn)
-                },
-            )
-            .selected(asked || coming_on)
-            .cursor_pointer()
-            .on_click(move |_, _window, cx| {
-                camera_entity.update(cx, |app, cx| app.toggle_call_video(cx));
-            }),
-        ))
-        .child(labelled(
-            crate::tr!(Add),
-            metrics,
-            cx,
-            round(
-                "call-add",
-                ProductIcon::UserPlus.into(),
-                crate::tr!(GroupCallsAreNotSupportedYet),
-            )
-            .disabled(true),
-        ))
-        .child(labelled(
-            crate::tr!(End),
-            metrics,
-            cx,
-            round(
-                "call-end",
-                ProductIcon::PhoneOff.into(),
-                crate::tr!(EndCall),
-            )
-            .danger()
-            .cursor_pointer()
-            .on_click(move |_, _window, cx| {
-                end_entity.update(cx, |app, cx| app.hang_up(cx));
-            }),
-        ))
-}
-
-/// A control with its name under it.
-///
-/// Five identical circles told apart only by a glyph and a tooltip is a
-/// guessing game, and in a call nobody wants to hover four buttons to find the
-/// one that mutes. The label is what makes the row readable at a glance —
-/// small and quiet, so it names the control without competing with it.
-fn labelled<C: IntoElement>(
-    label: &'static str,
-    metrics: Metrics,
-    cx: &App,
-    control: C,
-) -> impl IntoElement + use<C> {
-    div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(metrics.space_xxs())
-        .child(control)
+        .p(metrics.space_sm())
+        .rounded_full()
+        .bg(cx.theme().primary.opacity(0.45 * level))
         .child(
-            div()
-                .text_size(metrics.text_micro())
-                .text_color(parts::subtle(cx))
-                .child(label),
+            Avatar::new(
+                call.peer_jid.clone(),
+                &call.peer_name,
+                metrics.avatar_call() * 1.25,
+            )
+            .on(cx.theme().secondary),
         )
 }

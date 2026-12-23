@@ -10,7 +10,8 @@
 //! group grid is the same card with a different body.
 
 mod active;
-mod microphone;
+mod devices;
+mod dock;
 mod ringing;
 mod video;
 
@@ -138,7 +139,7 @@ pub fn render_call_card(
                 let entity = entity.clone();
                 move |over, _, cx| {
                     if !*over {
-                        entity.update(cx, |app, cx| app.show_microphones(false, cx));
+                        entity.update(cx, |app, cx| app.show_call_devices(false, cx));
                     }
                 }
             })
@@ -161,8 +162,15 @@ pub fn render_call_card(
             })
             .on_action({
                 let entity = entity.clone();
+                // Escape closes what is open before it ends anything.
                 move |_: &DeclineCall, _window, cx| {
-                    entity.update(cx, |app, cx| app.hang_up(cx));
+                    entity.update(cx, |app, cx| {
+                        if app.call_card(cx).device_menu {
+                            app.show_call_devices(false, cx);
+                        } else {
+                            app.hang_up(cx);
+                        }
+                    });
                 }
             })
             .flex()
@@ -259,10 +267,10 @@ fn expanded_card(
 
     let body = match stage {
         Stage::Incoming(call) => {
-            ringing::incoming(call, entity.clone(), metrics, cx).into_any_element()
+            ringing::incoming(call, entity.clone(), app, metrics, cx).into_any_element()
         }
         Stage::Outgoing(call) => {
-            ringing::outgoing(call, entity.clone(), metrics, cx).into_any_element()
+            ringing::outgoing(call, entity.clone(), app, metrics, cx).into_any_element()
         }
         Stage::Active(call) if call.shows_video() => {
             let waiting_height = if app.call_state(cx).waiting().is_some() {
@@ -284,20 +292,10 @@ fn expanded_card(
             video::active_video(call, entity.clone(), metrics, picture_height, app, cx)
                 .into_any_element()
         }
-        Stage::Active(call) => active::active_audio(
-            call,
-            entity.clone(),
-            metrics,
-            app.call_video_requested(cx),
-            // What this window asked for, which the state cannot have caught
-            // up with yet: the card is the audio one precisely because no
-            // camera is on, and the seconds a device takes to open are the
-            // ones the control has to account for.
-            app.call_video_showing(cx),
-            card.is_maximized(),
-            cx,
-        )
-        .into_any_element(),
+        Stage::Active(call) => {
+            active::active_audio(call, entity.clone(), metrics, card.is_maximized(), app, cx)
+                .into_any_element()
+        }
     };
 
     let entrance = match stage {
@@ -335,8 +333,9 @@ fn expanded_card(
             })
             .relative()
             .child(body)
-            .when(card.microphone_menu && stage.active().is_some(), |el| {
-                el.child(microphone::menu(app, entity, metrics, cx))
+            .when(card.device_menu, |el| {
+                let live = stage.active().is_some();
+                el.child(devices::menu(app, entity, live, metrics, cx))
             }),
         entrance,
         metrics.space_lg(),
@@ -494,6 +493,9 @@ fn mobile_banner(
     // Only a live call has a camera to turn on; an offer's camera comes on
     // with the answer.
     let camera = stage.active().map(|_| showing_video);
+    let mute = stage
+        .active()
+        .map(|call| (call.muted, action_entity.clone()));
     // Only an *incoming* call can be accepted. An outgoing one is ringing
     // too, and offering Accept for it produced a button that found no offer
     // and did nothing.
@@ -570,6 +572,26 @@ fn mobile_banner(
                     }),
             )
         })
+        .children(mute.map(|(muted, entity)| {
+            Button::new("call-mute")
+                .icon(if muted {
+                    ProductIcon::MicOff
+                } else {
+                    ProductIcon::Mic
+                })
+                .ghost()
+                .selected(muted)
+                .tooltip(if muted {
+                    crate::tr!(Unmute)
+                } else {
+                    crate::tr!(Mute)
+                })
+                .h(metrics.touch_target())
+                .cursor_pointer()
+                .on_click(move |_, _window, cx| {
+                    entity.update(cx, |app, cx| app.toggle_call_muted(cx));
+                })
+        }))
         .children(camera.map(|on| {
             Button::new("call-camera")
                 .icon(if on {

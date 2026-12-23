@@ -18,7 +18,7 @@ use gpui_component::menu::PopupMenu;
 use super::WhatsAppApp;
 use crate::theme::Metrics;
 
-#[cfg(all(test, target_os = "windows"))]
+#[cfg(all(test, any(target_os = "windows", target_os = "linux")))]
 thread_local! {
     pub(crate) static REVIEW_MENU:std::cell::RefCell<Option<MenuBuilder>>=const{std::cell::RefCell::new(None)};
 }

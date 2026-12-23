@@ -150,6 +150,10 @@ pub(super) struct Calls {
     /// Repaints the call duration, and expires stale typing notices. Only
     /// alive while there is something to tick.
     tick: Option<Task<()>>,
+    /// What the call's microphone and speaker are doing, while a call is up
+    /// and something here can say.
+    audio: Option<velo_core::CallAudioStatus>,
+    listening: Option<Task<()>>,
     alerts: CallAlerts,
     alert_work: Option<AlertWork>,
 }
@@ -163,6 +167,8 @@ impl Calls {
             video_asked: None,
             muted_asked: None,
             tick: None,
+            audio: None,
+            listening: None,
             alerts: CallAlerts::default(),
             alert_work: None,
         }
@@ -186,7 +192,47 @@ impl Calls {
             self.state
                 .set_video(&"review-call".into(), VideoStream::Remote, true);
         }
-        self.card.microphone_menu = true;
+        self.card.device_menu = true;
+    }
+
+    /// Put synthetic readings on the reviewed call: `silent` for a microphone
+    /// nobody is heard on, `menu` to keep the device choices open.
+    #[cfg(all(test, any(target_os = "windows", target_os = "linux")))]
+    pub(super) fn review_audio(&mut self, mode: &str) {
+        let silent = mode.contains("silent");
+        self.card.device_menu = mode.contains("menu");
+        self.audio = Some(velo_core::CallAudioStatus {
+            microphone: "Headset".into(),
+            speaker: "Studio Monitors".into(),
+            microphone_level: if silent { 0 } else { 70 },
+            speaker_level: 60,
+            unheard_ms: if silent { UNHEARD_AFTER_MS } else { 0 },
+        });
+        if mode.contains("incoming") || mode.contains("outgoing") {
+            self.state = CallState::new();
+            self.audio = None;
+        }
+        if mode.contains("incoming") {
+            let _ = self.state.set_incoming(velo_core::IncomingCall {
+                call_id: "review-call".into(),
+                caller_name: "Mira".into(),
+                caller_jid: "peer@example.invalid".into(),
+                is_video: false,
+                is_offline: false,
+                received_at: wacore::time::now_utc(),
+            });
+        }
+        if mode.contains("outgoing") {
+            self.state.set_outgoing(velo_core::OutgoingCall::new(
+                "review-call",
+                "peer@example.invalid".into(),
+                "Mira".into(),
+                false,
+            ));
+        }
+        if mode.contains("maximized") {
+            self.card.toggle_maximized();
+        }
     }
 
     pub(super) fn card(&self) -> &CallCard {
@@ -398,7 +444,7 @@ impl Calls {
     }
 
     pub(super) fn set_minimized(&mut self, minimized: bool, cx: &mut Context<Self>) {
-        self.card.microphone_menu = false;
+        self.card.device_menu = false;
         self.card.set_minimized(minimized);
         cx.notify();
     }
@@ -744,6 +790,9 @@ impl Calls {
     /// this clock lives — a typing notice whose peer never said it stopped —
     /// which is why the loop outlasts the call whenever somebody is typing.
     pub(super) fn ensure_tick(&mut self, app: WeakEntity<WhatsAppApp>, cx: &mut Context<Self>) {
+        if self.state.active().is_some() {
+            self.listen(app.clone(), cx);
+        }
         if self.tick.is_some() {
             return;
         }
@@ -776,7 +825,88 @@ impl Calls {
     }
 }
 
+impl Calls {
+    /// Ask what the call's audio is doing for as long as there is a call.
+    ///
+    /// Asked for rather than announced: only a window showing the call has a
+    /// use for eight readings a second, and it stops wanting them the moment
+    /// the card is put away.
+    fn listen(&mut self, app: WeakEntity<WhatsAppApp>, cx: &mut Context<Self>) {
+        if self.listening.is_some() {
+            return;
+        }
+        self.listening = Some(cx.spawn(async move |me: WeakEntity<Self>, cx| {
+            loop {
+                let Ok(Some(showing)) = me.update(cx, |calls, _| {
+                    let live = calls.state.active().is_some();
+                    live.then(|| !calls.card.is_minimized())
+                }) else {
+                    break;
+                };
+                let client = app
+                    .update(cx, |app, _| app.client.as_ref().map(|c| c.handle()))
+                    .ok()
+                    .flatten();
+                let status = match client.filter(|_| showing) {
+                    Some(client) => {
+                        let asked = client.call_devices(velo_ipc::CallDeviceAction::Audio);
+                        let answer =
+                            crate::platform::with_timeout(asked, std::time::Duration::from_secs(2));
+                        match answer.await {
+                            Some(Ok(Ok(velo_ipc::CallDeviceReply::Audio { status }))) => status,
+                            _ => None,
+                        }
+                    }
+                    None => None,
+                };
+                // A browser page plays its own audio and has no readings.
+                let pause = if status.is_some() { 120 } else { 1000 };
+                if me
+                    .update(cx, |calls, cx| {
+                        if calls.audio != status {
+                            calls.audio = status;
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+                crate::platform::sleep(std::time::Duration::from_millis(pause)).await;
+            }
+            let _ = me.update(cx, |calls, _| {
+                calls.audio = None;
+                calls.listening = None;
+            });
+        }));
+    }
+}
+
+/// How long a microphone may be silent before the call says so. Long enough
+/// for one that takes a moment to start.
+pub(crate) const UNHEARD_AFTER_MS: u32 = 4000;
+
 impl WhatsAppApp {
+    /// What the live call's audio is doing, when something here can say.
+    pub fn call_audio<'a>(&self, cx: &'a App) -> Option<&'a velo_core::CallAudioStatus> {
+        self.calls.read(cx).audio.as_ref()
+    }
+
+    /// The microphone in use, or the one a call would use.
+    pub fn call_microphone_name(&self, cx: &App) -> String {
+        if let Some(status) = self.call_audio(cx).filter(|s| !s.microphone.is_empty()) {
+            return status.microphone.clone();
+        }
+        let chosen = self.call_device_preferences(cx).microphone;
+        let inventory = self.call_device_inventory(cx);
+        chosen
+            .and_then(|id| {
+                let found = inventory?.microphones.iter().find(|d| d.id == id)?;
+                Some(found.label.clone())
+            })
+            .unwrap_or_else(|| crate::tr!(Microphone).to_string())
+    }
+
     pub fn call_state<'a>(&self, cx: &'a App) -> &'a CallState {
         self.calls.read(cx).state()
     }
@@ -1055,12 +1185,12 @@ impl WhatsAppApp {
         self.sync_call_alerts(cx);
     }
 
-    pub fn show_microphones(&mut self, show: bool, cx: &mut Context<Self>) {
-        if self.call_card(cx).microphone_menu == show {
+    pub fn show_call_devices(&mut self, show: bool, cx: &mut Context<Self>) {
+        if self.call_card(cx).device_menu == show {
             return;
         }
         self.calls.update(cx, |calls, cx| {
-            calls.card.microphone_menu = show;
+            calls.card.device_menu = show;
             cx.notify();
         });
         if show && !self.call_device_busy(cx) {

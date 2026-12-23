@@ -16,7 +16,7 @@ pub(crate) mod chat_actions;
 pub mod chat_row;
 mod chats;
 mod commands;
-#[cfg(all(test, target_os = "windows"))]
+#[cfg(all(test, any(target_os = "windows", target_os = "linux")))]
 mod desktop_review;
 pub(crate) mod editing;
 mod events;
@@ -56,6 +56,7 @@ mod viewer;
 mod whats_new;
 
 pub use calls::CallCard;
+pub(crate) use calls_ctl::UNHEARD_AFTER_MS;
 #[cfg(all(test, unix))]
 pub(crate) use calls_ctl::exercise_call_frame_adoption;
 pub use chat_row::{ChatRow, Preview, PreviewGlyph, Unread};

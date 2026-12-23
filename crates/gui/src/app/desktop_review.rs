@@ -26,6 +26,16 @@ const STUDIO: &[&str] = &[
     "Thank you! I’ll leave the side door open.",
 ];
 
+/// Right-to-left paragraphs with numbers, links, Latin words and long wraps.
+const ARABIC: &[&str] = &[
+    "كيف تسير التحضيرات للمعرض؟",
+    "جاهزون تقريبًا! انتهينا من تعليق اللوحات هذا الصباح، وبقي أن نختار مكان الإضاءة قبل وصول الضيوف.",
+    "I'll bring the tripod. مرحبا",
+    "سنلتقي في المعرض الساعة 4:30 مساءً، ورابط الخريطة https://example.invalid/map ولا تنس *الحامل*.",
+    "تمام، see you at four 👋",
+    "שלום, ניפגש בשעה 16:00 ליד הכניסה הצפונית של הגלריה.",
+];
+
 const MIXED: &[&str] = &[
     "How is the exhibition coming along?",
     "प्रदर्शनी की तैयारी पूरी है। कल शाम 4 बजे मिलते हैं!",
@@ -101,12 +111,19 @@ fn seed_chats(app: &mut WhatsAppApp) {
     let stress = std::env::var_os("VELO_REVIEW_10K").is_some() || mixed_size.is_some();
     let images = stress.then(review_images);
     let now = wacore::time::now_utc();
-    let conversation = if std::env::var("VELO_REVIEW_MIXED").as_deref() == Ok("1") {
+    let conversation = if std::env::var_os("VELO_REVIEW_ARABIC").is_some() {
+        ARABIC
+    } else if std::env::var("VELO_REVIEW_MIXED").as_deref() == Ok("1") {
         MIXED
     } else {
         STUDIO
     };
+    let arabic = std::env::var_os("VELO_REVIEW_ARABIC").is_some();
     for (i, (name, last)) in CHATS.into_iter().enumerate() {
+        let (name, last) = match i {
+            0 | 1 if arabic => ("ليلى الأحمد", ARABIC[1 - i]),
+            _ => (name, last),
+        };
         let jid = format!("fixture{i}@example.invalid");
         let mut chat = Chat::new(jid.clone());
         chat.name = name.to_owned();
@@ -333,6 +350,12 @@ fn review_chat_polish(
         "group" | "reaction" | "mention" => {
             seed_group_review_chat(app);
             app.select_chat("review-chat@g.us".into(), ChatOpen::ToCompose, window, cx);
+            if let Ok(draft) = std::env::var("VELO_REVIEW_DRAFT") {
+                app.ensure_input_area(window, cx);
+                if let Some(input) = app.input_area() {
+                    input.update(cx, |view, cx| view.swap_text(&draft, window, cx));
+                }
+            }
             if mode == "mention" {
                 app.ensure_input_area(window, cx);
                 if let Some(input) = app.input_area() {
@@ -521,6 +544,7 @@ fn synthetic_desktop() {
                 assert!(cx.product().glass.is_none());
                 assert!(cx.product().settings().reduce_transparency);
             }
+            #[cfg(target_os = "windows")]
             if let Ok(mode) = std::env::var("VELO_REVIEW_PDF") {
                 return crate::platform::pdf::review(&mode, window, cx);
             }
@@ -601,12 +625,23 @@ fn synthetic_desktop() {
             });
             if let Ok(mode) = std::env::var("VELO_REVIEW_CALL_MENU") {
                 app.update(cx, |app, cx| {
-                    app.calls
-                        .update(cx, |calls, _| calls.review_microphone_menu(mode == "video"));
+                    app.calls.update(cx, |calls, _| {
+                        calls.review_microphone_menu(mode.starts_with("video"));
+                        calls.review_audio(&mode);
+                    });
                     app.settings.update(cx, |settings, _| {
                         settings.devices.preferences_ready = true;
                         settings.devices.inventory = Some(velo_core::CallDeviceInventory {
                             microphones: ["Studio USB", "Headset"]
+                                .into_iter()
+                                .map(|label| velo_core::CallDevice {
+                                    label: label.into(),
+                                    id: label.into(),
+                                    is_default: false,
+                                    modes: vec![],
+                                })
+                                .collect(),
+                            speakers: ["Studio Monitors", "Headset"]
                                 .into_iter()
                                 .map(|label| velo_core::CallDevice {
                                     label: label.into(),

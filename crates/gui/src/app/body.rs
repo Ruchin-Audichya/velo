@@ -798,7 +798,7 @@ pub(super) mod tests {
                         calls.review_microphone_menu(video);
                         cx.notify();
                     });
-                    app.show_microphones(false, cx);
+                    app.show_call_devices(false, cx);
                 });
                 window.refresh();
                 window.draw(cx).clear(cx);

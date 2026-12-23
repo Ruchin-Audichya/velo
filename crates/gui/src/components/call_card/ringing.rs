@@ -25,11 +25,12 @@ use crate::theme::Metrics;
 pub fn incoming(
     call: &IncomingCall,
     entity: Entity<WhatsAppApp>,
+    app: &WhatsAppApp,
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
     let accept_entity = entity.clone();
-    let decline_entity = entity;
+    let decline_entity = entity.clone();
     let kind = if call.is_video {
         crate::tr!(IncomingVideoCall)
     } else {
@@ -82,6 +83,7 @@ pub fn incoming(
                     move |cx| accept_entity.update(cx, |app, cx| app.accept_call(cx)),
                 )),
         )
+        .child(super::devices::opener(app, entity, metrics, cx))
         .child(hint(crate::tr!(EnterAcceptsEscDeclines), metrics, cx))
 }
 
@@ -136,10 +138,11 @@ fn round_action(
 pub fn outgoing(
     call: &OutgoingCall,
     entity: Entity<WhatsAppApp>,
+    app: &WhatsAppApp,
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    let cancel_entity = entity;
+    let cancel_entity = entity.clone();
     let status = crate::i18n::Language::current().outgoing_status(call.state);
 
     body(metrics, cx)
@@ -179,6 +182,7 @@ pub fn outgoing(
                         }),
                 ),
         )
+        .child(super::devices::opener(app, entity, metrics, cx))
         .child(hint(crate::tr!(EscCancels), metrics, cx))
 }
 

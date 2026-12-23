@@ -374,7 +374,7 @@ impl InputAreaView {
     }
 
     /// Open the `@` picker on a synthetic `@`, for the isolated review window.
-    #[cfg(all(test, target_os = "windows"))]
+    #[cfg(all(test, any(target_os = "windows", target_os = "linux")))]
     pub(crate) fn review_open_mentions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.swap_text("@", window, cx);
     }

@@ -258,7 +258,6 @@ catalog! {
     TurnTheCameraOn => ("Turn the camera on", "Ligar câmera");
     Unmute => ("Unmute", "Ativar microfone");
     Mute => ("Mute", "Silenciar microfone");
-    GroupCallsAreNotSupportedYet => ("Group calls are not supported yet", "Chamadas em grupo ainda não estão disponíveis");
     EndCall => ("End call", "Encerrar chamada");
     DeclineTheWaitingCall => ("Decline the waiting call", "Recusar chamada em espera");
     IncomingCall => ("incoming call", "chamada recebida");
@@ -279,7 +278,10 @@ catalog! {
     YourMicrophoneIsMuted => ("Your microphone is muted", "Seu microfone está silenciado");
     YourMicrophoneIsOn => ("Your microphone is on", "Seu microfone está ligado");
     Output => ("Output", "Saída");
-    ChoosingAnOutputDeviceIsNotSupportedYet => ("Choosing an output device is not supported yet", "A seleção do dispositivo de saída ainda não está disponível");
+    ChooseMicrophone => ("Choose microphone", "Escolher microfone");
+    ChooseSpeaker => ("Choose speaker", "Escolher alto-falante");
+    YourMicrophoneIsSilent => ("They can't hear you", "Não estão ouvindo você");
+    YourMicrophoneIsSilentHint => ("This microphone isn't picking up any sound. Choose another one, or check that apps are allowed to use it.", "Este microfone não está captando som. Escolha outro ou verifique se os aplicativos têm permissão para usá-lo.");
     Video => ("Video", "Vídeo");
     TurningTheCameraOn => ("Turning the camera on…", "Ligando a câmera…");
     Add => ("Add", "Adicionar");

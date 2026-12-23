@@ -508,7 +508,7 @@ pub fn render_message_bubble(
         })
     };
 
-    #[cfg(all(test, target_os = "windows"))]
+    #[cfg(all(test, any(target_os = "windows", target_os = "linux")))]
     if message_id == "review-0-5" && std::env::var_os("VELO_REVIEW_MENU").is_some() {
         crate::app::message_menu::REVIEW_MENU
             .with_borrow_mut(|slot| *slot = Some(menu_builder.clone()));

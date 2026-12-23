@@ -17,7 +17,8 @@ use gpui::{Pixels, Point, Size, px};
 pub struct CallCard {
     /// Window-local presentation, reset when the call ends.
     presentation: Presentation,
-    pub(crate) microphone_menu: bool,
+    /// The microphone and speaker choices are open.
+    pub(crate) device_menu: bool,
     /// Where the card was dragged to, as an offset from its default corner.
     /// Kept across calls for the same reason.
     offset: Point<Pixels>,
@@ -93,7 +94,7 @@ impl CallCard {
     /// swallow the next one's ring; the dragged position is deliberate and
     /// stays.
     pub fn call_ended(&mut self) {
-        self.microphone_menu = false;
+        self.device_menu = false;
         self.presentation = Presentation::Floating;
         self.drag_anchor = None;
     }

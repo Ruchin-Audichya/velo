@@ -16,12 +16,10 @@ use gpui::{
     div, img,
 };
 use gpui_component::ActiveTheme as _;
-use gpui_component::button::ButtonVariants as _;
-use gpui_component::{Disableable as _, Icon, Selectable as _};
 
 use crate::app::WhatsAppApp;
+use crate::components::Avatar;
 use crate::components::parts;
-use crate::components::{Avatar, ProductIcon};
 use crate::theme::Metrics;
 use velo_core::{ActiveCall, VideoStream};
 
@@ -46,7 +44,27 @@ pub fn active_video(
             app.call_maximized(cx),
             cx,
         ))
-        .child(panes(call, app, metrics, picture_height, cx))
+        .child(
+            div()
+                .relative()
+                .child(panes(call, app, metrics, picture_height, cx))
+                // Over the pictures rather than between them and the dock:
+                // the dock must not move under the pointer.
+                .children(
+                    super::dock::unheard_notice(call, entity.clone(), app, metrics, cx).map(
+                        |notice| {
+                            div()
+                                .absolute()
+                                .top(metrics.space_xl())
+                                .left(metrics.space_xl())
+                                .right(metrics.space_xl())
+                                .rounded(metrics.radius_lg())
+                                .bg(cx.theme().popover)
+                                .child(notice)
+                        },
+                    ),
+                ),
+        )
         .child(video_controls(call, entity, metrics, app, cx))
 }
 
@@ -240,15 +258,6 @@ fn participant_tile(jid: &str, name: &str, metrics: Metrics, cx: &App) -> impl I
         )
 }
 
-/// What the camera button says it will do.
-fn camera_tooltip(on: bool, asked: bool) -> &'static str {
-    match (on, asked) {
-        (true, _) => crate::tr!(TurnTheCameraOff),
-        (false, true) => crate::tr!(TheyAskedForVideoTurnTheCameraOn),
-        (false, false) => crate::tr!(TurnTheCameraOn),
-    }
-}
-
 fn placeholder(label: &str, metrics: Metrics, cx: &App) -> impl IntoElement + use<> {
     div()
         .font_features(crate::components::parts::tabular())
@@ -257,12 +266,7 @@ fn placeholder(label: &str, metrics: Metrics, cx: &App) -> impl IntoElement + us
         .child(label.to_string())
 }
 
-/// The control row a video or group call carries.
-///
-/// The camera is the one control here that does something. Screen share and
-/// add-participant are drawn disabled for the same reason the group layout
-/// exists: the library does not do them yet, and a control that silently does
-/// nothing is worse than one that says why.
+/// The dock under the pictures.
 fn video_controls(
     call: &ActiveCall,
     entity: Entity<WhatsAppApp>,
@@ -270,72 +274,12 @@ fn video_controls(
     app: &WhatsAppApp,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    let mute_entity = entity.clone();
-    let camera_entity = entity.clone();
-    let end_entity = entity;
-    let muted = call.muted;
-    let camera_on = app.call_video_showing(cx);
-    let asked = app.call_video_requested(cx);
-
-    let round = |id: &'static str, icon: Icon, tip: &'static str| {
-        parts::icon_button(id, icon, tip, metrics.call_control())
-    };
-
     div()
         .w_full()
         .debug_selector(|| "call-video-controls".into())
         .flex()
         .flex_shrink_0()
-        .items_center()
         .justify_center()
-        .gap(metrics.space_lg())
-        .pb(metrics.space_xl())
-        .child(super::microphone::control(mute_entity, muted, metrics))
-        .child(
-            round(
-                "call-camera",
-                if camera_on {
-                    ProductIcon::Video.into()
-                } else {
-                    ProductIcon::VideoOff.into()
-                },
-                camera_tooltip(camera_on, asked),
-            )
-            // Lit while the camera is on, and lit while somebody is waiting
-            // on it: the peer's request has no dialog of its own, because
-            // turning this on *is* the answer.
-            .selected(camera_on || asked)
-            .cursor_pointer()
-            .on_click(move |_, _window, cx| {
-                camera_entity.update(cx, |app, cx| app.toggle_call_video(cx));
-            }),
-        )
-        .child(
-            round(
-                "call-grid",
-                ProductIcon::Grid.into(),
-                crate::tr!(GroupCallsAreNotSupportedYet),
-            )
-            .disabled(true),
-        )
-        .child(
-            round(
-                "call-add",
-                ProductIcon::UserPlus.into(),
-                crate::tr!(GroupCallsAreNotSupportedYet),
-            )
-            .disabled(true),
-        )
-        .child(
-            round(
-                "call-end",
-                ProductIcon::PhoneOff.into(),
-                crate::tr!(EndCall),
-            )
-            .danger()
-            .cursor_pointer()
-            .on_click(move |_, _window, cx| {
-                end_entity.update(cx, |app, cx| app.hang_up(cx));
-            }),
-        )
+        .pb(metrics.space_lg())
+        .child(super::dock::dock(call, entity, app, metrics, cx))
 }

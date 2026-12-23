@@ -259,6 +259,10 @@ hindi_catalog! {
     Minimise => "छोटा करें";
     OnCall => "कॉल पर";
     YourMicrophoneIsMuted => "आपका माइक्रोफ़ोन म्यूट है";
+    ChooseMicrophone => "माइक्रोफ़ोन चुनें";
+    ChooseSpeaker => "स्पीकर चुनें";
+    YourMicrophoneIsSilent => "उन्हें आपकी आवाज़ नहीं आ रही";
+    YourMicrophoneIsSilentHint => "इस माइक्रोफ़ोन से कोई आवाज़ नहीं आ रही। दूसरा चुनें, या देखें कि ऐप्स को इसे इस्तेमाल करने की अनुमति है।";
     YourMicrophoneIsOn => "आपका माइक्रोफ़ोन चालू है";
     Video => "वीडियो";
     TurningTheCameraOn => "कैमरा चालू हो रहा है…";
