@@ -308,7 +308,12 @@ use std::path::PathBuf;
 /// 54 adds `SendText.mentions`. A v53 daemon would ignore the field and
 /// deliver a group `@` as plain text, so the window and the daemon have to
 /// agree before a mention is a mention.
-pub const PROTOCOL_VERSION: u32 = 54;
+///
+/// 55 turns `SendText.mentions` into members plus an everyone flag, adds
+/// opening invite links, and adds `CallDeviceAction::Audio`. A v54 daemon
+/// would refuse a message that mentions somebody and could not say what a
+/// call's microphone is doing.
+pub const PROTOCOL_VERSION: u32 = 55;
 
 /// Where the daemon's web bridge listens when nobody says otherwise.
 ///

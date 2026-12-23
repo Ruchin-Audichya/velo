@@ -17,7 +17,7 @@ mod cpal_output {
 
     use cpal::traits::{DeviceTrait, StreamTrait};
     use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
-    use log::{error, info, warn};
+    use log::{debug, error, info, warn};
     use ogg::reading::PacketReader;
     use opus::{Channels, Decoder as OpusDecoder};
     use tokio::sync::oneshot;
@@ -524,7 +524,11 @@ mod cpal_output {
 
                     position.store(pos, Ordering::Relaxed);
                 },
-                move |err| {
+                move |err: cpal::Error| {
+                    if !crate::call_device::ends_stream(err.kind()) {
+                        debug!("Audio output notice: {err}");
+                        return;
+                    }
                     error!("Audio output error: {}", err);
                     // A dead stream produces no further callbacks, so clearing the
                     // flag and settling the completion here is the only thing that

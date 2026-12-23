@@ -102,5 +102,9 @@ web-sys = { version = "0.3.106", features = [
 [lints]
 workspace = true
 
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+# A paused clock, for the waits between attempts at replacing a device.
+tokio = { workspace = true, features = ["test-util"] }
+
 [target.'cfg(target_family = "wasm")'.dev-dependencies]
 wasm-bindgen-test = "0.3.79"

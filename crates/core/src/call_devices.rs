@@ -72,6 +72,22 @@ pub struct EffectiveCallDevices {
     pub failures: Vec<String>,
 }
 
+/// What the audio of a live call is doing right now.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CallAudioStatus {
+    /// The devices in use, by name. Not always the chosen ones: a call moves to
+    /// another device when the chosen one is missing or stops.
+    pub microphone: String,
+    pub speaker: String,
+    /// Loudness from 0 to 100, ours and theirs.
+    pub microphone_level: u8,
+    pub speaker_level: u8,
+    /// How long the open microphone has delivered nothing but silence. Zero
+    /// from the first sound it picks up.
+    pub unheard_ms: u32,
+}
+
 /// Opaque identity belonging to one preview, never to a call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct CameraPreviewId(pub u64);

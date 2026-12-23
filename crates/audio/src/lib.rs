@@ -53,6 +53,8 @@ pub use timescale::stretch;
 /// than the refusal it used to be.
 #[cfg(not(target_family = "wasm"))]
 mod call_device;
+#[cfg(not(target_family = "wasm"))]
+mod call_route;
 #[cfg(target_family = "wasm")]
 mod web;
 
@@ -99,7 +101,7 @@ pub use waveform::{WAVEFORM_SAMPLES, generate_waveform};
 
 // The same three names on both, which is the claim the header makes. Kept
 // honest by being written as one list per platform rather than by trusting
-// the sentence: `spawn_mic` and `spawn_speaker` used to be here too, with no
+// the sentence: the two halves used to be here too, with no
 // caller outside `call_device` and no web twin, so the crate promised one API
 // and exported two. They are the halves `open_call_audio` opens together --
 // a call needs both or neither -- and they stay inside the backend that has

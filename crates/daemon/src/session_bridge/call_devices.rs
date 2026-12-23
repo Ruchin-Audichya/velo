@@ -410,9 +410,11 @@ async fn handle_for_runtime(
             quality(&preferences).checked().map_err(|e| e.to_string())?;
             velo_session::unblock(move || {
                 let _guard = PREFERENCE_WRITE.lock().unwrap_or_else(|e| e.into_inner());
-                let switch =
-                    velo_audio::devices::prepare_microphone(preferences.microphone.as_deref())
-                        .map_err(|error| error.to_string())?;
+                let switch = velo_audio::devices::prepare_devices(
+                    preferences.microphone.as_deref(),
+                    preferences.speaker.as_deref(),
+                )
+                .map_err(|error| format!("{error:#}"))?;
                 persist(&preferences)?;
                 apply(preferences, true)?;
                 switch();
@@ -425,6 +427,9 @@ async fn handle_for_runtime(
                 preferences: velo_audio::devices::call_preferences(),
             })
         }
+        Action::Audio => Ok(Reply::Audio {
+            status: velo_audio::devices::call_audio_status(),
+        }),
         Action::TestSpeaker | Action::TestRingtone => {
             let p = velo_audio::devices::call_preferences();
             let (output, tone) = if matches!(action, Action::TestSpeaker) {

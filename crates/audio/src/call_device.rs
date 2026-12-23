@@ -6,9 +6,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 use anyhow::{Result, anyhow};
-use log::{error, info, warn};
+use log::{debug, error, info, warn};
 use portable_atomic::AtomicU64;
 
+use crate::call_route::{Frames, Playback, open_microphone, open_speaker, route};
 use crate::{CALL_FRAME_SAMPLES as FRAME_SAMPLES, CALL_RATE as WA_RATE};
 /// Ceiling on the device-open handshake. Build and play are near-instant on a
 /// healthy device, but a wedged driver would otherwise park call setup forever
@@ -62,69 +63,22 @@ pub async fn open_call_audio() -> Result<(
     // stream ends when its channel end goes and says so through the device
     // itself, where a browser's graph has only the channels to go on.
     let (mic, speaker) =
-        tokio::task::spawn_blocking(|| -> Result<_> { Ok((spawn_mic()?, spawn_speaker()?)) })
+        tokio::task::spawn_blocking(|| -> Result<_> { Ok((open_microphone()?, open_speaker()?)) })
             .await
             .map_err(|e| anyhow!("audio setup task failed: {e}"))??;
-    Ok((
-        routed_mic(mic),
-        speaker,
-        crate::call_ending::CallAudioFacts::default(),
-    ))
+    let (mic, speaker) = route(mic, speaker);
+    Ok((mic, speaker, crate::call_ending::CallAudioFacts::default()))
 }
 
-type Mic = async_channel::Receiver<Vec<i16>>;
-type Switch = tokio::sync::mpsc::Sender<Mic>;
-
-// A prepared replacement belongs only to the call that requested it. Dropping
-// the engine receiver closes its route even if a device is still starting.
-static LIVE_INPUT: std::sync::Mutex<Option<Switch>> = std::sync::Mutex::new(None);
-
-fn routed_mic(input: Mic) -> Mic {
-    let (switch, changes) = tokio::sync::mpsc::channel(1);
-    *LIVE_INPUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(switch);
-    let (out, frames) = async_channel::bounded(2);
-    tokio::spawn(forward_input(input, changes, out));
-    frames
-}
-
-async fn forward_input(
-    mut input: Mic,
-    mut changes: tokio::sync::mpsc::Receiver<Mic>,
-    out: async_channel::Sender<Vec<i16>>,
-) {
-    loop {
-        tokio::select! {
-            biased;
-            () = out.closed() => break,
-            Some(next) = changes.recv(), if !changes.is_closed() || !changes.is_empty() => input = next,
-            frame = input.recv() => {
-                let Ok(frame) = frame else { break };
-                if out.send(frame).await.is_err() { break; }
-            }
-        }
-    }
-}
-
-/// Called on the daemon's blocking preference worker. Open first, then commit
-/// only after persistence succeeds. A failed open leaves the old stream live.
-pub(crate) fn prepare_microphone(id: Option<&str>) -> Result<impl FnOnce() + use<>> {
-    let route = LIVE_INPUT.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let pending = if let Some(route) = route.filter(|s| !s.is_closed())
-        && crate::devices::call_preferences().microphone.as_deref() != id
-    {
-        let permit = route
-            .try_reserve_owned()
-            .map_err(|_| anyhow!("Microphone switch already pending"))?;
-        let stream = mic_from_device(crate::devices::select(id, true)?)?;
-        Some((permit, stream))
-    } else {
-        None
-    };
-    Ok(move || {
-        if let Some((permit, stream)) = pending {
-            permit.send(stream);
-        }
-    })
+/// Whether an error ends the stream that reported it.
+///
+/// cpal sends notices down the same callback as failures. A missed buffer or
+/// a refused scheduling boost leaves the stream running, and treating one as
+/// the end switched the microphone off for the rest of the call: the person
+/// here went on hearing somebody who could no longer hear them.
+pub(crate) fn ends_stream(kind: cpal::ErrorKind) -> bool {
+    use cpal::ErrorKind::{DeviceChanged, RealtimeDenied, Xrun};
+    !matches!(kind, Xrun | RealtimeDenied | DeviceChanged)
 }
 
 /// Open the default input device and stream 960-sample 16 kHz mono i16 frames over a channel.
@@ -134,7 +88,12 @@ pub(crate) fn prepare_microphone(id: Option<&str>) -> Result<impl FnOnce() + use
 /// WASAPI input callback can silently wedge capture (cpal #970). An async drain task pops the ring,
 /// decimates the native rate to 16 kHz, chunks into 960-sample frames, and feeds the channel. The
 /// stream lives on a parked std thread that exits when the receiver is dropped (call ended).
-pub fn spawn_mic() -> Result<async_channel::Receiver<Vec<i16>>> {
+pub fn spawn_mic() -> Result<Frames> {
+    Ok(open_chosen_mic()?.1)
+}
+
+/// The microphone Settings names, and nothing else, with what it is called.
+pub(crate) fn open_chosen_mic() -> Result<(String, Frames)> {
     let host = cpal::default_host();
     // A saved choice, including System default, wins over the legacy name
     // override. Before the first save, preserve WA_INPUT_DEVICE routing.
@@ -156,10 +115,11 @@ pub fn spawn_mic() -> Result<async_channel::Receiver<Vec<i16>>> {
                 .ok_or_else(|| anyhow!("WA_INPUT_DEVICE did not match an input device"))?
         }
     };
-    mic_from_device(device)
+    let name = crate::devices::name_of(&device);
+    Ok((name, mic_from_device(device)?))
 }
 
-fn mic_from_device(device: cpal::Device) -> Result<Mic> {
+pub(crate) fn mic_from_device(device: cpal::Device) -> Result<Frames> {
     let (config, format) = default_config(&device, true)?;
     let src_rate = config.sample_rate;
     let channels = config.channels as usize;
@@ -353,9 +313,13 @@ where
             // A dead mic must reach the shutdown path: logging alone leaves the
             // call running against a stream that will never produce a sample.
             let on_error = on_error.clone();
-            let err = move |e| {
-                error!("mic stream error: {e}");
-                on_error();
+            let err = move |e: cpal::Error| {
+                if ends_stream(e.kind()) {
+                    error!("mic stream error: {e}");
+                    on_error();
+                } else {
+                    debug!("mic stream notice: {e}");
+                }
             };
             device
                 .build_input_stream(
@@ -386,15 +350,13 @@ where
     }
 }
 
-/// Open the default output device and play 16 kHz mono i16 frames pushed onto the returned channel.
+/// Open an output device and play 16 kHz mono i16 frames pushed onto the returned channel.
 ///
 /// An async drain task moves frames from the channel into a lock-free SPSC ring (resampling 16 kHz ->
 /// native rate as it goes, allocation-free). cpal's realtime output callback pops mono i16 from the
 /// ring and writes the device format, duplicating mono across channels. Underrun = silence. The
 /// stream lives on a parked std thread that exits when the sender is dropped (call ended).
-pub fn spawn_speaker() -> Result<async_channel::Sender<Vec<i16>>> {
-    let selected = crate::devices::call_preferences().speaker;
-    let device = crate::devices::select(selected.as_deref(), false)?;
+pub(crate) fn speaker_from_device(device: cpal::Device) -> Result<Playback> {
     let (config, format) = default_config(&device, false)?;
     let dst_rate = config.sample_rate;
     let channels = config.channels as usize;
@@ -556,9 +518,13 @@ where
             // A dead speaker must flip teardown and close the drain, or the call
             // keeps feeding a stream nobody plays.
             let on_error = on_error.clone();
-            let err = move |e| {
-                error!("speaker stream error: {e}");
-                on_error();
+            let err = move |e: cpal::Error| {
+                if ends_stream(e.kind()) {
+                    error!("speaker stream error: {e}");
+                    on_error();
+                } else {
+                    debug!("speaker stream notice: {e}");
+                }
             };
             device
                 .build_output_stream(
@@ -610,6 +576,25 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_glitch_does_not_end_the_stream_but_a_lost_device_does() {
+        use cpal::ErrorKind;
+        for notice in [
+            ErrorKind::Xrun,
+            ErrorKind::RealtimeDenied,
+            ErrorKind::DeviceChanged,
+        ] {
+            assert!(!ends_stream(notice), "{notice:?} stopped the call audio");
+        }
+        for failure in [
+            ErrorKind::DeviceNotAvailable,
+            ErrorKind::StreamInvalidated,
+            ErrorKind::BackendError,
+        ] {
+            assert!(ends_stream(failure), "{failure:?} went unnoticed");
+        }
+    }
 
     #[test]
     fn microphone_formats_channels_and_rates_keep_known_pcm_in_range() {
@@ -716,28 +701,5 @@ mod tests {
         rs.process(&tone(1_000.0, WA_RATE, 1_600), &mut out);
         assert!(out.len() > 4_000, "expected ~3x samples, got {}", out.len());
         assert!(rms(&out) > 5_000.0);
-    }
-}
-
-#[cfg(test)]
-mod input_route_tests {
-    use super::*;
-    #[tokio::test]
-    async fn switching_releases_old_input_and_hangup_releases_new_input() {
-        let (a, first) = async_channel::bounded(1);
-        let (b, next) = async_channel::bounded(1);
-        let (switch, changes) = tokio::sync::mpsc::channel(1);
-        let (output, engine) = async_channel::bounded(1);
-        let task = tokio::spawn(forward_input(first, changes, output));
-        a.send(vec![1]).await.unwrap();
-        assert_eq!(engine.recv().await.unwrap(), [1]);
-        switch.send(next).await.unwrap();
-        b.send(vec![2]).await.unwrap();
-        assert_eq!(engine.recv().await.unwrap(), [2]);
-        assert!(a.is_closed());
-        drop(engine);
-        task.await.unwrap();
-        assert!(b.is_closed());
-        assert!(switch.is_closed());
     }
 }

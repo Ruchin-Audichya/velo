@@ -1717,6 +1717,9 @@ pub enum CallDeviceAction {
     TestMicrophone,
     TestSpeaker,
     TestRingtone,
+    /// What the live call's audio is doing. Asked several times a second
+    /// while a call screen is up, so it never waits on a device.
+    Audio,
     /// Allocate increasing IDs per connection with PreviewAdmission. Stopping
     /// an ID also fences every earlier ID so queued starts cannot reopen it.
     StartPreview {
@@ -1741,6 +1744,10 @@ pub enum CallDeviceReply {
     },
     Tested {
         detail: String,
+    },
+    Audio {
+        /// `None` when no call has audio here.
+        status: Option<velo_core::CallAudioStatus>,
     },
     Preview {
         preview_id: velo_core::CameraPreviewId,
@@ -2985,6 +2992,7 @@ mod device_contract_tests {
             CallDeviceAction::TestMicrophone,
             CallDeviceAction::TestSpeaker,
             CallDeviceAction::TestRingtone,
+            CallDeviceAction::Audio,
             CallDeviceAction::StartPreview { preview_id },
             CallDeviceAction::PreviewFrame { preview_id },
             CallDeviceAction::CancelPreview { preview_id },

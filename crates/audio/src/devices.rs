@@ -3,8 +3,8 @@ use anyhow::Result;
 use velo_core::{CallDevice, Ringtone};
 
 pub use imp::{
-    RingtonePlayback, enumerate_audio_devices, open_test_microphone, play_clip, prepare_microphone,
-    start_ringtone, start_ringtone_cancellable,
+    RingtonePlayback, call_audio_status, enumerate_audio_devices, open_test_microphone, play_clip,
+    prepare_devices, start_ringtone, start_ringtone_cancellable,
 };
 
 /// The samples of a 16-bit PCM WAV, mixed down to mono, and its rate.
@@ -375,10 +375,14 @@ fn struck(voice: &Voice, note: &Note, age: f64) -> f64 {
 #[cfg(not(target_family = "wasm"))]
 mod imp {
     use super::*;
-    /// Stage a native microphone replacement before committing call preferences.
-    pub fn prepare_microphone(id: Option<&str>) -> Result<impl FnOnce() + use<>> {
-        crate::call_device::prepare_microphone(id)
+    /// Open what a live call has to move to before committing call preferences.
+    pub fn prepare_devices(
+        microphone: Option<&str>,
+        speaker: Option<&str>,
+    ) -> Result<impl FnOnce() + use<>> {
+        crate::call_route::prepare_devices(microphone, speaker)
     }
+    pub use crate::call_route::call_audio_status;
     use anyhow::anyhow;
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use portable_atomic::AtomicU64;
@@ -855,9 +859,13 @@ mod imp {
 mod imp {
     use super::*;
     pub struct RingtonePlayback;
-    /// This backend has no selectable microphone inventory.
-    pub fn prepare_microphone(_: Option<&str>) -> Result<impl FnOnce() + use<>> {
+    /// This backend has no selectable device inventory.
+    pub fn prepare_devices(_: Option<&str>, _: Option<&str>) -> Result<impl FnOnce() + use<>> {
         Ok(|| ())
+    }
+    /// The browser owns this audio and does not say what it is doing.
+    pub fn call_audio_status() -> Option<velo_core::CallAudioStatus> {
+        None
     }
     pub async fn open_test_microphone() -> Result<async_channel::Receiver<Vec<i16>>> {
         anyhow::bail!("Microphone testing is unavailable from this browser connection")
