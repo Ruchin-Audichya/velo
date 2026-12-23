@@ -129,7 +129,7 @@ jobs:
             pacman -S --noconfirm --needed desktop-file-utils
             app=io.github.RuchinAudichya.Velo
             desktop-file-validate "/usr/share/applications/$app.desktop"
-            grep -qx 'Exec=velo' "/usr/share/applications/$app.desktop"
+            grep -qx 'Exec=velo %u' "/usr/share/applications/$app.desktop"
             test -s "/usr/share/icons/hicolor/256x256/apps/$app.png"
             test -s "/usr/share/metainfo/$app.metainfo.xml"
             grep -qx retained /tmp/velo-profile/.config/velo/marker
