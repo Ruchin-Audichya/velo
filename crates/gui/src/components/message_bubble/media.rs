@@ -40,7 +40,12 @@ pub(super) struct MediaProps {
     pub is_preparing: bool,
     pub saved_document_path: Option<std::path::PathBuf>,
     pub max_media_size: f32,
+    pub max_video_size: f32,
     pub sticker_size: f32,
+    /// Photos and videos that sit flush with the bubble use its corner.
+    pub flush_radius: Option<gpui::Pixels>,
+    /// Last bubble in a run: the authored tail stays tight, including on media.
+    pub flush_tail: Option<bool>,
 }
 
 pub(super) fn render_media_content(
@@ -64,8 +69,13 @@ pub(super) fn render_media_content(
         is_preparing,
         saved_document_path,
         max_media_size,
+        max_video_size,
         sticker_size,
+        flush_radius,
+        flush_tail,
     } = props;
+    let media_radius = flush_radius.unwrap_or_else(|| cx.product().metrics.radius_lg());
+    let tail_radius = cx.product().metrics.radius_bubble_tail();
     match media_content.media_type {
         MediaType::Image => {
             let (display_w, display_h) = scale_media_dimensions(
@@ -87,13 +97,20 @@ pub(super) fn render_media_content(
                     .w(px(display_w))
                     .h(px(display_h))
                     .object_fit(gpui::ObjectFit::Contain)
-                    .rounded(cx.product().metrics.radius_lg()),
+                    .rounded(media_radius)
+                    .when_some(flush_tail, |el, from_me| {
+                        if from_me {
+                            el.rounded_br(tail_radius)
+                        } else {
+                            el.rounded_bl(tail_radius)
+                        }
+                    }),
                     None => render_image_from_bytes(
                         media_content.data,
                         format,
                         display_w,
                         display_h,
-                        cx.product().metrics.radius_lg(),
+                        media_radius,
                         true,
                         pending,
                     ),
@@ -351,8 +368,10 @@ pub(super) fn render_media_content(
                 state: video_player_state,
                 frame: video_frame,
                 poster: decoded_image,
+                flush_tail,
             },
-            max_media_size,
+            max_video_size,
+            media_radius,
             cx,
         )),
         MediaType::Audio => el.child(super::audio::render_audio_player(
@@ -705,6 +724,11 @@ fn render_document_placeholder(
         .clone()
         .unwrap_or_else(|| crate::tr!(Document).to_string());
     let extension = extension_of(&name);
+    let pdf = pdf_document(&name, &media_content.mime_type)
+        || media_content
+            .downloadable
+            .as_ref()
+            .is_some_and(|dl| pdf_document("", &dl.mime_type));
     let size = media_content
         .downloadable
         .as_ref()
@@ -768,7 +792,7 @@ fn render_document_placeholder(
             let cached = desktop && saved_document_path.is_some();
             let details = row;
             let mut row = div().w_full().flex().justify_end().gap(metrics.space_xs());
-            if !cached {
+            if !cached && !(desktop && pdf) {
                 row = row.child(
                     parts::icon_button(
                         SharedString::from(format!("save-{message_id}")),
@@ -824,7 +848,14 @@ fn render_document_placeholder(
                     crate::tr!(Copy),
                     WhatsAppApp::copy_current_message,
                 ));
-                if cached {
+                if pdf {
+                    row = row.child(action(
+                        "open-pdf",
+                        Icon::new(IconName::ArrowRight),
+                        crate::tr!(Open),
+                        WhatsAppApp::preview_pdf,
+                    ));
+                } else if cached {
                     row = row.child(action(
                         "open",
                         Icon::new(IconName::ArrowRight),
@@ -858,7 +889,24 @@ fn render_document_placeholder(
             && (saved_document_path.is_some()
                 || (!media_content.data_is_preview && !media_content.data.is_empty())) =>
         {
-            row.child(
+            row.when(pdf, |row| {
+                let app = entity.clone();
+                let id = message_id.clone();
+                row.child(
+                    parts::icon_button(
+                        SharedString::from(format!("open-pdf-{id}")),
+                        Icon::new(IconName::ArrowRight).size(metrics.icon_small()),
+                        crate::tr!(Open),
+                        metrics.icon_button(),
+                    )
+                    .disabled(is_downloading)
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        app.update(cx, |app, cx| app.preview_pdf(&id, cx));
+                    }),
+                )
+            })
+            .child(
                 parts::icon_button(
                     SharedString::from(format!("copy-file-{message_id}")),
                     Icon::new(IconName::Copy).size(metrics.icon_small()),
@@ -875,6 +923,23 @@ fn render_document_placeholder(
         }
         None => row.into_any_element(),
     }
+}
+
+fn pdf_document(name: &str, mime: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pdf"))
+        || mime
+            .split(';')
+            .next()
+            .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/pdf"))
+}
+
+#[test]
+fn pdf_preview_detects_mime_or_final_extension() {
+    assert!(pdf_document("Invoice.PdF", "application/octet-stream"));
+    assert!(pdf_document("document", "Application/PDF; version=1.7"));
+    assert!(!pdf_document("invoice.pdf.exe", "application/octet-stream"));
+    assert!(!pdf_document("invoice", "application/pdfx"));
 }
 
 /// The uppercase extension, when the name has a short, plausible one.
@@ -921,6 +986,7 @@ struct VideoProps {
     frame: Option<Arc<RenderImage>>,
     /// Decoded once by the app. See `MediaProps`.
     poster: Option<RetainedImage>,
+    flush_tail: Option<bool>,
 }
 
 fn render_video_player(
@@ -929,12 +995,14 @@ fn render_video_player(
     entity: Entity<WhatsAppApp>,
     video: VideoProps,
     max_media_size: f32,
+    media_radius: gpui::Pixels,
     cx: &App,
 ) -> impl IntoElement + use<> {
     let VideoProps {
         state: video_player_state,
         frame: video_frame,
         poster,
+        flush_tail,
     } = video;
     let (display_w, display_h) = scale_media_dimensions(
         media_content.width.unwrap_or(300),
@@ -946,6 +1014,7 @@ fn render_video_player(
     let state = video_player_state.unwrap_or(VideoPlayerState::Idle);
     let downloadable = media_content.downloadable.clone();
     let can_download = media_content.can_download();
+    let can_play = can_download || (!media_content.data_is_preview && media_content.has_data());
     let pending = media_content.data_is_preview && can_download;
     let is_playing = state.is_playing();
     let is_paused = state.is_paused();
@@ -954,12 +1023,20 @@ fn render_video_player(
     let scrim = parts::scrim(cx);
     let on_scrim = parts::on_scrim(cx);
     let metrics = cx.product().metrics;
+    let tail_radius = metrics.radius_bubble_tail();
 
     div()
         .relative()
         .w(px(display_w))
         .h(px(display_h))
-        .rounded(cx.product().metrics.radius_lg())
+        .rounded(media_radius)
+        .when_some(flush_tail, |el, from_me| {
+            if from_me {
+                el.rounded_br(tail_radius)
+            } else {
+                el.rounded_bl(tail_radius)
+            }
+        })
         .overflow_hidden()
         .child(
             // Frame is a pre-decoded RGBA `RenderImage`; render with the
@@ -988,7 +1065,14 @@ fn render_video_player(
                         .w(px(display_w))
                         .h(px(display_h))
                         .object_fit(gpui::ObjectFit::Contain)
-                        .rounded(cx.product().metrics.radius_lg()),
+                        .rounded(media_radius)
+                        .when_some(flush_tail, |el, from_me| {
+                            if from_me {
+                                el.rounded_br(tail_radius)
+                            } else {
+                                el.rounded_bl(tail_radius)
+                            }
+                        }),
                     )
                     .into_any_element()
             } else if let Some(format) = still_image_format(&media_content) {
@@ -1000,7 +1084,7 @@ fn render_video_player(
                         format,
                         display_w,
                         display_h,
-                        cx.product().metrics.radius_lg(),
+                        media_radius,
                         false,
                         pending,
                     ))
@@ -1084,17 +1168,16 @@ fn render_video_player(
                                         .size(metrics.icon_media()),
                                 )
                                 .ghost()
-                                .disabled(downloadable.is_none())
-                                .when(downloadable.is_some(), |button| button.cursor_pointer())
+                                .disabled(!can_play)
+                                .when(can_play, |button| button.cursor_pointer())
                                 .on_click({
                                     let downloadable = downloadable.clone();
                                     move |_, _window, cx| {
-                                        if let Some(dl) = downloadable.clone() {
-                                            let msg_id = message_id.clone();
-                                            entity.update(cx, |app, cx| {
-                                                app.toggle_video(msg_id, dl, cx);
-                                            });
-                                        }
+                                        let msg_id = message_id.clone();
+                                        let downloadable = downloadable.clone();
+                                        entity.update(cx, |app, cx| {
+                                            app.toggle_video(msg_id, downloadable, cx);
+                                        });
                                     }
                                 }),
                         )
@@ -1108,17 +1191,16 @@ fn render_video_player(
                                 .size(metrics.icon_media_large()),
                         )
                         .ghost()
-                        .disabled(!can_download)
-                        .when(can_download, |button| button.cursor_pointer())
+                        .disabled(!can_play)
+                        .when(can_play, |button| button.cursor_pointer())
                         .on_click({
                             let downloadable = downloadable.clone();
                             move |_, _window, cx| {
-                                if let Some(dl) = downloadable.clone() {
-                                    let msg_id = message_id.clone();
-                                    entity.update(cx, |app, cx| {
-                                        app.toggle_video(msg_id, dl, cx);
-                                    });
-                                }
+                                let msg_id = message_id.clone();
+                                let downloadable = downloadable.clone();
+                                entity.update(cx, |app, cx| {
+                                    app.toggle_video(msg_id, downloadable, cx);
+                                });
                             }
                         })
                         .into_any_element()
@@ -1140,12 +1222,11 @@ fn render_video_player(
                         .on_click({
                             let downloadable = downloadable.clone();
                             move |_, _window, cx| {
-                                if let Some(dl) = downloadable.clone() {
-                                    let msg_id = message_id.clone();
-                                    entity.update(cx, |app, cx| {
-                                        app.toggle_video(msg_id, dl, cx);
-                                    });
-                                }
+                                let msg_id = message_id.clone();
+                                let downloadable = downloadable.clone();
+                                entity.update(cx, |app, cx| {
+                                    app.toggle_video(msg_id, downloadable, cx);
+                                });
                             }
                         })
                         .into_any_element()
@@ -1258,7 +1339,10 @@ mod tests {
                             is_preparing: false,
                             saved_document_path: None,
                             max_media_size: 300.0,
+                            max_video_size: 300.0,
                             sticker_size: self.canvas,
+                            flush_radius: None,
+                            flush_tail: None,
                         },
                         cx,
                     ))

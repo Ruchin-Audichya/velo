@@ -44,6 +44,7 @@ pub mod lifecycle;
 pub mod locale;
 pub mod log_store;
 pub(crate) mod notifications;
+pub mod pdf;
 pub mod picker;
 pub mod plugins;
 pub mod prefs;

@@ -376,7 +376,7 @@ impl Render for FilesView {
                             .ghost()
                             .small()
                             .on_click(move |_, _, cx| {
-                                cx.open_with_system(&open);
+                                crate::platform::pdf::open(&open, cx);
                             }),
                     )
                     .child(

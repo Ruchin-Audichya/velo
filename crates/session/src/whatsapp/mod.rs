@@ -2313,7 +2313,7 @@ impl WhatsAppClient {
                 // line sits directly under this person's bubbles, and a name
                 // picked by a different rule is the same person twice.
                 let sender_name = match composing {
-                    Some(_) => names.known(&client, &sender, None).await,
+                    Some(_) => names.labelled(&client, &sender, None).await,
                     // Nobody draws the name of someone who stopped.
                     None => None,
                 };
@@ -2435,7 +2435,7 @@ impl WhatsAppClient {
                     // Resolved, or the same last resort every other surface
                     // falls back to: a notice naming somebody by the digits of
                     // a LID reads as a phone number that is not one.
-                    if let Some(name) = names.known(&client, &jid, None).await {
+                    if let Some(name) = names.labelled(&client, &jid, None).await {
                         named.insert(key, name);
                     }
                 }
@@ -2664,6 +2664,12 @@ impl WhatsAppClient {
         // ever appear: an unreadable mapping falls back to the address the
         // message arrived under — which is the chat it would have been filed
         // in before any of this existed — rather than dropping it.
+        // The library learned this pair from the envelope before dispatching,
+        // and says so to nobody.
+        if info.source.sender_alt.is_some() {
+            names.forget_miss(&info.source.sender);
+        }
+
         let chat_jid = match names.chat_key(client, &info.source.chat).await {
             Some(key) => key,
             None => {
@@ -2699,7 +2705,7 @@ impl WhatsAppClient {
             None
         } else {
             names
-                .known(
+                .labelled(
                     client,
                     &info.source.sender,
                     Some(info.push_name.as_str()).filter(|name| !name.is_empty()),
@@ -2871,6 +2877,7 @@ impl WhatsAppClient {
         content: &str,
         local_id: String,
         quoted: Option<velo_core::QuotedMessage>,
+        mentions: Vec<String>,
     ) -> Task<()> {
         let session = self.session.clone();
         let ui_sender = self.ui_sender.clone();
@@ -2896,28 +2903,29 @@ impl WhatsAppClient {
             let live = session.lock().await.clone();
             if let Some(live) = live {
                 let client = &live.client;
-                // A reply is the same send with a quote attached, which the
-                // wire carries as an extended text message: a bare
-                // `conversation` has nowhere to put the context.
-                let message = match &quoted {
-                    Some(quoted) => {
-                        let mut constructed: wa::Message = Default::default();
-                        constructed.extended_text_message =
-                            whatsapp_rust::buffa::MessageField::some({
-                                let mut constructed: wa::message::ExtendedTextMessage =
-                                    Default::default();
-                                constructed.text = Some(content.clone());
-                                constructed.context_info =
-                                    whatsapp_rust::buffa::MessageField::some(quote_context(quoted));
-                                constructed
-                            });
-                        constructed
+                // A reply or a mention is the same send with context attached,
+                // which the wire carries as an extended text message: a bare
+                // `conversation` has nowhere to put the quote or the JIDs.
+                let mentioned: Vec<String> =
+                    mentions.into_iter().filter(|jid| !jid.is_empty()).collect();
+                let message = if quoted.is_some() || !mentioned.is_empty() {
+                    let mut context = quoted.as_ref().map(quote_context).unwrap_or_default();
+                    if !mentioned.is_empty() {
+                        context.mentioned_jid = mentioned;
                     }
-                    None => {
-                        let mut constructed: wa::Message = Default::default();
-                        constructed.conversation = Some(content.clone());
+                    let mut constructed: wa::Message = Default::default();
+                    constructed.extended_text_message = whatsapp_rust::buffa::MessageField::some({
+                        let mut constructed: wa::message::ExtendedTextMessage = Default::default();
+                        constructed.text = Some(content.clone());
+                        constructed.context_info =
+                            whatsapp_rust::buffa::MessageField::some(context);
                         constructed
-                    }
+                    });
+                    constructed
+                } else {
+                    let mut constructed: wa::Message = Default::default();
+                    constructed.conversation = Some(content.clone());
+                    constructed
                 };
 
                 // Record BEFORE sending: the server ack event fires during

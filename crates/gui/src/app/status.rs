@@ -229,6 +229,10 @@ impl WhatsAppApp {
             // The rings show people's photos; ask for the ones not yet here.
             self.demand_status_avatars();
         }
+        if destination == Destination::Channels {
+            self.ensure_channel_follow_input(window, cx);
+            self.refresh_channels(cx);
+        }
         self.search
             .update(cx, |search, cx| search.clear_list_query(window, cx));
         self.refresh_global_search(cx);
@@ -702,15 +706,15 @@ impl WhatsAppApp {
         if self.is_downloading(&message_id) {
             return;
         }
-        let Some(downloadable) = media.downloadable else {
-            log::debug!("the update on screen offers no way to fetch it");
-            return;
-        };
         // Whether the bytes are here is the *image's* question. A picture
         // that has arrived is drawn and there is nothing else to do.
         let needs_bytes = media.data.is_empty() || media.data_is_preview;
         match media.media_type {
             MediaType::Image if needs_bytes => {
+                let Some(downloadable) = media.downloadable else {
+                    log::debug!("the update on screen offers no way to fetch it");
+                    return;
+                };
                 self.download_image(STATUS_BROADCAST_JID.into(), message_id, downloadable, cx)
             }
             MediaType::Image => {}
@@ -719,7 +723,7 @@ impl WhatsAppApp {
             // decoding either way, and the frames it produces are what the
             // pane draws. Skipping it once the bytes were here left a watched
             // video reopening on its poster frame with nothing to start it.
-            MediaType::Video => self.toggle_video(message_id, downloadable, cx),
+            MediaType::Video => self.toggle_video(message_id, media.downloadable, cx),
             other => log::debug!("a status update of type {other:?} has nothing to show"),
         }
     }

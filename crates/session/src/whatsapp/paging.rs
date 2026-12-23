@@ -415,7 +415,11 @@ impl WhatsAppClient {
                 let index = match recipients.iter().position(|r| r.jid == bare) {
                     Some(index) => index,
                     None => {
-                        let name = live.names.known(&live.client, &entry.user_jid, None).await;
+                        let name = match live.names.known(&live.client, &entry.user_jid, None).await
+                        {
+                            Some(name) => Some(name),
+                            None => live.names.phone_behind(&live.client, &entry.user_jid).await,
+                        };
                         recipients.push(velo_core::RecipientReceipt {
                             jid: bare,
                             name,

@@ -140,7 +140,7 @@ impl std::ops::Deref for RetainedImage {
 }
 
 impl RetainedImage {
-    #[cfg(test)]
+    #[cfg(any(test, not(target_family = "wasm")))]
     pub(crate) fn decoded(&self, sticker: bool, cx: &App) -> Option<Arc<RenderImage>> {
         self.0
             .assets

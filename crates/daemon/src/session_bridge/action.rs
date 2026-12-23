@@ -201,6 +201,25 @@ pub enum Action {
         request: velo_ipc::GroupMembers,
         answer_to: Outbox,
     },
+    ListChannels {
+        id: RequestId,
+        answer_to: Outbox,
+    },
+    GetChannelInfo {
+        id: RequestId,
+        request: velo_ipc::ChannelRef,
+        answer_to: Outbox,
+    },
+    JoinChannel {
+        id: RequestId,
+        request: velo_ipc::ChannelRef,
+        answer_to: Outbox,
+    },
+    LeaveChannel {
+        id: RequestId,
+        request: velo_ipc::ChannelRef,
+        answer_to: Outbox,
+    },
     /// Wipe local state so the user can pair again, or retire the account for
     /// good. The daemon owns the store, so it is the only process that may
     /// purge it. See [`AccountDisposition`] for what each choice leaves

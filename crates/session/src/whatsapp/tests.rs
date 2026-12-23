@@ -2925,7 +2925,7 @@ async fn a_send_before_the_session_is_up_still_fails_its_bubble() {
     let mut events = client.take_events().expect("the event stream");
 
     client
-        .send_message(TEST_PEER, "oi", "local-1".to_string(), None)
+        .send_message(TEST_PEER, "oi", "local-1".to_string(), None, Vec::new())
         .await
         .expect("the send task runs");
 

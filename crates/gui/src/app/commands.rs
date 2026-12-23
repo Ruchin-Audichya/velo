@@ -657,6 +657,37 @@ impl WhatsAppApp {
             .update(cx, |settings, cx| settings.set_accent(accent, window, cx));
     }
 
+    /// Follow the system's light/dark appearance, or stop following it.
+    pub fn set_follow_system(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.update(cx, |settings, cx| {
+            settings.set_follow_system(on, window, cx)
+        });
+    }
+
+    /// The preset drawn while the system is light.
+    pub fn set_light_theme(
+        &mut self,
+        preset: crate::theme::Preset,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.update(cx, |settings, cx| {
+            settings.set_light_theme(preset, window, cx)
+        });
+    }
+
+    /// The preset drawn while the system is dark.
+    pub fn set_dark_theme(
+        &mut self,
+        preset: crate::theme::Preset,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.update(cx, |settings, cx| {
+            settings.set_dark_theme(preset, window, cx)
+        });
+    }
+
     /// Preview an opaque interface without changing the saved wallpaper.
     pub fn set_reduce_transparency(
         &mut self,

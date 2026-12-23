@@ -334,6 +334,8 @@ enum Awaiting {
     GroupResult(oneshot::Sender<Result<velo_core::GroupReply, String>>),
     Contacts(oneshot::Sender<Result<Vec<velo_ipc::ContactSummary>, String>>),
     MessageInfo(oneshot::Sender<Result<velo_core::MessageInfo, String>>),
+    Channels(oneshot::Sender<Result<Vec<velo_ipc::ChannelInfo>, String>>),
+    Channel(oneshot::Sender<Result<velo_ipc::ChannelInfo, String>>),
     ChatFound(oneshot::Sender<Result<Option<String>, String>>),
     GroupInvitePreview(oneshot::Sender<Result<velo_ipc::GroupInvitePreview, String>>),
     ChannelInvitePreview(oneshot::Sender<Result<velo_ipc::ChannelInvitePreview, String>>),
@@ -422,6 +424,8 @@ impl Awaiting {
             Self::GroupResult(tx) => tx.is_closed(),
             Self::Contacts(tx) => tx.is_closed(),
             Self::MessageInfo(tx) => tx.is_closed(),
+            Self::Channels(tx) => tx.is_closed(),
+            Self::Channel(tx) => tx.is_closed(),
             Self::ChatFound(tx) => tx.is_closed(),
             Self::GroupInvitePreview(tx) => tx.is_closed(),
             Self::ChannelInvitePreview(tx) => tx.is_closed(),
@@ -478,6 +482,12 @@ impl Awaiting {
                 let _ = tx.send(Err(detail.to_string()));
             }
             Self::MessageInfo(tx) => {
+                let _ = tx.send(Err(detail.to_string()));
+            }
+            Self::Channels(tx) => {
+                let _ = tx.send(Err(detail.to_string()));
+            }
+            Self::Channel(tx) => {
                 let _ = tx.send(Err(detail.to_string()));
             }
             Self::Scheduled(tx) => {
@@ -1193,6 +1203,7 @@ impl SessionHandle {
         text: &str,
         local_id: String,
         quoted: Option<QuotedMessage>,
+        mentions: Vec<String>,
     ) {
         self.ask(
             ClientRequest::SendText(Box::new(SendText {
@@ -1200,6 +1211,7 @@ impl SessionHandle {
                 text: text.to_string(),
                 local_id: Some(local_id.clone()),
                 quoted,
+                mentions,
             })),
             Awaiting::Send {
                 chat_jid: jid.to_string(),
@@ -2103,6 +2115,49 @@ impl SessionHandle {
                 message_id,
             }),
             Awaiting::MessageInfo(tx),
+        );
+        rx
+    }
+
+    /// Channels this account already follows.
+    pub fn list_channels(&self) -> oneshot::Receiver<Result<Vec<velo_ipc::ChannelInfo>, String>> {
+        let (tx, rx) = oneshot::channel();
+        self.ask(ClientRequest::ListChannels, Awaiting::Channels(tx));
+        rx
+    }
+
+    /// One channel's name, description and subscriber count.
+    pub fn get_channel_info(
+        &self,
+        channel_jid: String,
+    ) -> oneshot::Receiver<Result<velo_ipc::ChannelInfo, String>> {
+        let (tx, rx) = oneshot::channel();
+        self.ask(
+            ClientRequest::GetChannelInfo(velo_ipc::ChannelRef { channel_jid }),
+            Awaiting::Channel(tx),
+        );
+        rx
+    }
+
+    /// Follow a channel by JID.
+    pub fn join_channel(
+        &self,
+        channel_jid: String,
+    ) -> oneshot::Receiver<Result<velo_ipc::ChannelInfo, String>> {
+        let (tx, rx) = oneshot::channel();
+        self.ask(
+            ClientRequest::JoinChannel(velo_ipc::ChannelRef { channel_jid }),
+            Awaiting::Channel(tx),
+        );
+        rx
+    }
+
+    /// Unfollow a channel by JID.
+    pub fn leave_channel(&self, channel_jid: String) -> oneshot::Receiver<Result<(), Failure>> {
+        let (tx, rx) = oneshot::channel();
+        self.ask(
+            ClientRequest::LeaveChannel(velo_ipc::ChannelRef { channel_jid }),
+            Awaiting::Mutation(tx),
         );
         rx
     }

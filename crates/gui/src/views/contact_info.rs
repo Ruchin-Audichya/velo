@@ -110,8 +110,7 @@ fn member_order(roster: &GroupRoster, query: &str) -> Vec<usize> {
             let matches = query.is_empty()
                 || member_label(member).to_lowercase().contains(&query)
                 || (by_number
-                    && describe_address(&member.jid)
-                        .0
+                    && member_number(member)
                         .is_some_and(|number| number.replace(' ', "").contains(&digits)));
             matches.then_some(ix)
         })
@@ -127,6 +126,13 @@ fn member_order(roster: &GroupRoster, query: &str) -> Vec<usize> {
     indices
 }
 
+/// Their number, whether the address spells it or the daemon knew it.
+fn member_number(member: &GroupMember) -> Option<String> {
+    describe_address(&member.jid)
+        .0
+        .or_else(|| member.phone.clone())
+}
+
 fn member_label(member: &GroupMember) -> String {
     if member.is_self {
         crate::tr!(You).into()
@@ -134,7 +140,7 @@ fn member_label(member: &GroupMember) -> String {
         member
             .name
             .clone()
-            .or_else(|| describe_address(&member.jid).0)
+            .or_else(|| member_number(member))
             .unwrap_or_else(|| crate::tr!(UnknownGroupMember).into())
     }
 }
@@ -361,7 +367,7 @@ fn directory(
                             // A nameless privacy ID cannot be distinguished safely.
                             let manageable = access == DirectoryAccess::Admin
                                 && (member.name.as_ref().is_some_and(|s| !s.trim().is_empty())
-                                    || describe_address(&member.jid).0.is_some())
+                                    || member_number(member).is_some())
                                 && !member.is_self
                                 && roster
                                     .details
@@ -371,7 +377,7 @@ fn directory(
                                 .find_chat(&member.jid)
                                 .and_then(|c| c.avatar_cache_key.clone());
                             let person = member.jid.clone();
-                            // The new-chat fallback prefixes a raw address with +.
+                            // The new-chat fallback knows only the address.
                             // Pass the visible label even for unnamed privacy IDs.
                             let person_name = Some(label.clone());
                             let dm = entity.clone();
@@ -479,6 +485,7 @@ pub fn render(
     is_own_number: bool,
     connected: bool,
     known_phone: Option<String>,
+    channel: Option<&velo_ipc::ChannelInfo>,
     // The newest photos and videos that are here, for the strip under the
     // counts: message id and its picture.
     strip: Vec<(String, ImageSource)>,
@@ -516,7 +523,8 @@ pub fn render(
         };
         return directory(roster, access, input, entity, media, metrics, cx).into_any_element();
     }
-    let can_call = connected && !chat.is_group;
+    let is_channel = chat.jid.ends_with("@newsletter");
+    let can_call = connected && !chat.is_group && !is_channel;
     let name: SharedString = crate::app::chat_row::display_name(&chat.name, is_own_number).into();
     let (number, address_note) = describe_address(&chat.jid);
     // A privacy ID whose number this account has learned shows the number,
@@ -532,6 +540,8 @@ pub fn render(
     let video_jid = chat.jid.clone();
     let title = if chat.is_group {
         crate::tr!(ChatHeaderGroupInfo)
+    } else if is_channel {
+        crate::tr!(ChatHeaderChannelInfo)
     } else {
         crate::tr!(ChatHeaderContactInfo)
     };
@@ -540,6 +550,11 @@ pub fn render(
             Some(roster) => crate::tr!(group_member_total, roster.size()).into(),
             None => crate::tr!(Group).into(),
         }
+    } else if is_channel {
+        channel
+            .map(|info| crate::tr!(channel_subscriber_total, info.subscriber_count))
+            .unwrap_or_else(|| crate::tr!(Channel).to_string())
+            .into()
     } else {
         number
             .clone()
@@ -675,7 +690,7 @@ pub fn render(
                         .flex_wrap()
                         .gap(metrics.space_sm())
                         .pt(metrics.space_lg())
-                        .when(!chat.is_group, |row| {
+                        .when(!chat.is_group && !is_channel, |row| {
                             row.child(
                                 action(
                                     "info-call",
@@ -718,6 +733,64 @@ pub fn render(
                             }),
                         ),
                 )
+                .when(is_channel, |el| {
+                    let role = match roster {
+                        Some(roster)
+                            if roster.posting_known && roster.posting_blocked.is_none() =>
+                        {
+                            crate::tr!(ChannelAdminCanPost)
+                        }
+                        Some(roster)
+                            if roster.posting_known
+                                && roster.posting_blocked
+                                    == Some(velo_core::PostingBlock::ChannelFollower) =>
+                        {
+                            crate::tr!(OnlyChannelAdminsCanPost)
+                        }
+                        _ => crate::tr!(ChannelRoleUnknown),
+                    };
+                    let unfollow = entity.clone();
+                    let channel_jid = chat.jid.clone();
+                    el.child(section(crate::tr!(Channel)))
+                        .child(fact(crate::tr!(ChannelPosting), role.into()))
+                        .when_some(channel, |el, info| {
+                            el.child(fact(
+                                crate::tr!(Channel),
+                                crate::tr!(channel_subscriber_total, info.subscriber_count).into(),
+                            ))
+                            .when_some(
+                                info.description
+                                    .as_deref()
+                                    .map(str::trim)
+                                    .filter(|text| !text.is_empty()),
+                                |el, text| {
+                                    el.child(section(crate::tr!(ChannelDescription))).child(
+                                        div()
+                                            .w_full()
+                                            .overflow_hidden()
+                                            .flex_shrink_0()
+                                            .text_size(metrics.text_secondary())
+                                            .child(text.to_owned()),
+                                    )
+                                },
+                            )
+                        })
+                        .child(
+                            div().pt(metrics.space_lg()).child(
+                                Button::new("channel-unfollow")
+                                    .outline()
+                                    .small()
+                                    .label(crate::tr!(UnfollowChannel))
+                                    .tab_stop(true)
+                                    .disabled(!connected)
+                                    .on_click(move |_, _, cx| {
+                                        unfollow.update(cx, |app, cx| {
+                                            app.unfollow_channel(channel_jid.clone(), cx)
+                                        })
+                                    }),
+                            ),
+                        )
+                })
                 .when(chat.is_group, |el| {
                     let available = roster.is_some();
                     let label = if available {
@@ -960,6 +1033,7 @@ mod tests {
             .map(|ix| GroupMember {
                 jid: format!("fixture-{ix}@example.invalid"),
                 name: Some(format!("Member {ix}")),
+                phone: None,
                 is_self: ix == 0,
                 is_admin: ix == 349,
             })
@@ -967,12 +1041,14 @@ mod tests {
         members.push(GroupMember {
             jid: "777777777777@lid".into(),
             name: None,
+            phone: None,
             is_self: false,
             is_admin: false,
         });
         members.push(GroupMember {
             jid: "12025550192@s.whatsapp.net".into(),
             name: Some("Sample".into()),
+            phone: None,
             is_self: false,
             is_admin: false,
         });
@@ -999,6 +1075,7 @@ mod tests {
             members: vec![GroupMember {
                 jid: "1@lid".into(),
                 name: None,
+                phone: None,
                 is_self: true,
                 is_admin: true,
             }],

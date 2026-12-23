@@ -46,6 +46,9 @@ use crate::app::{WhatsAppApp, init_app_bindings};
 /// function — which is why the platform differences below are `cfg`s inside
 /// it rather than two entry points that would drift.
 fn main() {
+    if crate::platform::pdf::worker() {
+        return;
+    }
     // Before logging, which reads its stored level from the data folder and
     // would otherwise create that folder under the new name first.
     let renamed = velo_platform::legacy_names::migrate();
@@ -202,7 +205,12 @@ fn open_the_window() {
         }) {
             log::error!("Failed to open main window: {error}");
             cx.quit();
+            return;
         }
+        // The tray starts this process from a daemon that is never the active
+        // application, and macOS then leaves the new window behind whatever is
+        // in front: a click on the icon would seem to do nothing.
+        cx.activate(true);
     };
 
     let application = crate::platform::application().with_assets(assets::Assets);

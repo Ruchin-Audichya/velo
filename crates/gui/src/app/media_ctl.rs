@@ -12,6 +12,7 @@ type DocumentScope = (String, String, String);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DestinationForFile {
     Cache,
+    PreviewPdf,
     Downloads,
     SaveAs,
     Clipboard,
@@ -1361,6 +1362,22 @@ impl WhatsAppApp {
                                     );
                                 }
                             }
+                            DestinationForFile::PreviewPdf => {
+                                // A late response may populate the cache, but must not
+                                // open a private document over a different conversation.
+                                if app.selected_chat.as_ref() == Some(&scope.1)
+                                    && !crate::labs::current().is_hidden(&scope.1)
+                                    && app.find_chat(&scope.1).is_some_and(|chat| {
+                                        chat.messages.iter().any(|m| {
+                                            m.id == scope.2
+                                                && !m.revoked
+                                                && !crate::labs::hidden_by_delete(m)
+                                        })
+                                    })
+                                {
+                                    crate::platform::pdf::preview(&path, cx);
+                                }
+                            }
                             DestinationForFile::Cache => {}
                         }
                         app.saved_documents.insert(key, path);
@@ -1515,8 +1532,10 @@ impl WhatsAppApp {
             .into_iter()
             .filter_map(|(key, row)| {
                 if labs.is_hidden(&key.1)
-                    || (row.destination == DestinationForFile::Clipboard
-                        && self.selected_chat.as_ref() != Some(&key.1))
+                    || (matches!(
+                        row.destination,
+                        DestinationForFile::Clipboard | DestinationForFile::PreviewPdf
+                    ) && self.selected_chat.as_ref() != Some(&key.1))
                 {
                     return None;
                 }
@@ -1696,13 +1715,26 @@ impl WhatsAppApp {
             .cloned()
     }
 
+    /// An explicit preview must never dispatch a sender-controlled file to
+    /// the system shell, even if the MIME type and extension disagree.
+    pub fn preview_pdf(&mut self, message_id: &str, cx: &mut Context<Self>) {
+        if let Some(path) = self
+            .saved_document_path(message_id)
+            .filter(|path| path.is_file())
+        {
+            crate::platform::pdf::preview(&path, cx);
+        } else {
+            self.save_media_for(message_id, DestinationForFile::PreviewPdf, cx);
+        }
+    }
+
     /// Open the exact file produced by the save operation, if it still exists.
     pub fn open_saved_document(&mut self, message_id: &str, cx: &mut Context<Self>) {
         let Some(path) = self.saved_document_path(message_id) else {
             return;
         };
         if path.is_file() {
-            cx.open_with_system(&path);
+            crate::platform::pdf::open(&path, cx);
         } else if let Some(scope) = self.document_scope(message_id) {
             self.saved_documents.remove(&scope);
             cx.notify();
@@ -2226,7 +2258,7 @@ impl WhatsAppApp {
     pub fn toggle_video(
         &mut self,
         message_id: String,
-        downloadable: DownloadableMedia,
+        downloadable: Option<DownloadableMedia>,
         cx: &mut Context<Self>,
     ) {
         // Get player state first to determine action
@@ -2349,11 +2381,45 @@ impl WhatsAppApp {
         }
         cx.notify();
     }
-    /// Start downloading a video for playback
+    /// Full video bytes already held for this message, never the poster.
+    fn local_video_bytes(&self, message_id: &str) -> Option<std::sync::Arc<Vec<u8>>> {
+        self.video_media(message_id).and_then(|media| {
+            (!media.data_is_preview && !media.data.is_empty())
+                .then(|| std::sync::Arc::clone(&media.data))
+        })
+    }
+
+    fn video_cache_key(&self, message_id: &str) -> Option<String> {
+        self.video_media(message_id)
+            .and_then(|media| media.cache_key.clone())
+    }
+
+    fn video_media(&self, message_id: &str) -> Option<&velo_core::MediaContent> {
+        let selected = self.selected_chat.as_deref().and_then(|jid| {
+            self.find_chat(jid).and_then(|chat| {
+                chat.messages
+                    .iter()
+                    .find(|message| message.id == message_id)
+                    .and_then(|message| message.media.as_ref())
+            })
+        });
+        selected
+            .or_else(|| {
+                self.chats.iter().find_map(|chat| {
+                    chat.messages
+                        .iter()
+                        .find(|message| message.id == message_id)
+                        .and_then(|message| message.media.as_ref())
+                })
+            })
+            .filter(|media| media.media_type == MediaType::Video)
+    }
+
+    /// Start playback from bytes already here, the local cache, or a download.
     fn start_video_download(
         &mut self,
         message_id: String,
-        downloadable: DownloadableMedia,
+        downloadable: Option<DownloadableMedia>,
         cx: &mut Context<Self>,
     ) {
         // Asked before the fetch, not after it. The decoder is built from the
@@ -2366,11 +2432,18 @@ impl WhatsAppApp {
             self.notify_user(reason.to_string(), crate::app::notices::Tone::Problem, cx);
             return;
         }
-        let Some(client) = &self.client else {
+
+        let local = self.local_video_bytes(&message_id);
+        let cache_key = self.video_cache_key(&message_id);
+        let cache = self.media_cache();
+        if local.is_none() && cache_key.is_none() && downloadable.is_none() {
+            warn!("Cannot play video: no local bytes and nothing to download");
+            return;
+        }
+        if local.is_none() && cache_key.is_none() && self.client.is_none() {
             warn!("Cannot download video: client is unavailable");
             return;
-        };
-        let download_rx = client.download_downloadable_media(downloadable);
+        }
 
         // Before the stop, which is what clears it: asked afterwards, this was
         // always `None`, so the filter below protected nothing.
@@ -2411,24 +2484,71 @@ impl WhatsAppApp {
         let preparation = player.set_downloading();
 
         let msg_id = message_id.clone();
+        let download_rx = downloadable.and_then(|downloadable| {
+            self.client
+                .as_ref()
+                .map(|client| client.download_downloadable_media(downloadable))
+        });
 
-        // Spawn a GPUI task to await the download result with timeout
+        // Spawn a GPUI task to reuse local bytes or await the download.
         cx.spawn(async move |entity: WeakEntity<Self>, cx| {
-            match download_with_timeout(download_rx).await {
+            let data = if let Some(bytes) = local {
+                info!("Video reused {} cached bytes", bytes.len());
+                Ok(bytes)
+            } else if let (Some(cache), Some(key)) = (cache, cache_key) {
+                let read = cx.background_spawn({
+                    let cache = std::sync::Arc::clone(&cache);
+                    let key = key.clone();
+                    async move {
+                        if cache.defers_message_media() {
+                            cache.read_deferred(&key, 256 * 1024 * 1024)
+                        } else {
+                            cache.read(&key)
+                        }
+                    }
+                });
+                match read.await {
+                    Ok(bytes) => {
+                        info!("Video read {} bytes from the media cache", bytes.len());
+                        Ok(bytes)
+                    }
+                    Err(_) => match download_rx {
+                        Some(download_rx) => download_with_timeout(download_rx).await,
+                        None => Err(Failure::worth_retrying(
+                            "the cached video could not be read",
+                        )),
+                    },
+                }
+            } else if let Some(download_rx) = download_rx {
+                download_with_timeout(download_rx).await
+            } else {
+                Err(Failure::worth_retrying("the video is not available"))
+            };
+
+            match data {
                 Ok(data) => {
-                    info!("Video downloaded: {} bytes", data.len());
+                    info!("Video ready: {} bytes", data.len());
 
                     // Set to decoding state (quick UI update)
                     let current = entity
                         .update(cx, |app, cx| {
-                            let Some(player) = app
+                            if !app
                                 .video_players
-                                .get_mut(&msg_id)
-                                .filter(|player| player.owns_preparation(&preparation))
-                            else {
+                                .get(&msg_id)
+                                .is_some_and(|player| player.owns_preparation(&preparation))
+                            {
                                 return false;
-                            };
-                            player.set_decoding();
+                            }
+                            // Keep the file on the message so a later play
+                            // reuses these bytes instead of downloading again.
+                            app.update_message_media_data(
+                                &msg_id,
+                                std::sync::Arc::clone(&data),
+                                cx,
+                            );
+                            if let Some(player) = app.video_players.get_mut(&msg_id) {
+                                player.set_decoding();
+                            }
                             cx.notify();
                             true
                         })
@@ -3174,6 +3294,7 @@ mod document_scope_tests {
         let scope = document_scope_key("account", "chat", "test");
         for intent in [
             DestinationForFile::SaveAs,
+            DestinationForFile::PreviewPdf,
             DestinationForFile::Downloads,
             DestinationForFile::Clipboard,
         ] {

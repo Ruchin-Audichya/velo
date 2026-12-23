@@ -1,21 +1,54 @@
 //! The daemon's main thread, on macOS.
 //!
 //! AppKit pins the menu-bar icon to the main thread and only dispatches its
-//! clicks and menus while that thread spins its runloop — so on this
-//! platform the main thread owns the tray and the daemon runs one thread
-//! over, under `block_on`, instead of the other way round. Everywhere else
-//! the main thread is what blocks and there is no second thread at all.
+//! clicks and menus while that thread takes events from the application's
+//! queue and sends them on — so on this platform the main thread owns the
+//! tray and the daemon runs one thread over, under `block_on`, instead of the
+//! other way round. Everywhere else the main thread is what blocks and there
+//! is no second thread at all.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{Context, Result};
-use core_foundation::runloop::{CFRunLoop, kCFRunLoopDefaultMode};
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+use objc2::rc::autoreleasepool;
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEventMask};
+use objc2_foundation::{NSDate, NSDefaultRunLoopMode};
 
 use crate::tray::TrayHub;
 use crate::tray::macos::MacTray;
+
+/// How long one slice waits for events, in seconds. Fifty milliseconds is
+/// ages for a click and nothing for a thread that does nothing else.
+const SLICE_SECONDS: f64 = 0.05;
+
+/// Dispatch AppKit's events for one slice.
+///
+/// Spinning the `CFRunLoop` alone is not enough: it services timers and
+/// sources, but a mouse event stays in the application's queue until somebody
+/// takes it out and hands it to `sendEvent:`, which is what routes it to the
+/// status item's view. `NSApplication::run` does exactly this; it is done by
+/// hand here because the caller has the tray to pump between slices.
+/// Waiting in `nextEventMatchingMask:…` runs the runloop too, so timers and
+/// sources are still served.
+fn dispatch_events(app: &NSApplication) {
+    // A hand-written loop has no pool of its own, and each event is
+    // autoreleased: without this they would pile up for the daemon's life.
+    autoreleasepool(|_| {
+        let deadline = NSDate::dateWithTimeIntervalSinceNow(SLICE_SECONDS);
+        // SAFETY: reading the framework's own mode constant, which outlives
+        // the process.
+        let mode = unsafe { NSDefaultRunLoopMode };
+        while let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(
+            NSEventMask::Any,
+            Some(&deadline),
+            mode,
+            true,
+        ) {
+            app.sendEvent(&event);
+        }
+    });
+}
 
 /// Run the daemon with the tray on this thread.
 ///
@@ -51,17 +84,13 @@ pub fn run(runtime: tokio::runtime::Runtime, hub: Arc<TrayHub>) -> Result<()> {
         })
         .context("starting the daemon worker")?;
 
+    // `NSApplication::run` would do this first; the loop below replaces it.
+    app.finishLaunching();
+
     loop {
-        // One runloop slice, on the thread AppKit dispatches to. Fifty
-        // milliseconds is ages for a click and nothing for a thread that
-        // does nothing else; the tray's state is applied from `pump`, not
-        // from here.
-        //
-        // SAFETY: reading the framework's own mode constant, which outlives
-        // the process, to run the current thread's loop under it.
-        let _ = unsafe {
-            CFRunLoop::run_in_mode(kCFRunLoopDefaultMode, Duration::from_millis(50), false)
-        };
+        // One slice of events, on the thread AppKit dispatches to. The tray's
+        // state is applied from `pump`, not from here.
+        dispatch_events(&app);
         if let Some(tray) = tray.as_mut() {
             tray.pump(&hub);
         }

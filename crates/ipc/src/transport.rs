@@ -301,7 +301,14 @@ use std::path::PathBuf;
 /// daemon instead of restarting it.
 /// 52 adds `ChatAction::UnmuteStatus`, which clears a contact's status mute on
 /// the server so the phone stops showing it too.
-pub const PROTOCOL_VERSION: u32 = 52;
+/// 53 adds `ListChannels`, `GetChannelInfo`, `JoinChannel` and `LeaveChannel`.
+/// A v52 daemon cannot list, describe, follow or unfollow a channel for the
+/// desktop window.
+///
+/// 54 adds `SendText.mentions`. A v53 daemon would ignore the field and
+/// deliver a group `@` as plain text, so the window and the daemon have to
+/// agree before a mention is a mention.
+pub const PROTOCOL_VERSION: u32 = 54;
 
 /// Where the daemon's web bridge listens when nobody says otherwise.
 ///

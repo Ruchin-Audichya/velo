@@ -111,6 +111,7 @@ fn subtitle(
     typing: Option<&TypingSummary>,
     availability: Option<&Availability>,
     members: Option<&GroupRoster>,
+    channel_subscribers: Option<u64>,
 ) -> Option<(String, bool)> {
     if let Some(summary) = typing {
         return Some((
@@ -126,6 +127,16 @@ fn subtitle(
         // false.
         return members.and_then(members_line).map(|line| (line, false));
     }
+    if chat.jid.ends_with("@newsletter") {
+        // The count is a fact from the daemon. Until it arrives, "Channel"
+        // is the honest line.
+        return Some((
+            channel_subscribers
+                .map(|count| crate::tr!(channel_subscriber_total, count))
+                .unwrap_or_else(|| crate::tr!(Channel).to_string()),
+            false,
+        ));
+    }
     match availability {
         Some(Availability::Online) => Some((crate::tr!(Online).to_string(), false)),
         Some(Availability::LastSeen(at)) => Some((
@@ -136,11 +147,14 @@ fn subtitle(
     }
 }
 
-// Ten, and each one is a fact about this header that the app does not hand
+// Eleven, and each one is a fact about this header that the app does not hand
 // over as a unit: what the conversation is, what it is doing, who is in it,
-// and what this window may do to it. A struct here would be a struct with ten
-// fields and one construction site.
-#[expect(clippy::too_many_arguments, reason = "ten facts, none of them a group")]
+// and what this window may do to it. A struct here would be a struct with
+// eleven fields and one construction site.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "eleven facts, none of them a group"
+)]
 pub fn render_chat_header(
     chat: &Chat,
     typing: Option<&TypingSummary>,
@@ -148,6 +162,8 @@ pub fn render_chat_header(
     // Who is in this group, once the daemon has said. `None` for a chat that
     // is not one, and for a group nobody has been told about yet.
     members: Option<&GroupRoster>,
+    // Subscriber count for a channel, once the daemon has answered.
+    channel_subscribers: Option<u64>,
     // Whether this conversation is with the account's own number, which is
     // the one case where the name alone does not identify it.
     is_own_number: bool,
@@ -172,7 +188,7 @@ pub fn render_chat_header(
     // A composing notice supersedes an earlier "last seen". Neither a
     // self-chat nor an offline window has a peer whose status we can show.
     let availability = availability.filter(|_| !is_own_number && can_send && typing.is_none());
-    let subtitle = subtitle(chat, typing, availability, members);
+    let subtitle = subtitle(chat, typing, availability, members, channel_subscribers);
     // No badge until presence actually arrives. A contact who has told us
     // nothing is not "away": most contacts are in that state before the first
     // presence event, and a dot claiming otherwise is a made-up fact.
@@ -256,6 +272,8 @@ fn render_identity(
             let info_entity = entity.clone();
             let label = if chat.is_group {
                 crate::tr!(ChatHeaderGroupInfo)
+            } else if chat.jid.ends_with("@newsletter") {
+                crate::tr!(ChatHeaderChannelInfo)
             } else {
                 crate::tr!(ChatHeaderContactInfo)
             };
@@ -591,6 +609,7 @@ mod tests {
             .map(|(i, name)| GroupMember {
                 jid: format!("{i}@s.whatsapp.net"),
                 name: Some((*name).to_string()),
+                phone: None,
                 is_self: false,
                 is_admin: false,
             })
@@ -598,6 +617,7 @@ mod tests {
         members.extend((0..unnamed).map(|i| GroupMember {
             jid: format!("{i}@lid"),
             name: None,
+            phone: None,
             is_self: false,
             is_admin: false,
         }));
@@ -605,6 +625,7 @@ mod tests {
             members.push(GroupMember {
                 jid: "me@s.whatsapp.net".to_string(),
                 name: None,
+                phone: None,
                 is_self: true,
                 is_admin: false,
             });
@@ -647,12 +668,18 @@ mod tests {
         let summary = typing("Ana");
         let members = roster(&["Ana", "Bruno"], 0, true);
         let (text, is_typing) =
-            subtitle(&group_with(4), Some(&summary), None, Some(&members)).unwrap();
+            subtitle(&group_with(4), Some(&summary), None, Some(&members), None).unwrap();
         assert_eq!(text, "Ana typing…");
         assert!(is_typing);
 
-        let (text, is_typing) =
-            subtitle(&direct(), Some(&summary), Some(&Availability::Online), None).unwrap();
+        let (text, is_typing) = subtitle(
+            &direct(),
+            Some(&summary),
+            Some(&Availability::Online),
+            None,
+            None,
+        )
+        .unwrap();
         assert_eq!(text, "typing…", "a direct chat needs no name");
         assert!(is_typing);
     }
@@ -661,15 +688,15 @@ mod tests {
     /// length is not the group's size and must never be presented as one.
     #[test]
     fn a_group_does_not_pass_its_known_senders_off_as_a_member_count() {
-        assert!(subtitle(&group_with(4), None, None, None).is_none());
-        assert!(subtitle(&group_with(0), None, None, None).is_none());
+        assert!(subtitle(&group_with(4), None, None, None, None).is_none());
+        assert!(subtitle(&group_with(0), None, None, None, None).is_none());
     }
 
     /// The line the issue asked for: who is in the group, under its name.
     #[test]
     fn a_group_names_its_members_once_the_roster_arrives() {
         let members = roster(&["Ana", "Bruno"], 0, true);
-        let (text, is_typing) = subtitle(&group_with(1), None, None, Some(&members)).unwrap();
+        let (text, is_typing) = subtitle(&group_with(1), None, None, Some(&members), None).unwrap();
         assert_eq!(text, "You, Ana, Bruno");
         assert!(!is_typing, "a roster is not somebody typing");
     }
@@ -704,7 +731,16 @@ mod tests {
     #[test]
     fn an_empty_roster_draws_no_line() {
         assert!(members_line(&roster(&[], 0, false)).is_none());
-        assert!(subtitle(&group_with(3), None, None, Some(&roster(&[], 0, false))).is_none());
+        assert!(
+            subtitle(
+                &group_with(3),
+                None,
+                None,
+                Some(&roster(&[], 0, false)),
+                None
+            )
+            .is_none()
+        );
     }
 
     /// What a group *does* say is who is typing, which is a fact about now
@@ -720,7 +756,7 @@ mod tests {
             kind: ComposingKind::Text,
         };
         assert_eq!(
-            subtitle(&group_with(4), Some(&summary), None, None)
+            subtitle(&group_with(4), Some(&summary), None, None, None)
                 .unwrap()
                 .0,
             "Ana typing…"
@@ -730,16 +766,30 @@ mod tests {
     #[test]
     fn a_contact_reports_presence_only_when_it_is_shared() {
         assert_eq!(
-            subtitle(&direct(), None, Some(&Availability::Online), None)
+            subtitle(&direct(), None, Some(&Availability::Online), None, None)
                 .unwrap()
                 .0,
             "online"
         );
         assert!(
-            subtitle(&direct(), None, Some(&Availability::Unknown), None).is_none(),
+            subtitle(&direct(), None, Some(&Availability::Unknown), None, None).is_none(),
             "a contact who hides last-seen gets no subtitle, not a guess"
         );
-        assert!(subtitle(&direct(), None, None, None).is_none());
+        assert!(subtitle(&direct(), None, None, None, None).is_none());
+    }
+
+    #[test]
+    fn a_channel_reports_subscribers_only_after_the_daemon_answers() {
+        let mut channel = Chat::new("123@newsletter".to_string());
+        channel.name = "Studio".into();
+        assert_eq!(
+            subtitle(&channel, None, None, None, None).unwrap().0,
+            "Channel"
+        );
+        assert_eq!(
+            subtitle(&channel, None, None, None, Some(12)).unwrap().0,
+            "12 subscribers"
+        );
     }
 
     #[test]

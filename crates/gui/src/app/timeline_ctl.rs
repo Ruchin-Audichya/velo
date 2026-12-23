@@ -154,7 +154,10 @@ impl WhatsAppApp {
         let _ = window;
 
         match again {
-            Retry::Text(content) => self.send_quoted(&content, quoted, cx),
+            Retry::Text(content) => {
+                let (wire, mentions) = self.retry_mention_payload(&jid, &content);
+                self.send_quoted(&wire, quoted, &mentions, cx)
+            }
             Retry::VoiceNote(media) => {
                 self.send_voice_note(
                     cx,
@@ -330,6 +333,9 @@ impl WhatsAppApp {
         if let Some(session) = &self.client {
             session.send_reaction(&chat_jid, message_id, &send);
         }
+        if !already_ours {
+            crate::components::emoji_grid::record(emoji);
+        }
         // Optimistic, in the same form the echo will confirm: an empty send
         // removes rather than adds, which is the one spelling
         // `add_reaction` already gives a removal.
@@ -362,15 +368,16 @@ impl WhatsAppApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        crate::components::emoji_grid::reset_cursor();
         if self.reaction_picker_search.is_none() {
             let search = cx.new(|cx| {
                 gpui_component::input::InputState::new(window, cx)
-                    .placeholder(crate::tr!(SearchEmoji))
+                    .placeholder(crate::components::emoji_grid::placeholder())
             });
             self.reaction_picker_subscription =
                 Some(cx.subscribe(&search, |app, input, event, cx| {
                     if matches!(event, gpui_component::input::InputEvent::Change) {
-                        app.reaction_picker_query = input.read(cx).value().to_lowercase();
+                        app.reaction_picker_query = input.read(cx).value().to_string();
                         cx.notify();
                     }
                 }));

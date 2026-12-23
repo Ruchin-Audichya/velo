@@ -534,6 +534,75 @@ pub(super) async fn handle_request(
             )
             .await
         }
+        // The followed-channel list, answered under this id. Not a directory
+        // of every channel on WhatsApp.
+        ClientRequest::ListChannels => {
+            let id = match addressed(id, "a channel list needs an id to answer under") {
+                Ok(id) => id,
+                Err(refusal) => return refusal,
+            };
+            out_of_band(
+                hub,
+                commands,
+                id,
+                Action::ListChannels {
+                    id,
+                    answer_to: outbox.clone(),
+                },
+            )
+            .await
+        }
+        ClientRequest::GetChannelInfo(request) => {
+            let id = match addressed(id, "channel details need an id to answer under") {
+                Ok(id) => id,
+                Err(refusal) => return refusal,
+            };
+            out_of_band(
+                hub,
+                commands,
+                id,
+                Action::GetChannelInfo {
+                    id,
+                    request,
+                    answer_to: outbox.clone(),
+                },
+            )
+            .await
+        }
+        ClientRequest::JoinChannel(request) => {
+            let id = match addressed(id, "following a channel needs an id to answer under") {
+                Ok(id) => id,
+                Err(refusal) => return refusal,
+            };
+            out_of_band(
+                hub,
+                commands,
+                id,
+                Action::JoinChannel {
+                    id,
+                    request,
+                    answer_to: outbox.clone(),
+                },
+            )
+            .await
+        }
+        ClientRequest::LeaveChannel(request) => {
+            let id = match addressed(id, "unfollowing a channel needs an id to answer under") {
+                Ok(id) => id,
+                Err(refusal) => return refusal,
+            };
+            out_of_band(
+                hub,
+                commands,
+                id,
+                Action::LeaveChannel {
+                    id,
+                    request,
+                    answer_to: outbox.clone(),
+                },
+            )
+            .await
+        }
         // Answered under this id like a page, and asked for at the same
         // moment one is: opening a group is what needs the line under its
         // name.

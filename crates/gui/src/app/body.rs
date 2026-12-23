@@ -484,6 +484,7 @@ pub(super) mod tests {
                         members: vec![velo_core::GroupMember {
                             jid: "sample@example.invalid".into(),
                             name: Some("Sample".into()),
+                            phone: None,
                             is_self: false,
                             is_admin: true,
                         }],

@@ -36,7 +36,8 @@ use poll::render_poll;
 use quote::render_quote;
 pub use reactions::{reaction_pill_height, render_reaction_pill};
 use reactions::{
-    render_full_reaction_picker, render_hover_actions, render_reaction_picker, render_reactions,
+    render_full_reaction_picker, render_hover_actions, render_reaction_picker,
+    render_reactions_with_total,
 };
 
 use crate::app::{
@@ -45,7 +46,7 @@ use crate::app::{
     can_delete_sent,
 };
 use crate::components::parts;
-use crate::components::{BubbleText, ProductIcon, bubble_status_ticks, render_rich_text};
+use crate::components::{Avatar, BubbleText, ProductIcon, bubble_status_ticks, render_rich_text};
 use crate::responsive::ResponsiveLayout;
 use crate::theme::{ActiveProductTheme as _, Metrics};
 use crate::utils::format_time_local;
@@ -82,6 +83,9 @@ pub struct BubbleProps {
     /// First message of a run by this author, which is what earns the sender
     /// name and the wider gap above.
     pub starts_run: bool,
+    /// Last message of a run by this author, which is the bubble that keeps
+    /// the tight authored corner.
+    pub ends_run: bool,
     pub video_player_state: Option<VideoPlayerState>,
     pub video_frame: Option<Arc<RenderImage>>,
     pub decoded_image: Option<RetainedImage>,
@@ -115,6 +119,8 @@ pub struct BubbleProps {
     pub selected: bool,
     /// Whether its downloaded audio is being decoded or retimed for playback.
     pub is_preparing: bool,
+    /// Names this window already knows for reaction senders, keyed by JID.
+    pub reaction_names: std::collections::HashMap<String, String>,
 }
 
 /// How far into the voice note the player is.
@@ -169,6 +175,22 @@ pub fn render_message_bubble(
     // after it, and everyone unknown would stay a number for the session.
     let sender_name: Option<SharedString> = (props.is_group && !is_from_me && props.starts_run)
         .then(|| SharedString::from(message.author_label().into_owned()));
+    let group_avatar = props.is_group && !is_from_me;
+    let media_flush = message.quoted.is_none()
+        && message.media.as_ref().is_some_and(|media| {
+            matches!(
+                media.media_type,
+                velo_core::MediaType::Image | velo_core::MediaType::Video
+            )
+        });
+    let media_caption = media_flush
+        && message.media.as_ref().is_some_and(|media| {
+            media
+                .caption
+                .as_deref()
+                .is_some_and(|caption| !caption.is_empty())
+                || !message.content.is_empty()
+        });
     // The sender's own hue, so a group reads as a conversation between people
     // rather than a wall of one colour.
     let sender_hue = cx.product().speaker(&message.sender);
@@ -212,10 +234,6 @@ pub fn render_message_bubble(
     // A refcount, not a rescan: the row's text already parsed these when the
     // timeline was built, and the targets were shared then.
     let menu_links = content.link_targets().clone();
-    // The keyboard route to the same addresses, beside the menu entries
-    // below: the inline ranges answer only the pointer and the menu opens on
-    // right-click alone, so keyboard users tab to these instead.
-    let link_buttons = menu_links.clone();
     // What Copy has to work with, decided here because the bytes and the
     // saved path both travelled with the row: a picture already in hand, a
     // file already downloaded, or text. A preview thumbnail is neither —
@@ -249,11 +267,7 @@ pub fn render_message_bubble(
         let message = Arc::clone(&menu_message);
         let links = menu_links.clone();
         Rc::new(move |mut menu, window, cx| {
-            // Never taller than the window, with room left above for the
-            // pill that floats over it.
-            menu = menu
-                .scrollable(true)
-                .max_h(window.viewport_size().height * 0.85);
+            let danger = cx.theme().danger;
             if menu_info {
                 menu = menu.menu_with_icon(
                     crate::tr!(MessageInfoTitle),
@@ -327,6 +341,7 @@ pub fn render_message_bubble(
                     }),
                 );
             }
+            menu = menu.separator();
             if !message.revoked
                 && menu_forwardable
                 && !jid.ends_with("@newsletter")
@@ -443,6 +458,9 @@ pub fn render_message_bubble(
             // One command per address, naming what it opens: the inline
             // ranges answer only the pointer, and a menu item is activatable
             // once the menu is open, which those ranges never are.
+            if !links.is_empty() {
+                menu = menu.separator();
+            }
             for target in links.iter() {
                 menu = menu
                     .menu_with_icon(
@@ -469,7 +487,7 @@ pub fn render_message_bubble(
             if menu_delete_for_me || menu_delete_for_everyone {
                 menu = menu.separator().menu_with_icon(
                     crate::tr!(Delete),
-                    Icon::from(ProductIcon::Trash),
+                    Icon::from(ProductIcon::Trash).text_color(danger),
                     Box::new(DeleteMessage {
                         jid: jid.clone(),
                         id: id.clone().into(),
@@ -490,6 +508,12 @@ pub fn render_message_bubble(
         })
     };
 
+    #[cfg(all(test, target_os = "windows"))]
+    if message_id == "review-0-5" && std::env::var_os("VELO_REVIEW_MENU").is_some() {
+        crate::app::message_menu::REVIEW_MENU
+            .with_borrow_mut(|slot| *slot = Some(menu_builder.clone()));
+    }
+
     div()
         .id(ids.row.clone())
         .w_full()
@@ -505,6 +529,21 @@ pub fn render_message_bubble(
             } else {
                 el.justify_start()
             }
+        })
+        .when(group_avatar, |el| {
+            el.child(if props.starts_run {
+                Avatar::new(
+                    message.sender.clone(),
+                    message.author_label().as_ref(),
+                    metrics.avatar_inline(),
+                )
+                .into_any_element()
+            } else {
+                div()
+                    .size(metrics.avatar_inline())
+                    .flex_shrink_0()
+                    .into_any_element()
+            })
         })
         .pt(if props.starts_run {
             metrics.bubble_gap_authored()
@@ -577,13 +616,26 @@ pub fn render_message_bubble(
                         // with an unbreakable token, a URL, or a caption, it
                         // is painted inside the bubble or not at all.
                         .overflow_hidden()
-                        .px(metrics.bubble_padding_x())
-                        .py(metrics.bubble_padding_y())
+                        .when(!media_flush, |el| {
+                            el.px(metrics.bubble_padding_x())
+                                .py(metrics.bubble_padding_y())
+                        })
+                        .when(media_flush && media_caption, |el| {
+                            el.pb(metrics.bubble_padding_y())
+                        })
                         // Asymmetric corners: the tight one marks the side the
                         // message came from, so authorship survives even when
-                        // the two bubble colours are close.
+                        // the two bubble colours are close. Only the last
+                        // bubble in a run keeps that tail.
                         .rounded(metrics.radius_bubble())
-                        .map(|el| {
+                        .when(!props.starts_run, |el| {
+                            if is_from_me {
+                                el.rounded_tr(metrics.radius_bubble_tail())
+                            } else {
+                                el.rounded_tl(metrics.radius_bubble_tail())
+                            }
+                        })
+                        .when(props.ends_run, |el| {
                             if is_from_me {
                                 el.rounded_br(metrics.radius_bubble_tail())
                             } else {
@@ -619,6 +671,10 @@ pub fn render_message_bubble(
                                     let person_name = name.to_string();
                                     let dm = entity.clone();
                                     div()
+                                        .when(media_flush, |el| {
+                                            el.px(metrics.bubble_padding_x())
+                                                .pt(metrics.bubble_padding_y())
+                                        })
                                         .id(SharedString::from(format!("sender-{message_id}")))
                                         .text_size(metrics.text_small())
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -708,7 +764,12 @@ pub fn render_message_bubble(
                                                     .saved_document_path
                                                     .clone(),
                                                 max_media_size: layout.max_media_size(),
+                                                max_video_size: layout.max_video_size(),
                                                 sticker_size: layout.sticker_size(),
+                                                flush_radius: media_flush
+                                                    .then_some(metrics.radius_bubble()),
+                                                flush_tail: (media_flush && props.ends_run)
+                                                    .then_some(is_from_me),
                                             },
                                             cx,
                                         )
@@ -722,10 +783,17 @@ pub fn render_message_bubble(
                                         .flex_wrap()
                                         .items_end()
                                         .gap(metrics.space_md())
+                                        .when(media_flush, |el| {
+                                            el.px(metrics.bubble_padding_x()).pt(metrics.space_xs())
+                                        })
                                         .when(message.poll.is_none() && !content.is_empty(), |el| {
                                             el.child(
                                                 div()
                                                     .flex_1()
+                                                    .when(media_flush, |el| {
+                                                        el.px(metrics.bubble_padding_x())
+                                                            .pt(metrics.space_sm())
+                                                    })
                                                     // A flex item's minimum is
                                                     // its *min-content* width
                                                     // unless told otherwise,
@@ -763,6 +831,38 @@ pub fn render_message_bubble(
                                                 .text_color(parts::subtle(cx)),
                                             )
                                         })
+                                        // Inline links handle pointer input. One keyboard route to
+                                        // Open and Copy keeps long posts free of duplicate URL rows.
+                                        .when(!menu_links.is_empty() && !selecting, |el| {
+                                            let builder = menu_builder.clone();
+                                            let id = menu_id.clone();
+                                            let target = menu_entity.clone();
+                                            el.child(
+                                                parts::icon_button(
+                                                    SharedString::from(format!(
+                                                        "link-actions-{message_id}"
+                                                    )),
+                                                    Icon::new(IconName::EllipsisVertical)
+                                                        .size(metrics.icon_small()),
+                                                    crate::tr!(More),
+                                                    metrics.icon_small() + metrics.space_sm(),
+                                                )
+                                                .tab_stop(true)
+                                                .cursor_pointer()
+                                                .on_click(move |event, window, cx| {
+                                                    cx.stop_propagation();
+                                                    target.update(cx, |app, cx| {
+                                                        app.open_message_menu(
+                                                            &id,
+                                                            event.position(),
+                                                            builder.clone(),
+                                                            window,
+                                                            cx,
+                                                        )
+                                                    });
+                                                }),
+                                            )
+                                        })
                                         .child(render_meta(
                                             time,
                                             status,
@@ -784,52 +884,6 @@ pub fn render_message_bubble(
                                 })),
                         ),
                 )
-                .when(!link_buttons.is_empty(), |el| {
-                    // Opening an address is a command, so each one is a
-                    // `Button` — that is what carries focus and keyboard
-                    // activation, which the inline ranges never have. One
-                    // per address, naming what it opens, like the menu
-                    // entries below.
-                    // Shown on hover, like the other per-message actions:
-                    // always-visible, they read as a stray line of text
-                    // under every message with a link in it.
-                    el.child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .min_w_0()
-                            .max_w(layout.max_bubble_width())
-                            .gap(metrics.space_xxs())
-                            .mt(metrics.space_xs())
-                            .invisible()
-                            .group_hover(ids.group.clone(), |s| s.visible())
-                            .children(link_buttons.iter().enumerate().map(|(ix, target)| {
-                                let url = target.clone();
-                                Button::new(SharedString::from(format!(
-                                    "open-link-{message_id}-{ix}"
-                                )))
-                                .label(crate::tr!(open_target, target))
-                                .ghost()
-                                .xsmall()
-                                .tooltip(crate::tr!(open_target, target))
-                                .cursor_pointer()
-                                .on_click(
-                                    move |_, window, cx| {
-                                        if velo_core::parse_whatsapp_invite(&url).is_some() {
-                                            window.dispatch_action(
-                                                Box::new(crate::app::OpenMessageLink {
-                                                    url: url.clone(),
-                                                }),
-                                                cx,
-                                            );
-                                        } else {
-                                            cx.open_url(&url);
-                                        }
-                                    },
-                                )
-                            })),
-                    )
-                })
                 .when(can_retry, |el| {
                     // Sending again is a command, not a surface: a styled div
                     // has no keyboard activation, so a failed message would
@@ -871,9 +925,13 @@ pub fn render_message_bubble(
                     ))
                 })
                 .when(has_reactions, |el| {
-                    let chips = div().child(render_reactions(
+                    let chips = div().child(render_reactions_with_total(
                         message.reactions.clone(),
                         is_from_me,
+                        props.chat_jid.ends_with("@newsletter"),
+                        &props.reaction_names,
+                        &message.id,
+                        entity.clone(),
                         metrics,
                         cx,
                     ));
@@ -960,17 +1018,11 @@ fn render_meta(
     cx: &App,
 ) -> impl IntoElement + use<> {
     let product = cx.product();
-    // On the sent bubble the muted ink is unreadable against the brand
-    // colour, so the meta lifts out of the bubble's own hue instead.
-    let colour = if is_from_me && product.glass.is_some() {
-        product.hsla(product.palette.muted_foreground)
-    } else if is_from_me {
-        product.hsla(
-            product
-                .palette
-                .message_sent
-                .mix(product.palette.foreground, 0.55),
-        )
+    // On the sent bubble the meta uses the delivered tick's resolved ink: it
+    // lifts out of the bubble's own hue on solid themes and follows the
+    // glass rule on translucent ones.
+    let colour = if is_from_me {
+        product.hsla(product.ticks.sent.delivered)
     } else {
         parts::subtle(cx)
     };

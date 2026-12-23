@@ -171,13 +171,28 @@ fn participants_include_self(
     })
 }
 
-/// Fetch authoritative membership for online reads and preflight checks. Never
-/// copy alternate phone numbers from privacy-ID groups into a roster or error.
+/// Fetch authoritative membership for online reads and preflight checks.
 async fn live_roster(
     client: &std::sync::Arc<whatsapp_rust::Client>,
     group: &Jid,
     adding: Option<&str>,
 ) -> Result<GroupRoster, String> {
+    live_roster_with_pairs(client, group, adding)
+        .await
+        .map(|(roster, _)| roster)
+}
+
+/// [`live_roster`], and the LID/number pairs the server listed beside it.
+///
+/// The server decides who may see a number: a member whose number is hidden
+/// from this account arrives without one, and no pair is made for them. The
+/// pairs stay out of the roster itself, whose addresses are what membership
+/// commands are checked against, and never appear in an error.
+async fn live_roster_with_pairs(
+    client: &std::sync::Arc<whatsapp_rust::Client>,
+    group: &Jid,
+    adding: Option<&str>,
+) -> Result<(GroupRoster, Vec<(String, String)>), String> {
     let meta = client
         .groups()
         .fetch_metadata(group)
@@ -189,6 +204,7 @@ async fn live_roster(
     let mine = own_jids(client);
     let owner = meta.creator.as_ref().map(|jid| jid.to_non_ad_string());
     let mut protected_members = Vec::new();
+    let mut pairs = Vec::new();
     let mut members = Vec::with_capacity(meta.participants.len());
     for p in &meta.participants {
         let mut is_self = false;
@@ -204,6 +220,11 @@ async fn live_roster(
                 return Err("Member already present".into());
             }
         }
+        if p.jid.is_lid()
+            && let Some(pn) = p.phone_number.as_ref().filter(|pn| pn.is_pn())
+        {
+            pairs.push((p.jid.user.to_string(), pn.user.to_string()));
+        }
         let jid = p.jid.to_non_ad_string();
         if protected {
             protected_members.push(jid.clone());
@@ -211,6 +232,7 @@ async fn live_roster(
         members.push(GroupMember {
             jid,
             name: None,
+            phone: None,
             is_self,
             is_admin: p.is_admin() || p.is_super_admin(),
         });
@@ -219,7 +241,7 @@ async fn live_roster(
     let self_admin = members.iter().any(|m| m.is_self && m.is_admin);
     let (posting_known, posting_blocked) =
         posting_state(meta.is_announcement, in_group, self_admin);
-    Ok(GroupRoster {
+    let roster = GroupRoster {
         jid: group.to_string(),
         members,
         posting_blocked,
@@ -232,7 +254,51 @@ async fn live_roster(
             })
         }),
         posting_known,
-    })
+    };
+    Ok((roster, pairs))
+}
+
+/// Keep the pairs a member list came with, and redraw what was waiting.
+///
+/// Only pairs this session had no number for are written, so opening a group
+/// again costs neither a write nor a reload.
+async fn learn_pairs(
+    live: &super::Session,
+    pairs: Vec<(String, String)>,
+    reload: &tokio::sync::Notify,
+) {
+    let mut fresh = Vec::new();
+    for (lid, pn) in pairs {
+        if !live
+            .names
+            .identity(&live.client, &Jid::lid(lid.as_str()))
+            .await
+            .has_phone
+        {
+            fresh.push((lid, pn));
+        }
+    }
+    if fresh.is_empty() {
+        return;
+    }
+    match live
+        .client
+        .add_lid_pn_mappings(
+            fresh.clone(),
+            whatsapp_rust::lid_pn_cache::LearningSource::Other,
+        )
+        .await
+    {
+        Ok(_) => {
+            // The same person may already hold rows under both addresses.
+            if let Err(error) = live.chat_store.reconcile_message_mappings(&fresh) {
+                log::warn!("could not queue message identity reconciliation: {error}");
+            }
+            live.names.forget();
+            reload.notify_one();
+        }
+        Err(error) => log::warn!("could not keep the numbers of a group's members: {error}"),
+    }
 }
 
 impl WhatsAppClient {
@@ -261,6 +327,7 @@ impl WhatsAppClient {
         source: RosterRead,
     ) -> Task<Result<GroupRoster, String>> {
         let session = self.session.clone();
+        let reload = self.reload.clone();
         self.exec.spawn(async move {
             let group: Jid = jid.parse().map_err(|_| "not a chat address".to_string())?;
             if group.is_newsletter() {
@@ -276,13 +343,16 @@ impl WhatsAppClient {
                 return Err("no session yet".to_string());
             };
             if matches!(source, RosterRead::AllowNetwork)
-                && let Ok(mut roster) = live_roster(&live.client, &group, None).await
+                && let Ok((mut roster, pairs)) =
+                    live_roster_with_pairs(&live.client, &group, None).await
             {
+                learn_pairs(&live, pairs, &reload).await;
                 for member in &mut roster.members {
                     if !member.is_self
                         && let Ok(jid) = member.jid.parse::<Jid>()
                     {
                         member.name = live.names.known(&live.client, &jid, None).await;
+                        member.phone = live.names.phone_behind(&live.client, &jid).await;
                     }
                 }
                 return Ok(roster);
@@ -319,14 +389,18 @@ impl WhatsAppClient {
                 // Not looked up for this account: it is drawn as "You", and
                 // asking would put the owner's own address-book entry — or
                 // their number — in a line about everybody else.
-                let name = if is_self {
-                    None
+                let (name, phone) = if is_self {
+                    (None, None)
                 } else {
-                    live.names.known(&live.client, participant, None).await
+                    (
+                        live.names.known(&live.client, participant, None).await,
+                        live.names.phone_behind(&live.client, participant).await,
+                    )
                 };
                 members.push(GroupMember {
                     jid: participant.to_string(),
                     name,
+                    phone,
                     is_self,
                     is_admin: false,
                 });

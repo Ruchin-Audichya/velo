@@ -20,14 +20,20 @@ use crate::theme::Metrics;
 /// Outside the bubble rather than in it: a reaction is something other people
 /// added to the message, and drawing it inside makes it read as part of what
 /// the author wrote. The overlap is what ties it back to its bubble.
-pub fn render_reactions(
+#[allow(clippy::too_many_arguments)]
+pub fn render_reactions_with_total(
     reactions: HashMap<String, Vec<String>>,
     is_from_me: bool,
+    show_total: bool,
+    names: &HashMap<String, String>,
+    message_id: &str,
+    entity: Entity<WhatsAppApp>,
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
     // Most-reacted first, ties broken by emoji so the order is stable between
     // frames rather than following the hash map.
+    let total: usize = reactions.values().map(Vec::len).sum();
     let mut sorted: Vec<_> = reactions.into_iter().collect();
     sorted.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.cmp(&b.0)));
 
@@ -43,31 +49,74 @@ pub fn render_reactions(
                 el.justify_start()
             }
         })
-        .children(sorted.into_iter().map(|(emoji, senders)| {
-            let count = senders.len();
-            let emoji: SharedString = emoji.into();
-
-            div()
-                .flex()
-                .items_center()
-                .gap(metrics.space_xxs())
-                .px(metrics.space_sm())
-                .rounded_full()
-                .bg(cx.theme().secondary)
-                .border_1()
-                .border_color(cx.theme().border)
-                .child(div().text_size(metrics.text_small()).child(emoji))
-                // A lone reaction needs no "1" beside it; the chip is the count.
-                .when(count > 1, |el| {
-                    el.child(
-                        div()
-                            .font_features(crate::components::parts::tabular())
-                            .text_size(metrics.text_micro())
-                            .text_color(cx.theme().muted_foreground)
-                            .child(count.to_string()),
-                    )
-                })
-        }))
+        .when(show_total && total > 0, |el| {
+            el.child(
+                div()
+                    .font_features(crate::components::parts::tabular())
+                    .text_size(metrics.text_micro())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(crate::tr!(channel_reaction_total, total)),
+            )
+        })
+        .children(
+            sorted
+                .into_iter()
+                .enumerate()
+                .map(|(index, (emoji, senders))| {
+                    let count = senders.len();
+                    let named: Vec<&str> = senders
+                        .iter()
+                        .filter_map(|jid| names.get(jid).map(String::as_str))
+                        .collect();
+                    let emoji: SharedString = emoji.into();
+                    let toggle_emoji = emoji.to_string();
+                    let toggle_id = message_id.to_string();
+                    let toggle_entity = entity.clone();
+                    let chip = div()
+                        .id(SharedString::from(format!(
+                            "reaction-chip-{message_id}-{index}"
+                        )))
+                        .flex()
+                        .items_center()
+                        .gap(metrics.space_xxs())
+                        .px(metrics.space_sm())
+                        .rounded_full()
+                        .bg(cx.theme().secondary)
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .cursor_pointer()
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            toggle_entity.update(cx, |app, cx| {
+                                app.toggle_reaction(&toggle_id, &toggle_emoji, window, cx)
+                            });
+                        })
+                        .child(crate::components::emoji_art::symbol(
+                            &emoji,
+                            metrics.text_small() * 1.18,
+                        ))
+                        // A lone reaction needs no "1" beside it; the chip is the count.
+                        .when(count > 1 || show_total, |el| {
+                            el.child(
+                                div()
+                                    .font_features(crate::components::parts::tabular())
+                                    .text_size(metrics.text_micro())
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(count.to_string()),
+                            )
+                        });
+                    chip.when(!named.is_empty(), |el| {
+                        let tip = SharedString::from(crate::tr!(
+                            reaction_breakdown,
+                            emoji.clone(),
+                            named.join(", ")
+                        ));
+                        el.tooltip(move |window, cx| {
+                            gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                        })
+                    })
+                }),
+        )
 }
 
 /// The quick-react strip drawn under a bubble while it is open.
@@ -88,7 +137,7 @@ pub fn render_reaction_picker(
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    let cell = metrics.text_title() * 1.9;
+    let cell = metrics.touch_target() * 0.75;
     let strip =
         div()
             .flex()
@@ -115,7 +164,7 @@ pub fn render_reaction_picker(
                         .id(SharedString::from(format!("quick-react-face-{index}")))
                         .text_size(full)
                         .line_height(gpui::relative(1.0))
-                        .child(emoji);
+                        .child(crate::components::emoji_art::symbol(emoji, full));
                     let face = if animate {
                         face.with_animation(
                             SharedString::from(format!("quick-react-pop-{message_id}-{index}")),
@@ -124,7 +173,9 @@ pub fn render_reaction_picker(
                             )),
                             move |el, t| {
                                 let local = staggered(t, index);
-                                el.text_size(full * spring(local)).opacity(local.min(1.0))
+                                el.relative()
+                                    .top(full * (1. - spring(local)) * 0.25)
+                                    .opacity(local.min(1.0))
                             },
                         )
                         .into_any_element()
@@ -145,9 +196,6 @@ pub fn render_reaction_picker(
                     .flex()
                     .items_center()
                     .justify_center()
-                    // A hovered emoji leans in, the way a finger resting on
-                    // one does on the phone.
-                    .hover(move |style| style.text_size(full * 1.3))
                     .child(face)
                     .tooltip(crate::tr!(react_emoji, emoji))
                     .on_click(move |_, window, cx| {
@@ -189,11 +237,11 @@ fn spring(t: f32) -> f32 {
 /// How tall the floating reaction pill is, borders and padding included, so
 /// the menu can be placed a gap below it.
 pub fn reaction_pill_height(metrics: Metrics) -> gpui::Pixels {
-    reaction_pill_cell(metrics) + metrics.space_xxs() * 2.0 + gpui::px(2.0)
+    reaction_pill_cell(metrics) + (metrics.space_xs() + metrics.hairline()) * 2.0
 }
 
 fn reaction_pill_cell(metrics: Metrics) -> gpui::Pixels {
-    metrics.text_title() * 1.9
+    metrics.touch_target() * 0.75
 }
 
 /// The six quick reactions and the "+" as a card of their own, floating above
@@ -211,19 +259,20 @@ pub fn render_reaction_pill(
     cx: &App,
 ) -> impl IntoElement + use<> {
     let cell = reaction_pill_cell(metrics);
+    let accent = cx.theme().primary;
     div()
         .id("message-reaction-pill")
+        .w(crate::app::message_menu::action_width(metrics))
         .flex()
-        .gap(metrics.space_xxs())
+        .justify_between()
         .items_center()
-        .px(metrics.space_xs())
-        .py(metrics.space_xxs())
+        .px(metrics.space_sm())
+        .py(metrics.space_xs())
         .rounded_full()
-        .bg(cx.theme().popover)
+        .bg(cx.theme().popover.alpha(1.0))
         .border_1()
-        .border_color(cx.theme().border)
+        .border_color(cx.theme().border.opacity(0.65))
         .shadow_md()
-        .map(|el| liquid_glass::glass_panel(el, Surface::Popover, cx))
         .children(WhatsAppApp::QUICK_REACTIONS.into_iter().map(|emoji| {
             let press_entity = entity.clone();
             let press_id = message_id.to_string();
@@ -250,6 +299,7 @@ pub fn render_reaction_pill(
                     )))
                     .ghost()
                     .rounded_full()
+                    .tab_stop(true)
                     .size(cell)
                     .p_0()
                     .flex()
@@ -257,9 +307,9 @@ pub fn render_reaction_pill(
                     .justify_center()
                     .child(
                         div()
-                            .text_size(metrics.text_title())
+                            .text_size(metrics.text_title().min(cell * 0.61))
                             .line_height(gpui::relative(1.0))
-                            .child(emoji),
+                            .child(crate::components::emoji_art::symbol(emoji, cell * 0.75)),
                     )
                     .tooltip(crate::tr!(react_emoji, emoji))
                     .on_click(move |_, window, cx| {
@@ -291,12 +341,18 @@ pub fn render_reaction_pill(
                     )))
                     .ghost()
                     .rounded_full()
+                    .tab_stop(true)
                     .size(cell)
                     .p_0()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(Icon::new(IconName::Plus).small())
+                    .bg(accent.opacity(0.11))
+                    .child(
+                        Icon::new(IconName::Plus)
+                            .small()
+                            .text_color(cx.theme().popover_foreground),
+                    )
                     .tooltip(crate::tr!(More))
                     .on_click(move |_, window, cx| {
                         click_entity.update(cx, |app, cx| {
@@ -318,28 +374,9 @@ pub fn render_full_reaction_picker(
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    #[derive(serde::Deserialize)]
-    struct Emoji {
-        emoji: String,
-        name: String,
-    }
-    static EMOJI: std::sync::OnceLock<Vec<Emoji>> = std::sync::OnceLock::new();
-    let entries = EMOJI.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../assets/emoji.json"))
-            .expect("bundled Unicode emoji data")
-    });
-    let query = query.to_lowercase();
-    let matches: Vec<_> = entries
-        .iter()
-        .filter(|item| {
-            query.is_empty()
-                || item.name.to_lowercase().contains(&query)
-                || item.emoji.contains(&query)
-        })
-        .take(240)
-        .collect();
-    let no_matches = matches.is_empty();
+    let id = message_id.to_owned();
     let close_entity = entity.clone();
+    let dismiss = entity.clone();
     div()
         .id("reaction-emoji-picker")
         .flex()
@@ -367,58 +404,22 @@ pub fn render_full_reaction_picker(
             });
         })
         .children(search.map(|search| {
-            div().flex().items_center().child(
-                div()
-                    .flex_1()
-                    .child(gpui_component::input::Input::new(&search)),
+            div().flex().flex_col().gap(metrics.space_xs()).child(
+                crate::components::emoji_grid::grid(
+                    "reaction-grid",
+                    query,
+                    search,
+                    metrics,
+                    cx,
+                    move |emoji, window, cx| {
+                        entity.update(cx, |app, cx| app.toggle_reaction(&id, emoji, window, cx));
+                    },
+                    move |window, cx| {
+                        dismiss.update(cx, |app, cx| app.close_reaction_picker(window, cx));
+                    },
+                ),
             )
         }))
-        .child(
-            div()
-                .id("reaction-emoji-grid")
-                .h(metrics.touch_target() * 5.0)
-                .overflow_y_scroll()
-                .flex()
-                .flex_wrap()
-                .gap(metrics.space_xs())
-                .children(matches.into_iter().enumerate().map(|(index, item)| {
-                    let picker_entity = entity.clone();
-                    let picker_id = message_id.to_string();
-                    let picker_emoji = item.emoji.clone();
-                    gpui_component::button::Button::new(SharedString::from(format!(
-                        "full-react-{message_id}-{index}"
-                    )))
-                    .ghost()
-                    .rounded_full()
-                    .size(metrics.touch_target() * 1.3)
-                    .p_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        div()
-                            .text_size(metrics.touch_target() * 0.62)
-                            .line_height(metrics.touch_target())
-                            .child(item.emoji.clone()),
-                    )
-                    .on_click(move |_, window, cx| {
-                        cx.stop_propagation();
-                        picker_entity.update(cx, |app, cx| {
-                            app.toggle_reaction(&picker_id, &picker_emoji, window, cx)
-                        });
-                    })
-                })),
-        )
-        .when(no_matches, |el| {
-            el.child(
-                div()
-                    .w_full()
-                    .p(metrics.space_md())
-                    .text_size(metrics.text_small())
-                    .text_color(cx.theme().muted_foreground)
-                    .child(crate::tr!(NoMatches)),
-            )
-        })
 }
 
 /// React, reply and copy, revealed on hover.
@@ -443,7 +444,7 @@ pub fn render_hover_actions(
     let picker_entity = entity;
 
     let action = |id: SharedString, icon: Icon, tip: &'static str| {
-        parts::icon_button(id, icon, tip, metrics.icon_button()).xsmall()
+        parts::icon_button(id, icon, tip, metrics.scaled(40.)).xsmall()
     };
 
     div()

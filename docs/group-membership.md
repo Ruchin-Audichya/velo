@@ -19,6 +19,13 @@ Resolution uses the session's local contact store and PN/LID cache only. It does
 not fetch profiles or group metadata, including when reading retained history.
 The GUI, chat previews and CLI message DTO use the same membership sentence.
 
+Bubbles, quotes, typing lines, member lists and receipts follow the same order. A
+LID that WhatsApp has paired with a number shows the number when nobody has a
+name for that person, and the first real name replaces it. The live group
+metadata a member list already fetches carries those pairs, so opening a group's
+members teaches them to every other surface. A member whose number WhatsApp
+hides arrives without a pair and stays unnamed.
+
 ## Protocol evidence
 
 Checked on 2026-10-27 against [whatspec eb16f595](https://github.com/oxidezap/whatspec/tree/eb16f595d455d8b0b3f7966a59444f4f9894c127),

@@ -103,7 +103,7 @@ impl WhatsAppClient {
                         .map_err(|_| UNCONFIRMED)?;
                     let mut applicants = Vec::with_capacity(requests.len());
                     for request in requests {
-                        let name = live.names.known(&live.client, &request.jid, None).await;
+                        let name = live.names.labelled(&live.client, &request.jid, None).await;
                         applicants.push(GroupApplication {
                             jid: request.jid.to_non_ad_string(),
                             requested_at: request.request_time.filter(|t| *t > 0),
@@ -126,7 +126,7 @@ impl WhatsAppClient {
                     if participant.is_lid()
                         && live
                             .names
-                            .known(&live.client, &participant, None)
+                            .labelled(&live.client, &participant, None)
                             .await
                             .is_none()
                     {

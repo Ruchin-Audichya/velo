@@ -531,6 +531,14 @@ pub enum DaemonMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         next: Option<PageCursor>,
     },
+    /// Subscribed channels, answering [`ClientRequest::ListChannels`].
+    Channels {
+        id: RequestId,
+        channels: Vec<ChannelInfo>,
+    },
+    /// One channel, answering [`ClientRequest::GetChannelInfo`] or
+    /// [`ClientRequest::JoinChannel`].
+    Channel { id: RequestId, channel: ChannelInfo },
     /// Who is in a group, answering [`ClientRequest::GroupMembers`].
     ///
     /// Addressed to the client that asked rather than published, like a page
@@ -808,6 +816,15 @@ pub struct SendText {
     /// wrote it, and the line to show in the quote bar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quoted: Option<QuotedMessage>,
+    /// JIDs mentioned in `text`, as WhatsApp's mention list.
+    ///
+    /// Empty for an ordinary send. Defaulted so a client that never named
+    /// mentions still talks; omitted on the wire when empty so an ordinary
+    /// send keeps the bytes it had. A daemon that does not know the field
+    /// would deliver `@user` as plain text, which is why the protocol
+    /// version moved with it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mentions: Vec<String>,
 }
 
 /// Delete one sent message locally or request deletion for everyone.
@@ -1118,6 +1135,30 @@ pub struct ChannelInvitePreview {
 pub struct JoinedInvite {
     pub jid: String,
     pub pending_approval: bool,
+}
+
+/// A broadcast channel as the desktop window draws it.
+///
+/// Subscriber counts and descriptions come from the server. A missing
+/// description is unknown, not empty marketing copy.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChannelInfo {
+    pub jid: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub subscriber_count: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture_url: Option<String>,
+    /// Viewer mute; absent means unknown, not unmuted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_muted: Option<bool>,
+}
+
+/// The channel a follow, unfollow or details request names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChannelRef {
+    pub channel_jid: String,
 }
 
 pub use velo_core::AvatarDemand;
@@ -1466,6 +1507,17 @@ pub enum ClientRequest {
     /// only goes to the network when the server has said its snapshot is
     /// stale.
     GroupMembers(GroupMembers),
+    /// Channels this account already follows.
+    ///
+    /// Answered with [`DaemonMessage::Channels`]. This is the subscribed
+    /// list, not a directory of every channel on WhatsApp.
+    ListChannels,
+    /// One channel's name, description and subscriber count.
+    GetChannelInfo(ChannelRef),
+    /// Follow a channel by JID. Answered with [`DaemonMessage::Channel`].
+    JoinChannel(ChannelRef),
+    /// Unfollow a channel by JID.
+    LeaveChannel(ChannelRef),
     /// Who one of this account's sent messages was delivered to and read
     /// by, and when: WhatsApp's "Message info". Answered with
     /// [`DaemonMessage::MessageInfo`]. A read of the local store, so it
@@ -2373,6 +2425,7 @@ mod tests {
                     text: "oi".into(),
                     local_id: Some("local-1".into()),
                     quoted: Some(quoted.clone()),
+                    mentions: Vec::new(),
                 })),
                 r#"{"request":"send_text","jid":"559900000001@s.whatsapp.net","text":"oi","local_id":"local-1","quoted":{"message_id":"3EB0A","sender":"559900000001@s.whatsapp.net","sender_name":"quem quer que seja","preview":"a linha citada","kind":null}}"#.to_string(),
             ),
@@ -2382,8 +2435,19 @@ mod tests {
                     text: "oi".into(),
                     local_id: None,
                     quoted: None,
+                    mentions: Vec::new(),
                 })),
                 r#"{"request":"send_text","jid":"559900000001@s.whatsapp.net","text":"oi","local_id":null}"#.to_string(),
+            ),
+            (
+                ClientRequest::SendText(Box::new(SendText {
+                    jid: "120363000000000000@g.us".into(),
+                    text: "oi @559900000002".into(),
+                    local_id: Some("local-2".into()),
+                    quoted: None,
+                    mentions: vec!["559900000002@s.whatsapp.net".into()],
+                })),
+                r#"{"request":"send_text","jid":"120363000000000000@g.us","text":"oi @559900000002","local_id":"local-2","mentions":["559900000002@s.whatsapp.net"]}"#.to_string(),
             ),
             (
                 ClientRequest::EditMessage(EditMessage {
@@ -2536,6 +2600,28 @@ mod tests {
                     jid: "120363000000000001@g.us".into(),
                 }),
                 r#"{"request":"group_members","jid":"120363000000000001@g.us"}"#.to_string(),
+            ),
+            (
+                ClientRequest::ListChannels,
+                r#"{"request":"list_channels"}"#.to_string(),
+            ),
+            (
+                ClientRequest::GetChannelInfo(ChannelRef {
+                    channel_jid: "123@newsletter".into(),
+                }),
+                r#"{"request":"get_channel_info","channel_jid":"123@newsletter"}"#.to_string(),
+            ),
+            (
+                ClientRequest::JoinChannel(ChannelRef {
+                    channel_jid: "123@newsletter".into(),
+                }),
+                r#"{"request":"join_channel","channel_jid":"123@newsletter"}"#.to_string(),
+            ),
+            (
+                ClientRequest::LeaveChannel(ChannelRef {
+                    channel_jid: "123@newsletter".into(),
+                }),
+                r#"{"request":"leave_channel","channel_jid":"123@newsletter"}"#.to_string(),
             ),
             (
                 ClientRequest::InstallPlugin(InstallPlugin {
@@ -2720,6 +2806,39 @@ mod tests {
     }
 
     #[test]
+    fn a_channel_list_survives_both_directions_of_the_wire() {
+        let answered = DaemonMessage::Channels {
+            id: 4,
+            channels: vec![ChannelInfo {
+                jid: "123@newsletter".into(),
+                name: "News".into(),
+                description: Some("Daily".into()),
+                subscriber_count: 12,
+                picture_url: None,
+                is_muted: Some(false),
+            }],
+        };
+        let line = serde_json::to_string(&answered).expect("channel list serializes");
+        assert_eq!(
+            serde_json::from_str::<DaemonMessage>(&line).unwrap(),
+            answered
+        );
+        let one = DaemonMessage::Channel {
+            id: 5,
+            channel: ChannelInfo {
+                jid: "123@newsletter".into(),
+                name: "News".into(),
+                description: None,
+                subscriber_count: 12,
+                picture_url: None,
+                is_muted: None,
+            },
+        };
+        let line = serde_json::to_string(&one).expect("channel serializes");
+        assert_eq!(serde_json::from_str::<DaemonMessage>(&line).unwrap(), one);
+    }
+
+    #[test]
     fn a_group_roster_survives_both_directions_of_the_wire() {
         let answered = DaemonMessage::GroupMembers {
             id: 11,
@@ -2729,12 +2848,14 @@ mod tests {
                     velo_core::GroupMember {
                         jid: "559900000001@s.whatsapp.net".into(),
                         name: Some("Ana".into()),
+                        phone: None,
                         is_self: false,
                         is_admin: false,
                     },
                     velo_core::GroupMember {
                         jid: "559900000002@s.whatsapp.net".into(),
                         name: None,
+                        phone: None,
                         is_self: true,
                         is_admin: false,
                     },

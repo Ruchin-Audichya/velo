@@ -45,7 +45,45 @@ pub fn fallback_chat_name(jid: &Jid) -> String {
 
 #[cfg(test)]
 mod fallback_tests {
-    use super::fallback_chat_name;
+    use super::{Chat, fallback_chat_name, is_phone_label, outranks_label};
+
+    const LID: &str = "111000011112222@lid";
+
+    #[test]
+    fn a_number_is_recognised_and_never_outranks_a_name() {
+        assert!(is_phone_label("+559900000001"));
+        assert!(is_phone_label("+55 99 0000-0001"));
+        assert!(!is_phone_label("Ana"));
+        assert!(!is_phone_label("+1"));
+        assert!(!is_phone_label(
+            "+55 \u{b7}\u{b7} \u{b7}\u{b7}\u{b7}\u{b7} 43210"
+        ));
+        assert!(outranks_label("+559900000001", None));
+        assert!(outranks_label("Ana", Some("+559900000001")));
+        assert!(outranks_label("Ana Maria", Some("Ana")));
+        assert!(!outranks_label("+559900000001", Some("Ana")));
+    }
+
+    #[test]
+    fn a_number_holds_a_privacy_id_row_until_a_name_arrives() {
+        let mut chat = Chat::new("120363000000000001@g.us".into());
+        chat.add_message(crate::fixtures::message("one", LID, "oi"));
+        chat.update_participant(LID.into(), "+559900000001".into());
+        assert_eq!(chat.messages[0].author_label(), "+559900000001");
+
+        chat.update_participant(LID.into(), "Ana".into());
+        assert_eq!(chat.messages[0].author_label(), "Ana");
+
+        chat.update_participant(LID.into(), "+559900000001".into());
+        assert_eq!(chat.messages[0].author_label(), "Ana");
+        assert_eq!(chat.participant_name(LID), Some("Ana"));
+
+        // A reload that only knows the number must not undo the name either.
+        let mut reloaded = chat.messages[0].clone();
+        reloaded.sender_name = Some("+559900000001".into());
+        chat.add_message(reloaded);
+        assert_eq!(chat.messages[0].author_label(), "Ana");
+    }
 
     #[test]
     fn group_without_recoverable_subject_has_an_honest_label() {
@@ -66,6 +104,31 @@ pub fn fallback_sender_name(sender: &str) -> std::borrow::Cow<'_, str> {
         Ok(jid) => std::borrow::Cow::Owned(fallback_chat_name(&jid)),
         Err(_) => std::borrow::Cow::Borrowed(sender),
     }
+}
+
+/// Whether a label is a bare number rather than something a person is called.
+///
+/// A row whose sender is a privacy ID is labelled with the number behind it
+/// when nobody has a name for them, because the address alone cannot produce
+/// that number. The label has to stay recognisable as the last resort it is,
+/// so the first real name to arrive replaces it.
+pub fn is_phone_label(label: &str) -> bool {
+    label.strip_prefix('+').is_some_and(|rest| {
+        rest.bytes().filter(u8::is_ascii_digit).count() >= 5
+            && rest
+                .bytes()
+                .all(|c| c.is_ascii_digit() || matches!(c, b' ' | b'-' | b'(' | b')'))
+    })
+}
+
+/// Whether `offered` should replace `current` as what to call somebody.
+///
+/// Anything beats nothing, a name beats a number, and a number never beats a
+/// name.
+pub fn outranks_label(offered: &str, current: Option<&str>) -> bool {
+    current.is_none_or(|current| {
+        current.is_empty() || !is_phone_label(offered) || is_phone_label(current)
+    })
 }
 
 /// The address every status update is addressed to.
@@ -226,7 +289,7 @@ impl Chat {
         }
     }
 
-    pub(crate) fn with_name_priority(jid: String, name: String, name_priority: u8) -> Self {
+    pub fn with_name_priority(jid: String, name: String, name_priority: u8) -> Self {
         let is_group = jid.contains("@g.us");
         let is_status = is_status_jid(&jid);
 
@@ -303,16 +366,24 @@ impl Chat {
     /// waiting for it rather than left to whichever surface happens to
     /// consult the participant map. Both back-fills only fill blanks — a row
     /// that already carries a name was named by the same resolver and is not
-    /// improved by a second answer.
+    /// improved by a second answer. A bare number is the exception: it stands
+    /// in for a name, so a name replaces it, and it never replaces a name.
     pub fn update_participant(&mut self, jid: String, name: String) {
+        if !outranks_label(&name, self.participant_name(&jid)) {
+            return;
+        }
+        let waiting = |label: &str| label.is_empty() || is_phone_label(label);
         for message in &mut self.messages {
             if let Some(quoted) = message.quoted.as_mut()
-                && quoted.sender_name.is_empty()
+                && waiting(&quoted.sender_name)
                 && quoted.sender == jid
             {
                 quoted.sender_name.clone_from(&name);
             }
-            if message.sender_name.is_none() && !message.is_from_me && message.sender == jid {
+            if message.sender_name.as_deref().is_none_or(waiting)
+                && !message.is_from_me
+                && message.sender == jid
+            {
                 message.sender_name = Some(name.clone());
             }
         }

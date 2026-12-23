@@ -3,6 +3,19 @@
 Every release, newest first. The full notes, with downloads, are on the
 [releases page](https://github.com/Ruchin-Audichya/velo/releases).
 
+## 1.7.1
+
+- People you haven't saved show their phone number instead of "Unknown contact" or "Unknown member" in chats, replies, member lists and message info. A number WhatsApp hides from you stays hidden. (#26)
+- Match your system's light or dark mode, with a theme you pick for each. Thanks to @Zureor. (#30)
+- Read and delivered ticks are easier to tell apart in every theme. Thanks to @yugdabgar21. (#22)
+- On macOS, the menu-bar icon responds to left and right clicks, and Velo opens in front of other apps. Thanks to @SVz. (#27)
+- Open a PDF in a native reader. Scroll, zoom, search, copy text, jump to a page with Ctrl+G or Command+G, and save a copy.
+- Pick from the full Unicode emoji set, including skin tones and flags. Search works in English, Hindi, Portuguese and Hinglish. The reaction picker uses the same list.
+- Open a chat on the unread divider, jump back with a count, mention someone in a group with @, and react from a chip on the message.
+- React from the message menu. Links stay in the message, with one keyboard-accessible actions button.
+- Play a video in the chat at a larger inline size. Pause, resume and replay reuse the file already downloaded.
+- Follow a channel with its `@newsletter` address, read subscriber count and description, and unfollow from Channel info. Channel posts show reaction totals. Discovery, drafts and scheduling stay unavailable because this client has no backend for them.
+
 ## 1.7.0
 
 - Browse photos, videos and stickers by date in Gallery. Filter by chat, caption or file name and save from the tile.
