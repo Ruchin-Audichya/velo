@@ -178,6 +178,21 @@ pub(crate) fn render_message_segment(
     document_order: u64,
     cx: &App,
 ) -> impl IntoElement + use<> {
+    let content = message_segment(parsed, selection_key, document_order, cx);
+    if !gpui::reads_right_to_left(&parsed.text) {
+        return content;
+    }
+    // Arabic, Hebrew, Persian and Urdu start each line at the right.
+    use gpui::{ParentElement as _, Styled as _, div};
+    div().text_right().child(content).into_any_element()
+}
+
+fn message_segment(
+    parsed: &BubbleText,
+    selection_key: MessageSelection,
+    document_order: u64,
+    cx: &App,
+) -> gpui::AnyElement {
     if !parsed.links.is_empty() || !parsed.mentions.is_empty() {
         return render_with_links(parsed, selection_key, document_order, cx).into_any_element();
     }

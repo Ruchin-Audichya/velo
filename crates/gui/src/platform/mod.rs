@@ -48,6 +48,8 @@ pub mod pdf;
 pub mod picker;
 pub mod plugins;
 pub mod prefs;
+#[cfg(all(test, not(target_family = "wasm")))]
+mod right_to_left;
 pub mod startup;
 pub mod taskbar;
 pub mod window_identity;

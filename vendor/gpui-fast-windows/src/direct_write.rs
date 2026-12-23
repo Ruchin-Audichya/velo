@@ -611,6 +611,10 @@ impl DirectWriteState {
 
             let mut utf8_offset = 0usize;
             let mut utf16_offset = 0u32;
+            // Velo: such a paragraph hangs from its right edge, so that edge has
+            // to be somewhere. It is moved to the left edge once it is drawn.
+            let right_to_left = reads_right_to_left(text);
+            let max_width = if right_to_left { 0.0 } else { f32::INFINITY };
             let text_layout = {
                 let first_run = &font_runs[0];
                 let font_info = &self.fonts[first_run.font_id.0];
@@ -634,9 +638,15 @@ impl DirectWriteState {
                 let layout = components.factory.CreateTextLayout(
                     text_wide,
                     &format,
-                    f32::INFINITY,
+                    max_width,
                     f32::INFINITY,
                 )?;
+                // Velo: the paragraph's own direction, or Arabic with a number
+                // or a full stop in it comes out in the wrong order.
+                if right_to_left {
+                    layout.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+                    layout.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT)?;
+                }
                 let current_text = &text[utf8_offset..(utf8_offset + first_run.len)];
                 utf8_offset += first_run.len;
                 let current_text_utf16_length = current_text.encode_utf16().count() as u32;
@@ -693,7 +703,8 @@ impl DirectWriteState {
                 components,
                 index_converter: StringIndexConverter::new(text),
                 runs: &mut runs,
-                width: 0.0,
+                left: f32::INFINITY,
+                right: f32::NEG_INFINITY,
             };
             text_layout.Draw(
                 Some((&raw mut renderer_context).cast::<c_void>().cast_const()),
@@ -701,7 +712,13 @@ impl DirectWriteState {
                 0.0,
                 0.0,
             )?;
-            let width = px(renderer_context.width);
+            let (left, right) = (renderer_context.left, renderer_context.right);
+            let width = px((right - left).max(0.0));
+            if left.is_finite() && left != 0.0 {
+                for glyph in runs.iter_mut().flat_map(|run| run.glyphs.iter_mut()) {
+                    glyph.position.x -= px(left);
+                }
+            }
 
             Ok(LineLayout {
                 font_size,
@@ -1476,7 +1493,9 @@ struct RendererContext<'t, 'a, 'b> {
     components: &'a DirectWriteComponents,
     index_converter: StringIndexConverter<'a>,
     runs: &'b mut Vec<ShapedRun>,
-    width: f32,
+    /// The edges of everything drawn so far.
+    left: f32,
+    right: f32,
 }
 
 #[derive(Debug)]
@@ -1575,7 +1594,7 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
     fn DrawGlyphRun(
         &self,
         clientdrawingcontext: *const ::core::ffi::c_void,
-        _baselineoriginx: f32,
+        baselineoriginx: f32,
         _baselineoriginy: f32,
         _measuringmode: DWRITE_MEASURING_MODE,
         glyphrun: *const DWRITE_GLYPH_RUN,
@@ -1664,6 +1683,11 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
         let mut utf16_idx = desc.textPosition as usize;
         let mut glyph_idx = 0;
         let mut glyphs = Vec::with_capacity(glyph_count);
+        // Velo: DirectWrite says where each run goes, and a right-to-left run
+        // (an odd level) starts at its right edge and grows leftwards. Adding
+        // the advances up from the left put every Arabic word in reverse.
+        let right_to_left = glyphrun.bidiLevel % 2 == 1;
+        let mut pen = baselineoriginx;
         for (cluster_utf16_len, cluster_glyph_count) in cluster_analyzer {
             context.index_converter.advance_to_utf16_ix(utf16_idx);
             utf16_idx += cluster_utf16_len;
@@ -1676,19 +1700,30 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
                 let is_emoji =
                     color_font && is_color_glyph(font_face, id, &context.components.factory);
                 let this_glyph_idx = glyph_idx + cluster_glyph_idx;
+                let advance = glyph_advances[this_glyph_idx];
+                let offset = glyph_offsets[this_glyph_idx].advanceOffset;
+                let x = if right_to_left {
+                    pen -= advance;
+                    pen - offset
+                } else {
+                    let x = pen + offset;
+                    pen += advance;
+                    x
+                };
                 glyphs.push(ShapedGlyph {
                     id,
                     position: point(
-                        px(context.width + glyph_offsets[this_glyph_idx].advanceOffset),
+                        px(x),
                         px(-glyph_offsets[this_glyph_idx].ascenderOffset),
                     ),
                     index: context.index_converter.utf8_ix,
                     is_emoji,
                 });
-                context.width += glyph_advances[this_glyph_idx];
             }
             glyph_idx += cluster_glyph_count;
         }
+        context.left = context.left.min(pen).min(baselineoriginx);
+        context.right = context.right.max(pen).max(baselineoriginx);
         context.runs.push(ShapedRun { font_id, glyphs });
         Ok(())
     }

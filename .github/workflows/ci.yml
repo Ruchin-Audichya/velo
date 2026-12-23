@@ -275,6 +275,9 @@ jobs:
           cargo test -p velo-gui --all-features devices
           cargo test -p velo-gui --all-features call_alert
           cargo test -p velo-gui --all-features call_card
+      # Each platform shapes text with its own engine.
+      - name: Test right-to-left text
+        run: cargo test -p velo-gui --all-features right_to_left
 
   # The web half, run in a browser rather than checked.
   #

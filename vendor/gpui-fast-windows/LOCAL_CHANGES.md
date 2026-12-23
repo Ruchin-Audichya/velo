@@ -22,3 +22,8 @@ generation, target formats, device reset and replay before any upgrade.
 Windows file copy uses a window owner and CF_HDROP for ExternalPaths. The
 file_list tests use DragQueryFileW on synthetic paths in memory. Recheck
 Explorer paste and combined text and file formats when upgrading GPUI.
+
+src/direct_write.rs lays a right-to-left paragraph out in its own direction,
+starts every glyph run at the baseline origin DirectWrite gives and lets
+odd-level runs grow leftwards. Upstream adds advances up from the left, which
+reverses Arabic. It needs `reads_right_to_left` from vendor/gpui-fast.
