@@ -177,7 +177,7 @@ pub fn start(hub: Arc<StateHub>, commands: Commands) {
                     text: item.text.clone(),
                     local_id: None,
                     quoted: None,
-                    mentions: Vec::new(),
+                    mentions: Default::default(),
                 });
                 if commands
                     .send(SessionCommand { action, reply })

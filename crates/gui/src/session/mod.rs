@@ -1203,7 +1203,7 @@ impl SessionHandle {
         text: &str,
         local_id: String,
         quoted: Option<QuotedMessage>,
-        mentions: Vec<String>,
+        mentions: velo_core::OutgoingMentions,
     ) {
         self.ask(
             ClientRequest::SendText(Box::new(SendText {

@@ -155,8 +155,8 @@ impl WhatsAppApp {
 
         match again {
             Retry::Text(content) => {
-                let (wire, mentions) = self.retry_mention_payload(&jid, &content);
-                self.send_quoted(&wire, quoted, &mentions, cx)
+                let (wire, mentions) = self.retry_mention_payload(&jid, message_id, &content);
+                self.send_quoted(&wire, quoted, mentions, &content, cx);
             }
             Retry::VoiceNote(media) => {
                 self.send_voice_note(

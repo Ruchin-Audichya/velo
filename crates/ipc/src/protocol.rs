@@ -816,15 +816,15 @@ pub struct SendText {
     /// wrote it, and the line to show in the quote bar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quoted: Option<QuotedMessage>,
-    /// JIDs mentioned in `text`, as WhatsApp's mention list.
+    /// Who `text` mentions, by JID or as everyone in the group.
     ///
     /// Empty for an ordinary send. Defaulted so a client that never named
     /// mentions still talks; omitted on the wire when empty so an ordinary
     /// send keeps the bytes it had. A daemon that does not know the field
     /// would deliver `@user` as plain text, which is why the protocol
     /// version moved with it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub mentions: Vec<String>,
+    #[serde(default, skip_serializing_if = "velo_core::OutgoingMentions::is_empty")]
+    pub mentions: velo_core::OutgoingMentions,
 }
 
 /// Delete one sent message locally or request deletion for everyone.
@@ -2425,7 +2425,7 @@ mod tests {
                     text: "oi".into(),
                     local_id: Some("local-1".into()),
                     quoted: Some(quoted.clone()),
-                    mentions: Vec::new(),
+                    mentions: Default::default(),
                 })),
                 r#"{"request":"send_text","jid":"559900000001@s.whatsapp.net","text":"oi","local_id":"local-1","quoted":{"message_id":"3EB0A","sender":"559900000001@s.whatsapp.net","sender_name":"quem quer que seja","preview":"a linha citada","kind":null}}"#.to_string(),
             ),
@@ -2435,7 +2435,7 @@ mod tests {
                     text: "oi".into(),
                     local_id: None,
                     quoted: None,
-                    mentions: Vec::new(),
+                    mentions: Default::default(),
                 })),
                 r#"{"request":"send_text","jid":"559900000001@s.whatsapp.net","text":"oi","local_id":null}"#.to_string(),
             ),
@@ -2445,9 +2445,12 @@ mod tests {
                     text: "oi @559900000002".into(),
                     local_id: Some("local-2".into()),
                     quoted: None,
-                    mentions: vec!["559900000002@s.whatsapp.net".into()],
+                    mentions: velo_core::OutgoingMentions {
+                        members: vec!["559900000002@s.whatsapp.net".into()],
+                        everyone: true,
+                    },
                 })),
-                r#"{"request":"send_text","jid":"120363000000000000@g.us","text":"oi @559900000002","local_id":"local-2","mentions":["559900000002@s.whatsapp.net"]}"#.to_string(),
+                r#"{"request":"send_text","jid":"120363000000000000@g.us","text":"oi @559900000002","local_id":"local-2","mentions":{"members":["559900000002@s.whatsapp.net"],"everyone":true}}"#.to_string(),
             ),
             (
                 ClientRequest::EditMessage(EditMessage {

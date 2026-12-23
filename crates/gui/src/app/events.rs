@@ -366,6 +366,13 @@ impl WhatsAppApp {
             } => {
                 self.uploads.assigned(&chat_jid, &local_id, &message_id);
                 self.arrivals.assigned(&chat_jid, &local_id, &message_id);
+                if let Some(sent) = self
+                    .sent_mentions
+                    .iter_mut()
+                    .find(|(id, ..)| *id == local_id)
+                {
+                    sent.0.clone_from(&message_id);
+                }
                 if let Some(chat) = self.find_chat_mut(&chat_jid) {
                     // Re-insert, not mutate in place: messages sort by
                     // (timestamp, id) and the rename can reorder same-second

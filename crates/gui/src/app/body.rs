@@ -602,7 +602,9 @@ pub(super) mod tests {
                     app.close_overlay(window, cx);
                     assert_eq!(app.selected_chat_jid(), None);
                     assert_eq!(
-                        app.drafts.get("peer@example.invalid").map(String::as_str),
+                        app.drafts
+                            .get("peer@example.invalid")
+                            .map(|draft| draft.text().as_str()),
                         Some("half written")
                     );
                 });

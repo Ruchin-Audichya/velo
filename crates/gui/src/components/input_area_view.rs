@@ -3,6 +3,8 @@
 //! This component is designed for performance: when the user types,
 //! only this component re-renders, NOT the parent app.
 
+mod mentions;
+
 use crate::theme::liquid_glass::{self, Surface};
 use std::time::Duration;
 
@@ -18,12 +20,7 @@ use gpui_component::{
     input::{Enter, Input, InputEvent, InputState, Textarea, TextareaState},
 };
 
-use crate::components::{
-    Avatar, ProductIcon,
-    command_button::CommandButton,
-    mentions::{MentionCandidate, matching_members, mention_query, rewrite_chosen},
-    parts,
-};
+use crate::components::{ProductIcon, command_button::CommandButton, parts};
 use crate::platform::picker::AttachmentCategory;
 use crate::theme::{ActiveProductTheme as _, Metrics};
 use gpui::AnimationExt as _;
@@ -32,10 +29,7 @@ use gpui::AnimationExt as _;
 #[derive(Clone, Debug)]
 pub enum InputAreaEvent {
     /// User wants to send the current message
-    SendMessage {
-        text: String,
-        mentions: Vec<String>,
-    },
+    SendMessage(String, velo_core::OutgoingMentions, String),
     /// User picked an attachment category from the composer menu.
     ///
     /// Which conversation is the app's to know, and the files are chosen
@@ -197,6 +191,7 @@ pub struct InputAreaView {
     attach_menu_focus: gpui::FocusHandle,
     /// Quick replies matching the `/word` being typed.
     quick_matches: Vec<(String, String)>,
+    mentions: mentions::Picker,
     emoji_search: Entity<InputState>,
     picker_tab: PickerTab,
     recent_media: Vec<PickerMedia>,
@@ -231,14 +226,6 @@ pub struct InputAreaView {
     /// configured and closed, real work, on every render of the composer,
     /// for a value that cannot change while the tab is open.
     can_record: bool,
-    /// Group members the `@` picker can name. Empty in a one-to-one chat.
-    mention_members: Vec<MentionCandidate>,
-    mention_open: bool,
-    mention_index: usize,
-    mention_query: String,
-    mention_at: usize,
-    /// Names inserted from the picker, kept so send can rewrite them.
-    chosen_mentions: Vec<(String, String)>,
     /// Voice-effect chips stay behind this control until asked for.
     voice_fx_open: bool,
 }
@@ -247,6 +234,7 @@ impl EventEmitter<InputAreaEvent> for InputAreaView {}
 
 impl InputAreaView {
     pub fn init_bindings(cx: &mut App) {
+        mentions::init_bindings(cx);
         // Only this textarea treats Control+Enter as a newline. Other fields
         // retain the component library's secondary-confirm shortcut.
         cx.bind_keys([gpui::KeyBinding::new(
@@ -286,6 +274,7 @@ impl InputAreaView {
             attach_focus: cx.focus_handle().tab_stop(true),
             attach_menu_focus: cx.focus_handle(),
             quick_matches: Vec::new(),
+            mentions: Default::default(),
             emoji_search,
             picker_tab: PickerTab::default(),
             recent_media: Vec::new(),
@@ -308,12 +297,6 @@ impl InputAreaView {
             // to send what it encodes: a daemon over the bridge, the tab
             // holding the account, or the page's own session.
             can_record: velo_audio::can_record(),
-            mention_members: Vec::new(),
-            mention_open: false,
-            mention_index: 0,
-            mention_query: String::new(),
-            mention_at: 0,
-            chosen_mentions: Vec::new(),
             voice_fx_open: false,
         }
     }
@@ -328,8 +311,8 @@ impl InputAreaView {
     ) {
         match event {
             InputEvent::PressEnter { shift: false, .. } => {
-                if self.mention_open {
-                    self.pick_mention(window, cx);
+                if self.mentions.visible() {
+                    self.accept_mention(window, cx);
                 } else {
                     self.submit_input(window, cx);
                 }
@@ -338,8 +321,9 @@ impl InputAreaView {
                 // Handle typing indicator - minimal work, no notify
                 self.on_keystroke(cx);
                 self.follow_quick_replies(window, cx);
-                self.follow_mentions(cx);
+                self.refresh_mentions(cx);
             }
+            InputEvent::Blur => self.dismiss_mentions(cx),
             _ => {}
         }
     }
@@ -393,155 +377,6 @@ impl InputAreaView {
     #[cfg(all(test, target_os = "windows"))]
     pub(crate) fn review_open_mentions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.swap_text("@", window, cx);
-        self.follow_mentions(cx);
-    }
-
-    /// Who the open group can mention. Called when the conversation or its
-    /// roster changes, never from the parent's per-frame layout pass.
-    pub fn set_mention_members(&mut self, members: Vec<MentionCandidate>, cx: &mut Context<Self>) {
-        if self.mention_members != members {
-            self.mention_members = members;
-            if self.mention_open {
-                self.refresh_mention_matches();
-            }
-            cx.notify();
-        }
-    }
-
-    fn close_mentions(&mut self) {
-        self.mention_open = false;
-        self.mention_index = 0;
-        self.mention_query.clear();
-    }
-
-    fn follow_mentions(&mut self, cx: &mut Context<Self>) {
-        if self.mention_members.is_empty() || self.editing {
-            if self.mention_open {
-                self.close_mentions();
-                cx.notify();
-            }
-            return;
-        }
-        let text = self.input.read(cx).text().to_string();
-        let cursor = self.input.read(cx).cursor();
-        match mention_query(&text, cursor) {
-            Some((at, query)) => {
-                let matches = matching_members(&self.mention_members, &query);
-                if matches.is_empty() {
-                    if self.mention_open {
-                        self.close_mentions();
-                        cx.notify();
-                    }
-                    return;
-                }
-                let changed =
-                    !self.mention_open || self.mention_query != query || self.mention_at != at;
-                self.mention_open = true;
-                self.mention_query = query;
-                self.mention_at = at;
-                if changed {
-                    self.mention_index = 0;
-                } else if self.mention_index >= matches.len() {
-                    self.mention_index = matches.len() - 1;
-                }
-                cx.notify();
-            }
-            None => {
-                if self.mention_open {
-                    self.close_mentions();
-                    cx.notify();
-                }
-            }
-        }
-    }
-
-    fn refresh_mention_matches(&mut self) {
-        let matches = matching_members(&self.mention_members, &self.mention_query);
-        if matches.is_empty() {
-            self.close_mentions();
-        } else if self.mention_index >= matches.len() {
-            self.mention_index = matches.len() - 1;
-        }
-    }
-
-    fn mention_matches(&self) -> Vec<MentionCandidate> {
-        matching_members(&self.mention_members, &self.mention_query)
-    }
-
-    fn pick_mention(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let matches = self.mention_matches();
-        let Some(choice) = matches.get(self.mention_index).cloned() else {
-            self.close_mentions();
-            cx.notify();
-            return;
-        };
-        let text = self.input.read(cx).text().to_string();
-        let cursor = self.input.read(cx).cursor().min(text.len());
-        let at = self.mention_at.min(cursor);
-        if at > text.len() || !text.is_char_boundary(at) || !text.is_char_boundary(cursor) {
-            self.close_mentions();
-            return;
-        }
-        let mut next = String::new();
-        next.push_str(&text[..at]);
-        next.push('@');
-        next.push_str(&choice.label);
-        next.push(' ');
-        next.push_str(&text[cursor..]);
-        let caret = at + 1 + choice.label.len() + 1;
-        self.input.update(cx, |state, cx| {
-            state.set_value(&next, window, cx);
-            state.set_cursor_position(position_at(&next, caret), window, cx);
-        });
-        if !self
-            .chosen_mentions
-            .iter()
-            .any(|(label, jid)| label == &choice.label && jid == &choice.jid)
-        {
-            self.chosen_mentions
-                .push((choice.label.clone(), choice.jid.clone()));
-        }
-        self.close_mentions();
-        window.focus(&self.focus_handle(cx), cx);
-        cx.notify();
-    }
-
-    fn handle_mention_key(
-        &mut self,
-        key: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if !self.mention_open {
-            return false;
-        }
-        let count = self.mention_matches().len();
-        if count == 0 {
-            self.close_mentions();
-            return false;
-        }
-        match key {
-            "down" => {
-                self.mention_index = (self.mention_index + 1) % count;
-                cx.notify();
-                true
-            }
-            "up" => {
-                self.mention_index = (self.mention_index + count - 1) % count;
-                cx.notify();
-                true
-            }
-            "escape" => {
-                self.close_mentions();
-                cx.notify();
-                true
-            }
-            "tab" => {
-                self.pick_mention(window, cx);
-                true
-            }
-            _ => false,
-        }
     }
 
     /// Put a quick reply's text in the field.
@@ -638,17 +473,28 @@ impl InputAreaView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> String {
-        let old = self.input.read(cx).text().to_string();
+        self.swap_content(new_text.into(), window, cx)
+            .text()
+            .to_string()
+    }
+
+    pub fn swap_content(
+        &mut self,
+        content: gpui_component::input::InputContent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_component::input::InputContent {
+        self.dismiss_mentions(cx);
+        let old = self.input.read(cx).content();
         self.input.update(cx, |state, cx| {
-            state.set_value(new_text, window, cx);
             // Multi-line `set_value` parks the caret at the start. A restored
             // draft is continued from its end, including an unfinished `@`.
-            state.set_cursor_position(position_at(new_text, new_text.len()), window, cx);
+            let end = position_at(content.text(), content.text().len());
+            state.set_value(content, window, cx);
+            state.set_cursor_position(end, window, cx);
         });
-        self.close_mentions();
-        self.chosen_mentions.clear();
         self.voice_fx_open = false;
-        self.follow_mentions(cx);
+        self.refresh_mentions(cx);
         old
     }
 
@@ -668,23 +514,24 @@ impl InputAreaView {
         {
             text = expansion.to_string();
         }
-        self.quick_matches.clear();
-        let (text, mentions) = if self.editing {
-            (text, Vec::new())
+        let display = text.clone();
+        let mentions = if self.editing {
+            Default::default()
         } else {
-            rewrite_chosen(&text, &self.chosen_mentions)
+            self.encode_mentions(&mut text, cx)
         };
-        self.chosen_mentions.clear();
-        self.close_mentions();
+        self.dismiss_mentions(cx);
+        self.quick_matches.clear();
         self.input.update(cx, |state, cx| {
             state.set_value("", window, cx);
         });
         self.stop_typing_internal(cx);
-        cx.emit(InputAreaEvent::SendMessage { text, mentions });
+        cx.emit(InputAreaEvent::SendMessage(text, mentions, display));
     }
 
     /// Empty the field, once what was in it has been handed elsewhere.
     pub fn clear_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_mentions(cx);
         self.input
             .update(cx, |state, cx| state.set_value("", window, cx));
         self.stop_typing_internal(cx);
@@ -859,10 +706,9 @@ impl Render for InputAreaView {
             .children(
                 (self.emoji_open && !is_recording).then(|| self.render_emoji_picker(metrics, cx)),
             )
-            .children(
-                (self.mention_open && !is_recording)
-                    .then(|| self.render_mention_picker(metrics, cx)),
-            )
+            .when(self.mentions.visible() && !self.editing, |el| {
+                self.with_mention_picker(el, metrics, cx)
+            })
             .when(!self.quick_matches.is_empty() && !is_recording, |el| {
                 let hover = cx.theme().secondary;
                 let muted = cx.theme().muted_foreground;
@@ -1244,60 +1090,6 @@ impl InputAreaView {
         ))
     }
 
-    fn render_mention_picker(
-        &self,
-        metrics: Metrics,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let matches = self.mention_matches();
-        let selected = self.mention_index;
-        let hover = cx.theme().secondary;
-        div()
-            .flex()
-            .flex_col()
-            .gap(metrics.space_xxs())
-            .pb(metrics.space_sm())
-            .child(
-                div()
-                    .px(metrics.space_md())
-                    .text_size(metrics.text_micro())
-                    .text_color(cx.theme().muted_foreground)
-                    .child(crate::tr!(MentionSomeone)),
-            )
-            .children(matches.into_iter().enumerate().map(|(index, member)| {
-                let pick = member.clone();
-                div()
-                    .id(("mention-choice", index))
-                    .debug_selector(move || format!("mention-{index}"))
-                    .flex()
-                    .items_center()
-                    .gap(metrics.space_md())
-                    .px(metrics.space_md())
-                    .py(metrics.space_xs())
-                    .rounded(metrics.radius_md())
-                    .cursor_pointer()
-                    .when(index == selected, |row| row.bg(hover))
-                    .hover(move |style| style.bg(hover))
-                    .child(Avatar::new(
-                        member.jid.clone(),
-                        &member.label,
-                        metrics.avatar_inline(),
-                    ))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(metrics.text_body())
-                            .child(member.label.clone()),
-                    )
-                    .on_click(cx.listener(move |view, _, window, cx| {
-                        view.mention_index = index;
-                        view.mention_query = pick.label.clone();
-                        view.pick_mention(window, cx);
-                    }))
-            }))
-    }
-
     /// The ordinary state: attach, field, emoji, and either record or send.
     fn render_composer(
         &self,
@@ -1321,13 +1113,11 @@ impl InputAreaView {
             .any(|c| !c.is_whitespace());
 
         div()
-            .key_context("MessageComposer")
-            .capture_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, window, cx| {
-                if view.handle_mention_key(event.keystroke.key.as_str(), window, cx) {
-                    cx.stop_propagation();
-                    window.prevent_default();
-                }
-            }))
+            .key_context(if self.mentions.visible() {
+                "MessageComposer MentionPicker"
+            } else {
+                "MessageComposer"
+            })
             .on_action(|action: &Enter, _, cx| {
                 if !action.shift {
                     // The textarea propagates submission. Consume it here so
@@ -1347,6 +1137,11 @@ impl InputAreaView {
                     .px(metrics.space_lg())
                     .child(
                         Textarea::new(&self.input)
+                            .token(|token, _, cx| {
+                                div()
+                                    .text_color(cx.theme().primary)
+                                    .child(token.token().label().clone())
+                            })
                             .on_paste(move |item, _, cx| {
                                 // GPUI's text fallback concatenates ExternalPaths. Consume
                                 // the same snapshot that we pass to the attachment reader.
@@ -2083,6 +1878,83 @@ mod tests {
     }
 
     #[test]
+    fn enter_accepts_the_highlighted_mention_before_sending() {
+        let ComposerFixture {
+            mut cx,
+            window,
+            input,
+            ..
+        } = setup();
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let observed = sent.clone();
+        let _subscription = cx.update(|cx| {
+            cx.subscribe(&input, move |_, event: &InputAreaEvent, _| {
+                if let InputAreaEvent::SendMessage(_, _, display) = event {
+                    observed.borrow_mut().push(display.clone());
+                }
+            })
+        });
+        let roster = velo_core::GroupRoster {
+            jid: "123@g.us".into(),
+            members: vec![velo_core::GroupMember {
+                jid: "42@lid".into(),
+                name: Some("Heet".into()),
+                phone: None,
+                is_self: false,
+                is_admin: false,
+            }],
+            posting_known: true,
+            posting_blocked: None,
+            details: None,
+        };
+        for (keys, expected) in [
+            (vec!["enter"], "@all "),
+            (vec!["down", "enter"], "@Heet "),
+            (vec!["down", "up", "enter"], "@all "),
+        ] {
+            cx.update_window(*window, |_, window, cx| {
+                input.update(cx, |view, cx| {
+                    view.set_mention_group(Some(&roster.jid), Some(&roster), cx);
+                    view.input.update(cx, |field, cx| {
+                        field.set_value("@", window, cx);
+                        field.set_cursor_position(
+                            gpui_component::input::Position::new(0, 1),
+                            window,
+                            cx,
+                        );
+                    });
+                    view.refresh_mentions(cx);
+                });
+            })
+            .unwrap();
+            cx.run_until_parked();
+            for key in keys {
+                cx.update_window(*window, |_, window, cx| {
+                    window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+                })
+                .unwrap();
+                cx.run_until_parked();
+            }
+            assert!(sent.borrow().is_empty());
+            cx.update(|cx| {
+                let view = input.read(cx);
+                assert!(!view.mentions.visible());
+                let field = view.input.read(cx);
+                assert_eq!(field.text().to_string(), expected);
+                assert_eq!(field.cursor(), expected.len());
+                assert_eq!(field.tokens().len(), 1);
+            });
+            cx.update_window(*window, |_, window, cx| {
+                window.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            assert_eq!(&*sent.borrow(), &[expected]);
+            sent.borrow_mut().clear();
+        }
+    }
+
+    #[test]
     fn modified_enter_inserts_newlines_without_sending_and_plain_enter_sends_once() {
         let ComposerFixture {
             mut cx,
@@ -2094,7 +1966,7 @@ mod tests {
         let observed = sent.clone();
         let _subscription = cx.update(|cx| {
             cx.subscribe(&input, move |_, event: &InputAreaEvent, _| {
-                if let InputAreaEvent::SendMessage { text, .. } = event {
+                if let InputAreaEvent::SendMessage(text, ..) = event {
                     observed.borrow_mut().push(text.clone());
                 }
             })
@@ -2147,7 +2019,7 @@ mod tests {
         let observed = sent.clone();
         let _subscription = cx.update(|cx| {
             cx.subscribe(&input, move |_, event: &InputAreaEvent, _| {
-                if let InputAreaEvent::SendMessage { text, .. } = event {
+                if let InputAreaEvent::SendMessage(text, ..) = event {
                     observed.borrow_mut().push(text.clone());
                 }
             })
@@ -2373,7 +2245,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn at_opens_the_group_mention_picker_and_enter_inserts_without_sending(
+    fn switching_the_draft_closes_the_picker_and_keeps_the_mention(
         test_cx: &mut gpui::TestAppContext,
     ) {
         let VisualComposerFixture {
@@ -2382,70 +2254,33 @@ mod tests {
             _events,
             ..
         } = visual_setup(test_cx);
-        let sent = Rc::new(RefCell::new(Vec::new()));
-        let observed = sent.clone();
-        cx.update(|_window, cx| {
-            cx.subscribe(&input, move |_, event: &InputAreaEvent, _| {
-                if let InputAreaEvent::SendMessage { text, .. } = event {
-                    observed.borrow_mut().push(text.clone());
-                }
-            })
-            .detach();
-            input.update(cx, |view, cx| {
-                view.set_mention_members(
-                    vec![crate::components::MentionCandidate {
-                        jid: "559900000002@s.whatsapp.net".into(),
-                        label: "Ana".into(),
-                    }],
-                    cx,
-                );
-            });
-        });
+        let roster = velo_core::GroupRoster {
+            jid: "123@g.us".into(),
+            members: vec![velo_core::GroupMember {
+                jid: "559900000002@s.whatsapp.net".into(),
+                name: Some("Ana Silva".into()),
+                phone: None,
+                is_admin: false,
+                is_self: false,
+            }],
+            posting_known: true,
+            posting_blocked: None,
+            details: None,
+        };
         cx.update(|window, cx| {
             input.update(cx, |view, cx| {
-                view.swap_text("@", window, cx);
-                view.follow_mentions(cx);
-            });
-            window.draw(cx).clear(cx);
-        });
-        cx.read(|cx| assert!(input.read(cx).mention_open));
-        cx.simulate_keystrokes("enter");
-        cx.run_until_parked();
-        cx.read(|cx| {
-            assert_eq!(input.read(cx).input.read(cx).text().to_string(), "@Ana ");
-            assert!(!input.read(cx).mention_open);
-        });
-        assert!(sent.borrow().is_empty(), "Enter picked a mention and sent");
-        cx.update(|window, cx| {
-            input.update(cx, |view, cx| view.submit_input(window, cx));
-        });
-        cx.run_until_parked();
-        assert_eq!(&*sent.borrow(), &["@559900000002 "]);
-    }
-
-    #[gpui::test]
-    fn switching_the_draft_clears_the_mention_picker(test_cx: &mut gpui::TestAppContext) {
-        let VisualComposerFixture {
-            mut cx,
-            input,
-            _events,
-            ..
-        } = visual_setup(test_cx);
-        cx.update(|window, cx| {
-            input.update(cx, |view, cx| {
-                view.set_mention_members(
-                    vec![crate::components::MentionCandidate {
-                        jid: "559900000002@s.whatsapp.net".into(),
-                        label: "Ana".into(),
-                    }],
-                    cx,
-                );
-                view.swap_text("@A", window, cx);
-                view.follow_mentions(cx);
-                assert!(view.mention_open);
-                view.swap_text("hello", window, cx);
-                assert!(!view.mention_open);
-                assert!(view.chosen_mentions.is_empty());
+                view.set_mention_group(Some(&roster.jid), Some(&roster), cx);
+                view.swap_text("hi @Ana Si", window, cx);
+                assert!(view.mentions.visible(), "a surname is still the same name");
+                view.accept_mention(window, cx);
+                assert!(!view.mentions.visible());
+                let draft = view.swap_content("hello".into(), window, cx);
+                assert_eq!(draft.text(), "hi @Ana Silva ");
+                view.swap_content(draft, window, cx);
+                let mut text = "hi @Ana Silva ".to_owned();
+                let mentions = view.encode_mentions(&mut text, cx);
+                assert_eq!(text, "hi @559900000002 ");
+                assert_eq!(mentions.members, ["559900000002@s.whatsapp.net"]);
             });
         });
     }

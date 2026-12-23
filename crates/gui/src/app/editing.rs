@@ -9,7 +9,7 @@ pub(super) struct EditDraft {
     pub jid: String,
     pub id: String,
     pub revision: u64,
-    pub previous_text: String,
+    pub previous_text: gpui_component::input::InputContent,
 }
 
 pub(crate) fn can_edit_text(message: &ChatMessage, now_ms: i64) -> bool {
@@ -67,7 +67,7 @@ impl WhatsAppApp {
         };
         let previous_text = input.update(cx, |view, cx| {
             view.set_edit_state(true, false, cx);
-            view.swap_text(&text, window, cx)
+            view.swap_content(text.into(), window, cx)
         });
         self.edit_revision = self.edit_revision.wrapping_add(1);
         self.edit_draft = Some(EditDraft {
@@ -110,7 +110,7 @@ impl WhatsAppApp {
         if let Some(input) = self.input_area.clone() {
             input.update(cx, |view, cx| {
                 view.set_edit_state(false, false, cx);
-                view.swap_text(&draft.previous_text, window, cx);
+                view.swap_content(draft.previous_text, window, cx);
             });
         }
         cx.notify();
@@ -308,7 +308,9 @@ mod tests {
                 );
                 assert!(app.edit_draft.is_none());
                 assert_eq!(
-                    app.drafts.get("peer@example.invalid").map(String::as_str),
+                    app.drafts
+                        .get("peer@example.invalid")
+                        .map(|draft| draft.text().as_str()),
                     Some("unsent draft")
                 );
                 assert_eq!(app.chats[0].messages[1].content, "original");

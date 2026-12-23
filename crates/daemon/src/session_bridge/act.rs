@@ -3346,7 +3346,7 @@ mod tests {
             text: "oi".to_string(),
             local_id: None,
             quoted: None,
-            mentions: Vec::new(),
+            mentions: Default::default(),
         })
     }
 

@@ -1,55 +1,17 @@
-//! Group `@` mentions in the composer.
+//! How a group member is named in a mention, and how names become addresses.
 //!
-//! The picker inserts a visible `@Name`. On send those chosen names are
-//! rewritten to `@user` and the member JIDs travel with the message, which is
-//! what WhatsApp peers need to treat the token as a mention.
+//! The composer's picker holds its choices as tokens; see
+//! `input_area_view::mentions`. This is the half that has only text to go on:
+//! a failed message kept the names people read, and sending it again has to
+//! find the members behind them.
 
 use velo_core::GroupMember;
 
-/// One person the `@` picker can insert.
+/// One member, and the name a mention of them shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MentionCandidate {
     pub jid: String,
     pub label: String,
-}
-
-/// The `@query` the caret is sitting in, if the composer is naming someone.
-pub fn mention_query(text: &str, cursor: usize) -> Option<(usize, String)> {
-    let cursor = cursor.min(text.len());
-    if !text.is_char_boundary(cursor) {
-        return None;
-    }
-    let before = &text[..cursor];
-    let at = before.rfind('@')?;
-    if at > 0 {
-        let prev = before[..at].chars().next_back()?;
-        if prev.is_alphanumeric() {
-            return None;
-        }
-    }
-    let query = &before[at + 1..];
-    if query.contains('\n') {
-        return None;
-    }
-    Some((at, query.to_string()))
-}
-
-/// Members whose name or number matches `query`, excluding nobody the roster
-/// listed: a group mention is of someone in the group.
-pub fn matching_members(members: &[MentionCandidate], query: &str) -> Vec<MentionCandidate> {
-    let needle = query.trim().to_lowercase();
-    // A number is typed with whatever spacing its owner likes.
-    let compact: String = needle.split_whitespace().collect();
-    members
-        .iter()
-        .filter(|member| {
-            needle.is_empty()
-                || member.label.to_lowercase().contains(&needle)
-                || (velo_core::is_phone_label(&member.label) && member.label.contains(&compact))
-        })
-        .take(8)
-        .cloned()
-        .collect()
 }
 
 /// Display label for a roster row: the name if anyone has one, then their
@@ -119,7 +81,8 @@ pub fn candidates_from_members(members: &[GroupMember]) -> Vec<MentionCandidate>
         .collect()
 }
 
-fn jid_user(jid: &str) -> &str {
+/// The part of an address a mention is written with, without the device.
+pub fn jid_user(jid: &str) -> &str {
     jid.split('@')
         .next()
         .unwrap_or(jid)
@@ -195,7 +158,6 @@ mod tests {
         assert_eq!(member_label(&hidden), "100200301");
 
         let offered = candidates_from_members(&[known, addressed, hidden]);
-        assert_eq!(matching_members(&offered, "+1 555 000 1234").len(), 1);
         assert_eq!(
             rewrite_from_roster("ask @+15550001234", &offered),
             (
@@ -203,13 +165,6 @@ mod tests {
                 vec!["100200300@lid".to_string()]
             )
         );
-    }
-
-    #[test]
-    fn an_at_after_a_letter_is_not_a_mention_query() {
-        assert_eq!(mention_query("mail@host", 9), None);
-        assert_eq!(mention_query("hi @An", 6), Some((3, "An".into())));
-        assert_eq!(mention_query("@", 1), Some((0, String::new())));
     }
 
     #[test]

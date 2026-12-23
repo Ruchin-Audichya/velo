@@ -8,6 +8,20 @@
 //! or the number — is the session's answer, which is why this takes names
 //! rather than JIDs.
 
+/// Targets explicitly selected in the group composer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OutgoingMentions {
+    pub members: Vec<String>,
+    pub everyone: bool,
+}
+
+impl OutgoingMentions {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.members.is_empty() && !self.everyone
+    }
+}
+
 /// Replace `@<user>` tokens in `text` with the display name for that user.
 ///
 /// `mentions` maps a JID user part to the name to draw, e.g. `("559900000002",

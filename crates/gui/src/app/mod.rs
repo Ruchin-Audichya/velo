@@ -810,6 +810,9 @@ pub enum OfflineRecovery {
     PairAgain,
 }
 
+/// How many sends with mentions a retry can still reproduce exactly.
+const MAX_SENT_MENTIONS: usize = 64;
+
 /// Main application struct
 pub struct WhatsAppApp {
     pub(crate) calls_open: bool,
@@ -1084,7 +1087,10 @@ pub struct WhatsAppApp {
     composing_chat: Option<String>,
     /// Unsent input text stashed per chat on switch; the shared input view
     /// would otherwise carry chat A's draft into chat B and send it there
-    drafts: HashMap<String, String>,
+    drafts: HashMap<String, gpui_component::input::InputContent>,
+    /// Recent sends that named somebody: message id, wire text, who. Only a
+    /// retry reads it.
+    sent_mentions: std::collections::VecDeque<(String, String, velo_core::OutgoingMentions)>,
     /// Background task for event polling (must be retained)
     #[allow(dead_code)]
     event_task: Option<Task<()>>,
@@ -1932,6 +1938,7 @@ impl WhatsAppApp {
             file_drop_listener: None,
             composing_chat: None,
             drafts: HashMap::new(),
+            sent_mentions: Default::default(),
             event_task: None,
             reconnect_task: None,
             control: None,
@@ -2213,7 +2220,11 @@ impl WhatsAppApp {
                     chat,
                     self.presence.typing(&chat.jid),
                     (self.selected_chat.as_deref() != Some(chat.jid.as_str()))
-                        .then(|| self.drafts.get(&chat.jid).map(String::as_str))
+                        .then(|| {
+                            self.drafts
+                                .get(&chat.jid)
+                                .map(|draft| draft.text().as_str())
+                        })
                         .flatten(),
                     own,
                 ))
@@ -3311,6 +3322,7 @@ impl WhatsAppApp {
         self.edit_draft = None;
         self.pending_edits.clear();
         self.drafts.clear();
+        self.sent_mentions.clear();
         self.reply_to = None;
         if let Some(input) = self.input_area.clone() {
             input.update(cx, |view, cx| {
@@ -4132,12 +4144,15 @@ impl WhatsAppApp {
         if self.selected_chat.as_deref() != Some(jid.as_str())
             && let Some(ref input_area) = self.input_area
         {
-            let restored = self.drafts.remove(&jid).unwrap_or_default();
-            let old = input_area.update(cx, |view, cx| view.swap_text(&restored, window, cx));
+            let restored = self.drafts.remove(&jid);
+            let restoring = restored.is_some();
+            let old = input_area.update(cx, |view, cx| {
+                view.swap_content(restored.unwrap_or_else(|| "".into()), window, cx)
+            });
             let stashed = self
                 .selected_chat
                 .clone()
-                .filter(|_| !old.trim().is_empty());
+                .filter(|_| !old.text().trim().is_empty());
             if let Some(prev) = stashed.clone() {
                 self.drafts.insert(prev, old);
             }
@@ -4146,7 +4161,7 @@ impl WhatsAppApp {
             // saying so, the chat being left showed no draft and the one being
             // opened kept claiming one while its text was already back in the
             // composer.
-            if stashed.is_some() || !restored.is_empty() {
+            if stashed.is_some() || restoring {
                 self.invalidate_chat_cache();
             }
         }
@@ -4308,53 +4323,45 @@ impl WhatsAppApp {
         let Some(input) = self.input_area.clone() else {
             return;
         };
-        let members = self
+        let group = self
             .selected_chat
-            .as_deref()
-            .filter(|jid| self.find_chat(jid).is_some_and(|chat| chat.is_group))
-            .and_then(|jid| self.group_members(jid))
-            .map(|roster| crate::components::candidates_from_members(&roster.members))
-            .unwrap_or_default();
-        input.update(cx, |view, cx| view.set_mention_members(members, cx));
+            .clone()
+            .filter(|jid| self.find_chat(jid).is_some_and(|chat| chat.is_group));
+        let roster = group.as_deref().and_then(|jid| self.group_members(jid));
+        input.update(cx, |view, cx| {
+            view.set_mention_group(group.as_deref(), roster, cx);
+        });
     }
 
-    fn display_mention_text(&self, jid: &str, text: &str, mentions: &[String]) -> String {
-        if mentions.is_empty() {
-            return text.to_string();
+    /// What a failed message has to be sent as again.
+    ///
+    /// The bubble keeps the names people read, so the text and the people it
+    /// named are kept beside it. A message from before this window opened has
+    /// only its names, which the roster can still match.
+    fn retry_mention_payload(
+        &self,
+        jid: &str,
+        message_id: &str,
+        content: &str,
+    ) -> (String, velo_core::OutgoingMentions) {
+        if let Some((_, wire, mentions)) =
+            self.sent_mentions.iter().find(|(id, ..)| id == message_id)
+        {
+            return (wire.clone(), mentions.clone());
         }
         let Some(roster) = self.group_members(jid) else {
-            return text.to_string();
+            return (content.to_string(), Default::default());
         };
-        let pairs: Vec<(&str, String)> = roster
-            .members
-            .iter()
-            .filter(|member| mentions.iter().any(|jid| jid == &member.jid))
-            .map(|member| {
-                let user = member
-                    .jid
-                    .split('@')
-                    .next()
-                    .unwrap_or(member.jid.as_str())
-                    .split([':', '.'])
-                    .next()
-                    .unwrap_or(member.jid.as_str());
-                (user, crate::components::member_label(member))
-            })
-            .collect();
-        let pairs: Vec<(&str, &str)> = pairs
-            .iter()
-            .map(|(user, label)| (*user, label.as_str()))
-            .collect();
-        velo_core::format_mentions(text, &pairs)
-    }
-
-    fn retry_mention_payload(&self, jid: &str, content: &str) -> (String, Vec<String>) {
-        let Some(roster) = self.group_members(jid) else {
-            return (content.to_string(), Vec::new());
-        };
-        crate::components::rewrite_from_roster(
+        let (wire, members) = crate::components::rewrite_from_roster(
             content,
             &crate::components::candidates_from_members(&roster.members),
+        );
+        (
+            wire,
+            velo_core::OutgoingMentions {
+                members,
+                everyone: false,
+            },
         )
     }
 
@@ -4523,11 +4530,15 @@ impl WhatsAppApp {
         cx: &mut Context<Self>,
     ) {
         match event {
-            InputAreaEvent::SendMessage { text, mentions } => {
+            InputAreaEvent::SendMessage(text, mentions, display) => {
                 if self.edit_draft.is_some() {
                     self.save_message_edit(text, window, cx);
                 } else {
-                    self.send_message(text, mentions, cx);
+                    // Taken, not read: a reply is answered once. Leaving the
+                    // draft in place quoted the same message from every
+                    // message that followed.
+                    let quoted = self.reply_to.take().map(QuotedMessage::from);
+                    self.send_quoted(text, quoted, mentions.clone(), display, cx);
                 }
             }
             InputAreaEvent::AttachFiles(category) => {
@@ -4613,25 +4624,15 @@ impl WhatsAppApp {
         )
     }
 
-    /// Send a message to the currently selected chat
-    fn send_message(&mut self, text: &str, mentions: &[String], cx: &mut Context<Self>) {
-        // Taken, not read: a reply is answered once. Leaving the draft in
-        // place quoted the same message from every message that followed.
-        let quoted = self.reply_to.take().map(QuotedMessage::from);
-        self.send_quoted(text, quoted, mentions, cx);
-    }
-
-    /// Send `text`, quoting whatever the caller says it quotes.
-    ///
-    /// Split from [`send_message`](Self::send_message) so a retry can carry
-    /// the *original* message's quote: retrying is presented as sending the
-    /// failed message again, and the reply draft that produced it was
-    /// consumed when it was first sent.
+    /// Send `text` to the open chat, quoting whatever the caller says it
+    /// quotes. `display` is the same message as people read it, with names
+    /// where `text` carries the addresses WhatsApp needs.
     fn send_quoted(
         &mut self,
         text: &str,
         quoted: Option<QuotedMessage>,
-        mentions: &[String],
+        mentions: velo_core::OutgoingMentions,
+        display: &str,
         cx: &mut Context<Self>,
     ) {
         // Check if connected before attempting to send
@@ -4649,8 +4650,13 @@ impl WhatsAppApp {
             warn!("Cannot send message: client is unavailable");
             return;
         };
-        let mentions = mentions.to_vec();
-        let display = self.display_mention_text(&jid, text, &mentions);
+        if !mentions.is_empty() {
+            self.sent_mentions
+                .push_back((local_id.clone(), text.to_owned(), mentions.clone()));
+            if self.sent_mentions.len() > MAX_SENT_MENTIONS {
+                self.sent_mentions.pop_front();
+            }
+        }
         client.send_message(&jid, text, local_id.clone(), quoted.clone(), mentions);
         // Ghost mode with "blue ticks once you reply": replying is the
         // moment the sender learns you read, so the ticks go now.
@@ -4664,7 +4670,7 @@ impl WhatsAppApp {
 
         // Add to local chat immediately for responsiveness; the client renames
         // it to the real id via MessageIdAssigned.
-        let mut msg = ChatMessage::new_outgoing(local_id, display);
+        let mut msg = ChatMessage::new_outgoing(local_id, display.to_string());
         // The bubble shows its own quote from the moment it is drawn, the way
         // the reply will look once it comes back from the store.
         msg.quoted = quoted;

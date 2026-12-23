@@ -354,7 +354,7 @@ impl Commands for Bridge {
                 preview: String::new(),
                 kind: None,
             }),
-            mentions: Vec::new(),
+            mentions: Default::default(),
         }))
     }
 
