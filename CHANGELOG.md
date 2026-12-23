@@ -3,6 +3,17 @@
 Every release, newest first. The full notes, with downloads, are on the
 [releases page](https://github.com/Ruchin-Audichya/velo/releases).
 
+## 1.7.2
+
+- In a call, a brief audio glitch no longer switches your microphone off for the rest of the call. The other person kept talking but couldn't hear you. If a headset is unplugged, Velo moves to another device and the call carries on.
+- New call screen. Camera, microphone, speaker and end call sit in one row, in voice and video calls. Choose your microphone and speaker while it rings or during the call, and test the speaker from the same menu.
+- Bars show what your microphone picks up. If it stays silent, Velo tells you the other person can't hear you and offers another microphone.
+- Arabic, Hebrew and other right-to-left messages read in the right order, including long messages, numbers, links and messages mixed with English. Thanks to @martinwassimx and @eueuz for reporting it. (#28, #33, #34)
+- Mention people in a group as you type @, or everyone with @all. Mentions reach people as real WhatsApp mentions. Thanks to @yugdabgar21. (#35)
+- Open WhatsApp group and channel invite links in Velo, and see groups and channels you join or leave on your phone. Thanks to @yugdabgar21. (#29)
+- Channels you follow stay in the sidebar when WhatsApp briefly answers with an empty list.
+- A voice note no longer stops at a brief audio glitch.
+
 ## 1.7.1
 
 - People you haven't saved show their phone number instead of "Unknown contact" or "Unknown member" in chats, replies, member lists and message info. A number WhatsApp hides from you stays hidden. (#26)

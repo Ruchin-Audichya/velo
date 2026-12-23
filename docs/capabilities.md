@@ -14,7 +14,7 @@
 | Motion and themes | Liquid Glass uses a solid window background with bordered, tinted chat surfaces. Mirror Glass retains desktop composition where supported. Clicking a theme or wallpaper saves that choice immediately. | The default Windows Prism build samples the scene under Clear composers and popovers. Other platforms use tinting. High contrast and frame pacing still need device checks. |
 | Wallpapers | Appearance includes 28 offline options, including ten new landscapes and abstract designs with lightweight previews. | Verify cropping on ultrawide and portrait displays. |
 | Copy | Use the document card or hover over a message. Windows can offer files and captions together after download. | The receiving app chooses supported clipboard formats. |
-| Text | Independent message sizing from 90% to 150%. Synthetic Windows review included Hindi, Portuguese and Japanese. | Arabic was incorrectly ordered on Windows in the mixed-script review. Other backends remain unchecked. |
+| Text | Independent message sizing from 90% to 150%. Synthetic Windows review included Hindi, Portuguese and Japanese. | Arabic and Hebrew order and wrapping are tested on Windows, macOS and Linux since 1.7.2. |
 | Groups | Searchable directory, Back and Escape. Admin actions include add by number, remove, promote and demote with confirmation and a fresh role check. | Group settings support posting and editing permissions, copying or resetting invites, reviewing join requests and leaving. These operations still need a controlled live group. |
 | Transfers | Meters count local upload preparation and streamed document downloads. Speed and ETA require enough samples and a known total for ETA. Failed saves can be retried. | Large native document uploads count encrypted bytes read by HTTP. This is not server acknowledgement. Buffered uploads remain indeterminate on the network. No live transfer validation yet. Cancelling an export can leave an underlying fetch in progress. |
 | Linux | Branded tray artwork and background notification dispatch. | Linux compilation, desktop integration, notification actions and delivery while a window is open need verification. |
@@ -79,7 +79,7 @@
 | Feature | State | Notes |
 |-|-|-|
 | "Microphone could not be opened" / "Could not prepare that audio" | 🟡 | Fixed at the cause: a default device Windows won't activate. Velo now tries your chosen device, then the default, then every other one. Needs the failing setup to confirm |
-| Choose microphone and speakers | ✅ | Settings → Audio & video also applies to voice notes. Hover over the microphone or click its arrow to switch native input during an audio or video call. Live hardware verification pending. |
+| Choose microphone and speakers | ✅ | Settings → Audio & video also applies to voice notes. During a call, hover over the microphone or click either arrow to switch microphone or speaker. Live hardware verification pending. |
 | Waveform, duration, 1× / 1.5× / 2× | ✅ | |
 | Pause and resume while recording | ⬜ | |
 | Voice-note transcription (Whisper, offline) | ⬜ | Needs an optional model download and a speech engine; not in 1.5 |

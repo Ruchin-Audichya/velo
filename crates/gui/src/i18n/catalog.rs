@@ -162,12 +162,11 @@ catalog! {
     QuickDocument => ("Attach a document", "Anexar documento");
     QuickPalette => ("Command palette", "Paleta de comandos");
     NewsTitle => ("What’s new in Velo", "Novidades do Velo");
-    NewsDocument => ("Play a video in the chat. Replay uses the file already downloaded.", "Reproduza um vídeo no chat. A repetição usa o arquivo já baixado.");
-    NewsSave => ("Open a chat on unread messages, jump back with a count, and type @ to mention someone in a group.", "Abra a conversa nas mensagens não lidas, volte com a contagem e digite @ para mencionar alguém no grupo.");
-    NewsGroup => ("Pick any emoji, including skin tones and flags, for messages and reactions.", "Escolha qualquer emoji, inclusive tons de pele e bandeiras, nas mensagens e reações.");
-    NewsTheme => ("Open a PDF, search it, copy text and jump to a page.", "Abra um PDF, busque, copie o texto e vá para uma página.");
-    NewsChat => ("Follow a channel by its address. Channel info shows subscribers and posting permission.", "Siga um canal pelo endereço. Os dados do canal mostram inscritos e permissão para publicar.");
-    NewsPalette => ("People you haven’t saved show their phone number, and Velo can match your system’s light or dark mode.", "Quem não está salvo aparece com o número de telefone, e o Velo pode seguir o modo claro ou escuro do sistema.");
+    NewsDocument => ("Type @ in a group to mention someone, or @all for everyone.", "Digite @ em um grupo para mencionar alguém, ou @all para todos.");
+    NewsSave => ("Arabic, Hebrew and other right-to-left messages read in the right order.", "Mensagens em árabe, hebraico e outros idiomas da direita para a esquerda aparecem na ordem certa.");
+    NewsGroup => ("Your microphone stays on through audio glitches, and Velo tells you if it isn’t picking anything up.", "O microfone continua ligado após falhas de áudio, e o Velo avisa se ele não estiver captando nada.");
+    NewsTheme => ("Choose your microphone and speaker during a call, from one row of buttons.", "Escolha o microfone e o alto-falante durante a chamada, em uma única fileira de botões.");
+    NewsChat => ("Open group and channel invite links in Velo.", "Abra links de convite de grupos e canais no Velo.");
     NewsContinue => ("Continue", "Continuar");
     KeepInVelo => ("Download to Velo", "Baixar no Velo");
     SaveToDownloads => ("Download", "Baixar");
