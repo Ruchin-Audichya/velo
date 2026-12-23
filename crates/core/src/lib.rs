@@ -41,6 +41,7 @@ mod receipts;
 mod rich_text;
 mod status;
 mod system_notice;
+mod whatsapp_links;
 pub use group_membership::{
     GroupMembership, MembershipAction, NoticeParticipant, format_phone_jid,
 };
@@ -101,6 +102,7 @@ mod call_history;
 pub use call_history::CallHistoryEntry;
 pub use system_notice::{CallOutcome, CallRecord, SystemNotice, format_duration};
 pub use video::{CallVideo, CallVideoFrame, VideoStream};
+pub use whatsapp_links::{WhatsAppInvite, parse_whatsapp_invite};
 
 mod business;
 pub use business::{BusinessAction, BusinessButton, BusinessContent, BusinessKind};

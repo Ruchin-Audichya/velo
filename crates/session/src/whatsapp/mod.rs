@@ -178,6 +178,11 @@ struct InterestedEventHandler {
     pause_sync_nodes: Option<Arc<AtomicBool>>,
 }
 
+fn channel_operation(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.contains("newsletter") || name.contains("channel")
+}
+
 impl EventHandler for InterestedEventHandler {
     /// Skip unused history copies before admitting events to this subscriber.
     fn handle_event(&self, event: Arc<Event>) {
@@ -191,8 +196,19 @@ impl EventHandler for InterestedEventHandler {
         {
             return;
         }
+        // Keep unrelated GraphQL and app-state traffic out of the bounded
+        // control mailbox. Membership hints never authorize a local delete.
+        match &*event {
+            Event::MexNotification(update) if !channel_operation(&update.op_name) => return,
+            Event::MuteUpdate(update) if !update.jid.is_newsletter() => return,
+            _ => {}
+        }
         if let Event::RawNode(node) = &*event {
             let node = node.get();
+            let is_channel = !self.admit_sync_nodes
+                && node.tag == "notification"
+                && node.attrs().optional_string("type").as_deref() == Some("newsletter")
+                && node.get_optional_child("live_updates").is_none();
             let is_call_accept = node.tag == "call" && node.get_optional_child("accept").is_some();
             let is_sync = self.admit_sync_nodes
                 && !self
@@ -200,7 +216,7 @@ impl EventHandler for InterestedEventHandler {
                     .as_ref()
                     .is_some_and(|paused| paused.load(Ordering::Acquire))
                 && (node.tag == "sync" || node.get_optional_child("sync").is_some());
-            if !is_call_accept && !is_sync {
+            if !is_call_accept && !is_sync && !is_channel {
                 return;
             }
         }
@@ -292,6 +308,8 @@ const CONTROL_EVENT_KINDS: &[EventKind] = &[
     EventKind::SelfPushNameUpdated,
     EventKind::IncomingCall,
     EventKind::RawNode,
+    EventKind::MexNotification,
+    EventKind::MuteUpdate,
     EventKind::MissedCall,
     EventKind::CallEndedElsewhere,
     EventKind::GroupUpdate,
@@ -1671,6 +1689,7 @@ impl WhatsAppClient {
         Self::spawn_chat_name_resolver(
             bot.client(),
             chat_store.clone(),
+            ui_tx.clone(),
             resolve_chat_names,
             stopping,
         );
@@ -1840,8 +1859,22 @@ impl WhatsAppClient {
         match &*event {
             // The dispatch boundary already retired calls and published this
             // before any older call lane can resume its asynchronous work.
-            Event::Disconnected(_) => {}
+            Event::Disconnected(_) => {
+                if let Some(resolve) = resolve_chat_names {
+                    resolve.disconnected();
+                }
+            }
+            Event::RawNode(node) if node.get().tag == "notification" => {
+                if let Some(resolve) = &resolve_chat_names {
+                    resolve.request_channels();
+                }
+            }
             Event::RawNode(node) => calls.accept_advertisement(node).await,
+            Event::MexNotification(_) | Event::MuteUpdate(_) => {
+                if let Some(resolve) = &resolve_chat_names {
+                    resolve.request_channels();
+                }
+            }
             Event::PairingQrCode(qr) => {
                 info!("QR code received");
                 let _ = ui_tx.send(UiEvent::QrCode {
@@ -1909,6 +1942,9 @@ impl WhatsAppClient {
                 let _ = ui_tx.send(account_event(&client));
             }
             Event::LoggedOut(logged_out) => {
+                if let Some(resolve) = resolve_chat_names {
+                    resolve.disconnected();
+                }
                 info!("Logged out from WhatsApp: {:?}", logged_out.reason);
                 // Not a Disconnected: reconnecting reuses the credentials the
                 // server just rejected, which is the 401 loop.
@@ -1950,6 +1986,9 @@ impl WhatsAppClient {
                 // row under the same JID, so force that address through a
                 // fresh metadata lookup rather than trusting the old answer.
                 if let Some(resolve) = &resolve_chat_names {
+                    if update.jid.is_newsletter() {
+                        resolve.request_channels();
+                    }
                     resolve.request_forced([update.jid.to_non_ad_string()]);
                 }
             }
@@ -2311,6 +2350,29 @@ impl WhatsAppClient {
             // would notice become a row; the rest is bookkeeping, and a line
             // for each would bury the conversation.
             Event::GroupUpdate(update) => {
+                if let Some(joined) =
+                    groups::own_membership_change(&update.action, &history::own_jids(&client))
+                {
+                    if let Some(signal) = &resolve_chat_names {
+                        signal.group_changed(&update.group_jid, joined);
+                    }
+                    if joined
+                        && let (Some(store), Some(signal)) =
+                            (names.chat_store(), resolve_chat_names.as_ref())
+                    {
+                        groups::materialize_group(
+                            store,
+                            signal,
+                            &update.group_jid,
+                            update.timestamp.timestamp_millis(),
+                        )
+                        .await;
+                    }
+                    let _ = ui_tx.send(UiEvent::GroupMembershipChanged {
+                        jid: update.group_jid.to_string(),
+                        joined,
+                    });
+                }
                 if let Some(mut event) = velo_core::GroupMembership::from_update(update) {
                     // Identified notices come from the committed store, including
                     // their first live projection. Anonymous notices have no safe

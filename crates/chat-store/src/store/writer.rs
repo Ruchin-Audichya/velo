@@ -39,6 +39,7 @@ const BATCH_MAX: usize = 128;
 /// Chats/contacts touched by a batch, accumulated for post-commit invalidation.
 #[derive(Clone, Default)]
 pub(crate) struct ChangeSet {
+    pub(crate) removed_chats: BTreeSet<String>,
     pub(crate) chats: bool,
     pub(crate) contacts: bool,
     pub(crate) message_chats: BTreeSet<String>,
@@ -428,6 +429,9 @@ fn is_commit_barrier_error(error: &(dyn std::error::Error + 'static)) -> bool {
 }
 
 fn emit_changes(changes: &broadcast::Sender<StoreChange>, cs: ChangeSet) {
+    for jid in cs.removed_chats {
+        let _ = changes.send(StoreChange::ChatRemoved { jid });
+    }
     if cs.chats {
         let _ = changes.send(StoreChange::Chats);
     }
@@ -767,6 +771,61 @@ fn apply_writer_msg(
         }
         WriterMsg::ChatNames(names) => {
             crate::store::chat_names::apply_chat_names(conn, device_id, names, cs)
+        }
+        WriterMsg::GroupJoined(group, at_ms) => {
+            use schema::chats::dsl;
+            let jid = group.to_string();
+            cs.removed_chats.remove(&jid);
+            crate::store::chat_rows::ensure_preference_chat(conn, device_id, &jid)?;
+            let row = crate::store::chat_rows::chat_row(device_id, &jid);
+            diesel::update(row.filter(dsl::last_message_ts.le(*at_ms)))
+                .set((dsl::last_message_ts.eq(*at_ms), dsl::archived.eq(false)))
+                .execute(conn)?;
+            cs.message_chats.insert(jid);
+            Ok(())
+        }
+        WriterMsg::EnsureChat(chat) | WriterMsg::RestoreChannel(chat) => {
+            if matches!(msg, WriterMsg::RestoreChannel(_)) && chat.is_newsletter() {
+                cs.removed_chats.remove(&chat.to_string());
+                use schema::pruned_channels::dsl;
+                let key = dsl::device_id
+                    .eq(device_id)
+                    .and(dsl::jid.eq(chat.to_string()));
+                diesel::delete(dsl::pruned_channels.filter(key)).execute(conn)?;
+            }
+            let chat = route_chat(conn, device_id, chat.to_string(), cs)?;
+            if crate::store::chat_rows::ensure_preference_chat(conn, device_id, &chat)? {
+                if matches!(msg, WriterMsg::RestoreChannel(_)) {
+                    cs.chats = true;
+                }
+                cs.message_chats.insert(chat);
+            }
+            Ok(())
+        }
+        WriterMsg::PruneNewsletterChats(jids) => {
+            use schema::chats::dsl;
+            for jid in jids {
+                if !jid.ends_with("@newsletter") {
+                    continue;
+                }
+                use schema::pruned_channels::dsl as pruned;
+                diesel::insert_into(pruned::pruned_channels)
+                    .values((
+                        pruned::device_id.eq(device_id),
+                        pruned::jid.eq(jid.as_str()),
+                    ))
+                    .on_conflict_do_nothing()
+                    .execute(conn)?;
+                crate::store::chat_rows::delete_chat_rows(conn, device_id, jid, true, None)?;
+                cs.removed_chats.insert(jid.clone());
+                diesel::delete(
+                    dsl::chats.filter(dsl::device_id.eq(device_id).and(dsl::jid.eq(jid.as_str()))),
+                )
+                .execute(conn)?;
+                cs.chats = true;
+                cs.message_chats.insert(jid.clone());
+            }
+            Ok(())
         }
         WriterMsg::GroupHierarchies(writes) => {
             crate::store::group_hierarchy::apply_group_hierarchies(conn, device_id, writes, cs)

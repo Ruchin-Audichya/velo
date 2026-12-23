@@ -35,6 +35,62 @@ impl WhatsAppApp {
                 self.ensure_heartbeat(cx);
                 cx.notify();
             }
+            UiEvent::GroupMembershipChanged { jid, joined } => {
+                if let Some(prompt) = self.invite_prompt.as_mut()
+                    && prompt.jid.as_deref() == Some(jid.as_str())
+                {
+                    prompt.already_joined = joined;
+                }
+                let selected = self.selected_chat.as_deref() == Some(jid.as_str());
+                if self.rosters_in_flight.contains(&jid) {
+                    self.stale_rosters.insert(jid.clone());
+                }
+                if joined {
+                    self.departed_chats.remove(&jid);
+                    self.ensure_chat(&jid);
+                    // A group can have no message to supply a sidebar sort
+                    // key. Give it a slot while the committed row loads.
+                    if let Some(chat) = self.find_chat_mut(&jid)
+                        && chat.last_message_time.is_none()
+                    {
+                        chat.last_message_time = Some(wacore::time::now_utc());
+                        self.chats
+                            .sort_by(|a, b| super::chats::chat_list_order(a, b));
+                        self.invalidate_chat_cache();
+                    }
+                    self.demand_avatars_for(std::slice::from_ref(&jid));
+                    self.group_rosters.remove(&jid);
+                    if selected {
+                        self.request_group_members(&jid);
+                    }
+                } else {
+                    self.group_rosters.insert(
+                        jid.clone(),
+                        velo_core::GroupRoster {
+                            jid,
+                            members: Vec::new(),
+                            posting_known: true,
+                            posting_blocked: Some(velo_core::PostingBlock::NotMember),
+                            details: None,
+                        },
+                    );
+                    if selected {
+                        self.group_panel = None;
+                        self.contact_info_open = false;
+                    }
+                }
+                cx.notify();
+            }
+            UiEvent::ChannelRemoved { jid } | UiEvent::GroupChatRemoved { jid } => {
+                // An explicit deletion also retires the open conversation.
+                // Normal history pagination still defers visible chats.
+                if self.visible_chat.as_deref() == Some(jid.as_str()) {
+                    self.visible_chat = None;
+                }
+                self.departed_chats.insert(jid);
+                self.prune_departed_chats(cx);
+                cx.notify();
+            }
             UiEvent::HistoryLoaded {
                 chats,
                 complete,
@@ -605,6 +661,69 @@ mod presence_tests {
             app.account_jid = Some(peer.into());
             app.handle_event(update(peer), cx);
             assert!(app.availability_of(peer).is_none());
+        });
+    }
+}
+
+#[cfg(test)]
+mod group_sync_tests {
+    use super::*;
+
+    #[gpui::test]
+    fn leaving_keeps_history_and_rejoining_rechecks_posting(cx: &mut gpui::TestAppContext) {
+        let app = cx.new(WhatsAppApp::new);
+        app.update(cx, |app, cx| {
+            let jid = "123456@g.us".to_owned();
+            let membership = |joined| UiEvent::GroupMembershipChanged {
+                jid: jid.clone(),
+                joined,
+            };
+            app.handle_event(membership(true), cx);
+            let row = app.find_chat(&jid).unwrap();
+            assert!(row.last_message_time.is_some());
+            assert!(row.messages.is_empty());
+            app.ensure_invited_group(&jid, "Test".to_owned());
+            assert_eq!(app.find_chat(&jid).unwrap().name, "Test");
+            app.selected_chat = Some(jid.clone());
+            app.rosters_in_flight.insert(jid.clone());
+            app.handle_event(membership(false), cx);
+            assert!(app.finish_stale_roster(&jid));
+            assert_eq!(
+                app.group_members(&jid).unwrap().posting_blocked,
+                Some(velo_core::PostingBlock::NotMember)
+            );
+            assert!(app.find_chat(&jid).is_some());
+            app.handle_event(membership(true), cx);
+            assert!(app.group_members(&jid).is_none());
+            assert_eq!(app.chats.iter().filter(|chat| chat.jid == jid).count(), 1);
+            app.visible_chat = Some(jid.clone());
+            app.handle_event(UiEvent::GroupChatRemoved { jid: jid.clone() }, cx);
+            assert!(app.find_chat(&jid).is_none());
+            assert!(app.selected_chat.is_none());
+        });
+    }
+}
+
+#[cfg(test)]
+mod channel_tests {
+    use super::*;
+
+    #[gpui::test]
+    fn unfollow_removes_open_channel_without_a_complete_page(cx: &mut gpui::TestAppContext) {
+        let app = cx.new(WhatsAppApp::new);
+        app.update(cx, |app, cx| {
+            let jid = "123@newsletter".to_owned();
+            let other = "456@newsletter";
+            for id in [jid.as_str(), other] {
+                app.chats
+                    .push(Arc::new(Chat::from_store(id.into(), "Channel".into(), 0)));
+            }
+            app.selected_chat = Some(jid.clone());
+            app.visible_chat = Some(jid.clone());
+            app.handle_event(UiEvent::ChannelRemoved { jid: jid.clone() }, cx);
+            assert!(app.find_chat(&jid).is_none());
+            assert!(app.find_chat(other).is_some());
+            assert!(app.selected_chat.is_none());
         });
     }
 }

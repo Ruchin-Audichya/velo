@@ -22,6 +22,72 @@ use super::WhatsAppClient;
 use super::history::own_jids;
 use crate::exec::Task;
 
+/// Persist the row before requesting a scoped subject lookup. This also
+/// works for groups with no messages and no participant notice yet.
+pub(super) async fn materialize_group(
+    store: &velo_chat_store::ChatStore,
+    signal: &super::chat_names::ChatNameResolveSignal,
+    group: &Jid,
+    at_ms: i64,
+) {
+    if let Err(e) = store.group_joined(group, at_ms) {
+        log::warn!("could not queue joined group: {e}");
+        return;
+    }
+    if let Some(name) = signal.take_subject(group) {
+        let _ = store.set_chat_name(group, name);
+    }
+    if let Err(e) = store.flush().await {
+        log::warn!("could not commit joined group: {e}");
+        return;
+    }
+    signal.request_forced([group.to_string()]);
+}
+
+pub(super) fn own_membership_change(
+    action: &wacore::stanza::groups::GroupNotificationAction,
+    mine: &[String],
+) -> Option<bool> {
+    use wacore::stanza::groups::GroupNotificationAction as Action;
+    let joined = match action {
+        Action::Create { .. } => return Some(true),
+        Action::Add { .. } => true,
+        Action::Remove { .. } => false,
+        _ => return None,
+    };
+    crate::group_notice::participants_of(action)
+        .iter()
+        .any(|p| {
+            [Some(&p.jid), p.lid.as_ref(), p.phone_number.as_ref()]
+                .into_iter()
+                .flatten()
+                .any(|alias| mine.contains(&alias.to_non_ad_string()))
+        })
+        .then_some(joined)
+}
+
+/// The leave IQ acknowledgement has no membership payload. Check the
+/// participating overview before publishing success, allowing propagation
+/// once without replaying the mutation or downloading any participant lists.
+async fn leave_confirmed(
+    client: &std::sync::Arc<whatsapp_rust::Client>,
+    group: &Jid,
+) -> Result<(), String> {
+    let groups = client.groups();
+    let sent = groups.leave(group).await;
+    for attempt in 0..2 {
+        if attempt == 1 {
+            crate::exec::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        match groups.list_participating().await {
+            Ok(list) if !list.iter().any(|entry| entry.id == *group) => return Ok(()),
+            Ok(_) => {}
+            Err(_) => return sent.map_err(|e| e.to_string()),
+        }
+    }
+    Err("WhatsApp still lists this account as a group member".to_owned())
+}
+
 enum RosterRead {
     CacheOnly,
     AllowNetwork,
@@ -86,6 +152,23 @@ async fn channel_roster(
         posting_blocked,
         posting_known,
     }
+}
+
+/// Whether the account's own PN or LID appears among the participants.
+fn participants_include_self(
+    participants: &[whatsapp_rust::features::GroupParticipant],
+    mine: &[String],
+) -> bool {
+    participants.iter().any(|participant| {
+        [
+            Some(&participant.jid),
+            participant.lid.as_ref(),
+            participant.phone_number.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|alias| mine.contains(&alias.to_non_ad_string()))
+    })
 }
 
 /// Fetch authoritative membership for online reads and preflight checks.
@@ -385,6 +468,7 @@ impl WhatsAppClient {
                 .fetch_metadata(&group)
                 .await
                 .map_err(|e| e.to_string())?;
+            let is_member = participants_include_self(&meta.participants, &own_jids(&live.client));
             Ok(GroupDetails {
                 jid: meta.id.to_string(),
                 subject: meta.subject.unwrap_or_default(),
@@ -402,6 +486,7 @@ impl WhatsAppClient {
                     .collect(),
                 announce_only: meta.is_announcement,
                 locked: meta.is_locked,
+                is_member,
             })
         })
     }
@@ -626,10 +711,74 @@ impl WhatsAppClient {
         })
     }
 
+    /// Group metadata behind an invite code, without joining.
+    pub fn preview_group_invite(&self, invite_code: String) -> Task<Result<GroupDetails, String>> {
+        let session = self.session.clone();
+        self.exec.spawn(async move {
+            let Some(live) = session.lock().await.clone() else {
+                return Err("no session yet".to_string());
+            };
+            let meta = live
+                .client
+                .groups()
+                .get_invite_info(&invite_code)
+                .await
+                .map_err(|_| "this invite link is invalid or has expired".to_string())?;
+            // Invite previews can omit our participant even after a successful
+            // join. Check the participating overview by group ID in that case.
+            let mut is_member =
+                participants_include_self(&meta.participants, &own_jids(&live.client));
+            let mut count = meta.participants.len();
+            if !is_member {
+                is_member = match live.client.groups().list_participating().await {
+                    Ok(groups) => groups.iter().any(|entry| {
+                        if entry.id != meta.id {
+                            return false;
+                        }
+                        if let Some(total) = entry.participant_count {
+                            count = total as usize;
+                        }
+                        true
+                    }),
+                    Err(_) => live.resolve_chat_names.known_member(&meta.id),
+                };
+            }
+            if let Some(name) = meta.subject.as_deref() {
+                live.resolve_chat_names.remember_subject(&meta.id, name);
+            }
+            if is_member {
+                // An invite to a group this account already belongs to is an
+                // "Open", so make sure the local chat list has its row even
+                // when the group was joined elsewhere and never hydrated here.
+                let _ = live.chat_store.ensure_chat(&meta.id);
+                if let Some(subject) = meta
+                    .subject
+                    .as_deref()
+                    .filter(|name| !name.trim().is_empty())
+                {
+                    let _ = live.chat_store.set_chat_name(&meta.id, subject.to_string());
+                }
+                let _ = live.chat_store.flush().await;
+            }
+            Ok(GroupDetails {
+                jid: meta.id.to_string(),
+                subject: meta.subject.unwrap_or_default(),
+                description: meta.description,
+                owner_jid: meta.creator.map(|j| j.to_string()),
+                participant_count: count,
+                participants: Vec::new(),
+                announce_only: meta.is_announcement,
+                locked: meta.is_locked,
+                is_member,
+            })
+        })
+    }
+
     /// Join a group through its invite code.
     pub fn join_group(&self, invite_code: String) -> Task<Result<JoinGroupView, String>> {
         use whatsapp_rust::wacore::iq::groups::JoinGroupResult;
 
+        let ui = self.ui_sender.clone();
         let session = self.session.clone();
         self.exec.spawn(async move {
             let Some(live) = session.lock().await.clone() else {
@@ -642,10 +791,24 @@ impl WhatsAppClient {
                 .await
                 .map_err(|e| e.to_string())?
             {
-                JoinGroupResult::Joined(jid) => Ok(JoinGroupView {
-                    jid: jid.to_string(),
-                    pending_approval: false,
-                }),
+                JoinGroupResult::Joined(jid) => {
+                    live.resolve_chat_names.group_changed(&jid, true);
+                    materialize_group(
+                        &live.chat_store,
+                        &live.resolve_chat_names,
+                        &jid,
+                        wacore::time::now_millis(),
+                    )
+                    .await;
+                    let _ = ui.send(velo_core::UiEvent::GroupMembershipChanged {
+                        jid: jid.to_string(),
+                        joined: true,
+                    });
+                    Ok(JoinGroupView {
+                        jid: jid.to_string(),
+                        pending_approval: false,
+                    })
+                }
                 JoinGroupResult::PendingApproval(jid) => Ok(JoinGroupView {
                     jid: jid.to_string(),
                     pending_approval: true,
@@ -656,6 +819,7 @@ impl WhatsAppClient {
 
     /// Leave a group.
     pub fn leave_group(&self, group_jid: String) -> Task<Result<(), String>> {
+        let ui = self.ui_sender.clone();
         let session = self.session.clone();
         self.exec.spawn(async move {
             let group: Jid = group_jid
@@ -664,11 +828,13 @@ impl WhatsAppClient {
             let Some(live) = session.lock().await.clone() else {
                 return Err("no session yet".to_string());
             };
-            live.client
-                .groups()
-                .leave(group)
-                .await
-                .map_err(|e| e.to_string())
+            leave_confirmed(&live.client, &group).await?;
+            live.resolve_chat_names.group_changed(&group, false);
+            let _ = ui.send(velo_core::UiEvent::GroupMembershipChanged {
+                jid: group_jid,
+                joined: false,
+            });
+            Ok(())
         })
     }
 
@@ -780,6 +946,8 @@ pub struct GroupDetails {
     pub participants: Vec<GroupParticipantView>,
     pub announce_only: bool,
     pub locked: bool,
+    /// Whether this account is already among the group's participants.
+    pub is_member: bool,
 }
 
 /// One member with its role.
@@ -834,6 +1002,29 @@ fn parse_participant(raw: &str) -> Result<Jid, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_membership_tracks_only_our_own_add_and_remove() {
+        use wacore::stanza::groups::{GroupNotificationAction, GroupParticipantInfo};
+        let mine = vec!["123@lid".to_owned()];
+        let participant = |id: &str| {
+            GroupParticipantInfo::builder()
+                .jid(id.parse().unwrap())
+                .build()
+        };
+        let add = GroupNotificationAction::add()
+            .participants(vec![participant("123@lid")])
+            .build();
+        let other = GroupNotificationAction::remove()
+            .participants(vec![participant("456@lid")])
+            .build();
+        let leave = GroupNotificationAction::remove()
+            .participants(vec![participant("123@lid")])
+            .build();
+        assert_eq!(own_membership_change(&add, &mine), Some(true));
+        assert_eq!(own_membership_change(&other, &mine), None);
+        assert_eq!(own_membership_change(&leave, &mine), Some(false));
+    }
 
     #[test]
     fn only_admins_post_in_an_announcement_group() {

@@ -553,6 +553,26 @@ pub enum DaemonMessage {
         id: RequestId,
         result: Result<Option<String>, String>,
     },
+    /// The answer to [`ClientRequest::PreviewGroupInvite`].
+    GroupInvitePreview {
+        id: RequestId,
+        result: Result<GroupInvitePreview, String>,
+    },
+    /// The answer to [`ClientRequest::PreviewChannelInvite`].
+    ChannelInvitePreview {
+        id: RequestId,
+        result: Result<ChannelInvitePreview, String>,
+    },
+    /// The answer to [`ClientRequest::JoinGroupInvite`] and
+    /// [`ClientRequest::JoinChannelInvite`].
+    InviteJoined {
+        id: RequestId,
+        result: Result<JoinedInvite, String>,
+    },
+    /// A WhatsApp invite link handed to whichever window is open, by a
+    /// second launch or an OS protocol handler. Broadcast like
+    /// [`DaemonMessage::ShowWindow`]: one window, so there is one to raise.
+    OpenLink { url: String },
     /// The answer to [`ClientRequest::MessageInfo`], addressed to the
     /// window that asked like a page.
     MessageInfo {
@@ -1087,6 +1107,36 @@ pub struct GroupMembers {
     pub jid: String,
 }
 
+/// A group behind an invite code, before joining it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupInvitePreview {
+    pub jid: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub participant_count: usize,
+    #[serde(default)]
+    pub is_member: bool,
+}
+
+/// A channel behind an invite code, before following it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChannelInvitePreview {
+    pub jid: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub subscriber_count: u64,
+    #[serde(default)]
+    pub is_subscribed: bool,
+}
+
+/// What an invite join produced: the conversation joined, and whether
+/// joining now waits on a group's admins.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JoinedInvite {
+    pub jid: String,
+    pub pending_approval: bool,
+}
+
 /// A broadcast channel as the desktop window draws it.
 ///
 /// Subscriber counts and descriptions come from the server. A missing
@@ -1482,6 +1532,26 @@ pub enum ClientRequest {
     /// [`DaemonMessage::ChatFound`].
     FindChat {
         jid: String,
+    },
+    /// Preview the group behind an invite code, without joining.
+    /// Answered with [`DaemonMessage::GroupInvitePreview`].
+    PreviewGroupInvite {
+        invite_code: String,
+    },
+    /// Preview the channel behind an invite code, without following it.
+    /// Answered with [`DaemonMessage::ChannelInvitePreview`].
+    PreviewChannelInvite {
+        invite_code: String,
+    },
+    /// Join the group behind an invite code.
+    /// Answered with [`DaemonMessage::InviteJoined`].
+    JoinGroupInvite {
+        invite_code: String,
+    },
+    /// Follow a channel by its JID, as shown in a preview.
+    /// Answered with [`DaemonMessage::InviteJoined`].
+    JoinChannelInvite {
+        channel_jid: String,
     },
     /// Ask what this account is taking up on disk.
     ///
@@ -2546,6 +2616,12 @@ mod tests {
                     channel_jid: "123@newsletter".into(),
                 }),
                 r#"{"request":"join_channel","channel_jid":"123@newsletter"}"#.to_string(),
+            ),
+            (
+                ClientRequest::JoinChannelInvite {
+                    channel_jid: "123@newsletter".into(),
+                },
+                r#"{"request":"join_channel_invite","channel_jid":"123@newsletter"}"#.to_string(),
             ),
             (
                 ClientRequest::LeaveChannel(ChannelRef {

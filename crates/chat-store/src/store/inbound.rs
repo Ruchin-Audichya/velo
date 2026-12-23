@@ -24,6 +24,9 @@ pub(super) fn apply_inbound(
 ) -> QueryResult<()> {
     let info = &inbound.info;
     let chat = route_chat(conn, device_id, info.source.chat.to_string(), cs)?;
+    if super::chat_rows::is_pruned(conn, device_id, &chat)? {
+        return Ok(());
+    }
     let sender = info.source.sender.to_string();
     let ts_ms = info.timestamp.timestamp_millis();
 

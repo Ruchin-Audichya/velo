@@ -8,6 +8,53 @@ mod common;
 
 use common::*;
 
+#[tokio::test]
+async fn pruned_channel_ignores_late_events_until_followed_again() {
+    let (_store, store) = test_store().await;
+    let id = "123456789@newsletter";
+    let channel = jid(id);
+    store.restore_channel(&channel).unwrap();
+    store.prune_newsletter_chats(vec![id.to_owned()]).unwrap();
+    store.flush().await.unwrap();
+
+    let mut history = wa::HistorySync::default();
+    history.sync_type = wa::history_sync::HistorySyncType::RECENT;
+    let mut conversation = wa::Conversation::default();
+    conversation.id = id.into();
+    history.conversations.push(conversation);
+    store.ensure_chat(&channel).unwrap();
+    feed(
+        &store,
+        [
+            history_sync_event(history),
+            message_event(
+                wa::Message::text("late"),
+                incoming_info(id, id, "late", 1_700_000_000),
+            ),
+        ],
+    )
+    .await;
+    assert!(
+        store
+            .notification_metadata(&channel)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let coverage = store.message_coverage(Some(&channel)).await.unwrap();
+    assert_eq!(coverage.stored_count, 0);
+
+    store.restore_channel(&channel).unwrap();
+    store.flush().await.unwrap();
+    assert!(
+        store
+            .notification_metadata(&channel)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
 /// A message can create the row before the conversation snapshot arrives.
 /// History supplies the initial mute/archive state, but an explicit app-state
 /// update (including false/NULL) outranks any stale snapshot replay.

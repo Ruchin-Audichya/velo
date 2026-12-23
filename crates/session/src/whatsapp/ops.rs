@@ -89,6 +89,8 @@ pub struct ChannelView {
     pub description: Option<String>,
     pub subscriber_count: u64,
     pub picture_url: Option<String>,
+    /// Whether the server says this account already follows the channel.
+    pub is_subscribed: bool,
 }
 
 /// How much history the store holds.
@@ -737,6 +739,11 @@ impl WhatsAppClient {
                 .list_subscribed()
                 .await
                 .map_err(|e| e.to_string())?;
+            for meta in &subscribed {
+                if !meta.name.trim().is_empty() {
+                    let _ = live.chat_store.set_chat_name(&meta.jid, meta.name.clone());
+                }
+            }
             live.chat_store
                 .apply_channel_mute_metadata(
                     subscribed
@@ -747,7 +754,14 @@ impl WhatsAppClient {
                 )
                 .map_err(|e| e.to_string())?;
             live.chat_store.flush().await.map_err(|e| e.to_string())?;
-            Ok(subscribed.into_iter().map(channel_view_of).collect())
+            Ok(subscribed
+                .into_iter()
+                .map(|meta| {
+                    let mut view = channel_view_of(meta);
+                    view.is_subscribed = true;
+                    view
+                })
+                .collect())
         })
     }
 
@@ -772,11 +786,59 @@ impl WhatsAppClient {
                 .get_metadata(&channel)
                 .await
                 .map_err(|e| e.to_string())?;
-            if let Some(muted) = meta.muted {
-                live.chat_store
-                    .apply_channel_mute_metadata(vec![(meta.jid.to_string(), muted)], mute_snapshot)
-                    .map_err(|e| e.to_string())?;
-                live.chat_store.flush().await.map_err(|e| e.to_string())?;
+            let subscribed = channel_is_subscribed(meta.role.as_ref());
+            materialize_channel(&live, &channel, &meta, mute_snapshot, subscribed).await?;
+            Ok(channel_view_of(meta))
+        })
+    }
+
+    /// Channel metadata behind an invite code, without following it.
+    ///
+    /// A channel this account does not follow is read-only: no mute state and
+    /// no chat row. When the viewer already follows it, the same metadata is
+    /// used to materialize the local row, name and recent history, so the
+    /// prompt can say "Open" and land on messages instead of an empty chat.
+    pub fn preview_channel_invite(&self, invite_code: String) -> Task<Result<ChannelView, String>> {
+        let session = self.session.clone();
+        self.exec.spawn(async move {
+            let Some(live) = session.lock().await.clone() else {
+                return Err("no session yet".to_string());
+            };
+            let mute_snapshot = live
+                .chat_store
+                .channel_mute_snapshot()
+                .await
+                .map_err(|e| e.to_string())?;
+            let mut meta = tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                live.client
+                    .newsletter()
+                    .get_metadata_by_invite(&invite_code),
+            )
+            .await
+            .map_err(|_| "channel invite preview timed out".to_string())?
+            .map_err(|e| format!("invite preview failed: {e}"))?;
+            // The INVITE query can answer as a guest even when this account
+            // follows the channel. Ask by JID for the viewer's real role before
+            // saying "Follow channel", and treat a confirmed follow as the
+            // authoritative metadata (it also carries the name and mute state).
+            if !channel_is_subscribed(meta.role.as_ref()) {
+                let by_jid = tokio::time::timeout(
+                    std::time::Duration::from_secs(15),
+                    live.client.newsletter().get_metadata(&meta.jid),
+                )
+                .await;
+                if let Ok(Ok(followed)) = by_jid
+                    && channel_is_subscribed(followed.role.as_ref())
+                {
+                    meta = followed;
+                }
+            }
+            if channel_is_subscribed(meta.role.as_ref())
+                && let Err(e) =
+                    materialize_channel(&live, &meta.jid, &meta, mute_snapshot, true).await
+            {
+                log::warn!("could not materialize followed channel {}: {e}", meta.jid);
             }
             Ok(channel_view_of(meta))
         })
@@ -797,18 +859,25 @@ impl WhatsAppClient {
                 .channel_mute_snapshot()
                 .await
                 .map_err(|e| e.to_string())?;
-            let meta = live
-                .client
-                .newsletter()
-                .join(&channel)
-                .await
-                .map_err(|e| e.to_string())?;
-            if let Some(muted) = meta.muted {
-                live.chat_store
-                    .apply_channel_mute_metadata(vec![(meta.jid.to_string(), muted)], mute_snapshot)
-                    .map_err(|e| e.to_string())?;
-                live.chat_store.flush().await.map_err(|e| e.to_string())?;
-            }
+            let meta = match live.client.newsletter().join(&channel).await {
+                Ok(meta) => meta,
+                Err(join_error) => {
+                    // Already following is not a failure for opening the
+                    // channel: ask the server what the viewer's role is and
+                    // continue only when it confirms the subscription.
+                    let metadata = live
+                        .client
+                        .newsletter()
+                        .get_metadata(&channel)
+                        .await
+                        .map_err(|_| join_error.to_string())?;
+                    if !channel_is_subscribed(metadata.role.as_ref()) {
+                        return Err(join_error.to_string());
+                    }
+                    metadata
+                }
+            };
+            materialize_channel(&live, &channel, &meta, mute_snapshot, true).await?;
             Ok(channel_view_of(meta))
         })
     }
@@ -1242,8 +1311,24 @@ fn poll_view_of(stored: velo_chat_store::StoredMessage) -> Option<PollView> {
     })
 }
 
-/// A subscribed channel as a plain view.
+/// Whether a channel metadata role means this account follows the channel.
+/// Guest access is not a follow.
+pub(super) fn channel_is_subscribed(
+    role: Option<&whatsapp_rust::features::NewsletterRole>,
+) -> bool {
+    matches!(
+        role,
+        Some(
+            whatsapp_rust::features::NewsletterRole::Owner
+                | whatsapp_rust::features::NewsletterRole::Admin
+                | whatsapp_rust::features::NewsletterRole::Subscriber
+        )
+    )
+}
+
+/// A channel as a plain view.
 fn channel_view_of(meta: whatsapp_rust::features::NewsletterMetadata) -> ChannelView {
+    let is_subscribed = channel_is_subscribed(meta.role.as_ref());
     ChannelView {
         muted: meta.muted,
         jid: meta.jid.to_string(),
@@ -1251,5 +1336,159 @@ fn channel_view_of(meta: whatsapp_rust::features::NewsletterMetadata) -> Channel
         description: meta.description,
         subscriber_count: meta.subscriber_count,
         picture_url: meta.picture_url,
+        is_subscribed,
     }
+}
+
+/// How long a channel history request may wait on the server. The library's
+/// IQ timeout is 75 seconds, long enough for one silent channel to hold the
+/// whole channel sync pass behind it.
+const CHANNEL_HISTORY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Ask the phone for recent posts of an empty channel through the on-demand
+/// history sync path. An empty local channel has no real anchor, so the
+/// request asks for posts before now with an empty ID. A successful send only
+/// queues the request; any reply arrives asynchronously through the normal
+/// history-sync handler.
+async fn request_channel_backfill(client: &std::sync::Arc<whatsapp_rust::Client>, channel: &Jid) {
+    let now = wacore::time::now_utc().timestamp_millis();
+    let request = client.fetch_message_history(channel, "", false, now, 50);
+    match tokio::time::timeout(CHANNEL_HISTORY_TIMEOUT, request).await {
+        Ok(Ok(_)) => log::debug!("requested channel history from phone for {channel}"),
+        Ok(Err(e)) => log::warn!("phone history request failed for {channel}: {e}"),
+        Err(_) => log::warn!("phone history request timed out for {channel}"),
+    }
+}
+
+/// Fetch the latest page of a channel's messages and commit it. Best-effort:
+/// a failure leaves the row and name already stored.
+pub(super) async fn fetch_channel_history(
+    client: &std::sync::Arc<whatsapp_rust::Client>,
+    chat_store: &velo_chat_store::ChatStore,
+    channel: &Jid,
+) {
+    let newsletter = client.newsletter();
+    let fetched = tokio::time::timeout(
+        CHANNEL_HISTORY_TIMEOUT,
+        newsletter.get_messages(channel, 50, None),
+    )
+    .await;
+    let messages = match fetched {
+        Ok(Ok(messages)) => messages,
+        Ok(Err(e)) => {
+            log::warn!("channel history fetch failed for {channel}: {e}");
+            return;
+        }
+        Err(_) => {
+            log::warn!("channel history fetch timed out for {channel}");
+            return;
+        }
+    };
+    if messages.is_empty() {
+        if let Ok(coverage) = chat_store.message_coverage(Some(channel)).await
+            && coverage.stored_count == 0
+        {
+            request_channel_backfill(client, channel).await;
+        }
+        return;
+    }
+    let returned = messages.len();
+    let mut batch = Vec::with_capacity(returned);
+    let mut undecodable: Vec<String> = Vec::new();
+    for msg in messages {
+        let Some(body) = msg.message else {
+            if undecodable.len() < 5 {
+                undecodable.push(format!(
+                    "server={} type={:?} media={} sender={}",
+                    msg.server_id,
+                    msg.message_type_raw,
+                    msg.media_type.is_some(),
+                    msg.is_sender
+                ));
+            }
+            continue;
+        };
+        let id = msg
+            .message_id
+            .map(|m| m.to_string())
+            .unwrap_or_else(|| msg.server_id.to_string())
+            .into();
+        let timestamp = chrono::DateTime::from_timestamp(msg.timestamp as i64, 0)
+            .unwrap_or_else(wacore::time::now_utc);
+        let source = wacore::types::message::MessageSource {
+            chat: channel.clone(),
+            sender: channel.clone(),
+            is_from_me: msg.is_sender,
+            ..Default::default()
+        };
+        let info = wacore::types::message::MessageInfo {
+            source,
+            id,
+            newsletter_server_id: Some(msg.server_id),
+            timestamp,
+            ..Default::default()
+        };
+        batch.push(
+            wacore::types::events::InboundMessage::builder()
+                .message(std::sync::Arc::new(body))
+                .info(std::sync::Arc::new(info))
+                .build(),
+        );
+    }
+    let built = batch.len();
+    if built < returned {
+        log::warn!("channel history for {channel}: decoded {built}/{returned}: {undecodable:?}");
+    }
+    if built == 0 {
+        return;
+    }
+    if let Err(e) = chat_store.commit_inbound_batch(&batch).await {
+        log::warn!("channel history commit failed for {channel} ({built} messages): {e}");
+    } else if let Err(e) = chat_store.flush().await {
+        log::warn!("channel history flush failed for {channel}: {e}");
+    }
+}
+
+/// Persist the row, name and mute state of a channel from authoritative
+/// metadata. The mute snapshot must have been taken before the metadata
+/// request so a stale answer cannot overwrite a newer local change.
+async fn materialize_channel(
+    live: &super::Session,
+    channel: &Jid,
+    meta: &whatsapp_rust::features::NewsletterMetadata,
+    mute_snapshot: velo_chat_store::ChannelMuteSnapshot,
+    subscribed: bool,
+) -> Result<(), String> {
+    if subscribed {
+        live.chat_store.restore_channel(channel)
+    } else {
+        live.chat_store.ensure_chat(channel)
+    }
+    .map_err(|e| e.to_string())?;
+    // The join response can omit the channel's name even though the JID query
+    // carries it. Without this fallback the row is created nameless and the
+    // header renders the generic "Channel" until some later pass renames it.
+    let mut name = meta.name.trim().to_owned();
+    if name.is_empty() {
+        match live.client.newsletter().get_metadata(&meta.jid).await {
+            Ok(fresh) if !fresh.name.trim().is_empty() => {
+                name = fresh.name.trim().to_owned();
+            }
+            Ok(_) => {}
+            Err(e) => {
+                log::debug!("could not fetch channel name for {}: {e}", meta.jid);
+            }
+        }
+    }
+    if !name.is_empty() {
+        let _ = live.chat_store.set_chat_name(channel, name);
+    }
+    if let Some(muted) = meta.muted {
+        live.chat_store
+            .apply_channel_mute_metadata(vec![(meta.jid.to_string(), muted)], mute_snapshot)
+            .map_err(|e| e.to_string())?;
+    }
+    live.chat_store.flush().await.map_err(|e| e.to_string())?;
+    fetch_channel_history(&live.client, &live.chat_store, channel).await;
+    Ok(())
 }

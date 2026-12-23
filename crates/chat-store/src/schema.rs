@@ -1,4 +1,11 @@
 diesel::table! {
+    pruned_channels (device_id, jid) {
+        device_id -> Integer,
+        jid -> Text,
+    }
+}
+
+diesel::table! {
     chats (device_id, jid) {
         device_id -> Integer,
         jid -> Text,

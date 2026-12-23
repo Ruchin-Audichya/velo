@@ -36,7 +36,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use log::{debug, warn};
-use portable_atomic::{AtomicU64, Ordering};
+use portable_atomic::{AtomicBool, AtomicU64, Ordering};
 use tokio::sync::{Notify, watch};
 use velo_chat_store::ChatStore;
 use whatsapp_rust::client::Client;
@@ -354,6 +354,14 @@ impl<T: MetadataSource + ?Sized> MetadataSource for Arc<T> {
 /// revalidates rather than trusting it.
 #[derive(Clone, Default)]
 pub(super) struct ChatNameResolveSignal {
+    group_revision: Arc<AtomicU64>,
+    // Keep only the last preview's subject, never the invite code.
+    preview_subject: Arc<std::sync::Mutex<Option<(Jid, String)>>>,
+    memberships: Arc<std::sync::Mutex<Option<HashSet<String>>>>,
+    online: Arc<AtomicBool>,
+    channels: Arc<Notify>,
+    channel_hint: Arc<Notify>,
+    hint_pending: Arc<AtomicBool>,
     ask: Arc<Notify>,
     state: Arc<std::sync::Mutex<PendingNames>>,
     generation: Arc<AtomicU64>,
@@ -398,10 +406,59 @@ impl ChatNameResolveSignal {
         self.generation.load(Ordering::SeqCst)
     }
 
-    /// A connection was established: advance the generation counter and ask
-    /// for a full pass, because a subject can change while the process is
-    /// offline and the previous socket's answers say nothing about this one.
+    /// Collapse a burst of companion notifications into one list request.
+    /// Unlike a full repair, a hint never retries history for existing rows.
+    pub(super) fn request_channels(&self) {
+        if self.online.load(Ordering::SeqCst) && !self.hint_pending.swap(true, Ordering::SeqCst) {
+            self.channel_hint.notify_one();
+        }
+    }
+
+    pub(super) fn remember_subject(&self, jid: &Jid, name: &str) {
+        if usable_stored_group_name(name) {
+            *self
+                .preview_subject
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some((jid.clone(), name.to_owned()));
+        }
+    }
+
+    pub(super) fn take_subject(&self, jid: &Jid) -> Option<String> {
+        self.preview_subject
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take_if(|(key, _)| key == jid)
+            .map(|(_, name)| name)
+    }
+
+    pub(super) fn known_member(&self, jid: &Jid) -> bool {
+        self.memberships
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|groups| groups.contains(&jid.to_string()))
+    }
+
+    pub(super) fn group_changed(&self, jid: &Jid, joined: bool) {
+        let mut known = self.memberships.lock().unwrap_or_else(|e| e.into_inner());
+        self.group_revision.fetch_add(1, Ordering::SeqCst);
+        if let Some(groups) = known.as_mut() {
+            if joined {
+                groups.insert(jid.to_string());
+            } else {
+                groups.remove(&jid.to_string());
+            }
+        }
+    }
+
+    pub(super) fn disconnected(&self) {
+        self.online.store(false, Ordering::SeqCst);
+        self.channels.notify_one();
+    }
+
+    /// Advance the generation and revalidate metadata after reconnecting.
     pub(super) fn new_connection(&self) {
+        self.online.store(true, Ordering::SeqCst);
         let _generation_lock = self
             .generation_lock
             .lock()
@@ -422,6 +479,7 @@ impl ChatNameResolveSignal {
     /// now, so re-cover it without advancing the generation — the answers
     /// still belong to this socket.
     pub(super) fn request_full(&self) {
+        self.channels.notify_one();
         self.set(|pending| pending.full = true);
     }
 
@@ -508,6 +566,7 @@ impl ChatNameResolveSignal {
 /// on every message, and never before the server's own backoff.
 #[derive(Default)]
 pub(super) struct NameResolver {
+    group_ui: Option<super::UiEventSender>,
     asked: HashMap<String, u64>,
     cooling: HashMap<String, (u64, wacore::time::Instant)>,
     global_cooling: Option<(u64, wacore::time::Instant)>,
@@ -519,6 +578,62 @@ pub(super) struct NameResolver {
 }
 
 impl NameResolver {
+    // Compare only successful participating lists. A local chat alone says
+    // nothing about membership because leaving preserves the conversation.
+    fn reconcile_groups(
+        &self,
+        signal: &ChatNameResolveSignal,
+        revision: u64,
+        store: &ChatStore,
+        listed: &HashMap<String, ResolvedGroupOverview>,
+    ) {
+        let Some(ui) = &self.group_ui else { return };
+        let mut known = signal.memberships.lock().unwrap_or_else(|e| e.into_inner());
+        if signal.group_revision.load(Ordering::SeqCst) != revision {
+            return;
+        }
+        // The first successful list includes memberships whose chats were
+        // deliberately deleted. Only a later addition proves a fresh join.
+        let Some(previous) = known.as_ref() else {
+            *known = Some(listed.keys().cloned().collect());
+            return;
+        };
+        if previous.len() == listed.len() && listed.keys().all(|key| previous.contains(key)) {
+            return;
+        }
+        for jid in previous.iter().filter(|key| !listed.contains_key(*key)) {
+            let _ = ui.send(velo_core::UiEvent::GroupMembershipChanged {
+                jid: jid.clone(),
+                joined: false,
+            });
+        }
+        for (key, meta) in listed {
+            if previous.contains(key) {
+                continue;
+            }
+            let Ok(jid) = key.parse::<Jid>() else {
+                continue;
+            };
+            if !jid.is_group() {
+                continue;
+            }
+            if store
+                .group_joined(&jid, wacore::time::now_millis())
+                .is_err()
+            {
+                continue;
+            }
+            if let Some(name) = meta.subject.as_deref().filter(|name| usable_name(name)) {
+                let _ = store.set_chat_name(&jid, name.to_owned());
+            }
+            let _ = ui.send(velo_core::UiEvent::GroupMembershipChanged {
+                jid: key.clone(),
+                joined: true,
+            });
+        }
+        *known = Some(listed.keys().cloned().collect());
+    }
+
     pub(super) fn new() -> Self {
         Self::default()
     }
@@ -883,7 +998,8 @@ pub(super) async fn run_pass<S: MetadataSource + ?Sized>(
             }
         }
     }
-    if groups.is_empty() && channels.is_empty() {
+    let check_membership = request.full && resolver.group_ui.is_some();
+    if groups.is_empty() && channels.is_empty() && !check_membership {
         return;
     }
     // `stop` races the network below, not just the wait for the next
@@ -909,6 +1025,7 @@ pub(super) async fn run_pass<S: MetadataSource + ?Sized>(
     // not refresh the account-wide group list just to learn one subject.
     let mut selective_groups = groups;
     if request.full {
+        let revision = signal.group_revision.load(Ordering::SeqCst);
         let listed = source.participating_groups();
         tokio::pin!(listed);
         let listed = tokio::select! {
@@ -917,6 +1034,12 @@ pub(super) async fn run_pass<S: MetadataSource + ?Sized>(
         };
         match listed {
             Ok(participating) => {
+                if signal.generation() == generation
+                    && signal.group_revision.load(Ordering::SeqCst) == revision
+                    && signal.online.load(Ordering::SeqCst)
+                {
+                    resolver.reconcile_groups(signal, revision, chat_store, &participating);
+                }
                 let mut fallback = Vec::new();
                 for jid in selective_groups {
                     match participating.get(&jid.to_string()) {
@@ -1339,6 +1462,129 @@ pub(super) async fn run_pass<S: MetadataSource + ?Sized>(
     );
 }
 
+/// Ensure every channel the server says this account follows has a local row,
+/// name, mute state and at least one page of history. A channel followed on
+/// the phone has no local row until something mentions it, so the full pass
+/// materializes it here.
+/// Returns true when a successful list showed no membership change.
+async fn sync_subscribed_channels(
+    client: &Arc<Client>,
+    chat_store: &Arc<ChatStore>,
+    full: bool,
+) -> bool {
+    let local = match chat_store.channel_sync_rows().await {
+        Ok(rows) => rows,
+        Err(e) => {
+            warn!("subscribed channel sync could not read channel snapshot: {e}");
+            return false;
+        }
+    };
+    // Local channel rows observed before the server list is requested. A
+    // channel joined while the request is in flight is not in this snapshot,
+    // so a stale list can never prune it.
+    let snapshot: velo_chat_store::ChannelMuteSnapshot = local
+        .iter()
+        .map(|(jid, _, _, revision)| (jid.clone(), *revision))
+        .collect();
+    let now = wacore::time::now_utc().timestamp_millis();
+    let local: HashMap<_, _> = local
+        .into_iter()
+        .map(|(jid, name, until, _)| (jid, (name, until.is_some_and(|ms| ms > now))))
+        .collect();
+    let mut subscribed = match client.newsletter().list_subscribed().await {
+        Ok(subscribed) => subscribed,
+        Err(e) => {
+            debug!("subscribed channel sync could not list channels: {e}");
+            return false;
+        }
+    };
+    // Only an explicit guest role contradicts membership. Keep entries
+    // whose role was omitted from the response.
+    subscribed.retain(|meta| {
+        !matches!(
+            meta.role,
+            Some(whatsapp_rust::features::NewsletterRole::Guest)
+        )
+    });
+    // A channel unfollowed on another device stays subscribed nowhere on the
+    // server, so its local row and history go. Only a successful list is
+    // authoritative; a failed call returned above without pruning anything.
+    let keep: HashSet<String> = subscribed.iter().map(|meta| meta.jid.to_string()).collect();
+    let stale: Vec<String> = local
+        .keys()
+        .filter(|jid| !keep.contains(*jid))
+        .cloned()
+        .collect();
+    let unchanged = stale.is_empty() && local.len() == keep.len();
+    debug!(
+        "channel sync: local={}, subscribed={}, stale={}",
+        local.len(),
+        keep.len(),
+        stale.len()
+    );
+    if !stale.is_empty() {
+        if let Err(e) = chat_store.prune_newsletter_chats(stale) {
+            warn!("subscribed channel sync could not prune unfollowed channels: {e}");
+        } else if let Err(e) = chat_store.flush().await {
+            warn!("unfollowed channel cleanup did not commit: {e}");
+        }
+    }
+    for meta in &subscribed {
+        let current = local.get(&meta.jid.to_string());
+        let new = current.is_none();
+        if new && let Err(e) = chat_store.restore_channel(&meta.jid) {
+            warn!("could not create channel row for {}: {e}", meta.jid);
+            continue;
+        }
+        // Each channel's name and mute are queued and flushed before its
+        // history fetch, so a slow or failing channel cannot hold the names
+        // of the ones behind it hostage. The mute snapshot is read once
+        // before the loop; the writer compares per JID, so writing one entry
+        // at a time is the same compare-and-swap as writing them together.
+        let mut queued = new;
+        if usable_name(&meta.name)
+            && current.and_then(|(name, _)| name.as_ref()) != Some(&meta.name)
+        {
+            let names = vec![velo_chat_store::ChatNameWrite::set(
+                meta.jid.clone(),
+                meta.name.clone(),
+            )];
+            if let Err(e) = chat_store.apply_chat_names(names) {
+                warn!("could not queue channel name for {}: {e}", meta.jid);
+            } else {
+                queued = true;
+            }
+        }
+        if let Some(muted) = meta.muted
+            && current.is_none_or(|(_, stored)| *stored != muted)
+        {
+            let mutes = vec![(meta.jid.to_string(), muted)];
+            if let Err(e) = chat_store.apply_channel_mute_metadata(mutes, snapshot.clone()) {
+                warn!("could not queue channel mute for {}: {e}", meta.jid);
+            } else {
+                queued = true;
+            }
+        }
+        if queued && let Err(e) = chat_store.flush().await {
+            warn!("channel metadata for {} did not commit: {e}", meta.jid);
+        }
+        if !full && !new {
+            continue;
+        }
+        let empty = match chat_store.message_coverage(Some(&meta.jid)).await {
+            Ok(coverage) => coverage.stored_count == 0,
+            Err(e) => {
+                debug!("could not read channel coverage for {}: {e}", meta.jid);
+                false
+            }
+        };
+        if empty {
+            super::ops::fetch_channel_history(client, chat_store, &meta.jid).await;
+        }
+    }
+    unchanged
+}
+
 /// The resolver's whole life: wait for a pass, resolve, repeat.
 ///
 /// One task for the session, like the history reloader and the avatar
@@ -1349,11 +1595,60 @@ impl WhatsAppClient {
     pub(super) fn spawn_chat_name_resolver(
         client: Arc<Client>,
         chat_store: Arc<ChatStore>,
+        group_ui: super::UiEventSender,
         signal: ChatNameResolveSignal,
         stopping: watch::Receiver<()>,
     ) {
+        // One serial loop per session. Notifications coalesce, and a slow
+        // request never causes a burst of missed timer ticks.
+        let channels = signal.clone();
+        let channel_client = client.clone();
+        let channel_store = chat_store.clone();
+        let mut stop = stopping.clone();
         spawn_owned(async move {
-            let mut resolver = NameResolver::new();
+            let mut confirm = false;
+            loop {
+                let online = channels.online.load(Ordering::SeqCst);
+                // A phone notification may beat the subscription list update.
+                // Retry a no-change hint once, never a timer or a failed list.
+                let delay = std::time::Duration::from_secs(if confirm { 2 } else { 60 });
+                let (full, hint) = tokio::select! {
+                    _ = stop.changed() => return,
+                    _ = channels.channels.notified() => (true, false),
+                    _ = channels.channel_hint.notified() => {
+                        tokio::select! {
+                            _ = stop.changed() => return,
+                            _ = sleep(std::time::Duration::from_millis(250)) => {}
+                        }
+                        channels.hint_pending.store(false, Ordering::SeqCst);
+                        (false, true)
+                    }
+                    _ = sleep(delay), if online => (false, false),
+                };
+                confirm = false;
+                if !channels.online.load(Ordering::SeqCst) {
+                    continue;
+                }
+                tokio::select! {
+                    _ = stop.changed() => return,
+                    _ = channels.channels.notified() => {
+                        if channels.online.load(Ordering::SeqCst) {
+                            channels.channels.notify_one();
+                        }
+                    }
+                    unchanged = sync_subscribed_channels(&channel_client, &channel_store, full) => {
+                        confirm = hint && unchanged;
+                    }
+                }
+            }
+        });
+        spawn_owned(async move {
+            let mut resolver = NameResolver {
+                group_ui: Some(group_ui),
+                ..NameResolver::new()
+            };
+            let interval = std::time::Duration::from_secs(60);
+            let mut last_list = wacore::time::Instant::now();
             let mut stopping = stopping;
             loop {
                 let generation = signal.generation();
@@ -1395,12 +1690,39 @@ impl WhatsAppClient {
                 } else {
                     tokio::select! {
                         request = signal.next() => request,
+                        _ = sleep(interval.saturating_sub(last_list.elapsed())),
+                            if signal.online.load(Ordering::SeqCst) => {
+                            let revision = signal.group_revision.load(Ordering::SeqCst);
+                            let list = tokio::select! {
+                                result = client.participating_groups() => result,
+                                _ = stopping.changed() => return,
+                            };
+                            last_list = wacore::time::Instant::now();
+                            if signal.generation() == generation
+                                && signal.online.load(Ordering::SeqCst)
+                                && signal.group_revision.load(Ordering::SeqCst) == revision
+                            {
+                                match list {
+                                    Ok(groups) => resolver.reconcile_groups(
+                                        &signal, revision, &chat_store, &groups,
+                                    ),
+                                    Err(retry) if retry.scope == RetryScope::Global => {
+                                        resolver.cool_global(generation, retry.retry_after);
+                                    }
+                                    Err(_) => {}
+                                }
+                            }
+                            continue;
+                        }
                         _ = stopping.changed() => return,
                     }
                 };
                 // The pass itself races teardown too: `stopping` is threaded
                 // through so a shutdown mid-lookup ends the pass instead of
                 // holding the close grace behind hundreds of network calls.
+                if request.full {
+                    last_list = wacore::time::Instant::now();
+                }
                 run_pass(
                     &client,
                     &chat_store,
@@ -1421,6 +1743,25 @@ mod tests {
     use std::sync::Mutex as StdMutex;
     use std::sync::atomic::AtomicUsize;
     use std::time::Duration;
+
+    #[tokio::test]
+    async fn channel_hints_coalesce_without_requesting_full_history() {
+        let signal = ChatNameResolveSignal::new();
+        signal.request_channels();
+        assert!(!signal.hint_pending.load(Ordering::SeqCst));
+        signal.new_connection();
+        signal.channels.notified().await;
+        signal.request_channels();
+        signal.channel_hint.notified().await;
+        signal.request_channels();
+        assert!(signal.hint_pending.load(Ordering::SeqCst));
+        tokio::select! {
+            biased;
+            _ = signal.channels.notified() => panic!("unnecessary full pass"),
+            _ = signal.channel_hint.notified() => panic!("duplicate hint"),
+            _ = std::future::ready(()) => {}
+        }
+    }
 
     #[test]
     fn a_name_match_does_not_settle_when_the_requested_hierarchy_did_not_land() {

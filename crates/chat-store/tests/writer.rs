@@ -11,6 +11,23 @@ mod common;
 
 use common::*;
 
+#[tokio::test]
+async fn a_joined_group_has_activity_before_the_first_message() {
+    let (_db, store) = test_store().await;
+    let group = jid("123456@g.us");
+    let joined = ts(1_700_000_100);
+    store
+        .group_joined(&group, joined.timestamp_millis())
+        .unwrap();
+    store
+        .group_joined(&group, joined.timestamp_millis() - 1)
+        .unwrap();
+    store.flush().await.unwrap();
+    let row = store.chat(&group).await.unwrap().unwrap();
+    assert_eq!(row.last_message_at, Some(joined));
+    assert!(store.messages(&group, None, 1).await.unwrap().is_empty());
+}
+
 async fn barrier_store(
     failed: Arc<std::sync::atomic::AtomicBool>,
 ) -> (SqliteStore, Arc<ChatStore>) {
@@ -107,6 +124,9 @@ async fn a_pin_names_its_chat_instead_of_the_whole_list() {
                 named = true;
             }
             Ok(Ok(StoreChange::Chats)) => panic!("a pin must not buy the whole list"),
+            Ok(Ok(StoreChange::ChatRemoved { jid })) => {
+                panic!("pinning a chat unexpectedly removed chat {jid}")
+            }
             Ok(Ok(StoreChange::Contacts)) => {}
             Ok(Err(_)) | Err(_) => break,
         }

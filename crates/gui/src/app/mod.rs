@@ -30,6 +30,7 @@ pub(crate) mod command_palette;
 mod frame_cost;
 pub(crate) mod global_search;
 pub(crate) mod group_actions;
+pub(crate) mod invite_prompt;
 mod media;
 pub(crate) mod media_ctl;
 mod media_materialization;
@@ -1178,6 +1179,8 @@ pub struct WhatsAppApp {
     /// answer is on the way does not ask again. Emptied by the answer, or by
     /// the refusal that stands in for one.
     rosters_in_flight: std::collections::HashSet<String>,
+    // Responses requested before a self join/leave cannot restore old permissions.
+    stale_rosters: std::collections::HashSet<String>,
     /// System notices whose conversation has not arrived yet.
     ///
     /// "You were added to a group" reaches this window before the group does,
@@ -1281,6 +1284,14 @@ pub struct WhatsAppApp {
     )>,
     /// A chat clear or delete waiting on the user's word.
     chat_confirmation: Option<chat_actions::ChatConfirmation>,
+    /// A WhatsApp invite preview waiting on the user's word.
+    invite_prompt: Option<invite_prompt::InvitePrompt>,
+    /// A WhatsApp invite link that arrived before this window could show
+    /// it (a cold OS launch): opened once the session answers.
+    pending_invite_link: Option<String>,
+    /// A chat an accepted invite asked to open once its row is hydrated.
+    pending_invite_chat: Option<String>,
+    invite_generation: u64,
     /// The forward picker, while one message waits for a destination.
     forward_picker: Option<forward::ForwardPicker>,
     pending_message_actions: HashSet<(String, String)>,
@@ -1576,6 +1587,7 @@ impl WhatsAppApp {
                         // point without coupling the paging module to window
                         // handles.
                         app.retry_pending_notification(cx);
+                        app.retry_pending_invite_chat(cx);
                         if bearing {
                             app.sweep_retained_media(cx);
                         }
@@ -1653,10 +1665,13 @@ impl WhatsAppApp {
                         app.apply_chat_page(chats, next, archived, cx);
                         app.reset_notification_retry_backoff();
                         app.retry_pending_notification(cx);
+                        app.retry_pending_invite_chat(cx);
                     }),
                     // Who is in a group, for the line under its name.
                     FromDaemon::Members(roster) => entity.update(cx, |app, cx| {
-                        app.rosters_in_flight.remove(&roster.jid);
+                        if app.finish_stale_roster(&roster.jid) {
+                            return;
+                        }
                         app.group_rosters.insert(roster.jid.clone(), roster);
                         app.sync_composer_mentions(cx);
                         cx.notify();
@@ -1668,7 +1683,9 @@ impl WhatsAppApp {
                     // answer is no longer confirmed: the composer stays out
                     // until a new answer lands.
                     FromDaemon::MembersLost { jid } => entity.update(cx, |app, cx| {
-                        app.rosters_in_flight.remove(&jid);
+                        if app.finish_stale_roster(&jid) {
+                            return;
+                        }
                         if let Some(roster) = app.group_rosters.get_mut(&jid) {
                             roster.posting_known = false;
                         }
@@ -1737,6 +1754,21 @@ impl WhatsAppApp {
                                 {
                                     log::debug!("a window went away while being raised");
                                 }
+                            }
+                        });
+                        Ok(())
+                    }
+                    // A second launch handed this window a WhatsApp invite
+                    // link: raise it, then show the invite prompt here.
+                    FromDaemon::OpenLink(url) => {
+                        cx.update(|cx| {
+                            for target in cx.windows() {
+                                let _ = target.update(cx, |_, window, cx| {
+                                    window.activate_window();
+                                    let _ = entity.update(cx, |app, cx| {
+                                        app.open_link_url(&url, window, cx);
+                                    });
+                                });
                             }
                         });
                         Ok(())
@@ -1938,6 +1970,7 @@ impl WhatsAppApp {
             channel_follow: None,
             member_writes: HashMap::new(),
             rosters_in_flight: std::collections::HashSet::new(),
+            stale_rosters: std::collections::HashSet::new(),
             pending_notices: HashMap::new(),
             video_players: HashMap::new(),
             video_update_task: None,
@@ -1987,6 +2020,10 @@ impl WhatsAppApp {
             unfocused_at: None,
             update: crate::updates::UpdateState::default(),
             chat_confirmation: None,
+            invite_prompt: None,
+            pending_invite_link: None,
+            pending_invite_chat: None,
+            invite_generation: 0,
             forward_picker: None,
             pending_message_actions: HashSet::new(),
             #[cfg(test)]
@@ -2014,6 +2051,7 @@ impl WhatsAppApp {
     pub fn start(&mut self, cx: &mut Context<Self>) {
         self.retry_connection(cx);
         self.pump_notification_activations(cx);
+        self.pump_queued_links(cx);
     }
 
     /// Deliver web-notification clicks to the conversation they name.
@@ -3297,6 +3335,7 @@ impl WhatsAppApp {
         self.member_writes.clear();
         self.chat_confirmation = None;
         self.rosters_in_flight.clear();
+        self.stale_rosters.clear();
         self.watched_status.clear();
         self.pending_notices.clear();
         // Anything mid-flight against a message id that is about to be gone.
@@ -3364,6 +3403,7 @@ impl WhatsAppApp {
         // confirmed is no longer confirmed, so the composer waits for the new
         // answer instead of trusting a stale one.
         self.rosters_in_flight.clear();
+        self.stale_rosters.clear();
         for roster in self.group_rosters.values_mut() {
             roster.posting_known = false;
         }
@@ -4231,12 +4271,19 @@ impl WhatsAppApp {
         cx.notify();
     }
 
-    /// Ask who is in `jid`, if it is a group and nobody is asking already.
-    ///
-    /// On every open rather than once per session: membership changes while
-    /// the window is running, and the answer normally costs nothing — the
-    /// daemon's connection keeps the list because sending needs one. What is
-    /// already known stays on screen until the new answer lands.
+    /// Discard a roster fetched before our membership changed.
+    fn finish_stale_roster(&mut self, jid: &str) -> bool {
+        self.rosters_in_flight.remove(jid);
+        if !self.stale_rosters.remove(jid) {
+            return false;
+        }
+        if self.selected_chat.as_deref() == Some(jid) && !self.group_rosters.contains_key(jid) {
+            self.request_group_members(jid);
+        }
+        true
+    }
+
+    /// Refresh membership on open unless a request is already pending.
     fn request_group_members(&mut self, jid: &str) {
         // Channels too: they have no members to list, but the same answer
         // says whether this account may post in one.
@@ -5897,9 +5944,12 @@ impl Render for WhatsAppApp {
             .on_action(|item: &CopyLiteral, _, cx| {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(item.text.to_string()));
             })
-            .on_action(|link: &OpenMessageLink, _window, cx| {
-                cx.open_url(&link.url);
-            });
+            .on_action(cx.listener(|app, link: &OpenMessageLink, window, cx| {
+                let url = link.url.clone();
+                if !app.open_link_url(&url, window, cx) {
+                    cx.open_url(&url);
+                }
+            }));
         let root = Self::register_chat_action_handlers(root, cx);
 
         // Whether this frame draws the app rather than a screen on the way to
@@ -5908,6 +5958,9 @@ impl Render for WhatsAppApp {
             self.app_state,
             AppState::Connected | AppState::Offline | AppState::OfflineLoggedOut { .. }
         );
+        if connected && self.pending_invite_link.is_some() && self.client.is_some() {
+            self.open_queued_invite_link(window, cx);
+        }
 
         let paste_preview = self.paste_preview.as_ref().map(|preview| {
             render_paste_preview(
@@ -5945,6 +5998,20 @@ impl Render for WhatsAppApp {
                 self.chat_confirmation.as_ref().map(|confirmation| {
                     chat_actions::render_chat_confirmation(
                         confirmation,
+                        cx.entity().clone(),
+                        &self.message_delete_focus,
+                        cx,
+                    )
+                    .into_any_element()
+                })
+            })
+            .or_else(|| {
+                // Same modal surface and focus rules as the confirmations
+                // above; an invite prompt never shows beside them.
+                self.invite_prompt.as_ref().map(|prompt| {
+                    invite_prompt::render_invite_prompt(
+                        prompt,
+                        prompt.already_joined,
                         cx.entity().clone(),
                         &self.message_delete_focus,
                         cx,

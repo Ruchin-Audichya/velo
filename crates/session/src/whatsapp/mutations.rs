@@ -750,6 +750,61 @@ impl WhatsAppClient {
             let Some(live) = session.lock().await.clone() else {
                 return Err("no session yet".to_string());
             };
+            if chat.is_newsletter() {
+                // Deleting a channel has to unfollow it as well: the app-state
+                // delete alone hides the chat while the server keeps the
+                // subscription, so the channel sync would recreate the row.
+                // If leaving fails, only continue when the server already says
+                // this account is not subscribed.
+                if let Err(leave_error) = live.client.newsletter().leave(&chat).await {
+                    let still_subscribed = match live.client.newsletter().get_metadata(&chat).await
+                    {
+                        Ok(meta) => super::ops::channel_is_subscribed(meta.role.as_ref()),
+                        Err(_) => true,
+                    };
+                    if still_subscribed {
+                        return Err(leave_error.to_string());
+                    }
+                }
+            }
+            if chat.is_group() {
+                // Bound the phone patch and our local copy to the same
+                // snapshot. Locally generated notices have no wire key.
+                let now = wacore::time::now_utc();
+                let recent = live
+                    .chat_store
+                    .messages(&chat, None, 32)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let boundary = recent
+                    .iter()
+                    .find(|m| m.group_membership.is_none())
+                    .map_or(now.timestamp(), |m| m.timestamp.timestamp());
+                let keys = recent
+                    .into_iter()
+                    .filter(|m| m.timestamp.timestamp() == boundary && m.group_membership.is_none())
+                    .map(|m| (m.id, m.from_me, Some(m.sender_jid.to_string())))
+                    .collect();
+                let range = super::read_message_range(&chat, (boundary, keys));
+                live.client
+                    .chat_actions()
+                    .delete_chat(&chat, true, Some(range.clone()))
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let mut action = wa::sync_action_value::DeleteChatAction::default();
+                action.message_range = MessageField::some(range);
+                let update = wacore::types::events::DeleteChatUpdate::builder()
+                    .jid(chat)
+                    .delete_media(true)
+                    .timestamp(now)
+                    .action(Box::new(action))
+                    .from_full_sync(false)
+                    .build();
+                live.chat_store
+                    .handler()
+                    .handle_event(Arc::new(Event::DeleteChatUpdate(update)));
+                return live.chat_store.flush().await.map_err(|e| e.to_string());
+            }
             live.client
                 .chat_actions()
                 .delete_chat(&chat, true, None)
