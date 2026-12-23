@@ -1462,6 +1462,18 @@ pub(super) async fn run_pass<S: MetadataSource + ?Sized>(
     );
 }
 
+/// The local channels the server's list no longer has.
+///
+/// None at all when that list is empty. Unfollowing the last channel and an
+/// answer that came back hollow look the same from here, and one of them
+/// costs every channel's stored history. A leftover row is the smaller price.
+fn unfollowed<'a>(local: impl Iterator<Item = &'a String>, keep: &HashSet<String>) -> Vec<String> {
+    if keep.is_empty() {
+        return Vec::new();
+    }
+    local.filter(|jid| !keep.contains(*jid)).cloned().collect()
+}
+
 /// Ensure every channel the server says this account follows has a local row,
 /// name, mute state and at least one page of history. A channel followed on
 /// the phone has no local row until something mentions it, so the full pass
@@ -1510,11 +1522,7 @@ async fn sync_subscribed_channels(
     // server, so its local row and history go. Only a successful list is
     // authoritative; a failed call returned above without pruning anything.
     let keep: HashSet<String> = subscribed.iter().map(|meta| meta.jid.to_string()).collect();
-    let stale: Vec<String> = local
-        .keys()
-        .filter(|jid| !keep.contains(*jid))
-        .cloned()
-        .collect();
+    let stale = unfollowed(local.keys(), &keep);
     let unchanged = stale.is_empty() && local.len() == keep.len();
     debug!(
         "channel sync: local={}, subscribed={}, stale={}",
@@ -1761,6 +1769,14 @@ mod tests {
             _ = signal.channel_hint.notified() => panic!("duplicate hint"),
             _ = std::future::ready(()) => {}
         }
+    }
+
+    #[test]
+    fn an_empty_channel_list_never_clears_the_channels_already_here() {
+        let local = ["1@newsletter".to_string(), "2@newsletter".to_string()];
+        assert!(unfollowed(local.iter(), &HashSet::new()).is_empty());
+        let keep = HashSet::from(["1@newsletter".to_string()]);
+        assert_eq!(unfollowed(local.iter(), &keep), ["2@newsletter"]);
     }
 
     #[test]
