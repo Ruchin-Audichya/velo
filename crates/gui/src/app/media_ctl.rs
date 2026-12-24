@@ -997,6 +997,7 @@ impl WhatsAppApp {
                     // Cache the downloaded audio and play it
                     let _ = entity.update(cx, |app, cx| {
                         app.finish_download(&msg_id);
+                        app.pump_auto_downloads(cx);
                         // Cache the audio data in the message so we don't need to download again
                         app.update_message_media_data(&msg_id, data.clone(), cx);
                         // Autoplay only if the user hasn't started other media
@@ -1024,6 +1025,7 @@ impl WhatsAppApp {
                     );
                     let _ = entity.update(cx, |app, cx| {
                         app.finish_download(&msg_id);
+                        app.pump_auto_downloads(cx);
                         cx.notify();
                     });
                 }
