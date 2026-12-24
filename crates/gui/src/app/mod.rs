@@ -521,8 +521,8 @@ use velo_audio::{AudioPlayer, AudioRecorder, encode_to_opus_ogg};
 use velo_core::{
     AppState, Availability, CachedQrCode, CallOutcome, CallRecord, CallState, Chat, ChatMessage,
     ComposingKind, DownloadableMedia, Ending, Issued, MediaContent, MessageStatus, OutgoingCall,
-    PresenceRegistry, QuotedMessage, ReceiptType, Resend, Stage, SystemNotice, TypingSummary,
-    UiEvent,
+    PresenceRegistry, QuotedMessage, ReceiptType, Resend, SelfHistoryStatus, Stage, SystemNotice,
+    TypingSummary, UiEvent,
 };
 
 // ChatListCache is now in chats.rs and re-exported above
@@ -813,6 +813,14 @@ pub enum OfflineRecovery {
 
 /// How many sends with mentions a retry can still reproduce exactly.
 const MAX_SENT_MENTIONS: usize = 64;
+
+/// A background self-chat history recovery this window is following.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SelfHistoryState {
+    pub(crate) jid: String,
+    pub(crate) recovered: u64,
+    pub(crate) status: SelfHistoryStatus,
+}
 
 /// Main application struct
 pub struct WhatsAppApp {
@@ -1319,7 +1327,7 @@ pub struct WhatsAppApp {
     /// The same account's LID. A chat with your own number can be keyed by
     /// either alias, and neither string matches the other.
     account_lid: Option<String>,
-    requesting_self_history: bool,
+    self_history: Option<SelfHistoryState>,
     /// Every plugin the daemon loaded, what each wants drawn, and the boxes
     /// this window holds for their text fields. See [`plugins_ctl`].
     plugins: Entity<plugins_ctl::Plugins>,
@@ -2050,7 +2058,7 @@ impl WhatsAppApp {
             account_name: None,
             account_jid: None,
             account_lid: None,
-            requesting_self_history: false,
+            self_history: None,
             settings: cx.new(|_| settings::Settings::new()),
             status_tick: None,
             heartbeat: None,
@@ -2744,6 +2752,15 @@ impl WhatsAppApp {
             return chat.jid.clone();
         }
         jid
+    }
+
+    /// How many older messages the active recovery for `jid` has landed, if
+    /// one is running for this conversation.
+    pub(crate) fn self_history_recovered_for(&self, jid: &str) -> Option<u64> {
+        let state = self.self_history.as_ref()?;
+        (state.status == SelfHistoryStatus::Running
+            && (state.jid == jid || (self.is_own_number(&state.jid) && self.is_own_number(jid))))
+        .then_some(state.recovered)
     }
 
     /// Whether this device is paired at all.

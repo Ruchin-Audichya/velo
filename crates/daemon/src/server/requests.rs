@@ -143,6 +143,9 @@ pub(super) async fn handle_request(
         ClientRequest::CancelUpload { local_id } => {
             acted(dispatch(hub, commands, Action::CancelUpload(local_id)).await)
         }
+        ClientRequest::CancelSelfHistory { jid } => {
+            acted(dispatch(hub, commands, Action::CancelSelfHistory(jid)).await)
+        }
         ClientRequest::SendMedia(request) => {
             acted(dispatch(hub, commands, Action::SendMedia(*request)).await)
         }

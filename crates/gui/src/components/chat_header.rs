@@ -147,13 +147,13 @@ fn subtitle(
     }
 }
 
-// Eleven, and each one is a fact about this header that the app does not hand
+// Twelve, and each one is a fact about this header that the app does not hand
 // over as a unit: what the conversation is, what it is doing, who is in it,
 // and what this window may do to it. A struct here would be a struct with
-// eleven fields and one construction site.
+// twelve fields and one construction site.
 #[expect(
     clippy::too_many_arguments,
-    reason = "eleven facts, none of them a group"
+    reason = "twelve facts, none of them a group"
 )]
 pub fn render_chat_header(
     chat: &Chat,
@@ -167,6 +167,9 @@ pub fn render_chat_header(
     // Whether this conversation is with the account's own number, which is
     // the one case where the name alone does not identify it.
     is_own_number: bool,
+    // How many older messages background recovery has landed for this
+    // conversation, while it is running.
+    self_history_recovered: Option<u64>,
     // Whether this window can reach the network at all. Offline, a call
     // button that still looked live would place a call into nothing.
     can_send: bool,
@@ -189,7 +192,12 @@ pub fn render_chat_header(
     // self-chat nor an offline window has a peer whose status we can show.
     let availability = availability.filter(|_| !is_own_number && can_send && typing.is_none());
     let subtitle = if is_own_number {
-        Some((crate::tr!(MessageYourself).to_string(), false))
+        let label = match self_history_recovered {
+            Some(0) => crate::tr!(SelfHistoryInProgress).to_string(),
+            Some(recovered) => crate::tr!(self_history_progress, recovered),
+            None => crate::tr!(MessageYourself).to_string(),
+        };
+        Some((label, false))
     } else {
         subtitle(chat, typing, availability, members, channel_subscribers)
     };
@@ -228,6 +236,7 @@ pub fn render_chat_header(
             chat,
             can_send,
             is_own_number,
+            self_history_recovered,
             plugin_actions,
             entity,
             layout,
@@ -338,6 +347,7 @@ fn render_actions(
     chat: &Chat,
     can_send: bool,
     is_own_number: bool,
+    self_history_recovered: Option<u64>,
     plugin_actions: Vec<gpui::AnyElement>,
     entity: Entity<WhatsAppApp>,
     layout: ResponsiveLayout,
@@ -432,7 +442,8 @@ fn render_actions(
             overflow_jid,
             overflow_entity,
             HeaderChatState {
-                request_history: is_own_number && can_send,
+                request_history: is_own_number && (can_send || self_history_recovered.is_some()),
+                self_history_recovered,
                 is_group: chat.is_group,
                 pinned: chat.pinned_at.is_some(),
                 muted: chat
@@ -454,6 +465,7 @@ fn render_actions(
 #[derive(Clone, Copy)]
 struct HeaderChatState {
     request_history: bool,
+    self_history_recovered: Option<u64>,
     is_group: bool,
     pinned: bool,
     muted: bool,
@@ -508,15 +520,37 @@ fn render_overflow_menu(
                     }),
             );
         let menu = if state.request_history {
-            let history = call_entity.clone();
-            let target = jid.clone();
-            menu.item(
-                PopupMenuItem::new(crate::tr!(RequestOlderMessages))
-                    .icon(IconName::ArrowDown)
-                    .on_click(move |_, _, cx| {
-                        history.update(cx, |app, cx| app.request_self_history(&target, cx));
-                    }),
-            )
+            if let Some(recovered) = state.self_history_recovered {
+                let label = if recovered == 0 {
+                    crate::tr!(SelfHistoryInProgress).to_string()
+                } else {
+                    crate::tr!(self_history_progress, recovered)
+                };
+                let history = call_entity.clone();
+                let target = jid.clone();
+                menu.item(
+                    PopupMenuItem::new(label)
+                        .icon(IconName::LoaderCircle)
+                        .disabled(true),
+                )
+                .item(
+                    PopupMenuItem::new(crate::tr!(SelfHistoryCancel))
+                        .icon(IconName::Close)
+                        .on_click(move |_, _, cx| {
+                            history.update(cx, |app, cx| app.cancel_self_history(&target, cx));
+                        }),
+                )
+            } else {
+                let history = call_entity.clone();
+                let target = jid.clone();
+                menu.item(
+                    PopupMenuItem::new(crate::tr!(RequestOlderMessages))
+                        .icon(IconName::ArrowDown)
+                        .on_click(move |_, _, cx| {
+                            history.update(cx, |app, cx| app.request_self_history(&target, cx));
+                        }),
+                )
+            }
         } else {
             menu
         };

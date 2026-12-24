@@ -2231,6 +2231,11 @@ impl SessionHandle {
         rx
     }
 
+    /// Stop background self-chat history recovery for this account.
+    pub fn cancel_self_history(&self, jid: String) {
+        self.tell(ClientRequest::CancelSelfHistory { jid });
+    }
+
     /// Forward one stored message to another chat.
     pub fn forward_message(
         &self,

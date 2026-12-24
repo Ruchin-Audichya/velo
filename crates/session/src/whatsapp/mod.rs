@@ -434,6 +434,9 @@ pub(crate) struct Session {
 /// moment it is let go. Nothing observable sits in between.
 pub(crate) type SessionSlot = Arc<Mutex<Option<Arc<Session>>>>;
 
+/// Active self-chat recovery runs: bare chat address -> stop flag.
+pub(crate) type SelfHistoryRuns = Arc<std::sync::Mutex<HashMap<String, Arc<AtomicBool>>>>;
+
 /// A handle for recording avatar descriptors from outside the session task.
 ///
 /// The daemon fetches the bytes and the session owns the store, so the write
@@ -847,6 +850,9 @@ pub struct WhatsAppClient {
     /// next message did.
     reload: Arc<tokio::sync::Notify>,
     history_budget: Arc<ui_queue::HistoryBudget>,
+    /// Background self-chat history recoveries, keyed by bare chat address.
+    /// Holding an entry means a run is active; the flag asks it to stop.
+    self_history: SelfHistoryRuns,
     /// Asks the avatar resolver for a pass, and whether it must forget first.
     ///
     /// Its own lifecycle, deliberately not the reloader's: a picture is
@@ -925,6 +931,7 @@ impl WhatsAppClient {
             shutdown: Arc::new(tokio::sync::Notify::new()),
             reload,
             history_budget,
+            self_history: Arc::new(std::sync::Mutex::new(HashMap::new())),
             resolve_avatars,
             resolve_chat_names,
         })
@@ -934,6 +941,11 @@ impl WhatsAppClient {
     /// drop with it. Idempotent; a signal fired before the loop is up still
     /// lands (notify_one stores a permit).
     pub fn shutdown(&self) {
+        if let Ok(runs) = self.self_history.lock() {
+            for cancel in runs.values() {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        }
         self.shutdown.notify_one();
     }
 

@@ -371,6 +371,9 @@ pub fn render_connected_view(
     let is_own_number = open_chat
         .as_deref()
         .is_some_and(|jid| app.is_own_number(jid));
+    let self_history_recovered = open_chat
+        .as_deref()
+        .and_then(|jid| app.self_history_recovered_for(jid));
     let can_send = app.can_send();
 
     // Which surfaces this frame gives the keyboard somewhere to land. Only
@@ -508,6 +511,7 @@ pub fn render_connected_view(
                         composer_access,
                         offline_recovery,
                         is_own_number,
+                        self_history_recovered,
                         plugin_actions,
                         media: media.clone(),
                         away_from_latest,
@@ -729,6 +733,8 @@ struct ChatAreaProps<'a> {
     offline_recovery: Option<OfflineRecovery>,
     /// Whether the open conversation is with this account's own number.
     is_own_number: bool,
+    /// Live count while older self-chat history recovery is running.
+    self_history_recovered: Option<u64>,
     /// What plugins want in the conversation's header, already rendered.
     ///
     /// Built here rather than inside the header, because drawing a widget
@@ -764,6 +770,7 @@ fn render_chat_area(
         composer_access,
         offline_recovery,
         is_own_number,
+        self_history_recovered,
         plugin_actions,
         away_from_latest,
         jump_count,
@@ -836,6 +843,7 @@ fn render_chat_area(
                     members,
                     channel_subscribers,
                     is_own_number,
+                    self_history_recovered,
                     can_send,
                     entity.clone(),
                     plugin_actions,

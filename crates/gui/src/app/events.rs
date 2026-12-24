@@ -321,6 +321,7 @@ impl WhatsAppApp {
             }
             UiEvent::LoggedOut(message) => {
                 self.uploads = Default::default();
+                self.self_history = None;
                 if matches!(&self.app_state, AppState::OfflineLoggedOut { .. }) {
                     return;
                 }
@@ -335,6 +336,7 @@ impl WhatsAppApp {
                 // WhatsApp disconnected, but the daemon connection carrying
                 // this event is still alive. Its supervisor owns recovery.
                 warn!("WhatsApp disconnected: {reason}");
+                self.self_history = None;
                 self.leave_connected_view(None, cx);
                 self.recovery.update(cx, |recovering, _| recovering.stop());
                 self.app_state = AppState::Offline;
@@ -656,6 +658,58 @@ impl WhatsAppApp {
                     error
                 );
             }
+            UiEvent::SelfHistoryProgress {
+                jid,
+                recovered,
+                status,
+            } => self.handle_self_history_progress(jid, recovered, status, cx),
+        }
+    }
+
+    fn handle_self_history_progress(
+        &mut self,
+        jid: String,
+        recovered: u64,
+        status: SelfHistoryStatus,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_own_number(&jid) {
+            return;
+        }
+        let target = self.self_chat_key(jid);
+        match status {
+            SelfHistoryStatus::Running => {
+                self.self_history = Some(SelfHistoryState {
+                    jid: target.clone(),
+                    recovered,
+                    status,
+                });
+                self.forget_chat_paging(std::slice::from_ref(&target), cx);
+                self.ensure_timeline_page(&target, cx);
+                cx.notify();
+            }
+            SelfHistoryStatus::Done => {
+                self.self_history = None;
+                self.forget_chat_paging(std::slice::from_ref(&target), cx);
+                self.ensure_timeline_page(&target, cx);
+                let text = if recovered == 0 {
+                    crate::tr!(SelfHistoryNone).to_string()
+                } else {
+                    crate::tr!(self_history_progress, recovered)
+                };
+                self.notify_user(text, notices::Tone::Info, cx);
+                cx.notify();
+            }
+            SelfHistoryStatus::Cancelled => {
+                self.self_history = None;
+                self.notify_user(crate::tr!(SelfHistoryCancelled), notices::Tone::Info, cx);
+                cx.notify();
+            }
+            SelfHistoryStatus::Failed => {
+                self.self_history = None;
+                self.notify_user(crate::tr!(SelfHistoryFailed), notices::Tone::Problem, cx);
+                cx.notify();
+            }
         }
     }
 }
@@ -765,6 +819,37 @@ mod channel_tests {
 #[cfg(test)]
 mod self_chat_tests {
     use super::*;
+
+    #[gpui::test]
+    fn self_history_progress_tracks_batches_and_clears_when_done(cx: &mut gpui::TestAppContext) {
+        let app = cx.new(WhatsAppApp::new);
+        app.update(cx, |app, cx| {
+            let lid = "123456789@lid";
+            app.account_jid = Some("15550100199:57@s.whatsapp.net".into());
+            app.account_lid = Some("123456789:57@lid".into());
+            app.chats
+                .push(Arc::new(Chat::from_store(lid.into(), "You".into(), 0)));
+            app.handle_event(
+                UiEvent::SelfHistoryProgress {
+                    jid: lid.into(),
+                    recovered: 25,
+                    status: SelfHistoryStatus::Running,
+                },
+                cx,
+            );
+            assert_eq!(app.self_history_recovered_for(lid), Some(25));
+            app.handle_event(
+                UiEvent::SelfHistoryProgress {
+                    jid: lid.into(),
+                    recovered: 50,
+                    status: SelfHistoryStatus::Done,
+                },
+                cx,
+            );
+            assert_eq!(app.self_history_recovered_for(lid), None);
+            assert!(app.self_history.is_none());
+        });
+    }
 
     #[gpui::test]
     fn send_refresh_keeps_older_phone_history(cx: &mut gpui::TestAppContext) {

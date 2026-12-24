@@ -511,19 +511,13 @@ impl Bridge {
                     ));
                     return None;
                 }
-                let task = client.history_backfill(jid, 50);
-                velo_session::spawn(async move {
-                    let result = task
-                        .await
-                        .map_err(|error| error.to_string())
-                        .and_then(|result| result.map(|_| ()));
-                    answer_now(
-                        &answer_to,
-                        answered(id, Ok(DaemonMessage::ChatActed { id, result })),
-                    );
-                    let _ = reply.send(CommandOutcome::Accepted);
-                    drop(permit);
-                });
+                client.start_self_history(jid);
+                answer_now(
+                    &answer_to,
+                    answered(id, Ok(DaemonMessage::ChatActed { id, result: Ok(()) })),
+                );
+                let _ = reply.send(CommandOutcome::Accepted);
+                drop(permit);
                 None
             }
             Action::ForwardMessage {
@@ -2250,6 +2244,10 @@ impl Bridge {
                 if let Some(cancel) = self.uploads.remove(&id) {
                     let _ = cancel.send(());
                 }
+                CommandOutcome::Accepted
+            }
+            Action::CancelSelfHistory(jid) => {
+                client.cancel_self_history(&jid);
                 CommandOutcome::Accepted
             }
             Action::SendMedia(velo_ipc::SendMedia {

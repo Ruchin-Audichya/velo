@@ -6,7 +6,11 @@
 //! wire in them. The daemon maps each onto its protocol DTOs, which is
 //! what keeps this crate from depending on the transport it serves.
 
+use std::sync::Arc;
+
+use portable_atomic::{AtomicBool, Ordering};
 use velo_chat_store::MessageCoverage;
+use velo_core::{SelfHistoryStatus, UiEvent};
 use whatsapp_rust::wacore::proto_helpers::MessageExt as _;
 use whatsapp_rust::wacore_binary::jid::{Jid, JidExt as _};
 use whatsapp_rust::waproto::whatsapp as wa;
@@ -21,6 +25,25 @@ use crate::exec::Task;
 /// history-sync path. Long enough for a cold phone to wake and answer, short
 /// enough that an unreachable one costs a wait and not a hung command.
 const HISTORY_SYNC_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// One background self-chat recovery batch, and the most batches one run may
+/// walk before stopping on its own.
+const SELF_HISTORY_BATCH: i64 = 50;
+const SELF_HISTORY_MAX_BATCHES: usize = 40;
+
+/// Normalise a chat address for the recovery map, so a device suffix never
+/// starts a second run for the same conversation.
+fn self_history_key(chat: &Jid) -> String {
+    Jid::new(chat.user_base(), chat.server).to_string()
+}
+
+/// The oldest message in a newest-first page that can anchor a history
+/// request. Locally minted membership notices cannot name a wire message.
+fn next_self_history_anchor(
+    page: &[velo_chat_store::StoredMessage],
+) -> Option<&velo_chat_store::StoredMessage> {
+    page.iter().rev().find(|row| row.group_membership.is_none())
+}
 
 /// Only the linked account may request a self-chat backfill without a
 /// stored anchor. Keep PN and LID namespaces distinct when matching.
@@ -1232,6 +1255,216 @@ impl WhatsAppClient {
         })
     }
 
+    /// Start background recovery of older self-chat messages from the phone.
+    ///
+    /// Returns immediately; the run walks from the newest stored message
+    /// backwards in batches and reports through
+    /// [`UiEvent::SelfHistoryProgress`]. One run per chat may be active.
+    pub fn start_self_history(&self, chat_jid: String) {
+        let Ok(parsed) = chat_jid.parse::<Jid>() else {
+            let _ = self.ui_sender.send(UiEvent::SelfHistoryProgress {
+                jid: chat_jid,
+                recovered: 0,
+                status: SelfHistoryStatus::Failed,
+            });
+            return;
+        };
+        let key = self_history_key(&parsed);
+        let cancel = Arc::new(AtomicBool::new(false));
+        {
+            let Ok(mut runs) = self.self_history.lock() else {
+                let _ = self.ui_sender.send(UiEvent::SelfHistoryProgress {
+                    jid: chat_jid,
+                    recovered: 0,
+                    status: SelfHistoryStatus::Failed,
+                });
+                return;
+            };
+            if runs.contains_key(&key) {
+                return;
+            }
+            runs.insert(key.clone(), Arc::clone(&cancel));
+        }
+        let session = self.session.clone();
+        let reload = self.reload.clone();
+        let ui_sender = self.ui_sender.clone();
+        let runs = self.self_history.clone();
+        drop(self.exec.spawn(async move {
+            let _ = ui_sender.send(UiEvent::SelfHistoryProgress {
+                jid: chat_jid.clone(),
+                recovered: 0,
+                status: SelfHistoryStatus::Running,
+            });
+            let recovery =
+                Self::recover_self_history(&session, &reload, &ui_sender, &chat_jid, &cancel);
+            let outcome = recovery.await;
+            let (recovered, status) = match outcome {
+                Ok((recovered, status)) => (recovered, status),
+                Err(reason) => {
+                    log::warn!("self-chat history recovery failed: {reason}");
+                    (0, SelfHistoryStatus::Failed)
+                }
+            };
+            if matches!(
+                status,
+                SelfHistoryStatus::Done | SelfHistoryStatus::Cancelled
+            ) {
+                reload.notify_one();
+            }
+            let _ = ui_sender.send(UiEvent::SelfHistoryProgress {
+                jid: chat_jid,
+                recovered,
+                status,
+            });
+            if let Ok(mut runs) = runs.lock() {
+                runs.remove(&key);
+            }
+        }));
+    }
+
+    /// Ask an active self-chat history recovery to stop at its next check.
+    pub fn cancel_self_history(&self, chat_jid: &str) {
+        let Ok(parsed) = chat_jid.parse::<Jid>() else {
+            return;
+        };
+        let key = self_history_key(&parsed);
+        if let Ok(runs) = self.self_history.lock()
+            && let Some(cancel) = runs.get(&key)
+        {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    async fn recover_self_history(
+        session: &super::SessionSlot,
+        reload: &Arc<tokio::sync::Notify>,
+        ui_sender: &super::UiEventSender,
+        requested_jid: &str,
+        cancel: &AtomicBool,
+    ) -> Result<(u64, SelfHistoryStatus), String> {
+        let mut chat: Jid = requested_jid
+            .parse()
+            .map_err(|_| "not a chat address".to_string())?;
+        let Some(live) = session.lock().await.clone() else {
+            return Err("no session yet".to_string());
+        };
+        let account = super::history::own_jids(&live.client);
+        let addresses = self_history_addresses(&chat, &account);
+        if addresses.is_empty() {
+            return Err("history recovery is only available for your own chat".to_string());
+        }
+        chat = Jid::new(chat.user_base(), chat.server);
+        let newest = live
+            .chat_store
+            .messages(&chat, None, SELF_HISTORY_BATCH)
+            .await
+            .map_err(|e| format!("database query failed: {e}"))?;
+        let mut anchor = newest
+            .into_iter()
+            .find(|row| row.group_membership.is_none());
+        if let Some(row) = &anchor
+            && addresses.contains(&row.chat_jid)
+        {
+            chat = row.chat_jid.clone();
+        }
+        let mut recovered = 0u64;
+        let mut batches = 0usize;
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok((recovered, SelfHistoryStatus::Cancelled));
+            }
+            if batches >= SELF_HISTORY_MAX_BATCHES {
+                break;
+            }
+            batches += 1;
+            let (anchor_id, anchor_from_me, anchor_timestamp_ms) = match &anchor {
+                Some(row) => (
+                    row.id.clone(),
+                    row.from_me,
+                    row.timestamp.timestamp_millis(),
+                ),
+                None => (
+                    String::new(),
+                    true,
+                    wacore::time::now_utc().timestamp_millis(),
+                ),
+            };
+            let before = live
+                .chat_store
+                .message_coverage(Some(&chat))
+                .await
+                .map_err(|e| format!("database query failed: {e}"))?;
+            let request = live.client.fetch_message_history(
+                &chat,
+                &anchor_id,
+                anchor_from_me,
+                anchor_timestamp_ms,
+                SELF_HISTORY_BATCH as i32,
+            );
+            let sent = crate::exec::with_timeout(request, HISTORY_SYNC_WAIT)
+                .await
+                .ok_or_else(|| "phone history request timed out".to_string())?;
+            if let Err(e) = sent {
+                return Err(format!("phone history request failed: {e}"));
+            }
+            let deadline = wacore::time::Instant::now() + HISTORY_SYNC_WAIT;
+            let after = loop {
+                if cancel.load(Ordering::Relaxed) {
+                    return Ok((recovered, SelfHistoryStatus::Cancelled));
+                }
+                match live.chat_store.message_coverage(Some(&chat)).await {
+                    Ok(coverage) if history_sync_progressed(before, coverage) => {
+                        break Some(coverage);
+                    }
+                    Ok(_) => {}
+                    Err(e) => return Err(format!("database query failed: {e}")),
+                }
+                if wacore::time::Instant::now() >= deadline {
+                    break None;
+                }
+                crate::exec::sleep(std::time::Duration::from_millis(200)).await;
+            };
+            let Some(after) = after else {
+                break;
+            };
+            recovered =
+                recovered.saturating_add(after.stored_count.saturating_sub(before.stored_count));
+            let _ = ui_sender.send(UiEvent::SelfHistoryProgress {
+                jid: requested_jid.to_string(),
+                recovered,
+                status: SelfHistoryStatus::Running,
+            });
+            reload.notify_one();
+            let cursor = anchor.as_ref().map(velo_chat_store::MessageCursor::from);
+            let page = live
+                .chat_store
+                .messages(&chat, cursor, SELF_HISTORY_BATCH)
+                .await
+                .map_err(|e| format!("database query failed: {e}"))?;
+            let Some(next) = next_self_history_anchor(&page).cloned() else {
+                break;
+            };
+            if addresses.contains(&next.chat_jid) {
+                chat = next.chat_jid.clone();
+            }
+            anchor = Some(next);
+        }
+        if let Err(e) = Self::message_page(
+            &live.chat_store,
+            &live.client,
+            &live.names,
+            chat.to_string(),
+            None,
+            SELF_HISTORY_BATCH,
+        )
+        .await
+        {
+            log::warn!("could not warm the self-chat page after history recovery: {e}");
+        }
+        reload.notify_one();
+        Ok((recovered, SelfHistoryStatus::Done))
+    }
+
     /// Drop the stored payload of revoked messages, keeping tombstones.
     pub fn purge_messages(&self, chat_jid: Option<String>) -> Task<Result<u64, String>> {
         let session = self.session.clone();
@@ -1583,5 +1816,69 @@ mod self_history_tests {
         assert!(self_history_addresses(&wrong_phone, &account).is_empty());
         assert!(self_history_addresses(&wrong_lid, &account).is_empty());
         assert!(self_history_addresses(&phone, &[]).is_empty());
+    }
+
+    #[test]
+    fn self_history_map_key_ignores_device_suffixes() {
+        let phone: Jid = "15550100199:57@s.whatsapp.net".parse().unwrap();
+        let lid: Jid = "123456789:57@lid".parse().unwrap();
+        assert_eq!(self_history_key(&phone), "15550100199@s.whatsapp.net");
+        assert_eq!(self_history_key(&lid), "123456789@lid");
+    }
+
+    fn stored_row(
+        id: &str,
+        ms: i64,
+        seq: i64,
+        membership: Option<velo_core::GroupMembership>,
+    ) -> velo_chat_store::StoredMessage {
+        let jid: Jid = "15550100199@s.whatsapp.net".parse().unwrap();
+        velo_chat_store::StoredMessage {
+            group_membership: membership,
+            chat_jid: jid.clone(),
+            id: id.to_string(),
+            sender_jid: jid,
+            from_me: true,
+            timestamp: whatsapp_rust::wacore::time::from_millis(ms).unwrap(),
+            kind: velo_chat_store::MessageKind::Text,
+            text: Some("note".into()),
+            message: None,
+            status: velo_chat_store::MessageStatus::Delivered,
+            starred: false,
+            edited_at: None,
+            revoked: false,
+            local_revoke_placeholder: false,
+            received_as_shared_history: false,
+            seq,
+        }
+    }
+
+    #[test]
+    fn next_anchor_is_the_oldest_message_that_can_name_a_wire_row() {
+        let notice = velo_core::GroupMembership {
+            action: velo_core::MembershipAction::Add,
+            actor: None,
+            participants: vec![],
+        };
+        let page = vec![
+            stored_row("newest", 3_000, 3, None),
+            stored_row("middle", 2_000, 2, None),
+            stored_row("notice", 1_000, 1, Some(notice)),
+        ];
+        let next = next_self_history_anchor(&page).expect("an older usable row");
+        assert_eq!(next.id, "middle");
+
+        let only_notices = vec![stored_row(
+            "notice",
+            1_000,
+            1,
+            Some(velo_core::GroupMembership {
+                action: velo_core::MembershipAction::Add,
+                actor: None,
+                participants: vec![],
+            }),
+        )];
+        assert!(next_self_history_anchor(&only_notices).is_none());
+        assert!(next_self_history_anchor(&[]).is_none());
     }
 }

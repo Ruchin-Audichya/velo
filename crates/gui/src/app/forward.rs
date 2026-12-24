@@ -119,34 +119,35 @@ impl WhatsAppApp {
         if !self.can_send() || !self.is_own_number(jid) {
             return;
         }
-        self.notify_user(crate::tr!(AskingPhoneForHistory), notices::Tone::Info, cx);
-        if self.requesting_self_history {
+        if self.self_history_recovered_for(jid).is_some() {
             return;
         }
         let Some(client) = &self.client else {
             return;
         };
-        self.requesting_self_history = true;
         let jid = jid.to_owned();
         let answer = client.backfill_self_chat(jid.clone());
+        self.notify_user(crate::tr!(AskingPhoneForHistory), notices::Tone::Info, cx);
         cx.spawn(async move |entity: WeakEntity<Self>, cx| {
-            let sent = matches!(answer.await, Ok(Ok(())));
+            if matches!(answer.await, Ok(Ok(()))) {
+                return;
+            }
             let _ = entity.update(cx, |app, cx| {
-                app.requesting_self_history = false;
                 if !app.is_own_number(&jid) {
                     return;
                 }
-                if sent {
-                    let target = app.self_chat_key(jid);
-                    app.forget_chat_paging(std::slice::from_ref(&target), cx);
-                    app.ensure_timeline_page(&target, cx);
-                    app.notify_user(crate::tr!(SelfHistoryRequested), notices::Tone::Info, cx);
-                } else {
-                    app.notify_user(crate::tr!(SelfHistoryFailed), notices::Tone::Problem, cx);
-                }
+                app.notify_user(crate::tr!(SelfHistoryFailed), notices::Tone::Problem, cx);
             });
         })
         .detach();
+    }
+
+    pub(crate) fn cancel_self_history(&mut self, jid: &str, cx: &mut Context<Self>) {
+        let Some(client) = &self.client else {
+            return;
+        };
+        client.cancel_self_history(jid.to_owned());
+        cx.notify();
     }
 
     pub(super) fn open_forward_picker(
