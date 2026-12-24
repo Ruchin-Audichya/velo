@@ -207,6 +207,23 @@ pub(super) async fn handle_request(
             )
             .await
         }
+        ClientRequest::BackfillSelfChat { jid } => {
+            let id = match addressed(id, "a self-chat history request needs an id") {
+                Ok(id) => id,
+                Err(answer) => return answer,
+            };
+            out_of_band(
+                hub,
+                commands,
+                id,
+                Action::BackfillSelfChat {
+                    id,
+                    jid,
+                    answer_to: outbox.clone(),
+                },
+            )
+            .await
+        }
         ClientRequest::ForwardMessage {
             source_jid,
             message_id,

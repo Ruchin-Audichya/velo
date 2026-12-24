@@ -226,12 +226,12 @@ pub fn render_chat_header(
         ))
         .child(render_actions(
             chat,
-            can_send && !is_own_number,
+            can_send,
+            is_own_number,
             plugin_actions,
             entity,
             layout,
             metrics,
-            cx,
         ))
 }
 
@@ -337,17 +337,17 @@ fn render_identity(
 fn render_actions(
     chat: &Chat,
     can_send: bool,
+    is_own_number: bool,
     plugin_actions: Vec<gpui::AnyElement>,
     entity: Entity<WhatsAppApp>,
     layout: ResponsiveLayout,
     metrics: Metrics,
-    _cx: &App,
 ) -> impl IntoElement + use<> {
     // Calls are 1:1 only: gate on a parsed PN/LID user JID, since !is_group
     // alone would still offer calls to status/broadcast and newsletter rows.
     // Offline is as much a reason a call cannot be placed as the JID being a
     // group: both mean the button would do nothing.
-    let callable = is_callable_user(&chat.jid) && can_send;
+    let callable = is_callable_user(&chat.jid) && can_send && !is_own_number;
     let call_jid = chat.jid.clone();
     let video_jid = chat.jid.clone();
     let overflow_jid = chat.jid.clone();
@@ -432,6 +432,7 @@ fn render_actions(
             overflow_jid,
             overflow_entity,
             HeaderChatState {
+                request_history: is_own_number && can_send,
                 is_group: chat.is_group,
                 pinned: chat.pinned_at.is_some(),
                 muted: chat
@@ -452,6 +453,7 @@ fn render_actions(
 /// What the menu needs to know to name each toggle the right way round.
 #[derive(Clone, Copy)]
 struct HeaderChatState {
+    request_history: bool,
     is_group: bool,
     pinned: bool,
     muted: bool,
@@ -505,6 +507,19 @@ fn render_overflow_menu(
                             .update(cx, |app, cx| app.toggle_conversation_search(window, cx));
                     }),
             );
+        let menu = if state.request_history {
+            let history = call_entity.clone();
+            let target = jid.clone();
+            menu.item(
+                PopupMenuItem::new(crate::tr!(RequestOlderMessages))
+                    .icon(IconName::ArrowDown)
+                    .on_click(move |_, _, cx| {
+                        history.update(cx, |app, cx| app.request_self_history(&target, cx));
+                    }),
+            )
+        } else {
+            menu
+        };
         let menu = chat_action_items(menu, &jid, state);
 
         if !callable {

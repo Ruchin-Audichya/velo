@@ -2223,6 +2223,14 @@ impl SessionHandle {
         rx
     }
 
+    /// Request an older page from the linked phone for this account.
+    pub fn backfill_self_chat(&self, jid: String) -> oneshot::Receiver<Result<(), String>> {
+        let (tx, rx) = oneshot::channel();
+        let request = ClientRequest::BackfillSelfChat { jid };
+        self.ask(request, Awaiting::ChatActed(tx));
+        rx
+    }
+
     /// Forward one stored message to another chat.
     pub fn forward_message(
         &self,

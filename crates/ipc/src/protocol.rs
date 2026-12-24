@@ -1386,6 +1386,11 @@ pub enum ClientRequest {
         message_id: String,
         target_jid: String,
     },
+    /// Ask the linked phone for older self-chat messages. The reply is a
+    /// [`DaemonMessage::ChatActed`]. Messages arrive through history sync.
+    BackfillSelfChat {
+        jid: String,
+    },
     /// Fetch media the daemon has not cached yet.
     ///
     /// The one request whose answer is neither a state change nor an

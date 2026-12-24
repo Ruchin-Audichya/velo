@@ -115,6 +115,40 @@ pub(crate) fn phone_jid(query: &str) -> Option<String> {
 const SHOWN: usize = 60;
 
 impl WhatsAppApp {
+    pub(crate) fn request_self_history(&mut self, jid: &str, cx: &mut Context<Self>) {
+        if !self.can_send() || !self.is_own_number(jid) {
+            return;
+        }
+        self.notify_user(crate::tr!(AskingPhoneForHistory), notices::Tone::Info, cx);
+        if self.requesting_self_history {
+            return;
+        }
+        let Some(client) = &self.client else {
+            return;
+        };
+        self.requesting_self_history = true;
+        let jid = jid.to_owned();
+        let answer = client.backfill_self_chat(jid.clone());
+        cx.spawn(async move |entity: WeakEntity<Self>, cx| {
+            let sent = matches!(answer.await, Ok(Ok(())));
+            let _ = entity.update(cx, |app, cx| {
+                app.requesting_self_history = false;
+                if !app.is_own_number(&jid) {
+                    return;
+                }
+                if sent {
+                    let target = app.self_chat_key(jid);
+                    app.forget_chat_paging(std::slice::from_ref(&target), cx);
+                    app.ensure_timeline_page(&target, cx);
+                    app.notify_user(crate::tr!(SelfHistoryRequested), notices::Tone::Info, cx);
+                } else {
+                    app.notify_user(crate::tr!(SelfHistoryFailed), notices::Tone::Problem, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn open_forward_picker(
         &mut self,
         jid: &str,

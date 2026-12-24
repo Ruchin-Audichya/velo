@@ -128,6 +128,10 @@ catalog! {
     More => ("More", "Mais");
     You => ("You", "Você");
     MessageYourself => ("Message yourself", "Envie uma mensagem para você");
+    RequestOlderMessages => ("Request older messages from phone", "Solicitar mensagens antigas ao celular");
+    AskingPhoneForHistory => ("Requesting older messages from your phone...", "Solicitando mensagens antigas ao celular...");
+    SelfHistoryRequested => ("Request sent. Your phone may return only part of the history.", "Solicitação enviada. O celular pode enviar apenas parte do histórico.");
+    SelfHistoryFailed => ("Could not request history. Check your phone connection and try again.", "Não foi possível solicitar o histórico. Verifique a conexão do celular e tente novamente.");
     TypeAMessage => ("Type a message", "Digite uma mensagem");
     SavingEdit => ("Saving edit...", "Salvando edição...");
     EditingMessage => ("Editing message", "Editando mensagem");

@@ -12,7 +12,7 @@ use velo_ipc::{
     CallAction, ChatSummary, DaemonEvent, DaemonMessage, PageCursor, ProtocolError, RequestId,
 };
 use velo_session::{ReadBoundary, WhatsAppClient};
-use wacore_binary::jid::observe_str;
+use wacore_binary::jid::{Jid, observe_str};
 
 use super::externalize::externalize_messages;
 use super::read_tracker::ReadRecord;
@@ -40,6 +40,15 @@ use velo_wire::response::DaemonResponse;
 /// queued — a front end told to retry is in a better position than one whose
 /// request is sitting in a queue it cannot see.
 pub(super) const MAX_IN_FLIGHT: usize = 64;
+
+fn self_chat_address(account: &velo_ipc::AccountIdentity, target: &str) -> bool {
+    [account.jid.as_deref(), account.lid.as_deref()]
+        .into_iter()
+        .flatten()
+        .filter_map(|raw| raw.parse::<Jid>().ok())
+        .filter(|jid| (jid.is_pn() || jid.is_lid()) && !jid.user_base().is_empty())
+        .any(|jid| Jid::new(jid.user_base(), jid.server).to_string() == target)
+}
 
 impl Bridge {
     /// Act on one client command, and answer the connection that asked.
@@ -472,6 +481,37 @@ impl Bridge {
                     return None;
                 };
                 let task = client.set_message_pin(jid, message_id, period);
+                velo_session::spawn(async move {
+                    let result = task
+                        .await
+                        .map_err(|error| error.to_string())
+                        .and_then(|result| result.map(|_| ()));
+                    answer_now(
+                        &answer_to,
+                        answered(id, Ok(DaemonMessage::ChatActed { id, result })),
+                    );
+                    let _ = reply.send(CommandOutcome::Accepted);
+                    drop(permit);
+                });
+                None
+            }
+            Action::BackfillSelfChat { id, jid, answer_to } => {
+                let Some(permit) = self.permit() else {
+                    let _ = reply.send(too_busy());
+                    return None;
+                };
+                if !self
+                    .hub
+                    .snapshot()
+                    .account
+                    .is_some_and(|account| self_chat_address(&account, &jid))
+                {
+                    let _ = reply.send(CommandOutcome::Refused(
+                        "Open your own chat to request its history.".into(),
+                    ));
+                    return None;
+                }
+                let task = client.history_backfill(jid, 50);
                 velo_session::spawn(async move {
                     let result = task
                         .await
@@ -2304,6 +2344,7 @@ impl Bridge {
             | Action::SearchEverywhere { .. }
             | Action::ChatAction { .. }
             | Action::SetMessagePin { .. }
+            | Action::BackfillSelfChat { .. }
             | Action::ForwardMessage { .. }
             | Action::ListContacts { .. }
             | Action::MessageInfo { .. }
@@ -3201,6 +3242,20 @@ mod tests {
 
     use super::super::tests::{bridge, loaded, message, received, saturate, stored_chat};
     use super::*;
+
+    #[test]
+    fn self_chat_backfill_accepts_only_the_linked_accounts_bare_addresses() {
+        let account = velo_ipc::AccountIdentity {
+            jid: Some("15550100199:57@s.whatsapp.net".into()),
+            lid: Some("123456789:57@lid".into()),
+            name: None,
+        };
+        assert!(self_chat_address(&account, "15550100199@s.whatsapp.net"));
+        assert!(self_chat_address(&account, "123456789@lid"));
+        assert!(!self_chat_address(&account, "15550100199@lid"));
+        assert!(!self_chat_address(&account, "123456789@g.us"));
+        assert!(!self_chat_address(&account, "987654321@lid"));
+    }
 
     #[test]
     fn profile_mapping_preserves_identity_provenance_and_picture_outcome() {

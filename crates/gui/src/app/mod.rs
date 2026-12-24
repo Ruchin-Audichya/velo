@@ -1319,6 +1319,7 @@ pub struct WhatsAppApp {
     /// The same account's LID. A chat with your own number can be keyed by
     /// either alias, and neither string matches the other.
     account_lid: Option<String>,
+    requesting_self_history: bool,
     /// Every plugin the daemon loaded, what each wants drawn, and the boxes
     /// this window holds for their text fields. See [`plugins_ctl`].
     plugins: Entity<plugins_ctl::Plugins>,
@@ -2049,6 +2050,7 @@ impl WhatsAppApp {
             account_name: None,
             account_jid: None,
             account_lid: None,
+            requesting_self_history: false,
             settings: cx.new(|_| settings::Settings::new()),
             status_tick: None,
             heartbeat: None,

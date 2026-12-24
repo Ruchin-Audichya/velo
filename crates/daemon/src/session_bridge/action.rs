@@ -135,6 +135,11 @@ pub enum Action {
         period: Option<velo_core::MessagePinPeriod>,
         answer_to: Outbox,
     },
+    BackfillSelfChat {
+        id: RequestId,
+        jid: String,
+        answer_to: Outbox,
+    },
     ForwardMessage {
         id: RequestId,
         source_jid: String,

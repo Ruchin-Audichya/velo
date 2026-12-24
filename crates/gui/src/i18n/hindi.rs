@@ -129,6 +129,10 @@ hindi_catalog! {
     More => "और";
     You => "आप";
     MessageYourself => "खुद को मैसेज करें";
+    RequestOlderMessages => "फ़ोन से पुराने मैसेज मंगाएँ";
+    AskingPhoneForHistory => "फ़ोन से पुराने मैसेज मंगाए जा रहे हैं...";
+    SelfHistoryRequested => "अनुरोध भेज दिया गया। फ़ोन से कुछ ही पुराने मैसेज मिल सकते हैं।";
+    SelfHistoryFailed => "पुराने मैसेज नहीं मंगा सके। फ़ोन का कनेक्शन जाँचें और फिर कोशिश करें।";
     TypeAMessage => "संदेश लिखें";
     SavingEdit => "बदलाव सहेजा जा रहा है...";
     EditingMessage => "संदेश बदल रहे हैं";

@@ -22,6 +22,25 @@ use crate::exec::Task;
 /// enough that an unreachable one costs a wait and not a hung command.
 const HISTORY_SYNC_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
+/// Only the linked account may request a self-chat backfill without a
+/// stored anchor. Keep PN and LID namespaces distinct when matching.
+fn self_history_addresses(chat: &Jid, account: &[String]) -> Vec<Jid> {
+    let mut addresses = Vec::new();
+    for raw in account {
+        let Ok(jid) = raw.parse::<Jid>() else {
+            continue;
+        };
+        if (jid.is_pn() || jid.is_lid()) && !jid.user_base().is_empty() {
+            addresses.push(Jid::new(jid.user_base(), jid.server));
+        }
+    }
+    let bare = Jid::new(chat.user_base(), chat.server);
+    if !addresses.contains(&bare) {
+        addresses.clear();
+    }
+    addresses
+}
+
 pub(super) fn history_sync_progressed(before: MessageCoverage, after: MessageCoverage) -> bool {
     after.stored_count > before.stored_count
         || after
@@ -1061,20 +1080,61 @@ impl WhatsAppClient {
         count: i64,
     ) -> Task<Result<HistoryCoverage, String>> {
         let session = self.session.clone();
+        let reload = self.reload.clone();
         self.exec.spawn(async move {
-            let chat: Jid = chat_jid
+            let mut chat: Jid = chat_jid
                 .parse()
                 .map_err(|_| "not a chat address".to_string())?;
             let Some(live) = session.lock().await.clone() else {
                 return Err("no session yet".to_string());
             };
-            let oldest = live
+            let account = super::history::own_jids(&live.client);
+            let addresses = self_history_addresses(&chat, &account);
+            let is_self = !addresses.is_empty();
+            if is_self {
+                chat = Jid::new(chat.user_base(), chat.server);
+            }
+            let mut oldest = live
                 .chat_store
                 .oldest_message(&chat)
                 .await
                 .map_err(|e| format!("database query failed: {e}"))?;
-            if let Some(oldest) = oldest {
-                let from_me = oldest.from_me;
+            // Before contact sync the account's other address can hold the
+            // oldest row, even when the selected address has no rows at all.
+            for address in &addresses {
+                if address == &chat {
+                    continue;
+                }
+                let Some(row) = live
+                    .chat_store
+                    .oldest_message(address)
+                    .await
+                    .map_err(|e| format!("database query failed: {e}"))?
+                else {
+                    continue;
+                };
+                let at = row.timestamp;
+                if oldest.as_ref().is_none_or(|old| at < old.timestamp) {
+                    oldest = Some(row);
+                }
+            }
+            // A user explicitly requested history for an empty self-chat.
+            // As for empty channels, ask for the latest batch before now.
+            // A phone can decline this request without sending a reply.
+            let anchor = match oldest {
+                Some(row) => {
+                    if addresses.contains(&row.chat_jid) {
+                        chat = row.chat_jid;
+                    }
+                    Some((row.id, row.from_me, row.timestamp.timestamp_millis()))
+                }
+                None if is_self => {
+                    let now = wacore::time::now_utc().timestamp_millis();
+                    Some((String::new(), true, now))
+                }
+                None => None,
+            };
+            if let Some((id, from_me, timestamp_ms)) = anchor {
                 // Read before the request, not after it. The baseline is what
                 // the store held *before* the ask, and a reply fast enough to
                 // land before a post-request read would already be inside the
@@ -1087,17 +1147,24 @@ impl WhatsAppClient {
                     .message_coverage(Some(&chat))
                     .await
                     .map_err(|e| format!("database query failed: {e}"))?;
-                if let Err(e) = live
-                    .client
-                    .fetch_message_history(
-                        &chat,
-                        &oldest.id,
-                        from_me,
-                        oldest.timestamp.timestamp_millis(),
-                        count.clamp(1, 500) as i32,
-                    )
-                    .await
-                {
+                let request = live.client.fetch_message_history(
+                    &chat,
+                    &id,
+                    from_me,
+                    timestamp_ms,
+                    count.clamp(1, 500) as i32,
+                );
+                let sent = if is_self {
+                    tokio::time::timeout(HISTORY_SYNC_WAIT, request)
+                        .await
+                        .map_err(|_| "phone history request timed out".to_string())?
+                } else {
+                    request.await
+                };
+                if let Err(e) = sent {
+                    if is_self {
+                        return Err(format!("phone history request failed: {e}"));
+                    }
                     // Nothing was asked, so nothing is coming: waiting for a
                     // history sync would spend the whole budget on an answer
                     // that will never arrive. The local backfill below still
@@ -1137,6 +1204,9 @@ impl WhatsAppClient {
                         crate::exec::sleep(std::time::Duration::from_millis(200)).await;
                     }
                 }
+            }
+            if is_self {
+                reload.notify_one();
             }
             let warmed = Self::message_page(
                 &live.chat_store,
@@ -1491,4 +1561,27 @@ async fn materialize_channel(
     live.chat_store.flush().await.map_err(|e| e.to_string())?;
     fetch_channel_history(&live.client, &live.chat_store, channel).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod self_history_tests {
+    use super::*;
+
+    #[test]
+    fn only_this_accounts_two_addresses_allow_empty_history_requests() {
+        let account = vec![
+            "15550100199:57@s.whatsapp.net".to_string(),
+            "123456789:57@lid".to_string(),
+        ];
+        let phone = Jid::pn("15550100199");
+        let lid = Jid::lid("123456789");
+        let expected = vec![phone.clone(), lid.clone()];
+        assert_eq!(self_history_addresses(&phone, &account), expected);
+        assert_eq!(self_history_addresses(&lid, &account), expected);
+        let wrong_phone = Jid::pn("123456789");
+        let wrong_lid = Jid::lid("15550100199");
+        assert!(self_history_addresses(&wrong_phone, &account).is_empty());
+        assert!(self_history_addresses(&wrong_lid, &account).is_empty());
+        assert!(self_history_addresses(&phone, &[]).is_empty());
+    }
 }
