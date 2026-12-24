@@ -33,6 +33,6 @@ jobs:
           RELEASE_HOOK_URL: ${{ secrets.RELEASE_HOOK_URL }}
           RELEASE_HOOK_SECRET: ${{ secrets.RELEASE_HOOK_SECRET }}
           DISCORD_RELEASE_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
-          RELEASE_PING_ROLE_ID: ${{ vars.RELEASE_PING_ROLE_ID }}
+          RELEASE_PING_ROLE_ID: ${{ vars.RELEASE_PING_ROLE_ID || '1585532231542378576' }}  # Release Ping
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

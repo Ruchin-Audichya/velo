@@ -28,6 +28,7 @@ COMPONENTS_V2 = 1 << 15
 GROQ_MODEL = "openai/gpt-oss-20b"
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 AGENT = "velo-bot"
+LOGO = "https://raw.githubusercontent.com/Ruchin-Audichya/velo/main/assets/velo-logo-256.png"
 
 # Order matters: the first match wins, and the first four become the main buttons.
 DOWNLOADS: tuple[tuple[str, str, str], ...] = (
@@ -256,6 +257,7 @@ def main() -> int:
     key = env.get("GROQ_API_KEY") or env.get("GEMINI_API_KEY") or ""
     summary = summarise(release.get("body") or "", provider, key, env.get("LLM_MODEL", ""))
     card = release_card(release, summary, env.get("RELEASE_PING_ROLE_ID", ""))
+    card |= {"username": "Velo", "avatar_url": LOGO}
     join = "&" if "?" in webhook else "?"
     try:
         _request(f"{webhook}{join}with_components=true&wait=true", data=card)
