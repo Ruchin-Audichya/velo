@@ -206,6 +206,54 @@ fn supported_mode(mode: CameraMode) -> bool {
     .is_ok()
 }
 
+/// The language spoken into voice typing, and the way to have its space back.
+fn voice_typing(entity: Entity<WhatsAppApp>, m: Metrics, cx: &App) -> impl IntoElement + use<> {
+    use crate::components::input_area_view::{language_choices, megabytes, save_language, voice};
+    let installed = voice().filter(velo_speech::Voice::installed);
+    let remove = entity.clone();
+    let note = |text: gpui::SharedString| {
+        div()
+            .text_size(m.text_small())
+            .text_color(cx.theme().muted_foreground)
+            .child(text)
+    };
+    group(
+        label(crate::tr!(VoiceTyping), m, cx),
+        div()
+            .flex()
+            .flex_col()
+            .gap(m.space_md())
+            .child(note(crate::tr!(VoiceTypingLanguageHint).into()))
+            .child(language_choices(m, move |code, _, cx| {
+                save_language(code);
+                entity.update(cx, |_, cx| cx.notify());
+            }))
+            .child(note(if installed.is_some() {
+                crate::tr!(
+                    voice_typing_installed,
+                    megabytes(velo_speech::DOWNLOAD_BYTES)
+                )
+                .into()
+            } else {
+                crate::tr!(VoiceTypingNotInstalled).into()
+            }))
+            .children(installed.map(|voice| {
+                div().flex().child(
+                    Button::new("remove-voice")
+                        .label(crate::tr!(VoiceTypingRemove))
+                        .outline()
+                        .on_click(move |_, _, cx| {
+                            if let Err(error) = voice.remove() {
+                                log::warn!("The voice model could not be removed: {error}");
+                            }
+                            remove.update(cx, |_, cx| cx.notify());
+                        }),
+                )
+            })),
+        m,
+    )
+}
+
 pub fn render(
     app: &WhatsAppApp,
     entity: Entity<WhatsAppApp>,
@@ -300,6 +348,9 @@ pub fn render(
             .text_color(cx.theme().muted_foreground)
             .child(app.call_device_status(cx)),
     );
+    if velo_speech::supported() && !app.preparing_call(cx) {
+        content = content.child(voice_typing(entity.clone(), m, cx));
+    }
     if app.preparing_call(cx) {
         content = content.child(
             div()

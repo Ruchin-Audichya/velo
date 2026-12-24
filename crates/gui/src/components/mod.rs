@@ -14,7 +14,7 @@ mod empty_state;
 pub mod file_badge;
 pub mod files_view;
 mod icons;
-mod input_area_view;
+pub(crate) mod input_area_view;
 mod media_viewer;
 mod mentions;
 pub mod message_bubble;

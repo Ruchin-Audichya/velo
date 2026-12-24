@@ -1,0 +1,33 @@
+[package]
+name = "velo-speech"
+description = "Voice typing: speech to text on this computer, in a helper process that exists only while somebody is talking"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+async-channel = "2.5.0"
+
+# A page has no process to put the engine in and no file to map the voice
+# model from, so everything here is a desktop's. See `src/lib.rs`.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+log = { workspace = true }
+portable-atomic = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["std"] }
+sha2 = { version = "0.11.1", default-features = false }
+# The engine: ggml, compiled from source by CMake and linked statically. No
+# default features, because the one default is Metal, and the processor alone
+# is several times faster than speech.
+transcribe-cpp = { version = "0.6.0", default-features = false }
+ureq = "3.5.0"
+velo-audio = { workspace = true }
+
+[lints]
+workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+wacore = { workspace = true }

@@ -91,6 +91,9 @@ pub struct Labs {
     /// Keep what others delete: their message's text and media stay on
     /// this computer, marked as deleted.
     pub show_deleted: bool,
+    /// The language spoken into voice typing, as one of
+    /// [`velo_speech::LANGUAGES`]; `None` to have it detected.
+    pub dictation_language: Option<String>,
     /// Storage preference: auto-download incoming/viewed media by type.
     /// Kept here like `voice_speed` rather than gated on `Labs::enabled`.
     pub auto_download: AutoDownload,
@@ -125,6 +128,15 @@ impl Labs {
     /// Whether messages others deleted are kept and shown.
     pub fn shows_deleted(&self) -> bool {
         self.on(self.show_deleted)
+    }
+
+    /// The language to listen for: its code, and its name to show. `None` to
+    /// have it detected, which is also the answer for one no longer offered.
+    pub fn dictation_language(&self) -> Option<(&'static str, &'static str)> {
+        let chosen = self.dictation_language.as_deref()?;
+        velo_speech::LANGUAGES
+            .into_iter()
+            .find(|(code, _)| *code == chosen)
     }
 
     /// The voice-note speed to start at.

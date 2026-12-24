@@ -20,6 +20,8 @@ pub enum ProductIcon {
     VideoOff,
     Mic,
     MicOff,
+    /// Voice typing: sound going in, a text cursor coming out.
+    VoiceTyping,
     Play,
     Pause,
     Stop,
@@ -80,13 +82,14 @@ pub enum ProductIcon {
 
 impl ProductIcon {
     /// Every icon, so a test can prove each one actually loads.
-    pub const ALL: [Self; 53] = [
+    pub const ALL: [Self; 54] = [
         Self::Phone,
         Self::PhoneOff,
         Self::Video,
         Self::VideoOff,
         Self::Mic,
         Self::MicOff,
+        Self::VoiceTyping,
         Self::Play,
         Self::Pause,
         Self::Stop,
@@ -145,6 +148,7 @@ impl ProductIcon {
             Self::VideoOff => "icons/video-off.svg",
             Self::Mic => "icons/mic.svg",
             Self::MicOff => "icons/mic-off.svg",
+            Self::VoiceTyping => "icons/voice-typing.svg",
             Self::Play => "icons/play.svg",
             Self::Pause => "icons/pause.svg",
             Self::Stop => "icons/stop.svg",

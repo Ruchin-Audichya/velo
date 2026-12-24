@@ -46,7 +46,7 @@ use crate::app::{WhatsAppApp, init_app_bindings};
 /// function — which is why the platform differences below are `cfg`s inside
 /// it rather than two entry points that would drift.
 fn main() {
-    if crate::platform::pdf::worker() {
+    if crate::platform::pdf::worker() || velo_speech::worker() {
         return;
     }
     // Before logging, which reads its stored level from the data folder and

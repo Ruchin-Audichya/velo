@@ -72,4 +72,7 @@ formatted_catalog! {
     channel_subscriber_total(count) => ("{count} subscribers", "{count} inscritos", "{count} सब्सक्राइबर");
     channel_reaction_total(count) => ("{count} reactions", "{count} reações", "{count} रिएक्शन");
     reaction_breakdown(emoji, names) => ("{emoji}: {names}", "{emoji}: {names}", "{emoji}: {names}");
+    voice_typing_download(size) => ("It needs one download first, {size} MB.", "Antes, é preciso um download único de {size} MB.", "पहले एक बार {size} MB डाउनलोड करना होगा।");
+    voice_typing_progress(done, total) => ("Downloading the voice model: {done} of {total} MB", "Baixando o modelo de voz: {done} de {total} MB", "वॉइस मॉडल डाउनलोड हो रहा है: {total} में से {done} MB");
+    voice_typing_installed(size) => ("The voice model is on this computer and takes {size} MB.", "O modelo de voz está neste computador e ocupa {size} MB.", "वॉइस मॉडल इस कंप्यूटर पर है और {size} MB लेता है।");
 }

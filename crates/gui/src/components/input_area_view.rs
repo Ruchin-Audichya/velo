@@ -3,7 +3,10 @@
 //! This component is designed for performance: when the user types,
 //! only this component re-renders, NOT the parent app.
 
+mod dictation;
 mod mentions;
+
+pub(crate) use dictation::{language_choices, megabytes, save_language, voice};
 
 use crate::theme::liquid_glass::{self, Surface};
 use std::time::Duration;
@@ -228,6 +231,7 @@ pub struct InputAreaView {
     can_record: bool,
     /// Voice-effect chips stay behind this control until asked for.
     voice_fx_open: bool,
+    dictation: dictation::Dictation,
 }
 
 impl EventEmitter<InputAreaEvent> for InputAreaView {}
@@ -298,6 +302,7 @@ impl InputAreaView {
             // holding the account, or the page's own session.
             can_record: velo_audio::can_record(),
             voice_fx_open: false,
+            dictation: Default::default(),
         }
     }
 
@@ -484,6 +489,8 @@ impl InputAreaView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui_component::input::InputContent {
+        // Before the draft is read: what was dictated goes with its chat.
+        self.end_dictation(window, cx);
         self.dismiss_mentions(cx);
         let old = self.input.read(cx).content();
         self.input.update(cx, |state, cx| {
@@ -501,7 +508,7 @@ impl InputAreaView {
     /// Read, trim-check, clear and emit the composed message (Enter and the
     /// send button share this path).
     fn submit_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.edit_pending {
+        if self.edit_pending || self.dictating() {
             return;
         }
         let mut text = self.input.read(cx).text().to_string();
@@ -531,6 +538,7 @@ impl InputAreaView {
 
     /// Empty the field, once what was in it has been handed elsewhere.
     pub fn clear_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_dictation(window, cx);
         self.dismiss_mentions(cx);
         self.input
             .update(cx, |state, cx| state.set_value("", window, cx));
@@ -619,8 +627,13 @@ impl Render for InputAreaView {
         let language = crate::i18n::Language::current();
         if self.language != language {
             self.language = language;
+            let placeholder = if self.dictating() {
+                crate::tr!(VoiceTypingListening)
+            } else {
+                crate::tr!(TypeAMessage)
+            };
             self.input.update(cx, |input, cx| {
-                input.set_placeholder(crate::tr!(TypeAMessage), window, cx)
+                input.set_placeholder(placeholder, window, cx)
             });
         }
         let is_recording = self.is_recording;
@@ -762,6 +775,7 @@ impl Render for InputAreaView {
                     ),
                 )
             })
+            .children(self.render_dictation(metrics, cx))
             .child(self.render_composer(control, metrics, cx))
             .into_any_element()
     }
@@ -1112,19 +1126,25 @@ impl InputAreaView {
             .chars()
             .any(|c| !c.is_whitespace());
 
-        div()
+        let dictating = self.dictating();
+
+        let row = div()
             .key_context(if self.mentions.visible() {
                 "MessageComposer MentionPicker"
             } else {
                 "MessageComposer"
             })
-            .on_action(|action: &Enter, _, cx| {
+            .on_action(cx.listener(|view, action: &Enter, _, cx| {
+                // A read-only field leaves its keys to whoever is around it.
+                view.finish_dictation(cx);
                 if !action.shift {
                     // The textarea propagates submission. Consume it here so
                     // GPUI cannot also insert the key's newline as text input.
                     cx.stop_propagation();
+                } else {
+                    cx.propagate();
                 }
-            })
+            }))
             .flex()
             .items_center()
             .gap(metrics.space_md())
@@ -1161,7 +1181,7 @@ impl InputAreaView {
                                 }
                                 true
                             })
-                            .readonly(self.edit_pending)
+                            .readonly(self.edit_pending || self.dictating())
                             .appearance(false)
                             .bordered(false)
                             .w_full(),
@@ -1184,115 +1204,119 @@ impl InputAreaView {
                             },
                         )
                     }),
+            );
+        if dictating {
+            return row.child(self.render_dictation_controls(control, metrics, cx));
+        }
+        row.child(
+            parts::icon_button(
+                "emoji",
+                Icon::new(ProductIcon::Smile),
+                crate::tr!(EmojiGifsStickers),
+                control,
             )
-            .child(
-                parts::icon_button(
-                    "emoji",
-                    Icon::new(ProductIcon::Smile),
-                    crate::tr!(EmojiGifsStickers),
-                    control,
-                )
-                .disabled(self.edit_pending)
-                .on_click(cx.listener(|view, _, window, cx| {
-                    view.emoji_open = !view.emoji_open;
-                    if view.emoji_open {
-                        super::emoji_grid::reset_cursor();
-                        if view.picker_tab == PickerTab::Emoji {
-                            window.focus(&view.emoji_search.read(cx).focus_handle(cx), cx);
-                        }
-                        cx.emit(InputAreaEvent::PickerOpened);
+            .disabled(self.edit_pending)
+            .on_click(cx.listener(|view, _, window, cx| {
+                view.emoji_open = !view.emoji_open;
+                if view.emoji_open {
+                    super::emoji_grid::reset_cursor();
+                    if view.picker_tab == PickerTab::Emoji {
+                        window.focus(&view.emoji_search.read(cx).focus_handle(cx), cx);
                     }
-                    cx.notify();
-                })),
-            )
-            // Record or send, never both: which one is available follows
-            // whether there is anything to send, the way every messaging
-            // client behaves.
-            .children((has_text && !self.editing).then(|| {
-                let schedule = entity.clone();
-                Button::new("schedule")
-                    .rounded_full()
-                    .accessibility_label(crate::tr!(ScheduleMessage))
-                    .icon(ProductIcon::CalendarClock)
-                    .ghost()
-                    .tooltip(crate::tr!(ScheduleMessage))
-                    .w(control)
-                    .h(control)
-                    .cursor_pointer()
-                    .on_click(move |_, _, cx| {
-                        schedule.update(cx, |view, cx| {
-                            let text = view.input.read(cx).text().to_string();
-                            if !text.trim().is_empty() {
-                                cx.emit(InputAreaEvent::ScheduleText(text));
-                            }
-                        });
+                    cx.emit(InputAreaEvent::PickerOpened);
+                }
+                cx.notify();
+            })),
+        )
+        .children(self.render_dictation_button(control, cx))
+        // Record or send, never both: which one is available follows
+        // whether there is anything to send, the way every messaging
+        // client behaves.
+        .children((has_text && !self.editing).then(|| {
+            let schedule = entity.clone();
+            Button::new("schedule")
+                .rounded_full()
+                .accessibility_label(crate::tr!(ScheduleMessage))
+                .icon(ProductIcon::CalendarClock)
+                .ghost()
+                .tooltip(crate::tr!(ScheduleMessage))
+                .w(control)
+                .h(control)
+                .cursor_pointer()
+                .on_click(move |_, _, cx| {
+                    schedule.update(cx, |view, cx| {
+                        let text = view.input.read(cx).text().to_string();
+                        if !text.trim().is_empty() {
+                            cx.emit(InputAreaEvent::ScheduleText(text));
+                        }
+                    });
+                })
+                .map(|button| crate::motion::swap_in(button, "composer-schedule-in"))
+        }))
+        .child(if has_text || self.editing {
+            Button::new("send")
+                .accessibility_label(if self.editing {
+                    crate::tr!(SaveEdit)
+                } else {
+                    crate::tr!(Send)
+                })
+                .rounded_full()
+                .primary()
+                .tooltip(if self.editing {
+                    crate::tr!(SaveEdit)
+                } else {
+                    crate::tr!(Send)
+                })
+                .disabled(self.edit_pending || (self.editing && !has_text))
+                .w(control)
+                .h(control)
+                .cursor_pointer()
+                .on_click(move |_, window, cx| {
+                    entity.update(cx, |view, cx| view.submit_input(window, cx));
+                })
+                .map(|button| CommandButton {
+                    id: "send-press",
+                    primary: true,
+                    button,
+                    icon: Icon::new(IconName::ArrowRight),
+                    frame: control,
+                    enabled: !self.edit_pending && (!self.editing || has_text),
+                })
+                .into_any_element()
+        } else {
+            // Drawn disabled where nothing can come of pressing it, with
+            // the reason in the tooltip. A control that looks live and
+            // does nothing is the worse answer: the browser has no Opus
+            // encoder, and that is knowable before the microphone is ever
+            // asked for.
+            let can_record = self.can_record;
+            Button::new("ptt")
+                .accessibility_label(crate::tr!(RecordAVoiceMessage))
+                .rounded_full()
+                .ghost()
+                .disabled(!can_record || self.editing)
+                .tooltip(if can_record {
+                    crate::tr!(RecordAVoiceMessage)
+                } else {
+                    crate::tr!(VoiceMessagesCannotBeRecordedInThisBrowser)
+                })
+                .w(control)
+                .h(control)
+                .when(can_record, |button| {
+                    button.cursor_pointer().on_click(move |_, _window, cx| {
+                        record_entity.update(cx, |view, cx| view.toggle_recording(cx));
                     })
-                    .map(|button| crate::motion::swap_in(button, "composer-schedule-in"))
-            }))
-            .child(if has_text || self.editing {
-                Button::new("send")
-                    .accessibility_label(if self.editing {
-                        crate::tr!(SaveEdit)
-                    } else {
-                        crate::tr!(Send)
-                    })
-                    .rounded_full()
-                    .primary()
-                    .tooltip(if self.editing {
-                        crate::tr!(SaveEdit)
-                    } else {
-                        crate::tr!(Send)
-                    })
-                    .disabled(self.edit_pending || (self.editing && !has_text))
-                    .w(control)
-                    .h(control)
-                    .cursor_pointer()
-                    .on_click(move |_, window, cx| {
-                        entity.update(cx, |view, cx| view.submit_input(window, cx));
-                    })
-                    .map(|button| CommandButton {
-                        id: "send-press",
-                        primary: true,
-                        button,
-                        icon: Icon::new(IconName::ArrowRight),
-                        frame: control,
-                        enabled: !self.edit_pending && (!self.editing || has_text),
-                    })
-                    .into_any_element()
-            } else {
-                // Drawn disabled where nothing can come of pressing it, with
-                // the reason in the tooltip. A control that looks live and
-                // does nothing is the worse answer: the browser has no Opus
-                // encoder, and that is knowable before the microphone is ever
-                // asked for.
-                let can_record = self.can_record;
-                Button::new("ptt")
-                    .accessibility_label(crate::tr!(RecordAVoiceMessage))
-                    .rounded_full()
-                    .ghost()
-                    .disabled(!can_record || self.editing)
-                    .tooltip(if can_record {
-                        crate::tr!(RecordAVoiceMessage)
-                    } else {
-                        crate::tr!(VoiceMessagesCannotBeRecordedInThisBrowser)
-                    })
-                    .w(control)
-                    .h(control)
-                    .when(can_record, |button| {
-                        button.cursor_pointer().on_click(move |_, _window, cx| {
-                            record_entity.update(cx, |view, cx| view.toggle_recording(cx));
-                        })
-                    })
-                    .map(|button| CommandButton {
-                        id: "mic-press",
-                        primary: false,
-                        button,
-                        icon: Icon::new(ProductIcon::Mic),
-                        frame: control,
-                        enabled: can_record,
-                    })
-                    .into_any_element()
-            })
+                })
+                .map(|button| CommandButton {
+                    id: "mic-press",
+                    primary: false,
+                    button,
+                    icon: Icon::new(ProductIcon::Mic),
+                    frame: control,
+                    enabled: can_record,
+                })
+                .into_any_element()
+        })
     }
 
     /// Recording: elapsed time, a live level, and the two ways out.
@@ -1730,14 +1754,14 @@ mod tests {
     use super::{InputAreaEvent, InputAreaView, ReplyDraft};
     use crate::platform::picker::AttachmentCategory;
 
-    struct ComposerHarness {
+    pub(super) struct ComposerHarness {
         input: Entity<InputAreaView>,
     }
 
-    struct ComposerFixture {
-        cx: gpui::HeadlessAppContext,
-        window: gpui::WindowHandle<ComposerHarness>,
-        input: Entity<InputAreaView>,
+    pub(super) struct ComposerFixture {
+        pub(super) cx: gpui::HeadlessAppContext,
+        pub(super) window: gpui::WindowHandle<ComposerHarness>,
+        pub(super) input: Entity<InputAreaView>,
         paste_requests: Rc<RefCell<usize>>,
         _events: Subscription,
     }
@@ -1779,7 +1803,7 @@ mod tests {
         assert_eq!(draft.sender_label(Language::English), "Você");
     }
 
-    fn setup() -> ComposerFixture {
+    pub(super) fn setup() -> ComposerFixture {
         let mut cx = gpui::HeadlessAppContext::with_asset_source(
             Arc::new(gpui_wgpu::CosmicTextSystem::new("DejaVu Sans")),
             Arc::new(crate::assets::Assets),

@@ -950,6 +950,7 @@ impl WhatsAppApp {
             warn!("Cannot accept call: client is unavailable");
             return;
         }
+        self.finish_dictation_for_call(cx);
         // The same question the outgoing path asks, and it has to be asked
         // here too: an offer arrives whatever this browser can carry, so a
         // page that cannot hold the media would otherwise open the
@@ -1233,6 +1234,14 @@ impl WhatsAppApp {
         self.calls.update(cx, |calls, _| calls.end_drag());
     }
 
+    /// A call is about to talk, and what is said in it is not for the
+    /// message box.
+    fn finish_dictation_for_call(&self, cx: &mut Context<Self>) {
+        if let Some(input) = &self.input_area {
+            input.update(cx, |view, cx| view.finish_dictation(cx));
+        }
+    }
+
     /// Start a call to the specified JID.
     pub fn start_call(&mut self, recipient_jid: String, is_video: bool, cx: &mut Context<Self>) {
         let prepared_video =
@@ -1256,6 +1265,7 @@ impl WhatsAppApp {
             warn!("A call is already in progress");
             return;
         }
+        self.finish_dictation_for_call(cx);
 
         // Asked before the call is drawn rather than after it fails: a browser
         // with no WebRTC cannot carry the media whatever the account does, and

@@ -799,6 +799,15 @@ fn synthetic_desktop() {
                     }
                 });
             }
+            // "button", "offer", or the words being said.
+            if let Ok(mode) = std::env::var("VELO_REVIEW_DICTATION") {
+                app.update(cx, |app, cx| {
+                    app.ensure_input_area(window, cx);
+                    app.input_area()
+                        .unwrap()
+                        .update(cx, |view, cx| view.review_dictation(&mode, window, cx));
+                });
+            }
             if std::env::var_os("VELO_REVIEW_RECORDER").is_some() {
                 app.update(cx, |app, cx| {
                     app.ensure_input_area(window, cx);
