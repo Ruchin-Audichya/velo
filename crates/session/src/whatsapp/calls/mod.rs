@@ -23,7 +23,7 @@
 
 mod registry;
 
-pub(super) use registry::CallRegistry;
+pub(super) use registry::{CallRegistry, RING_LIMIT};
 
 #[cfg(all(feature = "test-support", not(target_family = "wasm")))]
 pub use registry::acceptance_fixture::{OutgoingAcceptCase, outgoing_accept_events};

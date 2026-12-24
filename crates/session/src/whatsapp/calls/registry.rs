@@ -19,6 +19,7 @@ use velo_audio::open_call_audio;
 use whatsapp_rust::voip::{
     CallEvent, CallHandle, CallTermination, KeyframeUrgency, VideoState, VideoUpgradeToken,
 };
+use whatsapp_rust::wacore::types::group_call::GroupCallUpdate;
 
 #[cfg(all(feature = "test-support", not(target_family = "wasm")))]
 pub mod acceptance_fixture;
@@ -38,6 +39,33 @@ fn offered_video(offer: &WaIncomingCall) -> bool {
 /// preventing a reconnect backlog from ringing calls from minutes ago. It is
 /// a freshness policy, not a protocol TTL: future timestamps are not refused.
 const MAX_RINGABLE_OFFER_AGE_MS: i64 = 120_000;
+
+/// How long a published offer may ring before it counts as missed.
+///
+/// The caller's own `<terminate>` is what normally stops it, well inside this.
+/// A group call has more ways to end without one reaching this device, and an
+/// alert only the peer can stop then rings until somebody touches it.
+pub(in crate::whatsapp) const RING_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// How long an answered group call may stay without another participant.
+const EMPTY_GROUP_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Whether anybody besides `own` is on the call, or `None` when the roster
+/// does not say: a snapshot without states is not evidence that people left.
+fn others_connected(update: &GroupCallUpdate, own: &[Jid]) -> Option<bool> {
+    let is_own = |jid: &Jid| own.iter().any(|own| own.is_same_user_as(jid));
+    update
+        .participants
+        .iter()
+        .any(|participant| participant.state.is_some())
+        .then(|| {
+            update.participants.iter().any(|participant| {
+                participant.is_connected()
+                    && !is_own(&participant.jid)
+                    && !participant.pn.as_ref().is_some_and(is_own)
+            })
+        })
+}
 
 fn ringable_offer(offer: &WaIncomingCall, now_ms: i64) -> bool {
     !offer.offline
@@ -442,6 +470,47 @@ impl CallRegistry {
             return false;
         }
         ui.send(UiEvent::IncomingCall(call)).is_ok()
+    }
+
+    /// Whether this roster says a ringing group call has emptied.
+    ///
+    /// The caller leaving a group call is a roster change and not always a
+    /// `<terminate>`. Only a call that had somebody on it when it rang can be
+    /// said to have emptied.
+    pub(in crate::whatsapp) fn ring_abandoned(&self, update: &GroupCallUpdate) -> bool {
+        let calls = self.calls.lock().expect("call registry poisoned");
+        calls
+            .pending
+            .get(&update.call_id)
+            .and_then(|offer| offer.group.as_deref())
+            .is_some_and(|offered| others_connected(offered, &[]) == Some(true))
+            && others_connected(update, &[]) == Some(false)
+    }
+
+    /// Give up on an offer that is still ringing. True when this call was the
+    /// one that stopped it: an answer, a decline or an ending got there first
+    /// otherwise, and so did a different offer under the same id.
+    pub(in crate::whatsapp) fn expire_ring(
+        &self,
+        call_id: &str,
+        offer: &Arc<WaIncomingCall>,
+    ) -> bool {
+        let mut calls = self.calls.lock().expect("call registry poisoned");
+        if !calls
+            .pending
+            .get(call_id)
+            .is_some_and(|pending| Arc::ptr_eq(pending, offer))
+        {
+            return false;
+        }
+        calls.pending.remove(call_id);
+        true
+    }
+
+    /// Whether an acceptance or a live call already holds this id.
+    fn is_answered(&self, call_id: &str) -> bool {
+        let calls = self.calls.lock().expect("call registry poisoned");
+        calls.in_flight.contains(call_id) || calls.active.contains_key(call_id)
     }
 
     /// Take a ringing offer and mark its acceptance as in flight, together.
@@ -1403,6 +1472,13 @@ impl WhatsAppClient {
         // which is the state that has no answer for a peer hanging up.
         let Some(offer) = self.calls.begin_accept(&call_id) else {
             warn!("No pending offer for call {}", call_id);
+            // The daemon already drew this call as answered. Nothing will come
+            // up behind that screen, so it is told, without the usual claim:
+            // the ending may have been announced before the answer was given.
+            // A second window answering the same call is not that case.
+            if !self.calls.is_answered(&call_id) {
+                let _ = ui_sender.send(UiEvent::CallEnded(call_id));
+            }
             return;
         };
 
@@ -1605,6 +1681,10 @@ impl WhatsAppClient {
                     if answered_with_video && offered_video(&offer) && calls.camera_on(&call_id) {
                         Self::announce_video(&ui_sender, &call_id, VideoStream::Remote, true);
                     }
+                    if offer.group.is_some() {
+                        let own = client.lid().into_iter().chain(client.pn()).collect();
+                        Self::end_if_nobody_is_there(handle.clone(), own);
+                    }
                     Self::watch_call(handle, calls.clone(), ui_sender.clone());
                 }
                 Err(e) => {
@@ -1614,6 +1694,29 @@ impl WhatsAppClient {
                     }
                     Self::notify_call_ended(&calls, &ui_sender, &call_id);
                 }
+            }
+        });
+    }
+
+    /// Hang up an answered group call that turned out to be empty.
+    ///
+    /// The offer can outlive the call by a moment, and answering it then joins
+    /// a call with nobody on it: no audio, and no ending, because whoever
+    /// would have sent one is gone. Asked once, so a call people leave later
+    /// is unaffected.
+    fn end_if_nobody_is_there(handle: Arc<CallHandle>, own: Vec<Jid>) {
+        crate::exec::spawn(async move {
+            tokio::select! {
+                () = handle.wait_ended() => return,
+                () = crate::exec::sleep(EMPTY_GROUP_LIMIT) => {}
+            }
+            let empty = handle
+                .group_state()
+                .and_then(|state| others_connected(state.snapshot()?, &own))
+                == Some(false);
+            if empty {
+                info!("Call {} has nobody on it; hanging up", handle.call_id());
+                log_termination(handle.call_id(), handle.terminate().await);
             }
         });
     }
@@ -3000,6 +3103,7 @@ fn log_termination(call_id: &str, outcome: CallTermination) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use whatsapp_rust::wacore::types::group_call::GroupCallParticipant;
 
     fn replay_offer(id: &str) -> Arc<WaIncomingCall> {
         let jid: Jid = "999000@s.whatsapp.net".parse().unwrap();
@@ -3022,6 +3126,92 @@ mod tests {
                 })
                 .build(),
         )
+    }
+
+    fn roster(states: &[Option<&str>]) -> GroupCallUpdate {
+        let participants = states
+            .iter()
+            .enumerate()
+            .map(|(at, state)| {
+                let jid: Jid = format!("{}@lid", 100 + at).parse().unwrap();
+                let mut participant = GroupCallParticipant::new(jid, Vec::new());
+                participant.state = state.map(str::to_string);
+                participant
+            })
+            .collect();
+        GroupCallUpdate::builder()
+            .call_id("GROUP".to_string())
+            .call_creator("100@lid".parse().unwrap())
+            .transaction_id(1)
+            .media("audio".to_string())
+            .connected_limit(32)
+            .joinable(true)
+            .av_upgradable(false)
+            .rekey_requested(false)
+            .participants(participants)
+            .build()
+    }
+
+    fn group_offer(states: &[Option<&str>]) -> Arc<WaIncomingCall> {
+        let mut offer = (*replay_offer("GROUP")).clone();
+        offer.group = Some(Box::new(roster(states)));
+        Arc::new(offer)
+    }
+
+    #[test]
+    fn a_group_call_everybody_left_stops_ringing() {
+        let calls = CallRegistry::default();
+        let gone = roster(&[Some("left"), Some("invited")]);
+        assert!(!calls.ring_abandoned(&gone), "nothing is ringing");
+
+        let offer = group_offer(&[Some("connected"), Some("invited")]);
+        assert!(calls.offer_in_epoch("GROUP".into(), offer, 0));
+        assert!(!calls.ring_abandoned(&roster(&[Some("connected"), Some("invited")])));
+        assert!(
+            !calls.ring_abandoned(&roster(&[Some("left"), Some("connected")])),
+            "the caller left, and somebody else is still on it"
+        );
+        assert!(
+            !calls.ring_abandoned(&roster(&[None, None])),
+            "a roster without states says nothing about who left"
+        );
+        assert!(calls.ring_abandoned(&gone));
+    }
+
+    #[test]
+    fn a_group_call_that_never_showed_anybody_is_not_called_abandoned() {
+        let calls = CallRegistry::default();
+        let offer = group_offer(&[Some("invited"), Some("invited")]);
+        assert!(calls.offer_in_epoch("GROUP".into(), offer, 0));
+        assert!(!calls.ring_abandoned(&roster(&[Some("invited"), Some("invited")])));
+    }
+
+    #[test]
+    fn our_own_device_is_not_company_on_a_call() {
+        let own: Vec<Jid> = vec!["101:7@lid".parse().unwrap()];
+        let alone = roster(&[Some("left"), Some("connected")]);
+        assert_eq!(others_connected(&alone, &own), Some(false));
+        assert_eq!(others_connected(&alone, &[]), Some(true));
+    }
+
+    #[test]
+    fn a_ring_expires_only_while_that_offer_is_unanswered() {
+        let calls = CallRegistry::default();
+        let offer = replay_offer("RING");
+        assert!(calls.offer_in_epoch("RING".into(), offer.clone(), 0));
+        assert!(!calls.expire_ring("RING", &replay_offer("RING")));
+        assert!(calls.expire_ring("RING", &offer));
+        assert!(
+            calls.begin_accept("RING").is_none(),
+            "nothing left to answer"
+        );
+
+        let answered = replay_offer("ANSWERED");
+        assert!(calls.offer_in_epoch("ANSWERED".into(), answered.clone(), 0));
+        assert!(calls.begin_accept("ANSWERED").is_some());
+        assert!(!calls.expire_ring("ANSWERED", &answered));
+        assert!(calls.is_answered("ANSWERED"));
+        assert!(!calls.is_answered("RING"));
     }
 
     #[test]
