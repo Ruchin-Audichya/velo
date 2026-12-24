@@ -465,6 +465,12 @@ impl WhatsAppApp {
             self.clear_search(window, cx);
             return;
         }
+        // An open microphone goes before anything that is merely on screen.
+        if let Some(input) = self.input_area.clone()
+            && input.update(cx, |view, cx| view.discard_dictation(window, cx))
+        {
+            return;
+        }
         if self.cancel_message_edit(window, cx) {
             return;
         }

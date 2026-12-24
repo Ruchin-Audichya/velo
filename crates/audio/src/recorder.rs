@@ -293,6 +293,38 @@ mod capture {
         sample_rate: u32,
     }
 
+    /// Takes what the microphone has heard so far, again and again.
+    ///
+    /// Holds the capture rather than the device, so it can be read from a
+    /// thread that must not own a sound card's stream.
+    pub struct Tap {
+        samples: Arc<Mutex<Vec<f32>>>,
+        /// Carried across calls, so the joins between them are not clicks.
+        resampler: crate::resample::Stream,
+    }
+
+    impl Tap {
+        /// Everything captured since the last call, at
+        /// [`TARGET_SAMPLE_RATE`](super::TARGET_SAMPLE_RATE).
+        ///
+        /// After [`AudioRecorder::stop`] one more call answers with the end of
+        /// the capture, because `stop` puts the last of it there.
+        pub fn take(&mut self) -> Vec<i16> {
+            let taken = self
+                .samples
+                .lock()
+                .map(|mut samples| std::mem::take(&mut *samples))
+                .unwrap_or_default();
+            let block: Vec<i16> = taken
+                .iter()
+                .map(|sample| (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16)
+                .collect();
+            let mut out = Vec::new();
+            self.resampler.process(&block, &mut out);
+            out
+        }
+    }
+
     impl Default for AudioRecorder {
         fn default() -> Self {
             Self::new()
@@ -499,6 +531,22 @@ mod capture {
             f32::from_bits(self.level.load(Ordering::Relaxed))
         }
 
+        /// The capture as it arrives, for somebody who wants it before the
+        /// recording is over.
+        ///
+        /// Only while the microphone is open. What a [`Tap`] takes is gone
+        /// from the capture, so a recording read through one has nothing left
+        /// for [`stop`](Self::stop) to hand back, and does not grow either.
+        pub fn tap(&self) -> Option<Tap> {
+            self.is_recording.then(|| Tap {
+                samples: self.samples.clone(),
+                resampler: crate::resample::Stream::new(
+                    self.sample_rate,
+                    super::TARGET_SAMPLE_RATE,
+                ),
+            })
+        }
+
         /// Samples, always: this build has an encoder of its own, so there is
         /// nothing to wait for. See [`Recording`].
         pub fn stop(&mut self) -> Result<Recording, RecorderError> {
@@ -690,6 +738,35 @@ mod capture {
     #[cfg(test)]
     mod drain_tests {
         use super::*;
+
+        /// Dictation reads the microphone while it is open. What it takes has
+        /// to leave the capture, or an hour of it is an hour in memory, and
+        /// the pieces have to join up into the same sound.
+        #[test]
+        fn a_tap_empties_the_capture_and_keeps_the_sound_continuous() {
+            let tone = |i: usize| (i as f32 * 0.05).sin() * 0.5;
+            let samples = Arc::new(Mutex::new(Vec::new()));
+            let tap = |samples: &Arc<Mutex<Vec<f32>>>| Tap {
+                samples: samples.clone(),
+                resampler: crate::resample::Stream::new(48_000, 16_000),
+            };
+
+            let mut pieces = Vec::new();
+            let mut reader = tap(&samples);
+            for start in (0..48_000).step_by(1000) {
+                samples
+                    .lock()
+                    .unwrap()
+                    .extend((start..start + 1000).map(tone));
+                pieces.extend(reader.take());
+                assert!(samples.lock().unwrap().is_empty());
+            }
+
+            samples.lock().unwrap().extend((0..48_000).map(tone));
+            let whole = tap(&samples).take();
+            assert_eq!(pieces, whole);
+            assert!((15_990..=16_000).contains(&whole.len()));
+        }
 
         /// The realtime callback used to take the mutex the interface's meter
         /// also takes and `extend` a `Vec` with no capacity and no ceiling,
@@ -890,7 +967,7 @@ mod capture {
 }
 
 #[cfg(not(target_family = "wasm"))]
-pub use capture::AudioRecorder;
+pub use capture::{AudioRecorder, Tap};
 
 #[derive(Debug)]
 pub enum RecorderError {
