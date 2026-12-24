@@ -831,6 +831,7 @@ impl WhatsAppApp {
             }
             let _ = entity.update(cx, |app, cx| {
                 app.avatar_manager.clear();
+                app.auto_download_attempts.clear();
                 app.last_avatar_window_fingerprint = None;
                 crate::session::clear_image_sources();
                 app.refresh_storage_usage(cx);

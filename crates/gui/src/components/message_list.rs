@@ -360,6 +360,28 @@ fn render_row(
                 return div().into_any_element();
             };
             let message_id = &msg.id;
+            // The media check comes first: `current` clones the settings, which
+            // is too much for every text row of every frame.
+            if let Some(media) = msg.media.as_ref()
+                && !msg.is_from_me
+                && !msg.revoked
+                && chat_jid != velo_core::STATUS_BROADCAST_JID
+                && let labs = crate::labs::current()
+                && labs.auto_download.includes(&media.media_type)
+                && !labs.is_hidden(chat_jid)
+                && entity
+                    .read(cx)
+                    .needs_auto_download(chat_jid, msg, media, labs.auto_download)
+            {
+                let entity = entity.clone();
+                let chat = chat_jid.to_string();
+                let id = message_id.clone();
+                cx.defer(move |cx| {
+                    entity.update(cx, |app, cx| {
+                        app.maybe_auto_download_message(chat, id, true, cx)
+                    });
+                });
+            }
             if crate::platform::channel_preview::AUTOMATIC
                 && !entity.read(cx).awaiting_cached_media(chat_jid, msg)
                 && chat_jid.ends_with("@newsletter")

@@ -659,4 +659,15 @@ catalog! {
     VoiceTypingFinish => ("Finish voice typing", "Concluir digitação por voz");
     VoiceTypingNotInstalled => ("The voice model downloads the first time you press the voice typing icon in a chat.", "O modelo de voz é baixado na primeira vez que você pressiona o ícone de digitação por voz em uma conversa.");
     VoiceTypingRemove => ("Remove the voice model", "Remover o modelo de voz");
+    AutoDownloadMedia => ("Auto-download media", "Baixar mídia automaticamente");
+    AutoDownloadPhotos => ("Photos & stickers", "Fotos e figurinhas");
+    AutoDownloadPhotosHint => ("Automatically fetch incoming photos and stickers.", "Baixar automaticamente fotos e figurinhas recebidas.");
+    AutoDownloadAudio => ("Audio & voice notes", "Áudios e mensagens de voz");
+    AutoDownloadAudioHint => ("Automatically download voice notes and audio clips.", "Baixar automaticamente mensagens de voz e áudios.");
+    AutoDownloadVideos => ("Videos", "Vídeos");
+    AutoDownloadVideosHint => ("Automatically cache incoming video files.", "Salvar em cache os vídeos recebidos automaticamente.");
+    AutoDownloadDocuments => ("Documents", "Documentos");
+    AutoDownloadDocumentsHint => ("Automatically download incoming document attachments.", "Baixar automaticamente documentos recebidos.");
+    AutoDownloadSaveToDownloads => ("Save to Downloads folder", "Salvar na pasta Downloads");
+    AutoDownloadSaveToDownloadsHint => ("Copy new photos, audio, videos and documents to your Downloads folder as they arrive.", "Copiar novas fotos, áudios, vídeos e documentos para a pasta Downloads assim que chegarem.");
 }

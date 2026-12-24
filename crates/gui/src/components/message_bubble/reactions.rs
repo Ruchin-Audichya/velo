@@ -199,6 +199,7 @@ pub fn render_reaction_picker(
                     .child(face)
                     .tooltip(crate::tr!(react_emoji, emoji))
                     .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
                         picker_entity.update(cx, |app, cx| {
                             app.toggle_reaction(&picker_id, &picker_emoji, window, cx)
                         });
@@ -313,6 +314,7 @@ pub fn render_reaction_pill(
                     )
                     .tooltip(crate::tr!(react_emoji, emoji))
                     .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
                         click_entity.update(cx, |app, cx| {
                             app.react_from_message_menu(&click_id, &click_emoji, window, cx)
                         });
@@ -355,6 +357,7 @@ pub fn render_reaction_pill(
                     )
                     .tooltip(crate::tr!(More))
                     .on_click(move |_, window, cx| {
+                        cx.stop_propagation();
                         click_entity.update(cx, |app, cx| {
                             app.open_reaction_grid_from_menu(&click_id, window, cx)
                         });
@@ -484,6 +487,7 @@ pub fn render_hover_actions(
                 crate::tr!(React),
             )
             .on_click(move |_, _window, cx| {
+                cx.stop_propagation();
                 picker_entity.update(cx, |app, cx| app.toggle_reaction_picker(&picker_id, cx));
             }),
         )
@@ -495,6 +499,7 @@ pub fn render_hover_actions(
             )
             .cursor_pointer()
             .on_click(move |_, window, cx| {
+                cx.stop_propagation();
                 reply_entity.update(cx, |app, cx| app.begin_reply(&reply_id, window, cx));
             }),
         )
