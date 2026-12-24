@@ -118,10 +118,11 @@ fn listen(voice: &Path, language: Option<&str>) -> Result<Option<String>, transc
 }
 
 /// Half the processor's threads, up to four: past that a machine with a call
-/// or a video going gets slower and the words do not come any sooner.
+/// or a video going gets slower and the words do not come any sooner. Two at
+/// the least where there are two, because one falls behind the speaker.
 fn threads() -> i32 {
     let available = std::thread::available_parallelism().map_or(2, usize::from);
-    (available / 2).clamp(1, 4) as i32
+    (available / 2).clamp(available.min(2), 4) as i32
 }
 
 fn say(event: &Event) -> std::io::Result<()> {
