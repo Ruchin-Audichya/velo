@@ -95,7 +95,9 @@ fn effective_sticker(msg: &wa::Message) -> Option<&wa::message::StickerMessage> 
 
 /// The clip a sound sticker carries, fetched only when somebody taps it.
 fn sticker_sound(sticker: &wa::message::StickerMessage) -> Option<DownloadableMedia> {
-    let wa::message::sticker_message::Audio::AudioMessage(audio) = sticker.audio.as_ref()?;
+    let Some(wa::message::sticker_message::Audio::AudioMessage(audio)) = &sticker.audio else {
+        return None;
+    };
     let mime = audio
         .mimetype
         .clone()
