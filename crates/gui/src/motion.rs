@@ -233,6 +233,29 @@ pub(crate) fn transition_with<E: IntoElement + 'static>(
         .into_any_element()
 }
 
+/// Spring a value towards `target`: a tab's marker, how full a bar is. Unlike
+/// [`transition`] the resting places are not just on and off. Nothing moves
+/// on mount.
+pub(crate) fn glide<E: IntoElement + 'static>(
+    element: E,
+    id: impl Into<ElementId>,
+    target: f32,
+    paint: impl FnOnce(E, f32) -> E + 'static,
+) -> gpui::AnyElement {
+    let Some(spring) = Profile::Smooth.resolve(level()).spring() else {
+        return paint(element, target).into_any_element();
+    };
+    element
+        .with_spring(
+            id,
+            gpui::SpringAnimation::new(spring)
+                .to(target)
+                .with_epsilon(0.002),
+            paint,
+        )
+        .into_any_element()
+}
+
 /// Fade in from transparent.
 pub fn fade_in<E>(element: E, id: impl Into<ElementId>) -> impl IntoElement
 where

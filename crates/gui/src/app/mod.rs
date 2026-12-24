@@ -3393,6 +3393,7 @@ impl WhatsAppApp {
         self.group_panel = None;
         self.contact_info_open = false;
         self.shared_files_open = false;
+        self.message_info = None;
         self.group_rosters.clear();
         self.channel_details.clear();
         self.channel_details_in_flight.clear();
@@ -3915,6 +3916,7 @@ impl WhatsAppApp {
             self.group_panel = None;
             self.contact_info_open = false;
             self.shared_files_open = false;
+            self.message_info = None;
         }
     }
 
@@ -4156,6 +4158,7 @@ impl WhatsAppApp {
             self.group_panel = None;
             self.contact_info_open = false;
             self.shared_files_open = false;
+            self.message_info = None;
             self.cancel_message_delete(cx);
             // A selection and an open reaction picker both belong to the
             // conversation being left: their rows are not on screen here, so
@@ -6082,6 +6085,7 @@ impl Render for WhatsAppApp {
                 self.message_info.as_ref().map(|panel| {
                     message_info::render_message_info(
                         panel,
+                        self,
                         cx.entity().clone(),
                         &self.message_delete_focus,
                         cx,

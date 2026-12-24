@@ -243,8 +243,11 @@ pub fn render_message_bubble(
         && (!message.is_from_me || message.status.has_left_this_device());
     let menu_delete_for_everyone = can_delete_sent(&message, true, now_ms);
     // Our own sent messages, once the server has them: before that there is
-    // nothing to have been delivered.
-    let menu_info = message.is_from_me && !message.revoked && message.status.has_left_this_device();
+    // nothing to have been delivered. A channel post has no receipts at all.
+    let menu_info = message.is_from_me
+        && !message.revoked
+        && message.status.has_left_this_device()
+        && !props.chat_jid.ends_with("@newsletter");
     // A refcount, not a rescan: the row's text already parsed these when the
     // timeline was built, and the targets were shared then.
     let menu_links = content.link_targets().clone();
