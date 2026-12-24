@@ -7,7 +7,7 @@
 <p align="center">
   <b>WhatsApp for your desktop, built with Rust and GPUI.</b><br>
   An unofficial native client for Windows, Linux and Apple Silicon Macs.<br>
-  <a href="#install">Install</a> · <a href="#whats-new-in-172">What’s new</a> · <a href="#everything-velo-does">Features</a> · <a href="docs/building.md">Build from source</a>
+  <a href="#install">Install</a> · <a href="#whats-new-in-172">What’s new</a> · <a href="#everything-velo-does">Features</a> · <a href="docs/building.md">Build from source</a> · <a href="https://discord.gg/BaYD2g4WCP">Discord</a>
 </p>
 
 <p align="center">
@@ -17,6 +17,7 @@
   <img alt="Written in Rust" src="https://img.shields.io/badge/made%20with-Rust-DEA584">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-0EA5E9"></a>
   <a href="https://github.com/Ruchin-Audichya/velo/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/Ruchin-Audichya/velo?style=flat&color=F59E0B"></a>
+  <a href="https://discord.gg/BaYD2g4WCP"><img alt="Join the Velo Discord" src="https://img.shields.io/badge/Discord-join%20the%20chat-5865F2?logo=discord&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -476,7 +477,7 @@ Yes, on Apple Silicon (M1 and later): see [Install → Mac](#mac-apple-silicon).
 It's short for *velocity*. Also, all the good names were taken by companies with lawyers.
 
 **I found a bug.**
-Of course you did. Please [open an issue](https://github.com/Ruchin-Audichya/velo/issues/new/choose) and say what you did, what you expected and what happened.
+Of course you did. Please [open an issue](https://github.com/Ruchin-Audichya/velo/issues/new/choose) and say what you did, what you expected and what happened. If you'd rather just talk it through, come to the [Velo Discord](https://discord.gg/BaYD2g4WCP).
 
 ## Credits
 

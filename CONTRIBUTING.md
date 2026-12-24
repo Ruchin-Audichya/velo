@@ -7,7 +7,7 @@ Thanks for wanting to help. Velo is a native WhatsApp client for Windows, writte
 - **Report a bug.** [Open an issue](https://github.com/Ruchin-Audichya/velo/issues/new/choose) with what you did, what you expected and what happened. A screenshot helps a lot.
 - **Suggest a feature.** Use the feature request form. Say what problem it solves for you, not only what it should look like.
 - **Pick up an issue.** Anything labelled [`good first issue`](https://github.com/Ruchin-Audichya/velo/labels/good%20first%20issue) is a gentle way in. Comment on it first so two people don't do the same work.
-- **Ask or share ideas** in [Discussions](https://github.com/Ruchin-Audichya/velo/discussions).
+- **Ask or share ideas** in [Discussions](https://github.com/Ruchin-Audichya/velo/discussions) or on the [Velo Discord](https://discord.gg/BaYD2g4WCP).
 
 For anything big (a new screen, a protocol change, a new dependency), open an issue to talk it through before writing code. That saves you from building something that can't be merged.
 
