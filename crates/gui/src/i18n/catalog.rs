@@ -646,4 +646,15 @@ catalog! {
     ReloadMembers => ("Retry loading members", "Recarregar membros");
     ResumeNotifications => ("Unmute notifications", "Reativar notificações");
     MuteForEightHours => ("Mute for 8 hours", "Silenciar por 8 horas");
+    AutoDownloadMedia => ("Auto-download media", "Baixar mídia automaticamente");
+    AutoDownloadPhotos => ("Photos & stickers", "Fotos e figurinhas");
+    AutoDownloadPhotosHint => ("Automatically fetch incoming photos and stickers.", "Baixar automaticamente fotos e figurinhas recebidas.");
+    AutoDownloadAudio => ("Audio & voice notes", "Áudios e mensagens de voz");
+    AutoDownloadAudioHint => ("Automatically download voice notes and audio clips.", "Baixar automaticamente mensagens de voz e áudios.");
+    AutoDownloadVideos => ("Videos", "Vídeos");
+    AutoDownloadVideosHint => ("Automatically cache incoming video files.", "Salvar em cache os vídeos recebidos automaticamente.");
+    AutoDownloadDocuments => ("Documents", "Documentos");
+    AutoDownloadDocumentsHint => ("Automatically download incoming document attachments.", "Baixar automaticamente documentos recebidos.");
+    AutoDownloadSaveToDownloads => ("Save to Downloads folder", "Salvar na pasta Downloads");
+    AutoDownloadSaveToDownloadsHint => ("Copy auto-downloaded photos, audio, videos and documents to your Downloads folder.", "Copiar fotos, áudios, vídeos e documentos baixados automaticamente para a pasta Downloads.");
 }

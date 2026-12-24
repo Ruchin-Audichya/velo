@@ -695,6 +695,7 @@ pub fn render(
                                             quick_replies: std::mem::take(&mut l.quick_replies),
                                             reminders: std::mem::take(&mut l.reminders),
                                             voice_speed: l.voice_speed,
+                                            auto_download: l.auto_download,
                                             ..Labs::default()
                                         }
                                     },
