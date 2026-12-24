@@ -285,12 +285,13 @@ pub fn uninstall(remove_data: bool, progress: &dyn Fn(Step)) -> Result<(), Strin
 }
 
 /// Start the installed window, detached from this process.
-pub fn launch() {
+pub fn launch() -> std::io::Result<()> {
     let window = install_dir().join(WINDOW_EXE);
-    let _ = std::process::Command::new(&window)
+    std::process::Command::new(&window)
         .current_dir(install_dir())
         .creation_flags(DETACHED_PROCESS)
-        .spawn();
+        .spawn()
+        .map(|_| ())
 }
 
 /// Ask a running Velo to stop, the way its own tray does, and close the

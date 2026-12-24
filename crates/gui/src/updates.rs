@@ -96,11 +96,74 @@ pub enum UpdateState {
     Checking,
     UpToDate,
     Available(Release),
-    Installing(String),
+    Installing(Progress),
     Failed(String),
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Progress {
+    pub version: String,
+    pub bytes: u64,
+    pub total: Option<u64>,
+    pub speed: u64,
+    pub verifying: bool,
+}
+
+impl Progress {
+    pub fn percent(&self) -> Option<u64> {
+        let total = self.total.filter(|&size| size > 0)?;
+        Some((self.bytes * 100 / total).min(100))
+    }
+
+    pub fn label(&self) -> String {
+        use crate::utils::format_size;
+        if self.verifying {
+            return format!("Verifying update for Velo {}…", self.version);
+        }
+        let size = format_size(self.bytes);
+        let mut label = format!("Downloading Velo {} · {size}", self.version);
+        if let Some(total) = self.total
+            && let Some(percent) = self.percent()
+        {
+            label.push_str(&format!(" of {} ({percent}%)", format_size(total)));
+        }
+        if self.speed > 0 {
+            label.push_str(&format!(" · {}/s", format_size(self.speed)));
+            if let Some(total) = self.total.filter(|&size| size > self.bytes) {
+                let seconds = (total - self.bytes).div_ceil(self.speed);
+                label.push_str(&format!(" · ~{seconds}s left"));
+            }
+        }
+        label
+    }
+}
+
+// Cancellation and the handoff to verification compete for a single claim.
+#[derive(Clone, Default)]
+pub struct DownloadGate(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl DownloadGate {
+    pub fn same_download(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    pub fn claim(&self) -> bool {
+        !self.0.swap(true, std::sync::atomic::Ordering::AcqRel)
+    }
+
+    pub fn closed(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
 impl UpdateState {
+    pub fn progress(&self) -> Option<&Progress> {
+        match self {
+            Self::Installing(progress) => Some(progress),
+            _ => None,
+        }
+    }
+
     /// The version on offer, while one is.
     pub fn available(&self) -> Option<&Release> {
         match self {
@@ -204,8 +267,12 @@ pub fn check() -> Result<Option<Release>, String> {
 /// # Errors
 ///
 /// The download failed, its checksum did not match, or it would not install.
-pub fn install(release: &Release) -> Result<String, String> {
-    imp::install(release)
+pub fn install(
+    release: &Release,
+    gate: DownloadGate,
+    progress: tokio::sync::watch::Sender<Progress>,
+) -> Result<String, String> {
+    imp::install(release, gate, progress)
 }
 
 /// Whether this build can update itself.
@@ -296,7 +363,11 @@ mod imp {
     }
 
     /// Fetch and verify the release's file into Velo's updates folder.
-    fn download(release: &Release) -> Result<std::path::PathBuf, String> {
+    fn download(
+        release: &Release,
+        gate: super::DownloadGate,
+        progress: tokio::sync::watch::Sender<super::Progress>,
+    ) -> Result<std::path::PathBuf, String> {
         use sha2::Digest as _;
         let name = release
             .installer
@@ -326,13 +397,51 @@ mod imp {
             .join("updates");
         std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
         let path = folder.join(&name);
+        if gate.closed() {
+            return Err("Download cancelled".into());
+        }
+        let response = get(&release.installer)?;
+        let total = response
+            .headers()
+            .get("content-length")
+            .and_then(|value| value.to_str().ok()?.parse::<u64>().ok())
+            .filter(|&size| size > 0);
+        let mut reader = response.into_body().into_reader();
         let mut bytes = Vec::new();
-        get(&release.installer)?
-            .into_body()
-            .into_reader()
-            .take(MAX_DOWNLOAD)
-            .read_to_end(&mut bytes)
-            .map_err(|error| format!("the download was interrupted ({error})"))?;
+        let mut buffer = vec![0; 64 * 1024];
+        let start = wacore::time::Instant::now();
+        let mut last = 0;
+        progress.send_modify(|p| p.total = total);
+        while !gate.closed() {
+            let count = reader
+                .read(&mut buffer)
+                .map_err(|error| format!("the download was interrupted ({error})"))?;
+            if count == 0 {
+                break;
+            }
+            if (bytes.len() + count) as u64 > MAX_DOWNLOAD {
+                return Err("the update exceeds the download limit".into());
+            }
+            bytes.extend_from_slice(&buffer[..count]);
+            let elapsed = start.elapsed().as_millis() as u64;
+            if elapsed.saturating_sub(last) >= 200 {
+                last = elapsed;
+                progress.send_modify(|p| {
+                    p.bytes = bytes.len() as u64;
+                    p.speed = p.bytes * 1000 / elapsed;
+                });
+            }
+        }
+        if !gate.claim() {
+            return Err("Download cancelled".into());
+        }
+        if bytes.is_empty() || total.is_some_and(|size| size != bytes.len() as u64) {
+            return Err("the update download was incomplete".into());
+        }
+        progress.send_modify(|p| {
+            p.bytes = bytes.len() as u64;
+            p.verifying = true;
+        });
         if let Some(expected) = expected {
             let actual: String = sha2::Sha256::digest(&bytes)
                 .iter()
@@ -348,8 +457,12 @@ mod imp {
         Ok(path)
     }
 
-    pub(super) fn install(release: &Release) -> Result<String, String> {
-        let path = download(release)?;
+    pub(super) fn install(
+        release: &Release,
+        gate: super::DownloadGate,
+        progress: tokio::sync::watch::Sender<super::Progress>,
+    ) -> Result<String, String> {
+        let path = download(release, gate, progress)?;
         match release.package {
             Package::WindowsInstaller => {
                 std::process::Command::new(&path)
@@ -456,7 +569,11 @@ mod imp {
         Ok(None)
     }
 
-    pub(super) fn install(_: &Release) -> Result<String, String> {
+    pub(super) fn install(
+        _: &Release,
+        _: super::DownloadGate,
+        _: tokio::sync::watch::Sender<super::Progress>,
+    ) -> Result<String, String> {
         Err("updates are installed through your package manager here".into())
     }
 }
@@ -464,6 +581,37 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn progress_only_estimates_time_with_a_size_and_rate() {
+        let mut p = Progress {
+            bytes: 1024,
+            speed: 500,
+            ..Progress::default()
+        };
+        assert_eq!(p.percent(), None);
+        assert!(!p.label().contains("left"));
+        p.total = Some(4096);
+        assert_eq!(p.percent(), Some(25));
+        assert!(p.label().contains("~7s left"));
+        p.speed = 0;
+        assert!(!p.label().contains("left"));
+        p.verifying = true;
+        assert!(p.label().starts_with("Verifying"));
+    }
+
+    #[test]
+    fn cancellation_excludes_install_and_does_not_affect_a_retry() {
+        let cancel = DownloadGate::default();
+        let worker = cancel.clone();
+        assert!(cancel.claim());
+        assert!(worker.closed());
+        assert!(!worker.claim());
+        let retry = DownloadGate::default();
+        assert!(!retry.same_download(&worker));
+        assert!(retry.claim());
+        assert!(!retry.claim());
+    }
 
     #[test]
     fn versions_compare_by_number_not_text() {
