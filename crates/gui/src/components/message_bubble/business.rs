@@ -3,8 +3,8 @@ use crate::components::rich_text_selection::{MessageSelection, MessageTextSegmen
 use crate::components::{BubbleText, render_message_segment};
 use crate::theme::Metrics;
 use gpui::{
-    App, InteractiveElement, IntoElement, ParentElement, SharedString, Styled, div,
-    prelude::FluentBuilder as _,
+    App, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _,
 };
 use gpui_component::ActiveTheme as _;
 use std::sync::Arc;
@@ -68,6 +68,11 @@ pub(super) fn render_header(
         .text_size(metrics.text_message())
         .text_color(cx.theme().foreground)
         .font_weight(gpui::FontWeight::SEMIBOLD)
+        .on_click(|event, _, cx| {
+            if event.click_count() >= 2 {
+                cx.stop_propagation();
+            }
+        })
         .when_some(parsed, |el, parsed| {
             el.when(!parsed.header.is_empty(), |el| {
                 el.child(render_message_segment(
@@ -100,6 +105,11 @@ pub(super) fn render_footer(
         .gap(metrics.space_xs())
         .text_size(metrics.text_small())
         .text_color(cx.theme().muted_foreground)
+        .on_click(|event, _, cx| {
+            if event.click_count() >= 2 {
+                cx.stop_propagation();
+            }
+        })
         .when_some(parsed, |el, parsed| {
             el.when(!parsed.footer.is_empty(), |el| {
                 el.child(render_message_segment(

@@ -15,6 +15,33 @@ use std::sync::{LazyLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AutoDownload {
+    pub photos: bool,
+    pub audio: bool,
+    pub videos: bool,
+    pub documents: bool,
+    pub save_to_downloads: bool,
+}
+
+impl AutoDownload {
+    /// Whether any media category is enabled for automatic download.
+    pub fn any_media(self) -> bool {
+        self.photos || self.audio || self.videos || self.documents
+    }
+
+    /// Whether media of `media_type` is opted into automatic download.
+    pub fn includes(self, media_type: &velo_core::MediaType) -> bool {
+        match media_type {
+            velo_core::MediaType::Image | velo_core::MediaType::Sticker => self.photos,
+            velo_core::MediaType::Audio => self.audio,
+            velo_core::MediaType::Video => self.videos,
+            velo_core::MediaType::Document => self.documents,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Labs {
@@ -64,6 +91,9 @@ pub struct Labs {
     /// Keep what others delete: their message's text and media stay on
     /// this computer, marked as deleted.
     pub show_deleted: bool,
+    /// Storage preference: auto-download incoming/viewed media by type.
+    /// Kept here like `voice_speed` rather than gated on `Labs::enabled`.
+    pub auto_download: AutoDownload,
 }
 
 impl Labs {
@@ -365,5 +395,51 @@ mod tests {
         };
         assert!(daytime.silences_at(9) && daytime.silences_at(16));
         assert!(!daytime.silences_at(17) && !daytime.silences_at(8));
+    }
+
+    #[test]
+    fn auto_download_defaults_off_and_ignores_labs_master_switch() {
+        let legacy: Labs = serde_json::from_str("{}").unwrap();
+        assert_eq!(legacy.auto_download, AutoDownload::default());
+        assert!(!legacy.auto_download.any_media());
+        assert!(!legacy.auto_download.includes(&velo_core::MediaType::Image));
+
+        let configured = Labs {
+            enabled: false,
+            auto_download: AutoDownload {
+                photos: true,
+                audio: true,
+                videos: false,
+                documents: true,
+                save_to_downloads: true,
+            },
+            ..Labs::default()
+        };
+        assert!(configured.auto_download.any_media());
+        assert!(
+            configured
+                .auto_download
+                .includes(&velo_core::MediaType::Image)
+        );
+        assert!(
+            configured
+                .auto_download
+                .includes(&velo_core::MediaType::Sticker)
+        );
+        assert!(
+            configured
+                .auto_download
+                .includes(&velo_core::MediaType::Audio)
+        );
+        assert!(
+            !configured
+                .auto_download
+                .includes(&velo_core::MediaType::Video)
+        );
+        assert!(
+            configured
+                .auto_download
+                .includes(&velo_core::MediaType::Document)
+        );
     }
 }

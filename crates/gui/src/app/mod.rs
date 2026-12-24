@@ -1149,6 +1149,8 @@ pub struct WhatsAppApp {
     materialization_cache: Option<Arc<dyn crate::session::MediaCache>>,
     /// Automatic attempts: false while pending/failed, true after success.
     channel_preview_attempts: std::collections::HashMap<(String, String), bool>,
+    /// `(chat_jid, message_id)` pairs already evaluated/fetched for auto-download.
+    auto_download_attempts: indexmap::IndexSet<(String, String)>,
     image_downloads_in_flight: std::collections::HashSet<String>,
     /// Native document destinations, scoped to the account, chat and message
     /// that initiated the save. Browser handoffs never enter this map.
@@ -1958,6 +1960,7 @@ impl WhatsAppApp {
             #[cfg(test)]
             materialization_cache: None,
             channel_preview_attempts: std::collections::HashMap::new(),
+            auto_download_attempts: indexmap::IndexSet::new(),
             image_downloads_in_flight: std::collections::HashSet::new(),
             recent_exports: VecDeque::new(),
             saved_documents: HashMap::new(),

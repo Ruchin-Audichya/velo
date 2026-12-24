@@ -479,6 +479,20 @@ impl MediaContent {
     }
 }
 
+/// Content-addressed media cache key derived from the encrypted file SHA-256.
+pub fn download_cache_key(file_enc_sha256: &[u8]) -> Option<String> {
+    const KEY_HASH_BYTES: usize = 16;
+    if file_enc_sha256.len() < KEY_HASH_BYTES {
+        return None;
+    }
+    let mut key = String::from("d-");
+    for byte in file_enc_sha256.iter().take(KEY_HASH_BYTES) {
+        use std::fmt::Write as _;
+        let _ = write!(key, "{byte:02x}");
+    }
+    Some(key)
+}
+
 /// `wacore`'s download [`MediaType`](DownloadMediaType) on the wire.
 ///
 /// It is `#[non_exhaustive]` and carries no serde of its own, so this maps it
@@ -762,5 +776,15 @@ mod tests {
                 "{other:?}"
             );
         }
+    }
+
+    #[test]
+    fn download_cache_key_hashes_first_sixteen_bytes_lowercase_hex() {
+        assert_eq!(download_cache_key(&[0u8; 15]), None);
+        let digest = (0..32u8).collect::<Vec<_>>();
+        assert_eq!(
+            download_cache_key(&digest).as_deref(),
+            Some("d-000102030405060708090a0b0c0d0e0f")
+        );
     }
 }

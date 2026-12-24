@@ -72,6 +72,7 @@ pub fn render_quote(
         )
         .cursor_pointer()
         .on_click(move |_, _window, cx| {
+            cx.stop_propagation();
             entity.update(cx, |app, cx| app.jump_to_message(&target, cx));
         })
 }

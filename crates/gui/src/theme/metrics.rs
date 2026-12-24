@@ -570,9 +570,9 @@ tokens! {
     media_max_size = scaled(300.0);
     media_max_size_compact = scaled(280.0);
 
-    /// A sticker's square canvas, independent of encoded or declared size.
-    /// Retains the existing 300px nominal media size at the reference rem.
-    sticker_size = scaled(300.0);
+    /// A sticker's square canvas, compact like WhatsApp Web rather than
+    /// matching full-size photo/GIF bubbles.
+    sticker_size = scaled(160.0);
 
     // ---- other --------------------------------------------------------
 

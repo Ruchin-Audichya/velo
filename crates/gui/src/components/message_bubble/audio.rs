@@ -10,7 +10,8 @@ use std::rc::Rc;
 
 use gpui::{
     App, Bounds, Entity, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement, Pixels, SharedString, Styled, canvas, div, prelude::FluentBuilder as _,
+    ParentElement, Pixels, SharedString, StatefulInteractiveElement as _, Styled, canvas, div,
+    prelude::FluentBuilder as _,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -211,6 +212,7 @@ fn render_play_button(
         .tooltip(tooltip)
         .when(state.can_activate(), |button| button.cursor_pointer())
         .on_click(move |_, _window, cx| {
+            cx.stop_propagation();
             let message_id = message_id.clone();
             entity.update(cx, |app, cx| {
                 if !data.is_empty() {
@@ -264,13 +266,16 @@ fn render_waveform(
                 .size_full(),
         )
         .when(can_seek, move |el| {
-            el.cursor_pointer().on_mouse_down(
-                MouseButton::Left,
-                move |event: &MouseDownEvent, _w, cx| {
+            el.cursor_pointer()
+                .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _w, cx| {
                     let fraction = seek_fraction(event.position.x, strip.get());
                     entity.update(cx, |app, cx| app.seek_audio(&seek_id, fraction, cx));
-                },
-            )
+                })
+                .on_click(|event, _, cx| {
+                    if event.click_count() >= 2 {
+                        cx.stop_propagation();
+                    }
+                })
         })
         .children(bars.into_iter().enumerate().map(move |(ix, level)| {
             let position = (ix as f32 + 0.5) / count as f32;
@@ -339,6 +344,7 @@ fn render_speed_chip(
     .tooltip(crate::tr!(PlaybackSpeed))
     .cursor_pointer()
     .on_click(move |_, _window, cx| {
+        cx.stop_propagation();
         entity.update(cx, |app, cx| app.cycle_playback_speed(cx));
     })
 }

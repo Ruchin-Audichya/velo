@@ -92,6 +92,7 @@ pub fn render_poll(
                             crate::tr!(vote_for, option)
                         })
                         .on_click(move |_, _, cx| {
+                            cx.stop_propagation();
                             vote_entity.update(cx, |app, cx| {
                                 app.vote_poll(&vote_chat, &vote_id, index, cx)
                             });

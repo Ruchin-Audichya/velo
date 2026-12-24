@@ -12,6 +12,7 @@ use gpui::{
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::switch::Switch;
 use gpui_component::{Disableable as _, Icon, IconName, Selectable as _, Sizable as _};
 
 use velo_core::LogLevel;
@@ -771,11 +772,78 @@ fn storage(
 ) -> AnyElement {
     let usage = app.storage_usage(cx);
     let can_clear_media = usage.is_some_and(|u| u.media_files > 0);
+    let auto = crate::labs::current().auto_download;
+    let switch_row = |id: &'static str,
+                      title: &'static str,
+                      hint: &'static str,
+                      checked: bool,
+                      set: fn(&mut crate::labs::AutoDownload, bool)| {
+        let entity = entity.clone();
+        setting_row(
+            title,
+            Some(hint),
+            Switch::new(id)
+                .checked(checked)
+                .cursor_pointer()
+                .on_click(move |checked, _, cx| {
+                    let checked = *checked;
+                    entity.update(cx, |app, cx| {
+                        app.change_labs(move |labs| set(&mut labs.auto_download, checked), cx);
+                    });
+                }),
+            metrics,
+            cx,
+        )
+    };
+    let mut auto_rows = vec![
+        switch_row(
+            "auto-download-photos",
+            crate::tr!(AutoDownloadPhotos),
+            crate::tr!(AutoDownloadPhotosHint),
+            auto.photos,
+            |a, on| a.photos = on,
+        ),
+        switch_row(
+            "auto-download-audio",
+            crate::tr!(AutoDownloadAudio),
+            crate::tr!(AutoDownloadAudioHint),
+            auto.audio,
+            |a, on| a.audio = on,
+        ),
+        switch_row(
+            "auto-download-videos",
+            crate::tr!(AutoDownloadVideos),
+            crate::tr!(AutoDownloadVideosHint),
+            auto.videos,
+            |a, on| a.videos = on,
+        ),
+        switch_row(
+            "auto-download-documents",
+            crate::tr!(AutoDownloadDocuments),
+            crate::tr!(AutoDownloadDocumentsHint),
+            auto.documents,
+            |a, on| a.documents = on,
+        ),
+    ];
+    if crate::platform::download::SUPPORTS_SAVED_FILE_ACTIONS {
+        auto_rows.push(switch_row(
+            "auto-download-save-to-downloads",
+            crate::tr!(AutoDownloadSaveToDownloads),
+            crate::tr!(AutoDownloadSaveToDownloadsHint),
+            auto.save_to_downloads,
+            |a, on| a.save_to_downloads = on,
+        ));
+    }
 
     div()
         .flex()
         .flex_col()
         .gap(metrics.space_xxl())
+        .child(group(
+            label(crate::tr!(AutoDownloadMedia), metrics, cx),
+            setting_card(auto_rows, metrics, cx),
+            metrics,
+        ))
         .child(group(
             label(crate::tr!(OnDisk), metrics, cx),
             card(
