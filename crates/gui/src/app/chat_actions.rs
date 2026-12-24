@@ -70,6 +70,14 @@ pub struct MarkChatUnread {
     pub unread: bool,
 }
 
+/// Leave the open chat, as Escape does. Named in the menu because a chat left
+/// open goes on marking what arrives as read.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = chat, no_json)]
+pub struct CloseChat {
+    pub jid: SharedString,
+}
+
 /// Ask to clear a chat's messages. Confirmed before anything is sent.
 #[derive(Clone, PartialEq, gpui::Action)]
 #[action(namespace = chat, no_json)]
@@ -186,6 +194,13 @@ impl WhatsAppApp {
                 let through = chat.messages.last().map(|m| m.id.clone());
                 let jid = action.jid.to_string();
                 app.mark_chat_read_from_menu(jid, through, cx);
+            }
+        }))
+        .on_action(cx.listener(|app, action: &CloseChat, window, cx| {
+            // Named, so a menu left up while the selection moved cannot close
+            // the chat that took its place.
+            if app.selected_chat.as_deref() == Some(action.jid.as_ref()) {
+                app.close_chat(window, cx);
             }
         }))
         .on_action(cx.listener(|app, action: &ClearChat, _window, cx| {
@@ -809,6 +824,26 @@ mod tests {
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
         assert!(cx.debug_bounds("chat-confirm-modal").is_none());
+    }
+
+    #[gpui::test]
+    fn close_chat_leaves_the_named_chat_and_no_other(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = fixture(cx);
+        let jid = "peer@example.invalid";
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.select_chat(jid.into(), ChatOpen::ToCompose, window, cx);
+            });
+        });
+        for (named, left_open) in [("other@example.invalid", Some(jid)), (jid, None)] {
+            cx.update(|window, cx| {
+                window.dispatch_action(Box::new(CloseChat { jid: named.into() }), cx);
+            });
+            cx.run_until_parked();
+            cx.update(|_, cx| {
+                assert_eq!(app.read(cx).selected_chat_jid().as_deref(), left_open);
+            });
+        }
     }
 
     #[gpui::test]

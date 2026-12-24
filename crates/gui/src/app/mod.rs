@@ -1260,6 +1260,7 @@ pub struct WhatsAppApp {
     message_menu: Option<message_menu::MessageMenu>,
     /// Whether a newer Velo is out, and where installing it got to.
     pub(crate) update: crate::updates::UpdateState,
+    update_download: Option<(crate::updates::Release, crate::updates::DownloadGate)>,
     /// When this window last lost focus, for the refresh on coming back.
     unfocused_at: Option<wacore::time::Instant>,
     /// The "Message info" panel, while it is up.
@@ -2033,6 +2034,7 @@ impl WhatsAppApp {
             hidden_unlocked: false,
             unfocused_at: None,
             update: crate::updates::UpdateState::default(),
+            update_download: None,
             chat_confirmation: None,
             invite_prompt: None,
             pending_invite_link: None,
@@ -2531,13 +2533,33 @@ impl WhatsAppApp {
         .detach();
     }
 
+    pub fn cancel_update(&mut self, cx: &mut Context<Self>) {
+        if let Some((release, gate)) = &self.update_download
+            && gate.claim()
+        {
+            self.update = crate::updates::UpdateState::Available(release.clone());
+            self.update_download = None;
+            crate::platform::taskbar::progress(None);
+            self.notify_user("Download cancelled.", notices::Tone::Info, cx);
+            cx.notify();
+        }
+    }
+
     /// Download the newer Velo, check it, and open its installer, which
     /// updates in place and keeps the sign-in.
     pub fn install_update(&mut self, cx: &mut Context<Self>) {
         let Some(release) = self.update.available().cloned() else {
             return;
         };
-        self.update = crate::updates::UpdateState::Installing(release.version.clone());
+        let progress = crate::updates::Progress {
+            version: release.version.clone(),
+            ..Default::default()
+        };
+        let gate = crate::updates::DownloadGate::default();
+        self.update_download = Some((release.clone(), gate.clone()));
+        let (sender, mut receiver) = tokio::sync::watch::channel(progress.clone());
+        crate::platform::taskbar::progress(Some(&progress));
+        self.update = crate::updates::UpdateState::Installing(progress);
         self.notify_user(
             format!("Downloading Velo {}…", release.version),
             notices::Tone::Info,
@@ -2546,10 +2568,34 @@ impl WhatsAppApp {
         cx.notify();
         cx.spawn(async move |entity: WeakEntity<Self>, cx| {
             let installing = release.clone();
-            let result = cx
-                .background_spawn(async move { crate::updates::install(&installing) })
-                .await;
+            let worker = gate.clone();
+            let task = cx.background_spawn(async move {
+                let release = &installing;
+                crate::updates::install(release, worker, sender)
+            });
+            // A cancelled request may finish a blocking read after a retry starts.
+            let current = |app: &Self| {
+                app.update_download
+                    .as_ref()
+                    .is_some_and(|(_, active)| active.same_download(&gate))
+            };
+            while receiver.changed().await.is_ok() {
+                let progress = receiver.borrow_and_update().clone();
+                let _ = entity.update(cx, |app, cx| {
+                    if current(app) {
+                        crate::platform::taskbar::progress(Some(&progress));
+                        app.update = crate::updates::UpdateState::Installing(progress);
+                        cx.notify();
+                    }
+                });
+            }
+            let result = task.await;
             let _ = entity.update(cx, |app, cx| {
+                if !current(app) {
+                    return;
+                }
+                app.update_download = None;
+                crate::platform::taskbar::progress(None);
                 match result {
                     Ok(done) => {
                         app.notify_user(done, notices::Tone::Info, cx);
@@ -3347,6 +3393,7 @@ impl WhatsAppApp {
         self.group_panel = None;
         self.contact_info_open = false;
         self.shared_files_open = false;
+        self.message_info = None;
         self.group_rosters.clear();
         self.channel_details.clear();
         self.channel_details_in_flight.clear();
@@ -3869,6 +3916,7 @@ impl WhatsAppApp {
             self.group_panel = None;
             self.contact_info_open = false;
             self.shared_files_open = false;
+            self.message_info = None;
         }
     }
 
@@ -4110,6 +4158,7 @@ impl WhatsAppApp {
             self.group_panel = None;
             self.contact_info_open = false;
             self.shared_files_open = false;
+            self.message_info = None;
             self.cancel_message_delete(cx);
             // A selection and an open reaction picker both belong to the
             // conversation being left: their rows are not on screen here, so
@@ -6036,6 +6085,7 @@ impl Render for WhatsAppApp {
                 self.message_info.as_ref().map(|panel| {
                     message_info::render_message_info(
                         panel,
+                        self,
                         cx.entity().clone(),
                         &self.message_delete_focus,
                         cx,

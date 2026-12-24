@@ -533,7 +533,8 @@ fn chat_action_items(
     state: HeaderChatState,
 ) -> gpui_component::menu::PopupMenu {
     use crate::app::chat_actions::{
-        ArchiveChat, ClearChat, DeleteChat, MUTE_EIGHT_HOURS, MUTE_ONE_WEEK, MuteChat, PinChat,
+        ArchiveChat, ClearChat, CloseChat, DeleteChat, MUTE_EIGHT_HOURS, MUTE_ONE_WEEK, MuteChat,
+        PinChat,
     };
     let jid: SharedString = jid.to_owned().into();
     let menu = menu.separator();
@@ -591,6 +592,7 @@ fn chat_action_items(
         }),
     )
     .separator()
+    .menu("Close chat", Box::new(CloseChat { jid: jid.clone() }))
     .menu("Clear chat", Box::new(ClearChat { jid: jid.clone() }))
     .menu("Delete chat", Box::new(DeleteChat { jid }))
 }

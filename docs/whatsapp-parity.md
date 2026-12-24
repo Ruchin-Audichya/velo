@@ -13,7 +13,7 @@ A working list, checked against the code and the running app on 19 Nov 2026.
 | Forward | ⚠️ | One chat at a time; WhatsApp lets you pick up to five |
 | **Star messages + Starred list** | ❌ | **P1.** The store already syncs stars; the window never sees them |
 | Pin a message in a chat | ❌ | P2 |
-| Message info (delivered / read by) | ❌ | P3 |
+| Message info (delivered / read by) | ✅ | Who, how many and when |
 | Select several messages (delete / forward together) | ❌ | P2 |
 | Reply privately (from a group) | ❌ | P2 |
 | **@mention picker in groups** | ✅ | Since 1.7.2, with `@all` |

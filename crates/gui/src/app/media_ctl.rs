@@ -997,6 +997,7 @@ impl WhatsAppApp {
                     // Cache the downloaded audio and play it
                     let _ = entity.update(cx, |app, cx| {
                         app.finish_download(&msg_id);
+                        app.pump_auto_downloads(cx);
                         // Cache the audio data in the message so we don't need to download again
                         app.update_message_media_data(&msg_id, data.clone(), cx);
                         // Autoplay only if the user hasn't started other media
@@ -1024,6 +1025,7 @@ impl WhatsAppApp {
                     );
                     let _ = entity.update(cx, |app, cx| {
                         app.finish_download(&msg_id);
+                        app.pump_auto_downloads(cx);
                         cx.notify();
                     });
                 }
@@ -1033,6 +1035,26 @@ impl WhatsAppApp {
 
         cx.notify();
     }
+    /// Play a sound sticker's clip from the start, or stop it.
+    ///
+    /// Under a name of its own rather than the message's: the bytes that come
+    /// back must not replace the sticker's picture, and hearing one is not
+    /// listening to a voice note, so the sender is sent no played receipt.
+    pub fn play_sticker_sound(
+        &mut self,
+        message_id: &str,
+        sound: DownloadableMedia,
+        cx: &mut Context<Self>,
+    ) {
+        let clip = format!("{message_id}#sound");
+        if self.active_media.is_playing(&clip) {
+            self.stop_user_media();
+            cx.notify();
+            return;
+        }
+        self.toggle_audio_lazy(clip, sound, cx);
+    }
+
     /// Fetch the full image for a bubble whose eager download failed and left
     /// no thumbnail; mirrors the audio lazy-download path (no autoplay, the
     /// cached bytes just render).

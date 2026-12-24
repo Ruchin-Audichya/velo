@@ -122,7 +122,7 @@ fn style(cx: &mut App) {
 enum Screen {
     Welcome,
     Working { line: SharedString, fraction: f32 },
-    Done,
+    Done(Option<SharedString>),
     Failed(SharedString),
     ConfirmRemove,
     Removed,
@@ -133,7 +133,7 @@ impl Screen {
         match self {
             Self::Welcome => "welcome",
             Self::Working { .. } => "working",
-            Self::Done => "done",
+            Self::Done(_) => "done",
             Self::Failed(_) => "failed",
             Self::ConfirmRemove => "confirm",
             Self::Removed => "removed",
@@ -185,12 +185,20 @@ impl Setup {
     fn primary_action(&mut self, cx: &mut Context<Self>) {
         match self.screen {
             Screen::Welcome | Screen::ConfirmRemove | Screen::Failed(_) => self.start(cx),
-            Screen::Done => {
-                system::launch();
-                cx.quit();
-            }
+            Screen::Done(_) => self.open_velo(cx),
             Screen::Removed => cx.quit(),
             Screen::Working { .. } => {}
+        }
+    }
+
+    fn open_velo(&mut self, cx: &mut Context<Self>) {
+        match system::launch() {
+            Ok(()) => cx.quit(),
+            Err(error) => {
+                let message = format!("Couldn't open Velo ({error}). Try again.");
+                self.screen = Screen::Done(Some(message.into()));
+                cx.notify();
+            }
         }
     }
 
@@ -244,11 +252,11 @@ impl Setup {
                     if let Some(result) = finished.take() {
                         setup.screen = match result {
                             Ok(()) if setup.uninstall => Screen::Removed,
-                            Ok(()) => Screen::Done,
+                            Ok(()) => Screen::Done(None),
                             Err(error) => Screen::Failed(error.into()),
                         };
-                        if matches!(setup.screen, Screen::Done) && setup.open_when_done {
-                            system::launch();
+                        if matches!(setup.screen, Screen::Done(_)) && setup.open_when_done {
+                            setup.open_velo(cx);
                         }
                         cx.notify();
                         return false;
@@ -295,13 +303,15 @@ impl Render for Setup {
                 .child(Progress::new("progress").value(fraction * 100.0))
                 .child(div().text_sm().text_color(muted).child(line.clone()))
                 .into_any_element(),
-            Screen::Done => outcome(
+            Screen::Done(error) => outcome(
                 IconName::CircleCheck,
                 "Velo is ready",
-                if self.signed_in {
-                    "You're still signed in. Your chats are right where you left them."
+                if let Some(message) = error {
+                    message.clone()
+                } else if self.signed_in {
+                    "You're still signed in. Your chats are right where you left them.".into()
                 } else {
-                    "Open it and scan the QR code with WhatsApp on your phone: Settings, then Linked devices. Your chats come with you."
+                    "Open it and scan the QR code with WhatsApp on your phone: Settings, then Linked devices. Your chats come with you.".into()
                 },
                 cx,
             )
@@ -310,10 +320,7 @@ impl Render for Setup {
                     .primary()
                     .large()
                     .label("Open Velo")
-                    .on_click(|_, _, cx| {
-                        system::launch();
-                        cx.quit();
-                    }),
+                    .on_click(cx.listener(|setup, _, _, cx| setup.open_velo(cx))),
                 Some(Button::new("close").ghost().large().label("Close").on_click(
                     |_, _, cx| cx.quit(),
                 )),

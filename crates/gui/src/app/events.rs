@@ -473,6 +473,7 @@ impl WhatsAppApp {
                 message_ids,
                 receipt_type,
             } => {
+                self.refresh_message_info_for(&message_ids, cx);
                 self.handle_receipt_received(chat_jid, message_ids, receipt_type, cx);
                 cx.notify();
             }

@@ -151,6 +151,7 @@ pub fn normalized_message(message: &wa::Message) -> &wa::Message {
                     &base.group_mentioned_message,
                     &base.associated_child_message,
                     &base.poll_creation_message_v4,
+                    &base.audio_sticker_message,
                 ]
                 .into_iter()
                 .find_map(|w| w.as_option().and_then(|w| w.message.as_option()))
