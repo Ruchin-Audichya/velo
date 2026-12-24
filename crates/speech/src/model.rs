@@ -126,10 +126,12 @@ impl Voice {
                 .take(DOWNLOAD_BYTES - have + 1);
             let mut block = vec![0; 256 * 1024];
             loop {
+                let read = body.read(&mut block).map_err(said)?;
+                // Asked after the wait: whoever stopped this one may have
+                // begun another, and the file is that one's now.
                 if stop.load(Ordering::Relaxed) {
                     return Err("stopped".to_owned());
                 }
-                let read = body.read(&mut block).map_err(said)?;
                 if read == 0 {
                     break;
                 }

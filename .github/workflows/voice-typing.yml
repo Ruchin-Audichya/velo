@@ -1,0 +1,64 @@
+name: Voice typing
+
+# The engine is C++ behind a pipe to a second process, which the unit tests
+# stop short of. This speaks a sentence with the system's own voice and reads
+# back what the engine wrote. Only for changes that can break it, because it
+# fetches the whole voice model.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "crates/speech/**"
+      - ".cargo/config.toml"
+      - ".github/workflows/voice-typing.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  speak:
+    name: Speak (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: "1.100.0"
+      - name: Build
+        run: cargo build --release --locked -p velo-speech --example dictate
+      - name: Fetch the voice model
+        shell: bash
+        run: |
+          url=$(sed -n 's/^const URL: &str = "\(.*\)";$/\1/p' crates/speech/src/model.rs)
+          sum=$(sed -n 's/^const SHA256: &str = "\(.*\)";$/\1/p' crates/speech/src/model.rs)
+          curl --fail --location --retry 3 --silent --show-error --output voice.gguf "$url"
+          if command -v sha256sum >/dev/null; then sha256sum voice.gguf; else shasum -a 256 voice.gguf; fi | grep "$sum"
+      - name: Say something (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Speech
+          $voice = New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, 'Sixteen', 'Mono')
+          $voice.SetOutputToWaveFile("$PWD\speech.wav", $format)
+          $voice.Speak('Please bring the small camera to the studio tomorrow morning.')
+          $voice.Dispose()
+      - name: Say something (macOS)
+        if: runner.os == 'macOS'
+        run: say -o speech.wav --file-format=WAVE --data-format=LEI16@16000 'Please bring the small camera to the studio tomorrow morning.'
+      - name: Read it back
+        shell: bash
+        run: |
+          target/release/examples/dictate voice.gguf en-US speech.wav live | tee heard.txt
+          tail -n 1 heard.txt | grep -i "camera" | grep -i "tomorrow morning"

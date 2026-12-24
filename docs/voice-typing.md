@@ -15,15 +15,15 @@ while nobody is speaking, and a fault in the engine ends a dictation rather
 than the window.
 
 The microphone closes when the speaker finishes or discards, when the chat
-changes, and after 30 seconds without a new word.
+changes, when a call starts or is answered, and after 30 seconds without a new
+word.
 
 ## The model
 
 NVIDIA Nemotron 3.5 ASR streaming 0.6B, Q5_K_M, under the OpenMDW 1.1
-licence. It is not part of
-Velo's download. `crates/speech/src/model.rs` pins its address, length and
-SHA-256, and a stopped download resumes. It is kept in `voice` in Velo's data
-folder.
+licence. It is not part of Velo's download. `crates/speech/src/model.rs` pins
+its address, length and SHA-256, and a stopped download resumes. It is kept in
+`voice` in Velo's data folder.
 
 ## What it costs
 

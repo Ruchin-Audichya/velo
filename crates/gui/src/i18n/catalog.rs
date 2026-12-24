@@ -653,6 +653,8 @@ catalog! {
     VoiceTypingReady => ("Voice typing is ready. Press its icon and speak.", "A digitação por voz está pronta. Pressione o ícone e fale.");
     VoiceTypingDownloadFailed => ("The download did not finish. Check your connection and try again. It carries on from where it stopped.", "O download não terminou. Verifique sua conexão e tente novamente. Ele continua de onde parou.");
     VoiceTypingNoMicrophone => ("Voice typing could not start. Check your microphone in Settings → Audio & video.", "Não foi possível iniciar a digitação por voz. Verifique o microfone em Configurações → Áudio e vídeo.");
+    VoiceTypingNothingHeard => ("No words were heard. Check that your microphone is on and chosen in Settings → Audio & video.", "Nenhuma palavra foi ouvida. Verifique se o microfone está ligado e selecionado em Configurações → Áudio e vídeo.");
+    VoiceTypingNotStarted => ("Voice typing could not start. If it happens again, remove the voice model in Settings → Audio & video and download it again.", "Não foi possível iniciar a digitação por voz. Se acontecer de novo, remova o modelo de voz em Configurações → Áudio e vídeo e baixe-o novamente.");
     VoiceTypingStopped => ("Voice typing stopped unexpectedly. The words so far are kept.", "A digitação por voz parou inesperadamente. As palavras até aqui foram mantidas.");
     VoiceTypingListening => ("Listening…", "Ouvindo…");
     VoiceTypingDiscard => ("Discard what was dictated", "Descartar o que foi ditado");

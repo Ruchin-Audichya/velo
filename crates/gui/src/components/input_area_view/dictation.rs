@@ -47,6 +47,8 @@ struct Listening {
     began: Instant,
     /// The last time there was something new to write.
     heard: Instant,
+    /// The engine has its model and is keeping up.
+    ready: bool,
     /// The microphone has closed and the last words are being settled.
     finishing: bool,
     _watch: Vec<Task<()>>,
@@ -57,6 +59,10 @@ pub(super) enum Notice {
     Ready,
     DownloadFailed,
     NoMicrophone,
+    /// It finished without a word: a muted microphone, or the wrong one.
+    NothingHeard,
+    /// The engine ended before it had listened to anything.
+    NotStarted,
     Stopped,
 }
 
@@ -66,6 +72,8 @@ impl Notice {
             Self::Ready => crate::tr!(VoiceTypingReady),
             Self::DownloadFailed => crate::tr!(VoiceTypingDownloadFailed),
             Self::NoMicrophone => crate::tr!(VoiceTypingNoMicrophone),
+            Self::NothingHeard => crate::tr!(VoiceTypingNothingHeard),
+            Self::NotStarted => crate::tr!(VoiceTypingNotStarted),
             Self::Stopped => crate::tr!(VoiceTypingStopped),
         }
     }
@@ -233,6 +241,7 @@ impl InputAreaView {
             written: String::new(),
             began: now,
             heard: now,
+            ready: false,
             finishing: false,
             _watch: watch,
         }));
@@ -265,17 +274,26 @@ impl InputAreaView {
             Event::Ready => {
                 if let State::Listening(listening) = &mut self.dictation.state {
                     listening.heard = Instant::now();
+                    listening.ready = true;
                 }
             }
             Event::Text(text) => self.write_dictation(&text, window, cx),
             Event::Done(text) => {
                 self.write_dictation(&text, window, cx);
                 self.end_dictation(window, cx);
+                if text.is_empty() {
+                    self.dictation.notice = Some(Notice::NothingHeard);
+                }
             }
             Event::Failed(error) => {
                 log::warn!("Voice typing stopped: {error}");
+                let ready = matches!(&self.dictation.state, State::Listening(it) if it.ready);
                 self.end_dictation(window, cx);
-                self.dictation.notice = Some(Notice::Stopped);
+                self.dictation.notice = Some(if ready {
+                    Notice::Stopped
+                } else {
+                    Notice::NotStarted
+                });
             }
         }
     }
@@ -323,7 +341,7 @@ impl InputAreaView {
     }
 
     /// Close the microphone. The words settle and [`Event::Done`] ends it.
-    pub(super) fn finish_dictation(&mut self, cx: &mut Context<Self>) {
+    pub fn finish_dictation(&mut self, cx: &mut Context<Self>) {
         if let State::Listening(listening) = &mut self.dictation.state
             && !listening.finishing
         {
@@ -834,12 +852,37 @@ mod tests {
     #[test]
     fn a_failure_keeps_the_words_and_says_so() {
         let mut field = Fixture::listening("");
+        field.hear(Event::Ready);
         field.hear(Event::Text("so far".into()));
         field.hear(Event::Failed("gone".into()));
         assert_eq!(field.text(), "so far");
         assert_eq!(
             field.with(|view, _, _| view.dictation.notice),
             Some(Notice::Stopped)
+        );
+    }
+
+    #[test]
+    fn hearing_nothing_is_said_rather_than_left_blank() {
+        let mut field = Fixture::listening("draft");
+        field.hear(Event::Ready);
+        field.hear(Event::Done(String::new()));
+        assert_eq!(field.text(), "draft");
+        assert_eq!(
+            field.with(|view, _, _| view.dictation.notice),
+            Some(Notice::NothingHeard)
+        );
+    }
+
+    /// A model that will not load is something its owner can put right.
+    #[test]
+    fn an_engine_that_never_started_says_what_to_do() {
+        let mut field = Fixture::listening("draft");
+        field.hear(Event::Failed("model".into()));
+        assert_eq!(field.text(), "draft");
+        assert_eq!(
+            field.with(|view, _, _| view.dictation.notice),
+            Some(Notice::NotStarted)
         );
     }
 }
