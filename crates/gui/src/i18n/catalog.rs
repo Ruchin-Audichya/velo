@@ -656,5 +656,5 @@ catalog! {
     AutoDownloadDocuments => ("Documents", "Documentos");
     AutoDownloadDocumentsHint => ("Automatically download incoming document attachments.", "Baixar automaticamente documentos recebidos.");
     AutoDownloadSaveToDownloads => ("Save to Downloads folder", "Salvar na pasta Downloads");
-    AutoDownloadSaveToDownloadsHint => ("Copy auto-downloaded photos, audio, videos and documents to your Downloads folder.", "Copiar fotos, áudios, vídeos e documentos baixados automaticamente para a pasta Downloads.");
+    AutoDownloadSaveToDownloadsHint => ("Copy new photos, audio, videos and documents to your Downloads folder as they arrive.", "Copiar novas fotos, áudios, vídeos e documentos para a pasta Downloads assim que chegarem.");
 }

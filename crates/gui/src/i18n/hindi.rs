@@ -555,5 +555,5 @@ hindi_catalog! {
     AutoDownloadDocuments => "दस्तावेज़";
     AutoDownloadDocumentsHint => "आने वाले दस्तावेज़ अपने-आप डाउनलोड करें।";
     AutoDownloadSaveToDownloads => "Downloads फ़ोल्डर में सहेजें";
-    AutoDownloadSaveToDownloadsHint => "ऑटो-डाउनलोड किए गए फ़ोटो, ऑडियो, वीडियो और दस्तावेज़ Downloads फ़ोल्डर में कॉपी करें।";
+    AutoDownloadSaveToDownloadsHint => "नए फ़ोटो, ऑडियो, वीडियो और दस्तावेज़ आते ही Downloads फ़ोल्डर में कॉपी करें।";
 }

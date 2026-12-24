@@ -360,17 +360,18 @@ fn render_row(
                 return div().into_any_element();
             };
             let message_id = &msg.id;
-            let labs = crate::labs::current();
-            if labs.auto_download.any_media()
-                && chat_jid != velo_core::STATUS_BROADCAST_JID
-                && !labs.is_hidden(chat_jid)
+            // The media check comes first: `current` clones the settings, which
+            // is too much for every text row of every frame.
+            if let Some(media) = msg.media.as_ref()
                 && !msg.is_from_me
                 && !msg.revoked
-                && !crate::labs::hidden_by_delete(msg)
-                && msg.media.as_ref().is_some_and(|media| {
-                    labs.auto_download.includes(&media.media_type)
-                        && entity.read(cx).needs_auto_download(chat_jid, msg, media)
-                })
+                && chat_jid != velo_core::STATUS_BROADCAST_JID
+                && let labs = crate::labs::current()
+                && labs.auto_download.includes(&media.media_type)
+                && !labs.is_hidden(chat_jid)
+                && entity
+                    .read(cx)
+                    .needs_auto_download(chat_jid, msg, media, labs.auto_download)
             {
                 let entity = entity.clone();
                 let chat = chat_jid.to_string();

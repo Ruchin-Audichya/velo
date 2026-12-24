@@ -15,6 +15,9 @@ enum DestinationForFile {
     PreviewPdf,
     Downloads,
     QuietDownloads,
+    /// [`Self::Cache`] for a file nobody asked for by hand: a failure is
+    /// logged rather than said.
+    QuietCache,
     SaveAs,
     Clipboard,
 }
@@ -1220,20 +1223,6 @@ impl WhatsAppApp {
         chat_jid: &str,
         message: &ChatMessage,
         media: &velo_core::MediaContent,
-    ) -> bool {
-        self.needs_auto_download_with(
-            chat_jid,
-            message,
-            media,
-            crate::labs::current().auto_download,
-        )
-    }
-
-    pub(crate) fn needs_auto_download_with(
-        &self,
-        chat_jid: &str,
-        message: &ChatMessage,
-        media: &velo_core::MediaContent,
         auto: crate::labs::AutoDownload,
     ) -> bool {
         if !self.is_connected()
@@ -1341,8 +1330,13 @@ impl WhatsAppApp {
             .file_name
             .clone()
             .unwrap_or_else(|| default_media_name(&message_id, mime));
-        let save_to_downloads =
-            auto.save_to_downloads && crate::platform::download::SUPPORTS_SAVED_FILE_ACTIONS;
+        // Only a message that has just arrived is written out as a file.
+        // What was saved is forgotten when Velo closes and a save never
+        // overwrites, so writing from a scroll through old messages would
+        // leave another "(1)" copy after every restart.
+        let save_to_downloads = !from_render
+            && auto.save_to_downloads
+            && crate::platform::download::SUPPORTS_SAVED_FILE_ACTIONS;
         let downloadable = media.downloadable.clone().filter(|d| !d.is_thumbnail);
 
         match media.media_type {
@@ -1363,10 +1357,7 @@ impl WhatsAppApp {
                     } else {
                         self.fetch_image(message_id, dl, false, Some(chat_jid), cx);
                     }
-                } else if !from_render
-                    && save_to_downloads
-                    && !self.saved_documents.contains_key(&scope)
-                {
+                } else if save_to_downloads && !self.saved_documents.contains_key(&scope) {
                     if !self.record_auto_download_attempt(&chat_jid, &message_id) {
                         return;
                     }
@@ -1402,10 +1393,7 @@ impl WhatsAppApp {
                         save_to_downloads,
                         cx,
                     );
-                } else if !from_render
-                    && save_to_downloads
-                    && !self.saved_documents.contains_key(&scope)
-                {
+                } else if save_to_downloads && !self.saved_documents.contains_key(&scope) {
                     if !self.record_auto_download_attempt(&chat_jid, &message_id) {
                         return;
                     }
@@ -1437,7 +1425,7 @@ impl WhatsAppApp {
                         cx,
                     );
                 } else {
-                    self.fetch_auto_video_cache(message_id, dl, cx);
+                    self.fetch_auto_to_cache(message_id, dl, cx);
                 }
             }
             MediaType::Document => {
@@ -1448,10 +1436,14 @@ impl WhatsAppApp {
                 if !self.record_auto_download_attempt(&chat_jid, &message_id) {
                     return;
                 }
+                if from_render {
+                    self.fetch_auto_to_cache(message_id, dl, cx);
+                    return;
+                }
                 let destination = if save_to_downloads {
                     DestinationForFile::QuietDownloads
                 } else {
-                    DestinationForFile::Cache
+                    DestinationForFile::QuietCache
                 };
                 self.fetch_document(scope, file_name, dl, destination, cx);
             }
@@ -1521,7 +1513,9 @@ impl WhatsAppApp {
         .detach();
     }
 
-    fn fetch_auto_video_cache(
+    /// Fill the daemon's shared media cache and keep nothing here, so opening
+    /// the video or document later needs no download.
+    fn fetch_auto_to_cache(
         &mut self,
         message_id: String,
         downloadable: DownloadableMedia,
@@ -1552,7 +1546,7 @@ impl WhatsAppApp {
                     return;
                 }
                 if let Err(e) = result {
-                    warn!("Auto-download video failed: {e}");
+                    warn!("Auto-download to cache failed: {e}");
                 }
                 cx.notify();
             });
@@ -1758,14 +1752,17 @@ impl WhatsAppApp {
                                     crate::platform::pdf::preview(&path, cx);
                                 }
                             }
-                            DestinationForFile::Cache => {}
+                            DestinationForFile::Cache | DestinationForFile::QuietCache => {}
                         }
                         app.saved_documents.insert(key, path);
                     }
                     Ok(crate::platform::download::DownloadOutcome::BrowserDownloadRequested(_)) => {
                     }
                     Err(e) => {
-                        if destination == DestinationForFile::QuietDownloads {
+                        if matches!(
+                            destination,
+                            DestinationForFile::QuietDownloads | DestinationForFile::QuietCache
+                        ) {
                             warn!("Auto-download failed: {e}");
                         } else {
                             app.notify_user(e, notices::Tone::Problem, cx);
@@ -3671,6 +3668,8 @@ mod tests {
         }
     }
 
+    // `recording_test_session` and its socket pair exist on Linux only.
+    #[cfg(target_os = "linux")]
     #[gpui::test]
     fn auto_download_gates_categories_and_ignores_status_own_and_revoked(
         cx: &mut gpui::TestAppContext,
@@ -3725,19 +3724,19 @@ mod tests {
         app.update(cx, |app, cx| {
             app.chats
                 .push(Arc::new(Chat::new("peer@example.invalid".into())));
-            assert!(app.needs_auto_download_with(
+            assert!(app.needs_auto_download(
                 "peer@example.invalid",
                 &incoming_pending,
                 incoming_pending.media.as_ref().unwrap(),
                 auto,
             ));
-            assert!(!app.needs_auto_download_with(
+            assert!(!app.needs_auto_download(
                 "peer@example.invalid",
                 &incoming_pending,
                 incoming_pending.media.as_ref().unwrap(),
                 crate::labs::AutoDownload::default(),
             ));
-            assert!(!app.needs_auto_download_with(
+            assert!(!app.needs_auto_download(
                 "other@example.invalid",
                 &incoming_pending,
                 incoming_pending.media.as_ref().unwrap(),
@@ -3775,6 +3774,78 @@ mod tests {
                 cx,
             );
             assert!(app.auto_download_attempts.is_empty());
+        });
+
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// Saved files are forgotten on restart, so a document drawn again must
+    /// not be written to Downloads again; only one that just arrived is.
+    #[cfg(target_os = "linux")]
+    #[gpui::test]
+    fn auto_download_writes_files_only_for_messages_that_just_arrived(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let path =
+            std::env::temp_dir().join(format!("velo-auto-save-test-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let endpoint = velo_ipc::Endpoint::connect_at(&path).unwrap();
+        let (_peer, _) = listener.accept().unwrap();
+
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::theme::init(cx);
+        });
+        let app = cx.update(|cx| cx.new(WhatsAppApp::new));
+        let jid = "peer@example.invalid";
+        app.update(cx, |app, cx| {
+            app.client = Some(crate::session::Session::recording_test_session(endpoint));
+            app.app_state = AppState::Connected;
+            app.visible_chat = Some(jid.into());
+            app.selected_chat = Some(jid.into());
+            let mut chat = Chat::new(jid.into());
+            for (id, hash) in [("scrolled", 1), ("arrived", 2), ("arrived-unsaved", 3)] {
+                let mut message = ChatMessage::new_incoming(id.into(), jid.into(), String::new());
+                message.media = Some(
+                    velo_core::MediaContent::document(
+                        "application/pdf".into(),
+                        Some("report.pdf".into()),
+                    )
+                    .with_download(Some(synthetic_downloadable("application/pdf", hash))),
+                );
+                chat.messages.push(message);
+            }
+            app.chats.push(Arc::new(chat));
+
+            let auto = crate::labs::AutoDownload {
+                documents: true,
+                save_to_downloads: true,
+                ..Default::default()
+            };
+            app.maybe_auto_download_with(jid.into(), "scrolled".into(), true, auto, cx);
+            assert!(app.is_downloading("scrolled"));
+            assert!(app.document_transfers.rows.is_empty());
+
+            let destination = |app: &WhatsAppApp, id: &str| {
+                let scope = document_scope_key(&app.account_scope(), jid, id);
+                app.document_transfers.rows[&app.document_transfers.key(&scope)].destination
+            };
+            app.maybe_auto_download_with(jid.into(), "arrived".into(), false, auto, cx);
+            assert_eq!(
+                destination(app, "arrived"),
+                DestinationForFile::QuietDownloads
+            );
+
+            let unsaved = crate::labs::AutoDownload {
+                save_to_downloads: false,
+                ..auto
+            };
+            app.maybe_auto_download_with(jid.into(), "arrived-unsaved".into(), false, unsaved, cx);
+            assert_eq!(
+                destination(app, "arrived-unsaved"),
+                DestinationForFile::QuietCache
+            );
         });
 
         let _ = std::fs::remove_file(path);
