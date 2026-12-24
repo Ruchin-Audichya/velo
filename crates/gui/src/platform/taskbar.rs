@@ -32,6 +32,14 @@ pub fn show(window: &gpui::Window, badge: Option<Badge>) {
     imp::show(window, badge);
 }
 
+/// Called by the update subscription even when a minimized window stops drawing.
+pub fn progress(update: Option<&crate::updates::Progress>) {
+    #[cfg(windows)]
+    imp::progress(update);
+    #[cfg(not(windows))]
+    let _ = update;
+}
+
 #[cfg(not(windows))]
 mod imp {
     pub(super) fn show(_: &gpui::Window, _: Option<super::Badge>) {}
@@ -114,6 +122,33 @@ mod imp {
             }
             state.wanted = badge;
             apply(state);
+        });
+    }
+
+    pub(super) fn progress(update: Option<&crate::updates::Progress>) {
+        use windows::Win32::UI::Shell::{TBPF_INDETERMINATE, TBPF_NOPROGRESS, TBPF_NORMAL};
+        STATE.with_borrow_mut(|state| {
+            if state.hwnd == 0 {
+                return;
+            }
+            let Some(taskbar) = taskbar(state) else {
+                return;
+            };
+            let hwnd = windows::Win32::Foundation::HWND(state.hwnd as *mut _);
+            unsafe {
+                match update {
+                    None => {
+                        let _ = taskbar.SetProgressState(hwnd, TBPF_NOPROGRESS);
+                    }
+                    Some(p) if !p.verifying && p.total.is_some() => {
+                        let _ = taskbar.SetProgressState(hwnd, TBPF_NORMAL);
+                        let _ = taskbar.SetProgressValue(hwnd, p.bytes, p.total.unwrap_or(1));
+                    }
+                    Some(_) => {
+                        let _ = taskbar.SetProgressState(hwnd, TBPF_INDETERMINATE);
+                    }
+                }
+            }
         });
     }
 

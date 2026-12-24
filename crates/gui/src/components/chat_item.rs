@@ -17,8 +17,8 @@ use gpui_component::menu::ContextMenuExt as _;
 use gpui_component::{Icon, IconName};
 
 use crate::app::chat_actions::{
-    ArchiveChat, ClearChat, DeleteChat, MUTE_EIGHT_HOURS, MUTE_ONE_WEEK, MarkChatUnread, MuteChat,
-    PinChat,
+    ArchiveChat, ClearChat, CloseChat, DeleteChat, MUTE_EIGHT_HOURS, MUTE_ONE_WEEK, MarkChatUnread,
+    MuteChat, PinChat,
 };
 use crate::app::{ChatOpen, ChatRow, Preview, PreviewGlyph, Unread, WhatsAppApp};
 use crate::components::parts;
@@ -246,6 +246,9 @@ pub fn render_chat_item(
                         )
                 })
                 .separator()
+                .when(is_selected, |menu| {
+                    menu.menu("Close chat", Box::new(CloseChat { jid: jid.clone() }))
+                })
                 .menu("Clear chat", Box::new(ClearChat { jid: jid.clone() }))
                 .menu("Delete chat", Box::new(DeleteChat { jid }))
         })

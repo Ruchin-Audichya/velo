@@ -48,6 +48,54 @@ pub(super) struct MediaProps {
     pub flush_tail: Option<bool>,
 }
 
+/// A sticker with a clip behind it: the ordinary sticker, a badge that says it
+/// can be heard, and a tap that plays it. Never on its own.
+fn render_sound_sticker(
+    el: gpui::Div,
+    mut media_content: velo_core::MediaContent,
+    message_id: String,
+    entity: Entity<WhatsAppApp>,
+    props: MediaProps,
+    cx: &App,
+) -> gpui::Div {
+    let sound = media_content.sound.take();
+    let metrics = cx.product().metrics;
+    let id = message_id.clone();
+    let app = entity.clone();
+    let sticker = render_media_content(div(), media_content, message_id, false, entity, props, cx);
+    el.child(
+        div()
+            .id(SharedString::from(format!("sticker-sound-{id}")))
+            .debug_selector(|| "sticker-sound".into())
+            .relative()
+            .cursor_pointer()
+            .tooltip(|window, cx| {
+                gpui_component::tooltip::Tooltip::new("Play sound").build(window, cx)
+            })
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                if let Some(sound) = sound.clone() {
+                    app.update(cx, |app, cx| app.play_sticker_sound(&id, sound, cx));
+                }
+            })
+            .child(sticker)
+            .child(
+                div()
+                    .absolute()
+                    .right_0()
+                    .bottom_0()
+                    .p(metrics.space_xs())
+                    .rounded_full()
+                    .bg(cx.theme().popover)
+                    .text_color(cx.theme().primary)
+                    .child(
+                        Icon::new(crate::components::ProductIcon::Volume)
+                            .size(metrics.icon_small()),
+                    ),
+            ),
+    )
+}
+
 pub(super) fn render_media_content(
     el: gpui::Div,
     media_content: velo_core::MediaContent,
@@ -57,6 +105,9 @@ pub(super) fn render_media_content(
     props: MediaProps,
     cx: &App,
 ) -> gpui::Div {
+    if media_content.sound.is_some() {
+        return render_sound_sticker(el, media_content, message_id, entity, props, cx);
+    }
     let MediaProps {
         chat_jid,
         video_player_state,
@@ -1391,10 +1442,10 @@ mod tests {
                     true,
                     false,
                 );
-                for state in 0..6 {
+                for state in 0..7 {
                     let mut media = match state {
                         0 | 1 => preview.clone(),
-                        2 => webp_sticker(false),
+                        2 | 6 => webp_sticker(false),
                         3 => animated_webp_sticker(),
                         _ => MediaContent::sticker(
                             Arc::new(vec![]),
@@ -1406,7 +1457,8 @@ mod tests {
                     media.width = Some(width);
                     media.height = Some(height);
                     media.downloadable = Some(downloadable.clone());
-                    let cached = (state == 1 || state == 2 || state == 3).then(|| {
+                    media.sound = (state == 6).then(|| downloadable.clone());
+                    let cached = matches!(state, 1..=3 | 6).then(|| {
                         RetainedImage::new(gpui::Image::from_bytes(
                             if state == 1 {
                                 gpui::ImageFormat::Png
@@ -1435,7 +1487,10 @@ mod tests {
                             gpui::size(super::px(canvas), super::px(canvas)),
                             "state {state}, metadata {width}x{height}"
                         );
-                        if state < 4 {
+                        if state == 6 {
+                            assert!(window.debug_bounds("sticker-sound").is_some());
+                        }
+                        if state < 4 || state == 6 {
                             assert_eq!(
                                 window.debug_bounds("sticker-image").unwrap().size,
                                 gpui::size(super::px(canvas), super::px(canvas)),

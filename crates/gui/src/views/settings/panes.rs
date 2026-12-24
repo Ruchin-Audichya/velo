@@ -1046,9 +1046,7 @@ fn advanced(
         crate::updates::UpdateState::Available(release) => {
             format!("Velo {} is available.", release.version)
         }
-        crate::updates::UpdateState::Installing(version) => {
-            format!("Downloading Velo {version}…")
-        }
+        crate::updates::UpdateState::Installing(progress) => progress.label(),
         crate::updates::UpdateState::Failed(error) => format!("Couldn't check: {error}"),
     };
     let busy = matches!(
@@ -1057,6 +1055,7 @@ fn advanced(
     );
     let check_entity = entity.clone();
     let install_entity = entity.clone();
+    let cancel_entity = entity.clone();
     let updates = crate::updates::SUPPORTED.then(|| {
         group(
             label("Updates", metrics, cx),
@@ -1070,6 +1069,21 @@ fn advanced(
                         .text_color(cx.theme().muted_foreground)
                         .child(status),
                 )
+                .when_some(state.progress(), |column, progress| {
+                    if let Some(percent) = progress.percent()
+                        && !progress.verifying
+                    {
+                        column.child(
+                            gpui_component::progress::Progress::new("update-download")
+                                .value(percent as f32),
+                        )
+                    } else {
+                        column.child(crate::components::parts::transfer_ring(
+                            "settings-update-activity".into(),
+                            cx,
+                        ))
+                    }
+                })
                 .child(
                     div()
                         .flex()
@@ -1084,6 +1098,16 @@ fn advanced(
                                         .update(cx, |app, cx| app.check_for_updates(true, cx));
                                 }),
                         )
+                        .when(state.progress().is_some_and(|p| !p.verifying), |row| {
+                            row.child(
+                                Button::new("cancel-update")
+                                    .label("Cancel download")
+                                    .outline()
+                                    .on_click(move |_, _, cx| {
+                                        cancel_entity.update(cx, |app, cx| app.cancel_update(cx));
+                                    }),
+                            )
+                        })
                         .when(state.available().is_some(), |row| {
                             row.child(
                                 Button::new("install-update")
