@@ -201,6 +201,11 @@ fn an_omitted_field_comes_back_as_what_it_was() {
         duration_secs: Some(3),
         data_is_preview: true,
         waveform: None,
+        sound: Some(serde_json::from_value(serde_json::json!({
+            "direct_path":"/v/clip-fixture", "media_key":[], "file_enc_sha256":[],
+            "file_sha256":vec![9;32], "static_url":null, "is_thumbnail":false,
+            "file_length":0, "mime_type":"audio/ogg", "duration_secs":3, "download_type":"audio"
+        })).unwrap()),
     });
     let line = serde_json::to_string(&full).expect("serializes");
     assert_eq!(
