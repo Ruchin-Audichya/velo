@@ -279,6 +279,7 @@ pub(super) fn render_media_content(
                         .id(preview_id)
                         .cursor_pointer()
                         .on_click(move |_, _window, cx| {
+                            cx.stop_propagation();
                             let msg_id = message_id.clone();
                             let dl = dl.clone();
                             entity.update(cx, |app, cx| {
@@ -517,6 +518,7 @@ fn render_download_placeholder(
         // "Downloading…" asked for the same download again.
         .when(!is_downloading, |el| {
             el.on_click(move |_, _window, cx| {
+                cx.stop_propagation();
                 let msg_id = message_id.clone();
                 let dl = dl.clone();
                 entity.update(cx, |app, cx| {
@@ -1173,6 +1175,7 @@ fn render_video_player(
                                 .on_click({
                                     let downloadable = downloadable.clone();
                                     move |_, _window, cx| {
+                                        cx.stop_propagation();
                                         let msg_id = message_id.clone();
                                         let downloadable = downloadable.clone();
                                         entity.update(cx, |app, cx| {
@@ -1196,6 +1199,7 @@ fn render_video_player(
                         .on_click({
                             let downloadable = downloadable.clone();
                             move |_, _window, cx| {
+                                cx.stop_propagation();
                                 let msg_id = message_id.clone();
                                 let downloadable = downloadable.clone();
                                 entity.update(cx, |app, cx| {
@@ -1222,6 +1226,7 @@ fn render_video_player(
                         .on_click({
                             let downloadable = downloadable.clone();
                             move |_, _window, cx| {
+                                cx.stop_propagation();
                                 let msg_id = message_id.clone();
                                 let downloadable = downloadable.clone();
                                 entity.update(cx, |app, cx| {

@@ -71,7 +71,7 @@ pub use chat::DELETED_PLACEHOLDER;
 pub use chat::STATUS_BROADCAST_JID;
 pub use chat::{
     Chat, ChatMessage, DownloadableMedia, GroupHierarchy, MediaContent, MediaType, OutgoingMedia,
-    PollContent, ReleasedMedia, Resend, SubgroupKind,
+    PollContent, ReleasedMedia, Resend, SubgroupKind, download_cache_key,
 };
 pub use chat::{fallback_chat_name, fallback_sender_name, is_phone_label, outranks_label};
 pub use events::{AvatarOutcome, AvatarResolution, ReceiptType, UiEvent, UploadPhase};

@@ -545,4 +545,15 @@ hindi_catalog! {
     ReloadMembers => "सदस्य फिर लोड करें";
     ResumeNotifications => "सूचनाएँ चालू करें";
     MuteForEightHours => "8 घंटे म्यूट करें";
+    AutoDownloadMedia => "मीडिया ऑटो-डाउनलोड";
+    AutoDownloadPhotos => "फ़ोटो और स्टिकर";
+    AutoDownloadPhotosHint => "आने वाले फ़ोटो और स्टिकर अपने-आप डाउनलोड करें।";
+    AutoDownloadAudio => "ऑडियो और वॉइस नोट्स";
+    AutoDownloadAudioHint => "वॉइस नोट्स और ऑडियो क्लिप अपने-आप डाउनलोड करें।";
+    AutoDownloadVideos => "वीडियो";
+    AutoDownloadVideosHint => "आने वाले वीडियो अपने-आप कैश में सेव करें।";
+    AutoDownloadDocuments => "दस्तावेज़";
+    AutoDownloadDocumentsHint => "आने वाले दस्तावेज़ अपने-आप डाउनलोड करें।";
+    AutoDownloadSaveToDownloads => "Downloads फ़ोल्डर में सहेजें";
+    AutoDownloadSaveToDownloadsHint => "नए फ़ोटो, ऑडियो, वीडियो और दस्तावेज़ आते ही Downloads फ़ोल्डर में कॉपी करें।";
 }

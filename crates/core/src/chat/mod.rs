@@ -14,7 +14,7 @@ mod reactions;
 mod retain;
 
 pub use group_hierarchy::{GroupHierarchy, SubgroupKind};
-pub use media::{DownloadableMedia, MediaContent, MediaType, OutgoingMedia};
+pub use media::{DownloadableMedia, MediaContent, MediaType, OutgoingMedia, download_cache_key};
 pub use message::{ChatMessage, DELETED_PLACEHOLDER, PollContent, Resend};
 pub use retain::ReleasedMedia;
 

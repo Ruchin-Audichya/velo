@@ -487,7 +487,7 @@ mod sticker_tests {
                 let metrics = Metrics::new(rem, density);
                 let wide =
                     ResponsiveLayout::new(size(px(2400.0), px(1600.0)), MobilePanel::Chat, metrics);
-                assert_eq!(wide.sticker_size(), 300.0 * rem / 16.0);
+                assert_eq!(wide.sticker_size(), 160.0 * rem / 16.0);
                 for width in [280.0, 400.0, 600.0, 700.0, 900.0, 1200.0] {
                     let layout = ResponsiveLayout::new(
                         size(px(width), px(800.0)),
