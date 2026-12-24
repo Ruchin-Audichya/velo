@@ -9,6 +9,9 @@ use velo_core::MediaType;
 
 type DocumentScope = (String, String, String);
 
+/// How many downloads may run before an automatic one has to wait.
+const MAX_AUTO_DOWNLOADS: usize = 3;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DestinationForFile {
     Cache,
@@ -1089,6 +1092,7 @@ impl WhatsAppApp {
                 }
                 app.image_downloads_in_flight.remove(&message_id);
                 app.finish_download(&message_id);
+                app.pump_auto_downloads(cx);
                 if !user_initiated
                     && let Some(chat) = &chat_jid
                     && let Some(success) = app
@@ -1204,6 +1208,36 @@ impl WhatsAppApp {
             .count()
     }
 
+    /// The daemon runs downloads and sends out of one small pool and refuses
+    /// what does not fit. Catching up after a reconnect can bring hundreds of
+    /// files at once, so automatic ones take only a few places in it.
+    fn has_auto_download_slot(&self) -> bool {
+        self.downloads_in_flight.len() + self.active_document_transfer_count() < MAX_AUTO_DOWNLOADS
+    }
+
+    /// Start waiting arrivals while there is room. Called as downloads end.
+    fn pump_auto_downloads(&mut self, cx: &mut Context<Self>) {
+        if self.auto_download_waiting.is_empty() {
+            return;
+        }
+        let labs = crate::labs::current();
+        self.auto_download_waiting
+            .retain(|(jid, _)| !labs.is_hidden(jid));
+        self.pump_auto_downloads_with(labs.auto_download, cx);
+    }
+
+    fn pump_auto_downloads_with(
+        &mut self,
+        auto: crate::labs::AutoDownload,
+        cx: &mut Context<Self>,
+    ) {
+        while self.has_auto_download_slot()
+            && let Some((jid, id)) = self.auto_download_waiting.shift_remove_index(0)
+        {
+            self.maybe_auto_download_with(jid, id, false, auto, cx);
+        }
+    }
+
     fn record_auto_download_attempt(&mut self, chat_jid: &str, message_id: &str) -> bool {
         let key = (chat_jid.to_string(), message_id.to_string());
         if self.auto_download_attempts.contains(&key) {
@@ -1235,6 +1269,7 @@ impl WhatsAppApp {
             || self
                 .auto_download_attempts
                 .iter()
+                .chain(&self.auto_download_waiting)
                 .any(|(jid, id)| jid == chat_jid && id == &message.id)
         {
             return false;
@@ -1314,9 +1349,15 @@ impl WhatsAppApp {
         {
             return;
         }
-        if from_render
-            && self.downloads_in_flight.len() + self.active_document_transfer_count() >= 3
-        {
+        if !self.has_auto_download_slot() {
+            // A row asks again on its next draw. An arrival is announced once,
+            // so it waits its turn here.
+            if !from_render {
+                if self.auto_download_waiting.len() >= 512 {
+                    self.auto_download_waiting.shift_remove_index(0);
+                }
+                self.auto_download_waiting.insert((chat_jid, message_id));
+            }
             return;
         }
 
@@ -1507,6 +1548,7 @@ impl WhatsAppApp {
                     }
                     Err(e) => warn!("Auto-download audio failed: {e}"),
                 }
+                app.pump_auto_downloads(cx);
                 cx.notify();
             });
         })
@@ -1548,6 +1590,7 @@ impl WhatsAppApp {
                 if let Err(e) = result {
                     warn!("Auto-download to cache failed: {e}");
                 }
+                app.pump_auto_downloads(cx);
                 cx.notify();
             });
         })
@@ -1584,6 +1627,7 @@ impl WhatsAppApp {
         }
         self.channel_preview_attempts.clear();
         self.auto_download_attempts.clear();
+        self.auto_download_waiting.clear();
         self.saved_documents.clear();
         self.recent_exports.clear();
         self.document_transfers.clear();
@@ -1769,6 +1813,7 @@ impl WhatsAppApp {
                         }
                     }
                 }
+                app.pump_auto_downloads(cx);
                 cx.notify();
             });
         })
@@ -2023,6 +2068,7 @@ impl WhatsAppApp {
                         return;
                     }
                     let destination = app.document_transfers.dismiss(&key, id);
+                    app.pump_auto_downloads(cx);
                     if retry && let Some(destination) = destination {
                         app.save_media_for_chat(&key.1, &key.2, destination, cx);
                     }
@@ -2070,6 +2116,7 @@ impl WhatsAppApp {
                                     cx.stop_propagation();
                                     entity.update(cx, |app, cx| {
                                         app.document_transfers.pause(&key, id);
+                                        app.pump_auto_downloads(cx);
                                         cx.notify();
                                     });
                                 }),
@@ -3805,7 +3852,12 @@ mod tests {
             app.visible_chat = Some(jid.into());
             app.selected_chat = Some(jid.into());
             let mut chat = Chat::new(jid.into());
-            for (id, hash) in [("scrolled", 1), ("arrived", 2), ("arrived-unsaved", 3)] {
+            for (id, hash) in [
+                ("scrolled", 1),
+                ("arrived", 2),
+                ("arrived-unsaved", 3),
+                ("burst", 4),
+            ] {
                 let mut message = ChatMessage::new_incoming(id.into(), jid.into(), String::new());
                 message.media = Some(
                     velo_core::MediaContent::document(
@@ -3845,6 +3897,22 @@ mod tests {
             assert_eq!(
                 destination(app, "arrived-unsaved"),
                 DestinationForFile::QuietCache
+            );
+
+            // Three are running, so a fourth waits, and drawing its row does
+            // not take the turn that will save it.
+            app.maybe_auto_download_with(jid.into(), "burst".into(), false, auto, cx);
+            assert_eq!(app.auto_download_waiting.len(), 1);
+            let burst = app.find_chat(jid).unwrap().messages[3].clone();
+            assert!(!app.needs_auto_download(jid, &burst, burst.media.as_ref().unwrap(), auto));
+            app.pump_auto_downloads_with(auto, cx);
+            assert_eq!(app.auto_download_waiting.len(), 1);
+            app.finish_download("scrolled");
+            app.pump_auto_downloads_with(auto, cx);
+            assert!(app.auto_download_waiting.is_empty());
+            assert_eq!(
+                destination(app, "burst"),
+                DestinationForFile::QuietDownloads
             );
         });
 
