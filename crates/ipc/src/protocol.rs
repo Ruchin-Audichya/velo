@@ -553,6 +553,12 @@ pub enum DaemonMessage {
         id: RequestId,
         result: Result<Option<String>, String>,
     },
+    /// The answer to [`ClientRequest::PreviewLink`]: `None` for a page that
+    /// says nothing about itself, or could not be read.
+    LinkPreviewed {
+        id: RequestId,
+        preview: Option<Box<velo_core::LinkPreview>>,
+    },
     /// The answer to [`ClientRequest::PreviewGroupInvite`].
     GroupInvitePreview {
         id: RequestId,
@@ -825,6 +831,13 @@ pub struct SendText {
     /// version moved with it.
     #[serde(default, skip_serializing_if = "velo_core::OutgoingMentions::is_empty")]
     pub mentions: velo_core::OutgoingMentions,
+    /// The link preview the composer was showing, to travel with the text.
+    ///
+    /// The client's to send rather than the daemon's to fetch at this point:
+    /// what goes out is what the writer saw and did not dismiss, and a send
+    /// never waits on somebody else's web server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<velo_core::LinkPreview>,
 }
 
 /// Delete one sent message locally or request deletion for everyone.
@@ -1533,6 +1546,13 @@ pub enum ClientRequest {
     FindChat {
         jid: String,
     },
+    /// Read the title, description and picture of a page somebody is about to
+    /// send a link to. The daemon asks the site itself, so this is only ever
+    /// sent for an address the person typed, and never for one they received.
+    /// Answered with [`DaemonMessage::LinkPreviewed`].
+    PreviewLink {
+        url: String,
+    },
     /// Preview the group behind an invite code, without joining.
     /// Answered with [`DaemonMessage::GroupInvitePreview`].
     PreviewGroupInvite {
@@ -2118,6 +2138,34 @@ mod tests {
     /// both directions have to survive the wire: a cursor that came back
     /// changed would page from somewhere the daemon never was.
     #[test]
+    fn a_link_preview_survives_every_leg_of_its_journey() {
+        fn round_trip<T: Serialize + serde::de::DeserializeOwned>(value: &T) -> serde_json::Value {
+            let wire = serde_json::to_value(value).unwrap();
+            let back: T = serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(serde_json::to_value(back).unwrap(), wire);
+            wire
+        }
+        let preview = velo_core::LinkPreview::new("https://example.com", "Title", "About")
+            .map(|preview| preview.with_thumbnail(Some(&[0xff, 0xd8, 0xff, 0xe0])));
+        let asked = round_trip(&ClientRequest::PreviewLink {
+            url: "https://example.com".into(),
+        });
+        assert_eq!(asked["request"], "preview_link");
+        for preview in [preview.clone().map(Box::new), None] {
+            round_trip(&DaemonMessage::LinkPreviewed { id: 7, preview });
+        }
+        let sent = round_trip(&ClientRequest::SendText(Box::new(SendText {
+            jid: "100@s.whatsapp.net".into(),
+            text: "https://example.com".into(),
+            local_id: None,
+            quoted: None,
+            mentions: Default::default(),
+            preview,
+        })));
+        assert_eq!(sent["preview"]["title"], "Title");
+    }
+
+    #[test]
     fn a_page_request_and_its_answer_round_trip() {
         let ask = ClientRequest::LoadMessages(LoadMessages {
             jid: "559900000001@s.whatsapp.net".into(),
@@ -2433,6 +2481,7 @@ mod tests {
                     local_id: Some("local-1".into()),
                     quoted: Some(quoted.clone()),
                     mentions: Default::default(),
+                    preview: None,
                 })),
                 r#"{"request":"send_text","jid":"559900000001@s.whatsapp.net","text":"oi","local_id":"local-1","quoted":{"message_id":"3EB0A","sender":"559900000001@s.whatsapp.net","sender_name":"quem quer que seja","preview":"a linha citada","kind":null}}"#.to_string(),
             ),
@@ -2443,6 +2492,7 @@ mod tests {
                     local_id: None,
                     quoted: None,
                     mentions: Default::default(),
+                    preview: None,
                 })),
                 r#"{"request":"send_text","jid":"559900000001@s.whatsapp.net","text":"oi","local_id":null}"#.to_string(),
             ),
@@ -2456,6 +2506,7 @@ mod tests {
                         members: vec!["559900000002@s.whatsapp.net".into()],
                         everyone: true,
                     },
+                    preview: None,
                 })),
                 r#"{"request":"send_text","jid":"120363000000000000@g.us","text":"oi @559900000002","local_id":"local-2","mentions":{"members":["559900000002@s.whatsapp.net"],"everyone":true}}"#.to_string(),
             ),

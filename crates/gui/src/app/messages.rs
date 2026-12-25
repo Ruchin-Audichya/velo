@@ -18,7 +18,7 @@ use gpui::SharedString;
 
 use crate::components::BubbleText;
 use crate::utils::crosses_day;
-use velo_core::{ChatMessage, TypingSummary};
+use velo_core::{AlbumPart, ChatMessage, TypingSummary};
 
 /// One row of the timeline.
 ///
@@ -41,6 +41,9 @@ pub enum TimelineItem {
         /// Whether this message ends that run, which is the only bubble that
         /// keeps the authored tail.
         ends_run: bool,
+        /// Every photo this row draws, itself first, when several that were
+        /// sent together share it. Empty for a row that is one message.
+        album: Arc<[usize]>,
     },
     /// Always last, when someone is typing.
     Typing(TypingSummary),
@@ -48,6 +51,14 @@ pub enum TimelineItem {
     /// message: it describes the chat rather than something that happened in
     /// it, so it is a row rather than a fabricated history entry.
     Encryption,
+}
+
+impl TimelineItem {
+    /// Whether this row draws the message at `position`.
+    pub fn shows(&self, position: usize) -> bool {
+        matches!(self, Self::Message { ix, album, .. }
+            if *ix == position || album.contains(&position))
+    }
 }
 
 /// The unread snapshot kept for the chat currently open.
@@ -195,15 +206,20 @@ impl MessageListCache {
                     ix,
                     starts_run,
                     ends_run,
+                    album,
                 }),
                 Some(TimelineItem::Message {
                     ix: other_ix,
                     starts_run: other_starts_run,
                     ends_run: other_ends_run,
+                    album: other_album,
                 }),
             ) => {
                 starts_run == other_starts_run
                     && ends_run == other_ends_run
+                    // The first photo is compared by id below, and the rest
+                    // follow it, so how many there are is what is left.
+                    && album.len() == other_album.len()
                     && self.messages.get(*ix).map(|m| &m.id)
                         == other.messages.get(*other_ix).map(|m| &m.id)
             }
@@ -257,12 +273,7 @@ impl MessageListCache {
         if self.messages.get(ix)?.id != message.id {
             return None;
         }
-        let row = ix
-            + self
-                .items
-                .get(ix..)?
-                .iter()
-                .position(|item| matches!(item,TimelineItem::Message{ix:index,..} if *index==ix))?;
+        let row = self.items.iter().position(|item| item.shows(ix))?;
         let cached = Arc::make_mut(&mut Arc::make_mut(&mut self.messages)[ix]);
         cached.media = message.media.clone();
         Some(row)
@@ -322,6 +333,10 @@ fn build_items(
         .filter(|mark| mark.count > 0)
         .and_then(|mark| first_unread_id(messages, mark));
 
+    let albums = AlbumHeaders::in_use(messages);
+    // Whether something other than a message was drawn last.
+    let mut after_divider = true;
+
     for (ix, message) in messages.iter().enumerate() {
         let previous = ix.checked_sub(1).map(|prev| &messages[prev]);
         // The first message of the conversation always gets a divider: it
@@ -340,16 +355,40 @@ fn build_items(
 
         // A run is broken by a different author, a change of side, or a
         // divider — after a date heading the next message reads as a first.
-        let starts_run = needs_divider
-            || unread_here
+        after_divider |= needs_divider || unread_here;
+        let starts_run = after_divider
             || previous
                 .map(|prev| prev.sender != message.sender || prev.is_from_me != message.is_from_me)
                 .unwrap_or(true);
+
+        // The message that opens an album says only that photos follow. With
+        // the photos here it would be an empty bubble above them.
+        if albums.hides(message) {
+            after_divider |= starts_run;
+            continue;
+        }
+        if !starts_run
+            && let Some(TimelineItem::Message {
+                ix: first, album, ..
+            }) = items.last_mut()
+            && joins_album(&messages[*first], message)
+        {
+            let mut photos = if album.is_empty() {
+                vec![*first]
+            } else {
+                album.to_vec()
+            };
+            photos.push(ix);
+            *album = photos.into();
+            continue;
+        }
+        after_divider = false;
 
         items.push(TimelineItem::Message {
             ix,
             starts_run,
             ends_run: true,
+            album: Arc::default(),
         });
     }
 
@@ -373,6 +412,50 @@ fn build_items(
         items.push(TimelineItem::Typing(summary));
     }
     items
+}
+
+/// The albums whose photos are loaded, by the id of the message opening them.
+struct AlbumHeaders<'a>(std::collections::HashSet<&'a str>);
+
+impl<'a> AlbumHeaders<'a> {
+    fn in_use(messages: &'a [ChatMessage]) -> Self {
+        Self(messages.iter().filter_map(album_id).collect())
+    }
+
+    fn hides(&self, message: &ChatMessage) -> bool {
+        matches!(message.album, Some(AlbumPart::Header { .. }))
+            && !message.revoked
+            && self.0.contains(message.id.as_str())
+    }
+}
+
+fn album_id(message: &ChatMessage) -> Option<&str> {
+    match message.album.as_ref()? {
+        AlbumPart::Item { album_id } => Some(album_id),
+        AlbumPart::Header { .. } => None,
+    }
+}
+
+/// Whether `message` is drawn inside the album `first` starts.
+///
+/// A photo with words of its own, or answering something, keeps its own bubble
+/// so they are not lost, and the photos after it gather under that one. A
+/// video keeps its own because it is played where it stands.
+fn joins_album(first: &ChatMessage, message: &ChatMessage) -> bool {
+    let photo = |message: &ChatMessage| {
+        !message.revoked
+            && !message.is_failed()
+            && message
+                .media
+                .as_ref()
+                .is_some_and(|media| media.media_type == velo_core::MediaType::Image)
+    };
+    album_id(first).is_some()
+        && album_id(first) == album_id(message)
+        && photo(first)
+        && photo(message)
+        && message.quoted.is_none()
+        && message.content.is_empty()
 }
 
 #[cfg(test)]
@@ -425,12 +508,14 @@ mod tests {
                         video_player_state: None,
                         video_frame: None,
                         decoded_image: None,
+                        card_image: None,
+                        album: None,
                         audio: None,
                         playback_speed: 1.0,
                         is_downloading: false,
                         is_preparing: false,
                         saved_document_path: None,
-                        reaction_picker_open: false,
+                        reaction_picker_for: None,
                         reaction_picker_full: false,
                         reaction_picker_query: String::new(),
                         reaction_picker_search: None,
@@ -463,6 +548,99 @@ mod tests {
         // about is where the day dividers fall.
         msg.timestamp = when;
         msg
+    }
+
+    /// A photo of the album `album`, `offset` minutes into the day.
+    fn photo(id: &str, album: &str, minute: i64) -> ChatMessage {
+        let mut msg = message("a", false, at(3, 9) + chrono::Duration::minutes(minute));
+        msg.id = id.into();
+        msg.content.clear();
+        msg.media = Some(fixtures::media(velo_core::MediaType::Image));
+        msg.album = Some(AlbumPart::Item {
+            album_id: album.into(),
+        });
+        msg
+    }
+
+    /// An album's header and `count` photos.
+    fn album(count: usize) -> Vec<ChatMessage> {
+        let mut header = message("a", false, at(3, 9));
+        header.id = "SET".into();
+        header.album = Some(AlbumPart::Header {
+            expected: count as u32,
+        });
+        std::iter::once(header)
+            .chain((0..count).map(|n| photo(&format!("P{n}"), "SET", n as i64)))
+            .collect()
+    }
+
+    /// Which messages each row draws.
+    fn rows(messages: &[ChatMessage]) -> Vec<Vec<usize>> {
+        build_items(messages, None, None)
+            .iter()
+            .filter_map(|item| match item {
+                TimelineItem::Message { ix, album, .. } if album.is_empty() => Some(vec![*ix]),
+                TimelineItem::Message { album, .. } => Some(album.to_vec()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn photos_sent_together_share_a_row_without_their_header() {
+        for count in [2, 3, 4, 7] {
+            assert_eq!(
+                rows(&album(count)),
+                vec![(1..=count).collect::<Vec<_>>()],
+                "{count}"
+            );
+        }
+        // One photo is a photo, and a header with none here still says so.
+        assert_eq!(rows(&album(1)), vec![vec![1]]);
+        assert_eq!(rows(&album(0)), vec![vec![0]]);
+    }
+
+    #[test]
+    fn an_album_row_starts_the_run_its_hidden_header_would_have() {
+        let items = build_items(&album(3), None, None);
+        assert!(matches!(
+            items.last(),
+            Some(TimelineItem::Message {
+                starts_run: true,
+                ends_run: true,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_photo_with_something_of_its_own_to_say_leaves_the_album() {
+        let mut messages = album(5);
+        messages[3].content = "look at this one".into();
+        assert_eq!(rows(&messages), vec![vec![1, 2], vec![3, 4, 5]]);
+        messages[3].content.clear();
+        messages[3].mark_revoked();
+        assert_eq!(rows(&messages), vec![vec![1, 2], vec![3], vec![4, 5]]);
+
+        let mut two = album(2);
+        two.push(photo("Q0", "OTHER", 5));
+        two.push(photo("Q1", "OTHER", 6));
+        assert_eq!(rows(&two), vec![vec![1, 2], vec![3, 4]]);
+    }
+
+    #[test]
+    fn a_photo_inside_an_album_is_found_and_patched_by_its_own_index() {
+        let messages = album(4);
+        let mut cache = MessageListCache::new(&messages, false, None);
+        let row = cache.items.len() - 1;
+        let mut filled = messages[4].clone();
+        filled.media = Some(fixtures::image(vec![1, 2, 3]));
+        assert_eq!(cache.patch_media(4, &filled), Some(row));
+        assert_eq!(
+            cache.messages[4].media.as_ref().unwrap().data.len(),
+            3,
+            "the photo that arrived, not the first"
+        );
     }
 
     #[test]

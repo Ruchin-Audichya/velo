@@ -36,11 +36,9 @@ impl WhatsAppApp {
         // Timeline coordinates, not message coordinates: dividers and the
         // typing row are items too, so the two indices diverge.
         let cache = self.message_list_cache.borrow();
-        let item_ix = cache.get(&chat.jid).and_then(|cache| {
-            cache.items.iter().position(
-                |item| matches!(item, TimelineItem::Message { ix, .. } if *ix == position),
-            )
-        });
+        let item_ix = cache
+            .get(&chat.jid)
+            .and_then(|cache| cache.items.iter().position(|item| item.shows(position)));
         drop(cache);
 
         if let Some(item_ix) = item_ix {
@@ -145,6 +143,7 @@ impl WhatsAppApp {
         // it was consumed by the first send, so the quote has to come from
         // the message itself.
         let quoted = message.quoted.clone();
+        let preview = message.link_preview.clone();
         // Lifted off the chat before sending, which needs `self` mutably.
         let again = match again {
             Resend::Text(text) => Retry::Text(text.to_owned()),
@@ -156,7 +155,7 @@ impl WhatsAppApp {
         match again {
             Retry::Text(content) => {
                 let (wire, mentions) = self.retry_mention_payload(&jid, message_id, &content);
-                self.send_quoted(&wire, quoted, mentions, &content, cx);
+                self.send_quoted(&wire, quoted, mentions, &content, preview, cx);
             }
             Retry::VoiceNote(media) => {
                 self.send_voice_note(

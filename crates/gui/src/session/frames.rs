@@ -175,6 +175,11 @@ impl<'a> Frames<'a> {
                     let _ = tx.send(result);
                 }
             }
+            DaemonMessage::LinkPreviewed { id, preview } => {
+                if let Some(Awaiting::LinkPreviewed(tx)) = take_pending(self.pending, id) {
+                    let _ = tx.send(preview);
+                }
+            }
             DaemonMessage::GroupInvitePreview { id, result } => {
                 if let Some(Awaiting::GroupInvitePreview(tx)) = take_pending(self.pending, id) {
                     let _ = tx.send(result);

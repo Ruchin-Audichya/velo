@@ -693,6 +693,7 @@ fn notifications(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> Any
 }
 
 fn privacy(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> AnyElement {
+    let previews = entity.clone();
     div()
         .flex()
         .flex_col()
@@ -723,6 +724,29 @@ fn privacy(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> AnyElemen
                         .text_color(cx.theme().muted_foreground)
                         .child(crate::tr!(PrivacyGuidance)),
                 ),
+            metrics,
+        ))
+        .child(group(
+            label(crate::tr!(LinkPreviews), metrics, cx),
+            setting_card(
+                vec![setting_row(
+                    crate::tr!(LinkPreviewsWhileTyping),
+                    Some(crate::tr!(LinkPreviewsHint)),
+                    Switch::new("link-previews")
+                        .checked(!crate::labs::current().no_link_previews)
+                        .cursor_pointer()
+                        .on_click(move |checked, _, cx| {
+                            let off = !*checked;
+                            previews.update(cx, |app, cx| {
+                                app.change_labs(move |labs| labs.no_link_previews = off, cx);
+                            });
+                        }),
+                    metrics,
+                    cx,
+                )],
+                metrics,
+                cx,
+            ),
             metrics,
         ))
         .child(group(

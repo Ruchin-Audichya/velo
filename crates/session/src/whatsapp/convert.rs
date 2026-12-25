@@ -63,6 +63,13 @@ pub(super) fn stored_to_chat_message(stored: velo_chat_store::StoredMessage) -> 
     let business = base_message.and_then(velo_chat_store::business_content);
     let contacts = base_message.and_then(velo_chat_store::shared_contacts_text);
     let pack = base_message.and_then(velo_chat_store::sticker_pack_text);
+    let place = base_message.and_then(velo_chat_store::location_text);
+    let location = base_message.and_then(velo_chat_store::location_content);
+    let link_preview = base_message.and_then(velo_chat_store::link_preview);
+    // The whole message, not its base: the envelope names the album.
+    let album = base_message
+        .and(stored.message.as_deref())
+        .and_then(velo_chat_store::album_part);
     let content = match (&stored.text, stored.revoked) {
         (_, true) if !kept => velo_core::DELETED_PLACEHOLDER.to_string(),
         (_, _) if business.is_some() => business
@@ -72,6 +79,7 @@ pub(super) fn stored_to_chat_message(stored: velo_chat_store::StoredMessage) -> 
         (_, _) if pack.is_some() => pack.unwrap_or_default(),
         (Some(text), _) => text.clone(),
         (None, _) if contacts.is_some() => contacts.unwrap_or_default(),
+        (None, _) if place.is_some() => place.unwrap_or_default(),
         (None, _) if poll.is_some() => poll
             .as_ref()
             .map(|p| p.question.clone())
@@ -134,6 +142,9 @@ pub(super) fn stored_to_chat_message(stored: velo_chat_store::StoredMessage) -> 
         system,
         poll,
         business,
+        location,
+        link_preview,
+        album,
     }
 }
 
@@ -175,6 +186,19 @@ pub(super) fn poll_of(message: &wa::Message) -> Option<PollContent> {
 /// the disagreement this sharing exists to prevent.
 pub(super) fn poll_creation_of(message: &wa::Message) -> Option<&wa::message::PollCreationMessage> {
     velo_chat_store::supported_poll_creation_message(message)
+}
+
+/// Put a preview on an outgoing text, where every WhatsApp client reads it.
+pub(super) fn attach_link_preview(
+    text: &mut wa::message::ExtendedTextMessage,
+    preview: velo_core::LinkPreview,
+) {
+    text.matched_text = Some(preview.url);
+    text.title = Some(preview.title).filter(|title| !title.is_empty());
+    text.description = Some(preview.description).filter(|line| !line.is_empty());
+    text.preview_type = Some(wa::message::extended_text_message::PreviewType::NONE);
+    text.jpeg_thumbnail =
+        Some(preview.thumbnail.as_ref().clone()).filter(|picture| !picture.is_empty());
 }
 
 /// Map the store's durable delivery state onto the one the UI draws.

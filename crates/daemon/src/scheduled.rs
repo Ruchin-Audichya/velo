@@ -178,6 +178,7 @@ pub fn start(hub: Arc<StateHub>, commands: Commands) {
                     local_id: None,
                     quoted: None,
                     mentions: Default::default(),
+                    preview: None,
                 });
                 if commands
                     .send(SessionCommand { action, reply })

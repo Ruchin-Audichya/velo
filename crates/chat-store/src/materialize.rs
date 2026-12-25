@@ -128,6 +128,29 @@ pub(crate) fn unavailable_kind(unavailable_type: UnavailableType) -> Option<&'st
     }
 }
 
+/// The message one wrapper holds, or `None` for a message in no wrapper.
+pub(crate) fn unwrap_once(base: &wa::Message) -> Option<&wa::Message> {
+    base.device_sent_message
+        .as_option()
+        .and_then(|w| w.message.as_option())
+        .or_else(|| {
+            [
+                &base.ephemeral_message,
+                &base.view_once_message,
+                &base.view_once_message_v2,
+                &base.view_once_message_v2_extension,
+                &base.document_with_caption_message,
+                &base.edited_message,
+                &base.group_mentioned_message,
+                &base.associated_child_message,
+                &base.poll_creation_message_v4,
+                &base.audio_sticker_message,
+            ]
+            .into_iter()
+            .find_map(|w| w.as_option().and_then(|w| w.message.as_option()))
+        })
+}
+
 /// Unwrap message containers using the same precedence for every consumer.
 /// Repeating the pass handles valid nested combinations (for example a group
 /// mention around an associated child around a future-proof poll).
@@ -136,26 +159,7 @@ pub fn normalized_message(message: &wa::Message) -> &wa::Message {
     // A finite budget also handles malformed, deeply nested carriers without
     // unbounded projection work. Each pass borrows the next message.
     for _ in 0..32 {
-        let inner = base
-            .device_sent_message
-            .as_option()
-            .and_then(|w| w.message.as_option())
-            .or_else(|| {
-                [
-                    &base.ephemeral_message,
-                    &base.view_once_message,
-                    &base.view_once_message_v2,
-                    &base.view_once_message_v2_extension,
-                    &base.document_with_caption_message,
-                    &base.edited_message,
-                    &base.group_mentioned_message,
-                    &base.associated_child_message,
-                    &base.poll_creation_message_v4,
-                    &base.audio_sticker_message,
-                ]
-                .into_iter()
-                .find_map(|w| w.as_option().and_then(|w| w.message.as_option()))
-            });
+        let inner = unwrap_once(base);
         match inner {
             Some(inner) => base = inner,
             None => return base,
@@ -313,6 +317,7 @@ pub(crate) fn extract_text(base: &wa::Message) -> Option<String> {
             .or_else(|| base.get_caption())
             .map(str::to_owned)
             .or_else(|| crate::shared_contacts_text(base))
+            .or_else(|| crate::location_text(base))
     })
 }
 

@@ -2,7 +2,7 @@
 use crate::MessageKind;
 use waproto::whatsapp as wa;
 
-fn bounded(value: Option<&str>) -> String {
+pub(crate) fn bounded(value: Option<&str>) -> String {
     let value = value.unwrap_or_default();
     let mut end = value.len().min(4096);
     while !value.is_char_boundary(end) {
@@ -47,10 +47,10 @@ pub fn message_fallback(kind: &MessageKind) -> &'static str {
         MessageKind::Video | MessageKind::VideoNote => "Video unavailable",
         MessageKind::Audio | MessageKind::VoiceNote => "Audio unavailable",
         MessageKind::Document => "Document unavailable",
-        MessageKind::Poll => "This poll is not supported yet. Open it in WhatsApp on your phone.",
-        MessageKind::Album => "Media album. Open it in WhatsApp on your phone.",
+        MessageKind::Poll => "Poll. Open it in WhatsApp on your phone.",
+        MessageKind::Album => "Photo album",
         MessageKind::Product => "Product. Open it in WhatsApp on your phone.",
-        MessageKind::Location => "Location. Open it in WhatsApp on your phone.",
+        MessageKind::Location => "Location",
         MessageKind::Event => "Event. Open it in WhatsApp on your phone.",
         MessageKind::GroupInvite => "Group invitation. Open it in WhatsApp on your phone.",
         MessageKind::Undecryptable => "Waiting for this message. This may take a while.",

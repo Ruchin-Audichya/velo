@@ -8,6 +8,9 @@ Every release, newest first. The full notes, with downloads, are on the
 - Voice typing. Press the new icon beside the message box and speak, and your words appear as you say them. Press Enter to finish, read it over, then send. Escape takes the words back.
 - Your voice is turned into text on your own computer and is not sent anywhere. The first use downloads a voice model of about 560 MB. Pick your language there or in Settings → Audio & video, where you can also remove the model.
 - Voice typing uses up to about 1 GB of memory while you speak, half of which your system can take back when it needs it, and none when you don't. On Intel and AMD it needs a processor from about 2015 or later.
+- Locations people send you show as a card with the place, its address and an "Open in maps" button that opens your browser.
+- Links show a preview with the page's title, description and picture. When you type a link, Velo opens that site to make the preview, and you can send without it or turn previews off in Settings → Privacy. Links you receive are never opened for this.
+- Photos sent together show as one album. Click a photo to view it full size and step through the rest.
 - On Windows, Velo starts on a PC that has never had Microsoft's Visual C++ runtime installed. Before, it stopped with "VCRUNTIME140.dll was not found".
 
 ## 1.7.2

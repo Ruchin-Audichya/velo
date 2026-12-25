@@ -313,7 +313,10 @@ use std::path::PathBuf;
 /// opening invite links, and adds `CallDeviceAction::Audio`. A v54 daemon
 /// would refuse a message that mentions somebody and could not say what a
 /// call's microphone is doing.
-pub const PROTOCOL_VERSION: u32 = 55;
+///
+/// 56 adds `PreviewLink` and `SendText.preview`. A v55 daemon would refuse the
+/// first and send the text without its preview.
+pub const PROTOCOL_VERSION: u32 = 56;
 
 /// Where the daemon's web bridge listens when nobody says otherwise.
 ///

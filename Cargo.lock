@@ -10485,6 +10485,7 @@ dependencies = [
  "tokio-tungstenite",
  "tray-icon",
  "ureq",
+ "url",
  "velo-audio",
  "velo-chat-store",
  "velo-core",

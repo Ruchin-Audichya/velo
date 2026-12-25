@@ -2,6 +2,8 @@
 //! Compare fixed-size captures with VELO_REVIEW_FONT set to an installed
 //! family. Leave it unset for the production default. VELO_REVIEW_MIXED=1
 //! exercises script fallback; VELO_REVIEW_MESSAGE_SCALE uses percentages.
+//! VELO_REVIEW_CARDS ends the first chat with "place", "link", or that many
+//! photos of an album.
 use super::*;
 use crate::theme::{self, Preset, ThemeSettings};
 use gpui::{Bounds, WindowBounds, WindowOptions, px, size};
@@ -273,6 +275,13 @@ fn seed_chats(app: &mut WhatsAppApp) {
             }
             chat.add_message(msg);
         }
+        if i == 0
+            && let Ok(mode) = std::env::var("VELO_REVIEW_CARDS")
+        {
+            for msg in card_messages(&mode, &jid) {
+                chat.add_message(msg);
+            }
+        }
         if long {
             assert_eq!(chat.messages.len(), mixed_size.unwrap_or(10_000));
             assert_eq!(
@@ -288,6 +297,82 @@ fn seed_chats(app: &mut WhatsAppApp) {
         }
         chat.unread_count = if i == 1 || i == 4 { 2 } else { 0 };
         app.chats.push(Arc::new(chat));
+    }
+}
+
+/// The last messages of the first chat, by what is being looked at: "place",
+/// "link", or a number of photos for an album.
+fn card_messages(mode: &str, jid: &str) -> Vec<ChatMessage> {
+    const PICTURES: [&[u8]; 4] = [
+        include_bytes!("../../assets/wallpapers/lagoon-fold.jpg"),
+        include_bytes!("../../assets/wallpapers/sunset-coast.jpg"),
+        include_bytes!("../../assets/wallpapers/alpine-dawn.jpg"),
+        include_bytes!("../../assets/wallpapers/golden-coast.jpg"),
+    ];
+    let small = || {
+        let picture = image::load_from_memory(PICTURES[1])
+            .unwrap()
+            .thumbnail(320, 320);
+        let mut jpeg = std::io::Cursor::new(Vec::new());
+        picture
+            .to_rgb8()
+            .write_to(&mut jpeg, image::ImageFormat::Jpeg)
+            .unwrap();
+        jpeg.into_inner()
+    };
+    let now = wacore::time::now_utc();
+    let incoming = |id: &str, text: &str| {
+        let mut msg = ChatMessage::new_incoming(id.into(), jid.into(), text.into());
+        msg.timestamp = now;
+        msg
+    };
+    match mode {
+        "place" => {
+            let mut plain = incoming("place-0", "West Gallery\n12 Example Street");
+            plain.location = velo_core::LocationContent::new(12.345678, -45.678901);
+            let mut live = incoming("place-1", "Live location");
+            live.location = velo_core::LocationContent::new(12.5, 45.25).map(|mut place| {
+                place.live = true;
+                place.with_thumbnail(Some(&small()))
+            });
+            vec![plain, live]
+        }
+        "link" => {
+            let url = "https://www.example.com/exhibition";
+            let preview = |description: &str| {
+                velo_core::LinkPreview::new(url, "Winter exhibition opens Saturday", description)
+            };
+            let mut bare = incoming("link-0", &format!("Have you seen {url}"));
+            bare.link_preview = preview("");
+            let mut full = ChatMessage::new_outgoing("link-1".into(), format!("Yes! {url}"));
+            full.timestamp = now;
+            full.link_preview = preview("Forty prints from the west coast, with a talk at five and drinks after. Free entry for members.")
+                .map(|preview| preview.with_thumbnail(Some(&small())));
+            vec![bare, full]
+        }
+        count => (0..count.parse().expect("a number of photos"))
+            .map(|n: usize| {
+                let mut msg = incoming(
+                    &format!("album-{n}"),
+                    if n == 0 { "The hanging" } else { "" },
+                );
+                let mut photo = velo_core::MediaContent::image(
+                    Arc::new(PICTURES[n % PICTURES.len()].to_vec()),
+                    "image/jpeg".into(),
+                    false,
+                );
+                (photo.width, photo.height) = (Some(1600), Some(1000));
+                msg.media = Some(photo);
+                msg.album = Some(velo_core::AlbumPart::Item {
+                    album_id: "SET".into(),
+                });
+                if n == 1 {
+                    msg.reactions
+                        .insert("❤️".into(), vec!["a".into(), "b".into()]);
+                }
+                msg
+            })
+            .collect(),
     }
 }
 

@@ -17,15 +17,17 @@ A working list, checked against the code and the running app on 19 Nov 2026.
 | Select several messages (delete / forward together) | ❌ | P2 |
 | Reply privately (from a group) | ❌ | P2 |
 | **@mention picker in groups** | ✅ | Since 1.7.2, with `@all` |
-| **Link previews** | ❌ | **P1** |
+| **Link previews** | ✅ | Received ones are drawn from the message; your own are read while you type (Settings > Privacy turns that off) |
 | Disappearing messages, view once | ❌ | P3 |
 | Polls | ⚠️ | Vote ✅; creating one ❌ |
-| Location, contact cards | ⚠️ | Shown as text, no map or card |
+| Location | ⚠️ | Card with "Open in maps"; sending a place is missing |
+| Contact cards | ⚠️ | Shown as text |
 
 ## Media
 
 | Feature | Velo | Notes |
 | --- | --- | --- |
+| Photo albums | ⚠️ | Photos sent together share one grid; videos in an album keep their own bubble |
 | Send photos, videos, documents, stickers, GIFs | ✅ | |
 | Voice notes: record, play, 1× / 1.5× / 2× | ✅ | |
 | Preview before downloading | ✅ | Velo extra |
