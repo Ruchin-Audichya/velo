@@ -23,6 +23,11 @@ pub(super) fn read(html: &str) -> Page {
             continue;
         }
         let Some((tag, after)) = Tag::at(html, open + 1) else {
+            // A tag the page ends inside is the last thing in it. Looking for
+            // another in the same stretch would read it once per `<`.
+            if html[open + 1..].starts_with(|c: char| c.is_ascii_alphanumeric()) {
+                break;
+            }
             at = open + 1;
             continue;
         };
@@ -267,6 +272,17 @@ mod tests {
             <meta property="og:title" content="real">"#,
         );
         assert_eq!(page.title, "real");
+    }
+
+    #[test]
+    fn a_page_of_tags_that_never_close_is_read_once() {
+        let started = wacore::time::Instant::now();
+        for tag in ["<a ", "<a b=\"", "<", "</", "<!-", "<a b='x' "] {
+            let html = tag.repeat(1024 * 1024 / tag.len());
+            assert_eq!(read(&html), Page::default(), "{tag}");
+        }
+        // Minutes when each `<` read to the end, and well under a second now.
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
     }
 
     #[test]
