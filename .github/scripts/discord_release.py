@@ -7,6 +7,7 @@ Used in two places, so it needs nothing but Python itself:
 
 As a script it first asks the bot to post (RELEASE_HOOK_URL and RELEASE_HOOK_SECRET).
 If the bot isn't set up or doesn't answer, it posts through DISCORD_RELEASE_WEBHOOK.
+With the word "roadmap" it posts docs/ROADMAP.md instead.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from typing import Any
 
 EMERALD = 0x10B981
@@ -28,7 +30,9 @@ COMPONENTS_V2 = 1 << 15
 GROQ_MODEL = "openai/gpt-oss-20b"
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 AGENT = "velo-bot"
-LOGO = "https://raw.githubusercontent.com/Ruchin-Audichya/velo/main/assets/velo-logo-256.png"
+ART = "https://raw.githubusercontent.com/Ruchin-Audichya/velo/main/assets"
+LOGO = f"{ART}/velo-logo-256.png"
+ROADMAP_FILE = "docs/ROADMAP.md"
 
 # Order matters: the first match wins, and the first four become the main buttons.
 DOWNLOADS: tuple[tuple[str, str, str], ...] = (
@@ -155,11 +159,13 @@ def simple_summary(body: str, limit: int = 5) -> str:
     return _short(text, 400) or "Small fixes and polish."
 
 
-def summarise(body: str, provider: str = "none", key: str = "", model: str = "") -> str:
+def summarise(body: str, provider: str = "none", key: str = "", model: str = "",
+              ask: Callable[..., str] | None = None) -> str:
     """The AI's version when it works and looks right, otherwise the simple one."""
     if provider != "none" and key and body.strip():
         try:
-            text = ask_llm(provider, key, model, SUMMARY_PROMPT, clean_notes(body)[:9000])
+            text = (ask or ask_llm)(provider, key, model, SUMMARY_PROMPT,
+                                    clean_notes(body)[:9000])
             lines = [x.strip() for x in text.split("\n") if x.strip().startswith("- ")]
             if 2 <= len(lines) <= 7:
                 return "\n".join(_short(x, 220) for x in lines[:5])
@@ -190,37 +196,74 @@ def headline(release: dict[str, Any]) -> str:
     return "" if title.lower().removeprefix("velo").strip(" v") == tag.lower().lstrip("v") else title
 
 
+def _text(content: str) -> dict[str, Any]:
+    return {"type": 10, "content": content}
+
+
+def _picture(name: str, description: str) -> dict[str, Any]:
+    return {"type": 12, "items": [
+        {"media": {"url": f"{ART}/discord/{name}"}, "description": description}]}
+
+
+def _link(label: str, url: str, emoji: str = "") -> dict[str, Any]:
+    button: dict[str, Any] = {"type": 2, "style": 5, "label": label, "url": url}
+    return button | ({"emoji": {"name": emoji}} if emoji else {})
+
+
+def _divider() -> dict[str, Any]:
+    return {"type": 14, "divider": True, "spacing": 1}
+
+
+def _message(inside: list[dict[str, Any]], ping_role: str = "") -> dict[str, Any]:
+    components: list[dict[str, Any]] = [
+        {"type": 17, "accent_color": EMERALD, "components": inside}]
+    if ping_role:
+        components.insert(0, _text(f"<@&{ping_role}>"))
+    return {"flags": COMPONENTS_V2, "components": components,
+            "allowed_mentions": {"parse": [], "roles": [ping_role] if ping_role else []}}
+
+
+def roadmap_parts(markdown: str) -> list[str]:
+    """The introduction, then one text for each heading. Comments are left out."""
+    markdown = re.sub(r"<!--.*?-->\s*", "", markdown.replace("\r", ""), flags=re.DOTALL)
+    parts = [p.strip() for p in re.split(r"(?m)^(?=## )", markdown)]
+    return [p.replace("@", "@\u200b") for p in parts if p]
+
+
+def roadmap_card(markdown: str, repo: str) -> dict[str, Any]:
+    """The roadmap file as one Components V2 message."""
+    parts = roadmap_parts(markdown)
+    size = sum(map(len, parts))
+    if size > 3800:
+        raise ValueError(f"The roadmap has {size} characters. Keep it under 3800 for Discord.")
+    inside = [_picture("roadmap.png", "What's coming to Velo")]
+    for number, part in enumerate(parts):
+        inside += [_divider()] * (number > 0) + [_text(part)]
+    inside.append({"type": 1, "components": [
+        _link("Get Velo", f"https://github.com/{repo}/releases/latest", "⬇️"),
+        _link("Everything being worked on", f"https://github.com/{repo}/issues")]})
+    return _message(inside)
+
+
 def release_card(release: dict[str, Any], summary: str, ping_role: str = "") -> dict[str, Any]:
     """The full Components V2 message for a release."""
     version = release["tag_name"].lstrip("v")
     page = release["html_url"]
 
-    def text(content: str) -> dict[str, Any]:
-        return {"type": 10, "content": content}
-
-    def link(label: str, url: str, emoji: str = "") -> dict[str, Any]:
-        button: dict[str, Any] = {"type": 2, "style": 5, "label": label, "url": url}
-        return button | ({"emoji": {"name": emoji}} if emoji else {})
-
     # Mentions in someone's release notes must never ping the server.
     safe = summary.replace("@", "@\u200b")
     title = headline(release).replace("@", "@\u200b")
     intro = f"# Velo {version} is here" + (f"\n{title}" if title else "")
-    buttons = [link(label, url, emoji) for label, emoji, url in download_links(release)]
-    buttons.append(link("Full notes", page))
+    buttons = [_link(label, url, emoji) for label, emoji, url in download_links(release)]
+    buttons.append(_link("Full notes", page))
     inside: list[dict[str, Any]] = [
-        text(intro), {"type": 14, "divider": True, "spacing": 1},
-        text(f"## What improved\n{safe}"), {"type": 14, "divider": True, "spacing": 1},
+        _picture("whats-new.png", "What's new in Velo"), _text(intro), _divider(),
+        _text(f"## What improved\n{safe}"), _divider(),
     ]
     inside += [{"type": 1, "components": buttons[i:i + 5]} for i in range(0, len(buttons), 5)]
-    inside.append(text("-# Already using Velo? On Windows and Linux, click Update in the sidebar. "
+    inside.append(_text("-# Already using Velo? On Windows and Linux, click Update in the sidebar. "
                        "On a Mac, replace Velo in Applications."))
-    components: list[dict[str, Any]] = [
-        {"type": 17, "accent_color": EMERALD, "components": inside}]
-    if ping_role:
-        components.insert(0, text(f"<@&{ping_role}>"))
-    return {"flags": COMPONENTS_V2, "components": components,
-            "allowed_mentions": {"parse": [], "roles": [ping_role] if ping_role else []}}
+    return _message(inside, ping_role)
 
 
 def sign(secret: str, body: bytes) -> str:
@@ -229,7 +272,29 @@ def sign(secret: str, body: bytes) -> str:
 
 # -- GitHub Actions entry point --------------------------------------------------
 
-def main() -> int:
+def _send(webhook: str, card: dict[str, Any]) -> int:
+    join = "&" if "?" in webhook else "?"
+    try:
+        _request(f"{webhook}{join}with_components=true&wait=true",
+                 data=card | {"username": "Velo", "avatar_url": LOGO})
+    except urllib.error.HTTPError as error:
+        print(f"::error::Discord refused the card: {error.code} {error.read().decode()[:500]}")
+        return 1
+    print("Posted through the webhook.")
+    return 0
+
+
+def send_roadmap(path: str) -> int:
+    webhook = os.environ.get("DISCORD_ROADMAP_WEBHOOK") or os.environ.get(
+        "DISCORD_RELEASE_WEBHOOK", "")
+    if not webhook:
+        print("::warning::Not posted. Set DISCORD_ROADMAP_WEBHOOK or DISCORD_RELEASE_WEBHOOK.")
+        return 0
+    with open(path, encoding="utf-8") as file:
+        return _send(webhook, roadmap_card(file.read(), os.environ["GITHUB_REPOSITORY"]))
+
+
+def send_release() -> int:
     env = os.environ
     repo, tag = env["GITHUB_REPOSITORY"], env["RELEASE_TAG"]
     hook, secret = env.get("RELEASE_HOOK_URL", ""), env.get("RELEASE_HOOK_SECRET", "")
@@ -253,20 +318,13 @@ def main() -> int:
     release = _request(
         f"https://api.github.com/repos/{repo}/releases/tags/{urllib.parse.quote(tag, safe='')}",
         headers={"Authorization": f"Bearer {token}"} if token else None)
-    provider = "groq" if env.get("GROQ_API_KEY") else "gemini" if env.get("GEMINI_API_KEY") else "none"
+    provider = ("groq" if env.get("GROQ_API_KEY") else
+                "gemini" if env.get("GEMINI_API_KEY") else "none")
     key = env.get("GROQ_API_KEY") or env.get("GEMINI_API_KEY") or ""
     summary = summarise(release.get("body") or "", provider, key, env.get("LLM_MODEL", ""))
     card = release_card(release, summary, env.get("RELEASE_PING_ROLE_ID", ""))
-    card |= {"username": "Velo", "avatar_url": LOGO}
-    join = "&" if "?" in webhook else "?"
-    try:
-        _request(f"{webhook}{join}with_components=true&wait=true", data=card)
-    except urllib.error.HTTPError as error:
-        print(f"::error::Discord refused the card: {error.code} {error.read().decode()[:500]}")
-        return 1
-    print("Posted through the webhook.")
-    return 0
+    return _send(webhook, card)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(send_roadmap(ROADMAP_FILE) if sys.argv[1:] == ["roadmap"] else send_release())

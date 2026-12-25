@@ -1,0 +1,33 @@
+# Posts docs/ROADMAP.md on the Velo Discord whenever it changes.
+name: Discord roadmap post
+
+on:
+  push:
+    branches: [main]
+    paths: [docs/ROADMAP.md]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: discord-roadmap
+
+jobs:
+  post:
+    # Forks have no Discord to post to.
+    if: github.repository == 'Ruchin-Audichya/velo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts
+            docs
+      - name: Post to Discord
+        run: python3 .github/scripts/discord_release.py roadmap
+        env:
+          # The second one is used when #roadmap has no address of its own.
+          DISCORD_ROADMAP_WEBHOOK: ${{ secrets.DISCORD_ROADMAP_WEBHOOK }}
+          DISCORD_RELEASE_WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
