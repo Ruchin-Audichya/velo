@@ -821,14 +821,17 @@ mod self_chat_tests {
     use super::*;
 
     #[gpui::test]
-    fn self_history_progress_tracks_batches_and_clears_when_done(cx: &mut gpui::TestAppContext) {
+    fn self_history_request_keeps_existing_notes(cx: &mut gpui::TestAppContext) {
         let app = cx.new(WhatsAppApp::new);
         app.update(cx, |app, cx| {
             let lid = "123456789@lid";
             app.account_jid = Some("15550100199:57@s.whatsapp.net".into());
             app.account_lid = Some("123456789:57@lid".into());
-            app.chats
-                .push(Arc::new(Chat::from_store(lid.into(), "You".into(), 0)));
+            let mut chat = Chat::from_store(lid.into(), "You".into(), 0);
+            let mut note = ChatMessage::new_outgoing("phone".into(), "saved".into());
+            note.status = velo_core::MessageStatus::Sent;
+            chat.add_message(note);
+            app.chats.push(Arc::new(chat));
             app.handle_event(
                 UiEvent::SelfHistoryProgress {
                     jid: lid.into(),
@@ -848,6 +851,14 @@ mod self_chat_tests {
             );
             assert_eq!(app.self_history_recovered_for(lid), None);
             assert!(app.self_history.is_none());
+            for status in [SelfHistoryStatus::Cancelled, SelfHistoryStatus::Failed] {
+                app.handle_self_history_progress(lid.into(), 0, SelfHistoryStatus::Running, cx);
+                app.handle_self_history_progress(lid.into(), 0, status, cx);
+                assert!(app.self_history.is_none());
+                let chat = app.find_chat(lid).unwrap();
+                assert_eq!(chat.messages.len(), 1);
+                assert_eq!(chat.messages[0].id, "phone");
+            }
         });
     }
 

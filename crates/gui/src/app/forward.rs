@@ -127,16 +127,27 @@ impl WhatsAppApp {
         };
         let jid = jid.to_owned();
         let answer = client.backfill_self_chat(jid.clone());
-        self.notify_user(crate::tr!(AskingPhoneForHistory), notices::Tone::Info, cx);
         cx.spawn(async move |entity: WeakEntity<Self>, cx| {
-            if matches!(answer.await, Ok(Ok(()))) {
-                return;
-            }
+            let result = answer.await;
             let _ = entity.update(cx, |app, cx| {
                 if !app.is_own_number(&jid) {
                     return;
                 }
-                app.notify_user(crate::tr!(SelfHistoryFailed), notices::Tone::Problem, cx);
+                let (text, tone) = match result {
+                    Ok(Ok(())) => (
+                        crate::tr!(AskingPhoneForHistory).to_string(),
+                        notices::Tone::Info,
+                    ),
+                    Ok(Err(reason)) if reason.starts_with("self-history-wait:") => {
+                        let seconds = reason.trim_start_matches("self-history-wait:");
+                        (crate::tr!(self_history_wait, seconds), notices::Tone::Info)
+                    }
+                    _ => (
+                        crate::tr!(SelfHistoryFailed).to_string(),
+                        notices::Tone::Problem,
+                    ),
+                };
+                app.notify_user(text, tone, cx);
             });
         })
         .detach();

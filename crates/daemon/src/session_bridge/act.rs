@@ -511,10 +511,10 @@ impl Bridge {
                     ));
                     return None;
                 }
-                client.start_self_history(jid);
+                let result = client.start_self_history(jid);
                 answer_now(
                     &answer_to,
-                    answered(id, Ok(DaemonMessage::ChatActed { id, result: Ok(()) })),
+                    answered(id, Ok(DaemonMessage::ChatActed { id, result })),
                 );
                 let _ = reply.send(CommandOutcome::Accepted);
                 drop(permit);
