@@ -1386,6 +1386,19 @@ pub enum ClientRequest {
         message_id: String,
         target_jid: String,
     },
+    /// Start background recovery of older self-chat messages from the linked
+    /// phone. The reply is a [`DaemonMessage::ChatActed`] as soon as the run
+    /// starts; batches and the final outcome arrive as
+    /// [`velo_core::UiEvent::SelfHistoryProgress`] session events.
+    BackfillSelfChat {
+        jid: String,
+    },
+    /// Stop a background self-chat history recovery early. Acknowledged with
+    /// [`DaemonMessage::Accepted`]; the run reports cancellation through
+    /// [`velo_core::UiEvent::SelfHistoryProgress`].
+    CancelSelfHistory {
+        jid: String,
+    },
     /// Fetch media the daemon has not cached yet.
     ///
     /// The one request whose answer is neither a state change nor an

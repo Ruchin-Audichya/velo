@@ -10,7 +10,7 @@ use super::chat_row::ChatRow;
 use super::{WhatsAppApp, newest_shared_message};
 use crate::utils::contains_ignore_case;
 use log::info;
-use wacore_binary::jid::observe_str;
+use wacore_binary::jid::{Jid, observe_str};
 
 /// Which conversations the sidebar is showing.
 ///
@@ -181,6 +181,68 @@ pub struct ChatListCache {
 }
 
 impl WhatsAppApp {
+    /// Account identity and history can arrive in either order. Keep the
+    /// store's address over a temporary composer row, then prefer the LID.
+    pub(super) fn reconcile_self_chat(&mut self, cx: &mut App) {
+        let (Some(pn), Some(lid)) = (&self.account_jid, &self.account_lid) else {
+            return;
+        };
+        let (Ok(pn), Ok(lid)) = (pn.parse::<Jid>(), lid.parse::<Jid>()) else {
+            return;
+        };
+        if !pn.is_pn() || !lid.is_lid() {
+            return;
+        }
+        let phone = format!("{}@s.whatsapp.net", pn.user_base());
+        let linked = format!("{}@lid", lid.user_base());
+        let Some(a) = self.chats.iter().position(|chat| chat.jid == phone) else {
+            return;
+        };
+        let Some(b) = self.chats.iter().position(|chat| chat.jid == linked) else {
+            return;
+        };
+        let (keep, remove) = if self.chats[a].is_from_store() && !self.chats[b].is_from_store() {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        let other = Arc::unwrap_or_clone(self.chats.remove(remove));
+        let keep = if remove < keep { keep - 1 } else { keep };
+        let chat = Arc::make_mut(&mut self.chats[keep]);
+        let target = chat.jid.clone();
+        if chat.avatar_cache_key.is_none() && other.avatar_cache_key.is_some() {
+            chat.avatar_cache_key = other.avatar_cache_key;
+            chat.avatar_picture_id = other.avatar_picture_id;
+            chat.avatar_loaded = other.avatar_loaded;
+            chat.avatar_live = other.avatar_live;
+        }
+        chat.pinned_at = chat.pinned_at.or(other.pinned_at);
+        if other.last_message_time > chat.last_message_time {
+            chat.last_message_time = other.last_message_time;
+            chat.last_message = other.last_message;
+        }
+        // A sibling row isn't a complete history snapshot. Union by message
+        // ID without treating missing messages as deletions.
+        for message in other.messages {
+            if let Some(saved) = chat.messages.iter_mut().find(|m| m.id == message.id) {
+                saved.status.advance(message.status);
+            } else {
+                chat.insert_history_message(message);
+            }
+        }
+        for slot in [&mut self.selected_chat, &mut self.visible_chat] {
+            if slot.as_ref() == Some(&other.jid) {
+                *slot = Some(target.clone());
+            }
+        }
+        if self.unwritten_chat.as_ref() == Some(&other.jid) {
+            self.unwritten_chat = None;
+        }
+        self.invalidate_message_cache(&other.jid, cx);
+        self.invalidate_message_cache(&target, cx);
+        self.invalidate_chat_cache();
+    }
+
     /// Fold hydrated chats into the list.
     ///
     /// The shared half of every read that produces chats — a store load, a
@@ -252,6 +314,7 @@ impl WhatsAppApp {
                 }
             }
         }
+        self.reconcile_self_chat(cx);
         self.chats.sort_by(|a, b| chat_list_order(a, b));
     }
 

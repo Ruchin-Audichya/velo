@@ -37,6 +37,7 @@ pub enum Action {
     SendAudio(velo_ipc::SendAudio),
     SendMedia(velo_ipc::SendMedia),
     CancelUpload(String),
+    CancelSelfHistory(String),
     SendReaction(velo_ipc::SendReaction),
     StarMessage(velo_ipc::StarMessage),
     MarkRead(velo_ipc::MarkRead),
@@ -133,6 +134,11 @@ pub enum Action {
         jid: String,
         message_id: String,
         period: Option<velo_core::MessagePinPeriod>,
+        answer_to: Outbox,
+    },
+    BackfillSelfChat {
+        id: RequestId,
+        jid: String,
         answer_to: Outbox,
     },
     ForwardMessage {
@@ -358,6 +364,7 @@ impl Action {
                 self,
                 Self::CallDevices { .. }
                     | Self::CancelUpload(_)
+                    | Self::CancelSelfHistory(_)
                     | Self::ReloadHistory
                     | Self::ReconnectSession
                     | Self::RefreshVideo

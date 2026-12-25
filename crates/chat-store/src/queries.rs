@@ -990,7 +990,20 @@ impl ChatStore {
         before: Option<MessageCursor>,
         limit: i64,
     ) -> Result<(Vec<StoredMessage>, i64)> {
+        self.page_for_account(chat, Vec::new(), before, limit).await
+    }
+
+    /// Include the other address supplied by the linked device's identity
+    /// even before the contact mapping table has learned the self-chat pair.
+    pub async fn page_for_account(
+        &self,
+        chat: &Jid,
+        account: Vec<String>,
+        before: Option<MessageCursor>,
+        limit: i64,
+    ) -> Result<(Vec<StoredMessage>, i64)> {
         use schema::messages::dsl;
+        let account = account_history_keys(account);
         let limit = limit.max(0);
         let device_id = self.device_id();
         let chat = chat.to_string();
@@ -998,8 +1011,9 @@ impl ChatStore {
             .db()
             .read(move |conn| {
                 use schema::chats::dsl as chats;
-                let keys =
+                let mut keys =
                     crate::lid::chat_key_candidates(conn, device_id, &chat).map_err(db_err)?;
+                include_account_keys(&mut keys, &chat, &account);
                 let rows = fill_unique(conn, device_id, &keys, before.clone(), limit)?;
                 let messages = finalize_messages(conn, device_id, rows)?;
 
@@ -1084,6 +1098,19 @@ impl ChatStore {
         after: MessageCursor,
         limit: i64,
     ) -> Result<Vec<StoredMessage>> {
+        self.messages_after_for_account(chat, Vec::new(), after, limit)
+            .await
+    }
+
+    /// Forward pagination must use the same keys as the initial page.
+    pub async fn messages_after_for_account(
+        &self,
+        chat: &Jid,
+        account: Vec<String>,
+        after: MessageCursor,
+        limit: i64,
+    ) -> Result<Vec<StoredMessage>> {
+        let account = account_history_keys(account);
         let limit = limit.max(0);
         if limit == 0 {
             return Ok(Vec::new());
@@ -1093,13 +1120,42 @@ impl ChatStore {
         let messages: Vec<StoredMessage> = self
             .db()
             .read(move |conn| {
-                let keys =
+                let mut keys =
                     crate::lid::chat_key_candidates(conn, device_id, &chat).map_err(db_err)?;
+                include_account_keys(&mut keys, &chat, &account);
                 let rows = fill_unique_after(conn, device_id, &keys, after, limit)?;
                 finalize_messages(conn, device_id, rows)
             })
             .await?;
         Ok(messages)
+    }
+}
+
+/// A device snapshot can carry the device number inside the user field.
+/// Keep the original keys readable and include the bare keys used by sends.
+fn account_history_keys(mut account: Vec<String>) -> Vec<String> {
+    for index in 0..account.len() {
+        let Ok(jid) = account[index].parse::<Jid>() else {
+            continue;
+        };
+        if !(jid.is_pn() || jid.is_lid()) || jid.user_base().is_empty() {
+            continue;
+        }
+        let bare = Jid::new(jid.user_base(), jid.server).to_string();
+        if !account.contains(&bare) {
+            account.push(bare);
+        }
+    }
+    account
+}
+
+fn include_account_keys(keys: &mut Vec<String>, chat: &str, account: &[String]) {
+    if account.iter().any(|jid| jid == chat || keys.contains(jid)) {
+        for jid in account {
+            if !keys.contains(jid) {
+                keys.push(jid.clone());
+            }
+        }
     }
 }
 
@@ -1568,6 +1624,17 @@ impl ChatStore {
         &self,
         wanted: Vec<(Jid, i64)>,
     ) -> Result<HashMap<String, Vec<StoredMessage>>> {
+        self.pages_for_account(wanted, Vec::new()).await
+    }
+
+    /// Use the same self-chat addresses for startup and offline reloads as
+    /// for the open conversation, before deciding whether a page is complete.
+    pub async fn pages_for_account(
+        &self,
+        wanted: Vec<(Jid, i64)>,
+        account: Vec<String>,
+    ) -> Result<HashMap<String, Vec<StoredMessage>>> {
+        let account = account_history_keys(account);
         let device_id = self.device_id();
         let wanted: Vec<(String, i64)> = wanted
             .iter()
@@ -1588,10 +1655,11 @@ impl ChatStore {
                 let mut order: Vec<(String, usize)> = Vec::with_capacity(wanted.len());
                 let mut flat: Vec<StoredMessage> = Vec::new();
                 for (chat, limit) in wanted {
-                    let keys = candidates
+                    let mut keys = candidates
                         .get(&chat)
                         .cloned()
                         .unwrap_or_else(|| vec![chat.clone()]);
+                    include_account_keys(&mut keys, &chat, &account);
                     let rows = fill_unique(conn, device_id, &keys, None, limit)?;
                     if !rows.is_empty() {
                         order.push((chat, rows.len()));

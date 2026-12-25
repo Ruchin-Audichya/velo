@@ -597,6 +597,10 @@ impl WhatsAppApp {
             let status = Chat::from_store(jid.clone(), crate::tr!(Status).into(), 0);
             self.chats.push(std::sync::Arc::new(status));
         }
+        // A late account snapshot may have merged the requested row while
+        // this page was in flight. Settle the original request above, then
+        // insert its messages into the surviving conversation.
+        let jid = self.self_chat_key(jid);
         let Some(chat) = self.find_chat_mut(&jid) else {
             // The chat left while its page was in flight. The page describes
             // nothing on screen; the rows are the store's and will come back
@@ -1478,6 +1482,38 @@ mod tests {
                 app.apply_message_page(jid.into(), vec![confirmed], None, cx);
                 assert!(!app.watched_status.contains("seen"));
                 assert!(app.watched_status.contains("other"));
+            });
+        });
+    }
+
+    #[gpui::test]
+    fn late_self_chat_page_and_receipt_follow_the_saved_row(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext;
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::theme::init(cx);
+            let app = cx.new(WhatsAppApp::new);
+            app.update(cx, |app, cx| {
+                let phone = "15550100199@s.whatsapp.net";
+                let lid = "123456789@lid";
+                app.account_jid = Some(phone.into());
+                app.account_lid = Some(lid.into());
+                assert!(app.pages.update(cx, |pages, _| pages.open_timeline(phone)));
+                let mut chat = Chat::from_store(lid.into(), "Ana".into(), 2);
+                let outgoing = |id: &str| ChatMessage::new_outgoing(id.into(), "hi".into());
+                chat.add_message(outgoing("forward"));
+                app.chats.push(std::sync::Arc::new(chat));
+                app.apply_message_page(phone.into(), vec![outgoing("old")], None, cx);
+                app.handle_receipt_received(
+                    phone.into(),
+                    vec!["forward".into()],
+                    velo_core::ReceiptType::Sent,
+                    cx,
+                );
+                let chat = app.find_chat(lid).unwrap();
+                assert_eq!(chat.messages.len(), 2);
+                let sent = chat.messages.iter().find(|m| m.id == "forward").unwrap();
+                assert_eq!(sent.status, velo_core::MessageStatus::Sent);
             });
         });
     }

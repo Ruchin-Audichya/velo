@@ -93,6 +93,11 @@ fn every_shape_of_session_event_survives_a_frame() {
             complete: true,
             next: None,
         },
+        UiEvent::SelfHistoryProgress {
+            jid: "1@s.whatsapp.net".into(),
+            recovered: 50,
+            status: velo_core::SelfHistoryStatus::Running,
+        },
     ] {
         let frame = DaemonMessage::Session {
             event: Box::new(event),

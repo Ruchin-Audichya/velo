@@ -499,7 +499,14 @@ pub(crate) fn own_participant_jids(
     let mut jids = Vec::new();
     if let Some(row) = rows.into_iter().next() {
         for jid in [row.pn, row.lid].into_iter().flatten() {
-            let normalized = stored_sender(&jid, false);
+            // Older device records may embed the suffix in the user field
+            // itself. Dropping the separate device field alone misses those.
+            let normalized = match jid.parse::<Jid>() {
+                Ok(id) if id.is_pn() || id.is_lid() => {
+                    Jid::new(id.user_base(), id.server).to_string()
+                }
+                _ => stored_sender(&jid, false),
+            };
             if !normalized.is_empty() && !jids.contains(&normalized) {
                 jids.push(normalized);
             }

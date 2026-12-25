@@ -24,6 +24,16 @@ pub enum UploadPhase {
     Submitted,
 }
 
+/// Where a background self-chat history recovery stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SelfHistoryStatus {
+    Running,
+    Done,
+    Cancelled,
+    Failed,
+}
+
 /// One thing the session has to say.
 ///
 /// Also the daemon's wire format: a front end in another process receives
@@ -367,6 +377,13 @@ pub enum UiEvent {
     },
     GroupChatRemoved {
         jid: String,
+    },
+    /// Background self-chat history recovery landed a batch, or finished,
+    /// was cancelled, or failed.
+    SelfHistoryProgress {
+        jid: String,
+        recovered: u64,
+        status: SelfHistoryStatus,
     },
 }
 

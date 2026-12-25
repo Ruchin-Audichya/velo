@@ -693,7 +693,9 @@ fn event_strings(event: &UiEvent) -> usize {
                 + string_bytes(sender)
                 + string_bytes(emoji)
         }
-        UiEvent::PresenceUpdated { jid, .. } => string_bytes(jid),
+        UiEvent::PresenceUpdated { jid, .. } | UiEvent::SelfHistoryProgress { jid, .. } => {
+            string_bytes(jid)
+        }
         UiEvent::IncomingCall(call) => {
             string_bytes(&call.call_id)
                 + string_bytes(&call.caller_name)

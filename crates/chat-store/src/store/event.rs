@@ -23,8 +23,8 @@ use crate::store::inbound::apply_inbound;
 use crate::store::message_identity::resolve_target;
 use crate::store::message_rows::{NewMessage, StoredRow, insert_message, message_row};
 use crate::store::read_state::{
-    UNREAD_MARKER, advance_read_state, clear_unread_marker, count_uncovered_incoming, count_unread,
-    range_bound, read_state, set_unread_count,
+    RangeBound, UNREAD_MARKER, advance_read_state, clear_unread_marker, count_uncovered_incoming,
+    count_unread, range_bound, read_state, set_unread_count,
 };
 use crate::store::receipt::apply_receipt;
 use crate::store::writer::{ChangeSet, route_chat};
@@ -403,7 +403,29 @@ pub(super) fn apply_event(
         }
         Event::DeleteChatUpdate(update) => {
             let chat = crate::lid::route_chat_key(conn, device_id, &update.jid.to_string(), cs)?;
-            let bound = range_bound(&update.action.message_range);
+            let mut bound = range_bound(&update.action.message_range);
+            // A replay can carry an old, unranged self-chat delete after newer
+            // notes have arrived. Conflict replays can look like live events.
+            // Only the action's own time is trustworthy, not a fallback clock.
+            if bound.is_none()
+                && (update.jid.is_pn() || update.jid.is_lid())
+                && super::message_identity::own_participant_jids(conn, device_id)?
+                    .iter()
+                    .any(|own| own == &chat || *own == update.jid.to_non_ad_string())
+            {
+                if let Some(at) = update.action_timestamp {
+                    let ms = at.timestamp_millis();
+                    bound = Some(RangeBound {
+                        second_start_ms: ms,
+                        second_end_ms: ms,
+                        keys: None,
+                    });
+                } else if update.from_full_sync {
+                    // Without a range or action time the snapshot cannot
+                    // establish that any local message predates the delete.
+                    return Ok(());
+                }
+            }
             // Locally generated join/leave notice IDs cannot appear in the
             // phone's message range. Retire notices through the delete time
             // while preserving later activity and unrelated message keys.

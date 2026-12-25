@@ -147,13 +147,13 @@ fn subtitle(
     }
 }
 
-// Eleven, and each one is a fact about this header that the app does not hand
+// Twelve, and each one is a fact about this header that the app does not hand
 // over as a unit: what the conversation is, what it is doing, who is in it,
 // and what this window may do to it. A struct here would be a struct with
-// eleven fields and one construction site.
+// twelve fields and one construction site.
 #[expect(
     clippy::too_many_arguments,
-    reason = "eleven facts, none of them a group"
+    reason = "twelve facts, none of them a group"
 )]
 pub fn render_chat_header(
     chat: &Chat,
@@ -167,6 +167,9 @@ pub fn render_chat_header(
     // Whether this conversation is with the account's own number, which is
     // the one case where the name alone does not identify it.
     is_own_number: bool,
+    // How many older messages background recovery has landed for this
+    // conversation, while it is running.
+    self_history_recovered: Option<u64>,
     // Whether this window can reach the network at all. Offline, a call
     // button that still looked live would place a call into nothing.
     can_send: bool,
@@ -188,7 +191,16 @@ pub fn render_chat_header(
     // A composing notice supersedes an earlier "last seen". Neither a
     // self-chat nor an offline window has a peer whose status we can show.
     let availability = availability.filter(|_| !is_own_number && can_send && typing.is_none());
-    let subtitle = subtitle(chat, typing, availability, members, channel_subscribers);
+    let subtitle = if is_own_number {
+        let label = match self_history_recovered {
+            Some(0) => crate::tr!(SelfHistoryInProgress).to_string(),
+            Some(recovered) => crate::tr!(self_history_progress, recovered),
+            None => crate::tr!(MessageYourself).to_string(),
+        };
+        Some((label, false))
+    } else {
+        subtitle(chat, typing, availability, members, channel_subscribers)
+    };
     // No badge until presence actually arrives. A contact who has told us
     // nothing is not "away": most contacts are in that state before the first
     // presence event, and a dot claiming otherwise is a made-up fact.
@@ -223,11 +235,12 @@ pub fn render_chat_header(
         .child(render_actions(
             chat,
             can_send,
+            is_own_number,
+            self_history_recovered,
             plugin_actions,
             entity,
             layout,
             metrics,
-            cx,
         ))
 }
 
@@ -333,17 +346,18 @@ fn render_identity(
 fn render_actions(
     chat: &Chat,
     can_send: bool,
+    is_own_number: bool,
+    self_history_recovered: Option<u64>,
     plugin_actions: Vec<gpui::AnyElement>,
     entity: Entity<WhatsAppApp>,
     layout: ResponsiveLayout,
     metrics: Metrics,
-    _cx: &App,
 ) -> impl IntoElement + use<> {
     // Calls are 1:1 only: gate on a parsed PN/LID user JID, since !is_group
     // alone would still offer calls to status/broadcast and newsletter rows.
     // Offline is as much a reason a call cannot be placed as the JID being a
     // group: both mean the button would do nothing.
-    let callable = is_callable_user(&chat.jid) && can_send;
+    let callable = is_callable_user(&chat.jid) && can_send && !is_own_number;
     let call_jid = chat.jid.clone();
     let video_jid = chat.jid.clone();
     let overflow_jid = chat.jid.clone();
@@ -428,6 +442,8 @@ fn render_actions(
             overflow_jid,
             overflow_entity,
             HeaderChatState {
+                request_history: is_own_number && (can_send || self_history_recovered.is_some()),
+                self_history_recovered,
                 is_group: chat.is_group,
                 pinned: chat.pinned_at.is_some(),
                 muted: chat
@@ -448,6 +464,8 @@ fn render_actions(
 /// What the menu needs to know to name each toggle the right way round.
 #[derive(Clone, Copy)]
 struct HeaderChatState {
+    request_history: bool,
+    self_history_recovered: Option<u64>,
     is_group: bool,
     pinned: bool,
     muted: bool,
@@ -501,6 +519,41 @@ fn render_overflow_menu(
                             .update(cx, |app, cx| app.toggle_conversation_search(window, cx));
                     }),
             );
+        let menu = if state.request_history {
+            if let Some(recovered) = state.self_history_recovered {
+                let label = if recovered == 0 {
+                    crate::tr!(SelfHistoryInProgress).to_string()
+                } else {
+                    crate::tr!(self_history_progress, recovered)
+                };
+                let history = call_entity.clone();
+                let target = jid.clone();
+                menu.item(
+                    PopupMenuItem::new(label)
+                        .icon(IconName::LoaderCircle)
+                        .disabled(true),
+                )
+                .item(
+                    PopupMenuItem::new(crate::tr!(SelfHistoryCancel))
+                        .icon(IconName::Close)
+                        .on_click(move |_, _, cx| {
+                            history.update(cx, |app, cx| app.cancel_self_history(&target, cx));
+                        }),
+                )
+            } else {
+                let history = call_entity.clone();
+                let target = jid.clone();
+                menu.item(
+                    PopupMenuItem::new(crate::tr!(RequestOlderMessages))
+                        .icon(IconName::ArrowDown)
+                        .on_click(move |_, _, cx| {
+                            history.update(cx, |app, cx| app.request_self_history(&target, cx));
+                        }),
+                )
+            }
+        } else {
+            menu
+        };
         let menu = chat_action_items(menu, &jid, state);
 
         if !callable {

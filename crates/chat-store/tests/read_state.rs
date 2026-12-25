@@ -427,6 +427,55 @@ async fn ranged_clear_and_delete_keep_newer_messages() {
 }
 
 #[tokio::test]
+async fn replayed_self_chat_delete_preserves_later_notes() {
+    let (store, chat_store) = test_store().await;
+    let device_id = store.device_id();
+    store
+        .shared()
+        .run(move |conn| {
+            diesel::sql_query("UPDATE device SET pn = ?, lid = ? WHERE id = ?")
+                .bind::<diesel::sql_types::Text, _>("559900000001:57@s.whatsapp.net")
+                .bind::<diesel::sql_types::Text, _>(PEER_LID)
+                .bind::<diesel::sql_types::Integer, _>(device_id)
+                .execute(conn)
+                .map_err(db_err)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    add_lid_mapping(&store).await;
+    let chat = jid(PEER_LID);
+    for (id, at) in [("OLD", 100), ("NEW", 200)] {
+        chat_store
+            .record_outgoing(&chat, id, &wa::Message::text("note"), ts(at))
+            .unwrap();
+    }
+    let delete = |full, time: Option<i64>| {
+        Event::DeleteChatUpdate(
+            wacore::types::events::DeleteChatUpdate::builder()
+                .jid(jid(PEER))
+                .delete_media(false)
+                .timestamp(ts(300))
+                .maybe_action_timestamp(time.map(ts))
+                .action(Box::new(wa::sync_action_value::DeleteChatAction::default()))
+                .from_full_sync(full)
+                .build(),
+        )
+    };
+    feed(&chat_store, [delete(true, None)]).await;
+    assert_eq!(chat_store.messages(&chat, None, 10).await.unwrap().len(), 2);
+    for full in [true, false] {
+        feed(&chat_store, [delete(full, Some(150))]).await;
+        let rows = chat_store.messages(&chat, None, 10).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "NEW");
+        assert!(chat_store.chat(&chat).await.unwrap().is_some());
+    }
+    feed(&chat_store, [delete(false, Some(300))]).await;
+    assert!(chat_store.chat(&chat).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn range_boundary_covers_the_whole_wire_second() {
     let (_store, chat_store) = test_store().await;
 

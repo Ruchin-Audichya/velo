@@ -313,7 +313,12 @@ use std::path::PathBuf;
 /// opening invite links, and adds `CallDeviceAction::Audio`. A v54 daemon
 /// would refuse a message that mentions somebody and could not say what a
 /// call's microphone is doing.
-pub const PROTOCOL_VERSION: u32 = 55;
+///
+/// 56 adds background self-chat history recovery progress
+/// (`UiEvent::SelfHistoryProgress`) and `ClientRequest::CancelSelfHistory`.
+/// A v55 daemon never sends the progress event or accepts cancel, and a v55
+/// window cannot parse the event frame.
+pub const PROTOCOL_VERSION: u32 = 56;
 
 /// Where the daemon's web bridge listens when nobody says otherwise.
 ///

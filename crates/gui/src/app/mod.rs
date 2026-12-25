@@ -521,8 +521,8 @@ use velo_audio::{AudioPlayer, AudioRecorder, encode_to_opus_ogg};
 use velo_core::{
     AppState, Availability, CachedQrCode, CallOutcome, CallRecord, CallState, Chat, ChatMessage,
     ComposingKind, DownloadableMedia, Ending, Issued, MediaContent, MessageStatus, OutgoingCall,
-    PresenceRegistry, QuotedMessage, ReceiptType, Resend, Stage, SystemNotice, TypingSummary,
-    UiEvent,
+    PresenceRegistry, QuotedMessage, ReceiptType, Resend, SelfHistoryStatus, Stage, SystemNotice,
+    TypingSummary, UiEvent,
 };
 
 // ChatListCache is now in chats.rs and re-exported above
@@ -813,6 +813,14 @@ pub enum OfflineRecovery {
 
 /// How many sends with mentions a retry can still reproduce exactly.
 const MAX_SENT_MENTIONS: usize = 64;
+
+/// A background self-chat history recovery this window is following.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SelfHistoryState {
+    pub(crate) jid: String,
+    pub(crate) recovered: u64,
+    pub(crate) status: SelfHistoryStatus,
+}
 
 /// Main application struct
 pub struct WhatsAppApp {
@@ -1319,6 +1327,7 @@ pub struct WhatsAppApp {
     /// The same account's LID. A chat with your own number can be keyed by
     /// either alias, and neither string matches the other.
     account_lid: Option<String>,
+    self_history: Option<SelfHistoryState>,
     /// Every plugin the daemon loaded, what each wants drawn, and the boxes
     /// this window holds for their text fields. See [`plugins_ctl`].
     plugins: Entity<plugins_ctl::Plugins>,
@@ -1638,6 +1647,7 @@ impl WhatsAppApp {
                         app.account_name = account.as_ref().and_then(|a| a.name.clone());
                         app.account_jid = jid;
                         app.account_lid = lid;
+                        app.reconcile_self_chat(cx);
                         cx.notify();
                     }),
                     FromDaemon::Avatar { jid, key } => entity.update(cx, |app, cx| {
@@ -2048,6 +2058,7 @@ impl WhatsAppApp {
             account_name: None,
             account_jid: None,
             account_lid: None,
+            self_history: None,
             settings: cx.new(|_| settings::Settings::new()),
             status_tick: None,
             heartbeat: None,
@@ -2728,7 +2739,28 @@ impl WhatsAppApp {
             .into_iter()
             .flatten()
             .filter_map(|own| own.parse::<Jid>().ok())
-            .any(|own| own.user_base() == other.user_base())
+            .any(|own| {
+                ((own.is_pn() && other.is_pn()) || (own.is_lid() && other.is_lid()))
+                    && own.user_base() == other.user_base()
+            })
+    }
+
+    fn self_chat_key(&self, jid: String) -> String {
+        if self.is_own_number(&jid)
+            && let Some(chat) = self.chats.iter().find(|chat| self.is_own_number(&chat.jid))
+        {
+            return chat.jid.clone();
+        }
+        jid
+    }
+
+    /// How many older messages the active recovery for `jid` has landed, if
+    /// one is running for this conversation.
+    pub(crate) fn self_history_recovered_for(&self, jid: &str) -> Option<u64> {
+        let state = self.self_history.as_ref()?;
+        (state.status == SelfHistoryStatus::Running
+            && (state.jid == jid || (self.is_own_number(&state.jid) && self.is_own_number(jid))))
+        .then_some(state.recovered)
     }
 
     /// Whether this device is paired at all.
@@ -4900,6 +4932,7 @@ impl WhatsAppApp {
         metadata: IncomingMessageMetadata,
         cx: &mut App,
     ) {
+        let chat_jid = self.self_chat_key(chat_jid);
         // Parse JID to determine chat type
         let jid = chat_jid.parse::<Jid>().ok();
         let is_group = jid.as_ref().is_some_and(|j| j.is_group());
@@ -5325,6 +5358,7 @@ impl WhatsAppApp {
             return;
         };
 
+        let chat_jid = self.self_chat_key(chat_jid);
         let Some(chat) = self.find_chat_mut(&chat_jid) else {
             return;
         };

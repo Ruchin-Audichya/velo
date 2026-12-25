@@ -128,6 +128,15 @@ hindi_catalog! {
     VideoCall => "वीडियो कॉल";
     More => "और";
     You => "आप";
+    MessageYourself => "खुद को मैसेज करें";
+    RequestOlderMessages => "50 तक पुराने मैसेज मंगाएँ";
+    AskingPhoneForHistory => "फ़ोन पर लोड कम रखने के लिए हर 60 सेकंड में 50 तक मैसेज।";
+    SelfHistoryRequested => "अनुरोध भेज दिया गया। फ़ोन से कुछ ही पुराने मैसेज मिल सकते हैं।";
+    SelfHistoryFailed => "पुराने मैसेज नहीं मंगा सके। फ़ोन का कनेक्शन जाँचें और फिर कोशिश करें।";
+    SelfHistoryInProgress => "पुराने संदेश वापस लाए जा रहे हैं...";
+    SelfHistoryCancel => "वापसी रद्द करें";
+    SelfHistoryCancelled => "इतिहास वापस लाना रद्द किया गया।";
+    SelfHistoryNone => "अभी तक कोई पुराना मैसेज नहीं मिला।";
     TypeAMessage => "संदेश लिखें";
     SavingEdit => "बदलाव सहेजा जा रहा है...";
     EditingMessage => "संदेश बदल रहे हैं";

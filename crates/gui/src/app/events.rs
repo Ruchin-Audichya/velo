@@ -92,10 +92,26 @@ impl WhatsAppApp {
                 cx.notify();
             }
             UiEvent::HistoryLoaded {
-                chats,
+                mut chats,
                 complete,
                 next,
             } => {
+                // A scoped refresh can describe just the address used for
+                // the send. Its acknowledgement doesn't prove that older
+                // messages at the other address were deleted.
+                if !complete {
+                    for chat in &mut chats {
+                        if chat.history_complete
+                            && let Some(sent) = chat.messages.last()
+                            && sent.is_from_me
+                            && self.is_own_number(&chat.jid)
+                            && let Some(current) = self.find_chat(&chat.jid)
+                            && current.messages.iter().any(|m| m.id == sent.id)
+                        {
+                            chat.history_complete = false;
+                        }
+                    }
+                }
                 // Debug, not info: a store invalidation reloads history, and
                 // acks and receipts make several of those per message.
                 debug!(
@@ -305,6 +321,7 @@ impl WhatsAppApp {
             }
             UiEvent::LoggedOut(message) => {
                 self.uploads = Default::default();
+                self.self_history = None;
                 if matches!(&self.app_state, AppState::OfflineLoggedOut { .. }) {
                     return;
                 }
@@ -319,6 +336,7 @@ impl WhatsAppApp {
                 // WhatsApp disconnected, but the daemon connection carrying
                 // this event is still alive. Its supervisor owns recovery.
                 warn!("WhatsApp disconnected: {reason}");
+                self.self_history = None;
                 self.leave_connected_view(None, cx);
                 self.recovery.update(cx, |recovering, _| recovering.stop());
                 self.app_state = AppState::Offline;
@@ -380,6 +398,7 @@ impl WhatsAppApp {
                 {
                     sent.0.clone_from(&message_id);
                 }
+                let chat_jid = self.self_chat_key(chat_jid);
                 if let Some(chat) = self.find_chat_mut(&chat_jid) {
                     // Re-insert, not mutate in place: messages sort by
                     // (timestamp, id) and the rename can reorder same-second
@@ -401,6 +420,7 @@ impl WhatsAppApp {
                 reason,
             } => {
                 self.upload_failed(&chat_jid, &message_id, cx);
+                let chat_jid = self.self_chat_key(chat_jid);
                 warn!(
                     "Send failed for {} in {}: {}",
                     message_id,
@@ -436,6 +456,7 @@ impl WhatsAppApp {
                     self.account_name = name;
                     self.account_jid = jid;
                     self.account_lid = lid;
+                    self.reconcile_self_chat(cx);
                     // The rows say "(You)" off this, so they are stale now.
                     self.invalidate_chat_cache();
                     cx.notify();
@@ -637,6 +658,58 @@ impl WhatsAppApp {
                     error
                 );
             }
+            UiEvent::SelfHistoryProgress {
+                jid,
+                recovered,
+                status,
+            } => self.handle_self_history_progress(jid, recovered, status, cx),
+        }
+    }
+
+    fn handle_self_history_progress(
+        &mut self,
+        jid: String,
+        recovered: u64,
+        status: SelfHistoryStatus,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_own_number(&jid) {
+            return;
+        }
+        let target = self.self_chat_key(jid);
+        match status {
+            SelfHistoryStatus::Running => {
+                self.self_history = Some(SelfHistoryState {
+                    jid: target.clone(),
+                    recovered,
+                    status,
+                });
+                self.forget_chat_paging(std::slice::from_ref(&target), cx);
+                self.ensure_timeline_page(&target, cx);
+                cx.notify();
+            }
+            SelfHistoryStatus::Done => {
+                self.self_history = None;
+                self.forget_chat_paging(std::slice::from_ref(&target), cx);
+                self.ensure_timeline_page(&target, cx);
+                let text = if recovered == 0 {
+                    crate::tr!(SelfHistoryNone).to_string()
+                } else {
+                    crate::tr!(self_history_progress, recovered)
+                };
+                self.notify_user(text, notices::Tone::Info, cx);
+                cx.notify();
+            }
+            SelfHistoryStatus::Cancelled => {
+                self.self_history = None;
+                self.notify_user(crate::tr!(SelfHistoryCancelled), notices::Tone::Info, cx);
+                cx.notify();
+            }
+            SelfHistoryStatus::Failed => {
+                self.self_history = None;
+                self.notify_user(crate::tr!(SelfHistoryFailed), notices::Tone::Problem, cx);
+                cx.notify();
+            }
         }
     }
 }
@@ -739,6 +812,87 @@ mod channel_tests {
             assert!(app.find_chat(&jid).is_none());
             assert!(app.find_chat(other).is_some());
             assert!(app.selected_chat.is_none());
+        });
+    }
+}
+
+#[cfg(test)]
+mod self_chat_tests {
+    use super::*;
+
+    #[gpui::test]
+    fn self_history_request_keeps_existing_notes(cx: &mut gpui::TestAppContext) {
+        let app = cx.new(WhatsAppApp::new);
+        app.update(cx, |app, cx| {
+            let lid = "123456789@lid";
+            app.account_jid = Some("15550100199:57@s.whatsapp.net".into());
+            app.account_lid = Some("123456789:57@lid".into());
+            let mut chat = Chat::from_store(lid.into(), "You".into(), 0);
+            let mut note = ChatMessage::new_outgoing("phone".into(), "saved".into());
+            note.status = velo_core::MessageStatus::Sent;
+            chat.add_message(note);
+            app.chats.push(Arc::new(chat));
+            app.handle_event(
+                UiEvent::SelfHistoryProgress {
+                    jid: lid.into(),
+                    recovered: 25,
+                    status: SelfHistoryStatus::Running,
+                },
+                cx,
+            );
+            assert_eq!(app.self_history_recovered_for(lid), Some(25));
+            app.handle_event(
+                UiEvent::SelfHistoryProgress {
+                    jid: lid.into(),
+                    recovered: 50,
+                    status: SelfHistoryStatus::Done,
+                },
+                cx,
+            );
+            assert_eq!(app.self_history_recovered_for(lid), None);
+            assert!(app.self_history.is_none());
+            for status in [SelfHistoryStatus::Cancelled, SelfHistoryStatus::Failed] {
+                app.handle_self_history_progress(lid.into(), 0, SelfHistoryStatus::Running, cx);
+                app.handle_self_history_progress(lid.into(), 0, status, cx);
+                assert!(app.self_history.is_none());
+                let chat = app.find_chat(lid).unwrap();
+                assert_eq!(chat.messages.len(), 1);
+                assert_eq!(chat.messages[0].id, "phone");
+            }
+        });
+    }
+
+    #[gpui::test]
+    fn send_refresh_keeps_older_phone_history(cx: &mut gpui::TestAppContext) {
+        let app = cx.new(WhatsAppApp::new);
+        app.update(cx, |app, cx| {
+            let lid = "123456789@lid";
+            app.account_jid = Some("15550100199:57@s.whatsapp.net".into());
+            app.account_lid = Some("123456789:57@lid".into());
+            let mut chat = Chat::from_store(lid.into(), "Ana".into(), 2);
+            let mut old = ChatMessage::new_outgoing("phone".into(), "earlier".into());
+            old.status = velo_core::MessageStatus::Sent;
+            chat.add_message(old);
+            app.chats.push(Arc::new(chat));
+            let mut sent = ChatMessage::new_outgoing("desktop".into(), "new".into());
+            app.add_message_to_chat(lid, sent.clone(), cx);
+            sent.status = velo_core::MessageStatus::Sent;
+            let mut refresh = Chat::from_store(lid.into(), "Ana".into(), 2);
+            refresh.history_complete = true;
+            refresh.add_message(sent);
+            app.handle_event(
+                UiEvent::HistoryLoaded {
+                    chats: vec![refresh],
+                    complete: false,
+                    next: None,
+                },
+                cx,
+            );
+            let chat = app.find_chat(lid).unwrap();
+            assert_eq!(chat.messages.len(), 2);
+            assert!(chat.messages.iter().any(|m| m.id == "phone"));
+            let new = chat.messages.iter().find(|m| m.id == "desktop").unwrap();
+            assert_eq!(new.status, velo_core::MessageStatus::Sent);
         });
     }
 }

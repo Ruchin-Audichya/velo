@@ -710,7 +710,19 @@ impl WhatsAppClient {
             .then(|| entries.last().map(chat_cursor))
             .flatten();
         if let Some(only) = only {
-            let wanted = Self::alias_closure(client, &entries, only, names).await;
+            // A local send invalidates just its storage key. The account knows
+            // both addresses even before contact sync populates the mapping.
+            let mut requested = only.clone();
+            let device = client.persistence_manager().get_device_snapshot();
+            let account: Vec<_> = [device.pn.as_ref(), device.lid.as_ref()]
+                .into_iter()
+                .flatten()
+                .map(|jid| Jid::new(jid.user_base(), jid.server).to_string())
+                .collect();
+            if account.iter().any(|jid| only.contains(jid)) {
+                requested.extend(account);
+            }
+            let wanted = Self::alias_closure(client, &entries, &requested, names).await;
             entries.retain(|entry| wanted.contains(&entry.jid.to_non_ad_string()));
             // The page above is the hundred most recently active chats, and a
             // narrowed load is about the chats somebody named — which is not
@@ -723,7 +735,7 @@ impl WhatsAppClient {
                 .iter()
                 .map(|entry| entry.jid.to_non_ad_string())
                 .collect();
-            for jid in only.iter().filter(|jid| !found.contains(*jid)) {
+            for jid in requested.iter().filter(|jid| !found.contains(*jid)) {
                 let Ok(parsed) = jid.parse::<Jid>() else {
                     continue;
                 };
@@ -733,6 +745,7 @@ impl WhatsAppClient {
                     // explicit include-archived request hydrates these rows;
                     // an ordinary scoped reload must keep the same boundary.
                     Ok(Some(entry)) if entry.archived => {}
+                    Ok(Some(entry)) if entries.iter().any(|row| row.jid == entry.jid) => {}
                     Ok(Some(entry)) => entries.push(entry),
                     // No row: the chat is live-only, or gone. Either way this
                     // load has nothing to say about it, which is what a
@@ -835,11 +848,12 @@ impl WhatsAppClient {
         // and an attaching front end asks for a hundred of them at once.
         // Sized per chat by what this side needs of it — see `attach_page`.
         let mut pages = chat_store
-            .pages(
+            .pages_for_account(
                 entries
                     .iter()
                     .map(|entry| (entry.jid.clone(), page_for(entry)))
                     .collect(),
+                own_jids(client),
             )
             .await?;
         let mut pins = std::collections::HashMap::<String, Vec<_>>::new();

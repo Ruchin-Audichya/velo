@@ -6,7 +6,11 @@
 //! wire in them. The daemon maps each onto its protocol DTOs, which is
 //! what keeps this crate from depending on the transport it serves.
 
+use std::sync::Arc;
+
+use portable_atomic::{AtomicBool, Ordering};
 use velo_chat_store::MessageCoverage;
+use velo_core::{SelfHistoryStatus, UiEvent};
 use whatsapp_rust::wacore::proto_helpers::MessageExt as _;
 use whatsapp_rust::wacore_binary::jid::{Jid, JidExt as _};
 use whatsapp_rust::waproto::whatsapp as wa;
@@ -21,6 +25,73 @@ use crate::exec::Task;
 /// history-sync path. Long enough for a cold phone to wake and answer, short
 /// enough that an unreachable one costs a wait and not a hung command.
 const HISTORY_SYNC_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// One explicit request per click. The timer survives completion and cancellation.
+const SELF_HISTORY_BATCH: i64 = 50;
+const SELF_HISTORY_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[derive(Default)]
+pub(crate) struct SelfHistoryState {
+    next_allowed: Option<wacore::time::Instant>,
+    active: Option<Arc<AtomicBool>>,
+    resume: Option<(Jid, String)>,
+}
+
+impl SelfHistoryState {
+    fn begin(&mut self, now: wacore::time::Instant) -> Result<Arc<AtomicBool>, String> {
+        if let Some(deadline) = self.next_allowed
+            && now < deadline
+        {
+            let seconds = (deadline - now).as_nanos().div_ceil(1_000_000_000);
+            return Err(format!("self-history-wait:{seconds}"));
+        }
+        if self.active.is_some() {
+            return Err("history request already running".into());
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.active = Some(Arc::clone(&cancel));
+        self.next_allowed = Some(now + SELF_HISTORY_COOLDOWN);
+        Ok(cancel)
+    }
+
+    pub(super) fn cancel(&self) {
+        if let Some(cancel) = &self.active {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Strip the device suffix before requesting history.
+fn self_history_key(chat: &Jid) -> String {
+    Jid::new(chat.user_base(), chat.server).to_string()
+}
+
+/// The oldest message in a newest-first page that can anchor a history
+/// request. Locally minted membership notices cannot name a wire message.
+fn next_self_history_anchor(
+    page: &[velo_chat_store::StoredMessage],
+) -> Option<&velo_chat_store::StoredMessage> {
+    page.iter().rev().find(|row| row.group_membership.is_none())
+}
+
+/// Only the linked account may request a self-chat backfill without a
+/// stored anchor. Keep PN and LID namespaces distinct when matching.
+fn self_history_addresses(chat: &Jid, account: &[String]) -> Vec<Jid> {
+    let mut addresses = Vec::new();
+    for raw in account {
+        let Ok(jid) = raw.parse::<Jid>() else {
+            continue;
+        };
+        if (jid.is_pn() || jid.is_lid()) && !jid.user_base().is_empty() {
+            addresses.push(Jid::new(jid.user_base(), jid.server));
+        }
+    }
+    let bare = Jid::new(chat.user_base(), chat.server);
+    if !addresses.contains(&bare) {
+        addresses.clear();
+    }
+    addresses
+}
 
 pub(super) fn history_sync_progressed(before: MessageCoverage, after: MessageCoverage) -> bool {
     after.stored_count > before.stored_count
@@ -1061,20 +1132,61 @@ impl WhatsAppClient {
         count: i64,
     ) -> Task<Result<HistoryCoverage, String>> {
         let session = self.session.clone();
+        let reload = self.reload.clone();
         self.exec.spawn(async move {
-            let chat: Jid = chat_jid
+            let mut chat: Jid = chat_jid
                 .parse()
                 .map_err(|_| "not a chat address".to_string())?;
             let Some(live) = session.lock().await.clone() else {
                 return Err("no session yet".to_string());
             };
-            let oldest = live
+            let account = super::history::own_jids(&live.client);
+            let addresses = self_history_addresses(&chat, &account);
+            let is_self = !addresses.is_empty();
+            if is_self {
+                chat = Jid::new(chat.user_base(), chat.server);
+            }
+            let mut oldest = live
                 .chat_store
                 .oldest_message(&chat)
                 .await
                 .map_err(|e| format!("database query failed: {e}"))?;
-            if let Some(oldest) = oldest {
-                let from_me = oldest.from_me;
+            // Before contact sync the account's other address can hold the
+            // oldest row, even when the selected address has no rows at all.
+            for address in &addresses {
+                if address == &chat {
+                    continue;
+                }
+                let Some(row) = live
+                    .chat_store
+                    .oldest_message(address)
+                    .await
+                    .map_err(|e| format!("database query failed: {e}"))?
+                else {
+                    continue;
+                };
+                let at = row.timestamp;
+                if oldest.as_ref().is_none_or(|old| at < old.timestamp) {
+                    oldest = Some(row);
+                }
+            }
+            // A user explicitly requested history for an empty self-chat.
+            // As for empty channels, ask for the latest batch before now.
+            // A phone can decline this request without sending a reply.
+            let anchor = match oldest {
+                Some(row) => {
+                    if addresses.contains(&row.chat_jid) {
+                        chat = row.chat_jid;
+                    }
+                    Some((row.id, row.from_me, row.timestamp.timestamp_millis()))
+                }
+                None if is_self => {
+                    let now = wacore::time::now_utc().timestamp_millis();
+                    Some((String::new(), true, now))
+                }
+                None => None,
+            };
+            if let Some((id, from_me, timestamp_ms)) = anchor {
                 // Read before the request, not after it. The baseline is what
                 // the store held *before* the ask, and a reply fast enough to
                 // land before a post-request read would already be inside the
@@ -1087,17 +1199,24 @@ impl WhatsAppClient {
                     .message_coverage(Some(&chat))
                     .await
                     .map_err(|e| format!("database query failed: {e}"))?;
-                if let Err(e) = live
-                    .client
-                    .fetch_message_history(
-                        &chat,
-                        &oldest.id,
-                        from_me,
-                        oldest.timestamp.timestamp_millis(),
-                        count.clamp(1, 500) as i32,
-                    )
-                    .await
-                {
+                let request = live.client.fetch_message_history(
+                    &chat,
+                    &id,
+                    from_me,
+                    timestamp_ms,
+                    count.clamp(1, 500) as i32,
+                );
+                let sent = if is_self {
+                    tokio::time::timeout(HISTORY_SYNC_WAIT, request)
+                        .await
+                        .map_err(|_| "phone history request timed out".to_string())?
+                } else {
+                    request.await
+                };
+                if let Err(e) = sent {
+                    if is_self {
+                        return Err(format!("phone history request failed: {e}"));
+                    }
                     // Nothing was asked, so nothing is coming: waiting for a
                     // history sync would spend the whole budget on an answer
                     // that will never arrive. The local backfill below still
@@ -1138,6 +1257,9 @@ impl WhatsAppClient {
                     }
                 }
             }
+            if is_self {
+                reload.notify_one();
+            }
             let warmed = Self::message_page(
                 &live.chat_store,
                 &live.client,
@@ -1160,6 +1282,167 @@ impl WhatsAppClient {
                 newest_ms: coverage.newest_ms,
             })
         })
+    }
+
+    /// Accept one manual request and do the network work off the UI thread.
+    pub fn start_self_history(&self, chat_jid: String) -> Result<(), String> {
+        let parsed = chat_jid.parse::<Jid>().map_err(|_| "invalid chat")?;
+        let chat_jid = self_history_key(&parsed);
+        let cancel = self
+            .self_history
+            .lock()
+            .map_err(|_| "history state unavailable")?
+            .begin(wacore::time::Instant::now())?;
+        let session = self.session.clone();
+        let reload = self.reload.clone();
+        let ui_sender = self.ui_sender.clone();
+        let runs = self.self_history.clone();
+        drop(self.exec.spawn(async move {
+            let _ = ui_sender.send(UiEvent::SelfHistoryProgress {
+                jid: chat_jid.clone(),
+                recovered: 0,
+                status: SelfHistoryStatus::Running,
+            });
+            let outcome = Self::recover_self_history(&session, &runs, &parsed, &cancel).await;
+            let (recovered, status) = match outcome {
+                Ok(result) => result,
+                Err(reason) => {
+                    log::warn!("self-chat history recovery failed: {reason}");
+                    (0, SelfHistoryStatus::Failed)
+                }
+            };
+            if let Ok(mut state) = runs.lock() {
+                state.active = None;
+            }
+            if recovered > 0 {
+                reload.notify_one();
+            }
+            let _ = ui_sender.send(UiEvent::SelfHistoryProgress {
+                jid: chat_jid,
+                recovered,
+                status,
+            });
+        }));
+        Ok(())
+    }
+
+    /// Stop waiting for the reply. A request already sent cannot be recalled.
+    pub fn cancel_self_history(&self, _chat_jid: &str) {
+        if let Ok(state) = self.self_history.lock() {
+            state.cancel();
+        }
+    }
+
+    async fn recover_self_history(
+        session: &super::SessionSlot,
+        runs: &super::SelfHistoryRuns,
+        requested: &Jid,
+        cancel: &AtomicBool,
+    ) -> Result<(u64, SelfHistoryStatus), String> {
+        let Some(live) = session.lock().await.clone() else {
+            return Err("no session yet".to_string());
+        };
+        let account = super::history::own_jids(&live.client);
+        let addresses = self_history_addresses(requested, &account);
+        if addresses.is_empty() {
+            return Err("history recovery is only available for your own chat".to_string());
+        }
+        let mut chat = Jid::new(requested.user_base(), requested.server);
+        let store = &live.chat_store;
+        let resume = runs.lock().ok().and_then(|state| state.resume.clone());
+        let mut anchor = None;
+        if let Some((key, id)) = resume
+            && addresses.contains(&key)
+        {
+            anchor = store.message(&key, &id).await.map_err(|e| e.to_string())?;
+        }
+        // Start at the newest message so an isolated old document cannot
+        // hide a gap. Later clicks continue from the previous page.
+        if anchor.is_none() {
+            let (page, _) = store
+                .page_for_account(&chat, account.clone(), None, SELF_HISTORY_BATCH)
+                .await
+                .map_err(|e| e.to_string())?;
+            anchor = page.into_iter().find(|row| row.group_membership.is_none());
+        }
+        if let Some(row) = &anchor
+            && addresses.contains(&row.chat_jid)
+        {
+            chat = row.chat_jid.clone();
+        }
+        let cursor = anchor.as_ref().map(velo_chat_store::MessageCursor::from);
+        let (before, _) = store
+            .page_for_account(&chat, account.clone(), cursor.clone(), SELF_HISTORY_BATCH)
+            .await
+            .map_err(|e| e.to_string())?;
+        let known = before
+            .into_iter()
+            .map(|row| row.id)
+            .collect::<std::collections::HashSet<_>>();
+        let coverage = store
+            .message_coverage(Some(&chat))
+            .await
+            .map_err(|e| e.to_string())?;
+        let (id, from_me, at) = match &anchor {
+            Some(row) => {
+                let timestamp = row.timestamp.timestamp_millis();
+                (row.id.as_str(), row.from_me, timestamp)
+            }
+            None => ("", true, wacore::time::now_utc().timestamp_millis()),
+        };
+        if cancel.load(Ordering::Relaxed) {
+            return Ok((0, SelfHistoryStatus::Cancelled));
+        }
+        let client = &live.client;
+        let count = SELF_HISTORY_BATCH as i32;
+        let request = client.fetch_message_history(&chat, id, from_me, at, count);
+        crate::exec::with_timeout(request, HISTORY_SYNC_WAIT)
+            .await
+            .ok_or_else(|| "phone history request timed out".to_string())?
+            .map_err(|e| e.to_string())?;
+
+        // Only local reads below. Never request a second batch automatically.
+        let deadline = wacore::time::Instant::now() + HISTORY_SYNC_WAIT;
+        let mut last_count = coverage.stored_count;
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok((0, SelfHistoryStatus::Cancelled));
+            }
+            let current = store
+                .message_coverage(Some(&chat))
+                .await
+                .map_err(|e| e.to_string())?;
+            let timed_out = wacore::time::Instant::now() >= deadline;
+            if !timed_out && current.stored_count == last_count {
+                crate::exec::sleep(std::time::Duration::from_millis(500)).await;
+                continue;
+            }
+            last_count = current.stored_count;
+            let (mut older, _) = store
+                .page_for_account(&chat, account.clone(), cursor.clone(), SELF_HISTORY_BATCH)
+                .await
+                .map_err(|e| e.to_string())?;
+            let full = older.len() == SELF_HISTORY_BATCH as usize;
+            if !full {
+                // An isolated, previously saved PDF can predate the entire
+                // returned batch. Do not skip the gap on the next click.
+                older.retain(|row| !known.contains(&row.id));
+            }
+            let recovered = older
+                .iter()
+                .filter(|row| !known.contains(&row.id) && row.timestamp.timestamp_millis() <= at)
+                .count() as u64;
+            if recovered > 0 || timed_out {
+                if (full || recovered > 0)
+                    && let Ok(mut state) = runs.lock()
+                {
+                    state.resume = next_self_history_anchor(&older)
+                        .map(|row| (row.chat_jid.clone(), row.id.clone()));
+                }
+                return Ok((recovered, SelfHistoryStatus::Done));
+            }
+            crate::exec::sleep(std::time::Duration::from_millis(500)).await;
+        }
     }
 
     /// Drop the stored payload of revoked messages, keeping tombstones.
@@ -1491,4 +1774,108 @@ async fn materialize_channel(
     live.chat_store.flush().await.map_err(|e| e.to_string())?;
     fetch_channel_history(&live.client, &live.chat_store, channel).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod self_history_tests {
+    use super::*;
+
+    #[test]
+    fn one_click_reserves_one_minute_even_after_cancellation() {
+        let mut state = SelfHistoryState::default();
+        let now = wacore::time::Instant::now();
+        let flag = state.begin(now).unwrap();
+        assert_eq!(SELF_HISTORY_BATCH, 50);
+        assert_eq!(state.begin(now).unwrap_err(), "self-history-wait:60");
+        state.cancel();
+        assert!(flag.load(Ordering::Relaxed));
+        state.active = None;
+        let almost = now + std::time::Duration::from_millis(59_999);
+        assert_eq!(state.begin(almost).unwrap_err(), "self-history-wait:1");
+        let ready = now + std::time::Duration::from_secs(60);
+        assert!(state.begin(ready).is_ok());
+        assert!(state.begin(ready).is_err());
+    }
+
+    #[test]
+    fn only_this_accounts_two_addresses_allow_empty_history_requests() {
+        let account = vec![
+            "15550100199:57@s.whatsapp.net".to_string(),
+            "123456789:57@lid".to_string(),
+        ];
+        let phone = Jid::pn("15550100199");
+        let lid = Jid::lid("123456789");
+        let expected = vec![phone.clone(), lid.clone()];
+        assert_eq!(self_history_addresses(&phone, &account), expected);
+        assert_eq!(self_history_addresses(&lid, &account), expected);
+        let wrong_phone = Jid::pn("123456789");
+        let wrong_lid = Jid::lid("15550100199");
+        assert!(self_history_addresses(&wrong_phone, &account).is_empty());
+        assert!(self_history_addresses(&wrong_lid, &account).is_empty());
+        assert!(self_history_addresses(&phone, &[]).is_empty());
+    }
+
+    #[test]
+    fn self_history_map_key_ignores_device_suffixes() {
+        let phone: Jid = "15550100199:57@s.whatsapp.net".parse().unwrap();
+        let lid: Jid = "123456789:57@lid".parse().unwrap();
+        assert_eq!(self_history_key(&phone), "15550100199@s.whatsapp.net");
+        assert_eq!(self_history_key(&lid), "123456789@lid");
+    }
+
+    fn stored_row(
+        id: &str,
+        ms: i64,
+        seq: i64,
+        membership: Option<velo_core::GroupMembership>,
+    ) -> velo_chat_store::StoredMessage {
+        let jid: Jid = "15550100199@s.whatsapp.net".parse().unwrap();
+        velo_chat_store::StoredMessage {
+            group_membership: membership,
+            chat_jid: jid.clone(),
+            id: id.to_string(),
+            sender_jid: jid,
+            from_me: true,
+            timestamp: whatsapp_rust::wacore::time::from_millis(ms).unwrap(),
+            kind: velo_chat_store::MessageKind::Text,
+            text: Some("note".into()),
+            message: None,
+            status: velo_chat_store::MessageStatus::Delivered,
+            starred: false,
+            edited_at: None,
+            revoked: false,
+            local_revoke_placeholder: false,
+            received_as_shared_history: false,
+            seq,
+        }
+    }
+
+    #[test]
+    fn next_anchor_is_the_oldest_message_that_can_name_a_wire_row() {
+        let notice = velo_core::GroupMembership {
+            action: velo_core::MembershipAction::Add,
+            actor: None,
+            participants: vec![],
+        };
+        let page = vec![
+            stored_row("newest", 3_000, 3, None),
+            stored_row("middle", 2_000, 2, None),
+            stored_row("notice", 1_000, 1, Some(notice)),
+        ];
+        let next = next_self_history_anchor(&page).expect("an older usable row");
+        assert_eq!(next.id, "middle");
+
+        let only_notices = vec![stored_row(
+            "notice",
+            1_000,
+            1,
+            Some(velo_core::GroupMembership {
+                action: velo_core::MembershipAction::Add,
+                actor: None,
+                participants: vec![],
+            }),
+        )];
+        assert!(next_self_history_anchor(&only_notices).is_none());
+        assert!(next_self_history_anchor(&[]).is_none());
+    }
 }

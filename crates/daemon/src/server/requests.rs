@@ -143,6 +143,9 @@ pub(super) async fn handle_request(
         ClientRequest::CancelUpload { local_id } => {
             acted(dispatch(hub, commands, Action::CancelUpload(local_id)).await)
         }
+        ClientRequest::CancelSelfHistory { jid } => {
+            acted(dispatch(hub, commands, Action::CancelSelfHistory(jid)).await)
+        }
         ClientRequest::SendMedia(request) => {
             acted(dispatch(hub, commands, Action::SendMedia(*request)).await)
         }
@@ -202,6 +205,23 @@ pub(super) async fn handle_request(
                     jid,
                     message_id,
                     period,
+                    answer_to: outbox.clone(),
+                },
+            )
+            .await
+        }
+        ClientRequest::BackfillSelfChat { jid } => {
+            let id = match addressed(id, "a self-chat history request needs an id") {
+                Ok(id) => id,
+                Err(answer) => return answer,
+            };
+            out_of_band(
+                hub,
+                commands,
+                id,
+                Action::BackfillSelfChat {
+                    id,
+                    jid,
                     answer_to: outbox.clone(),
                 },
             )

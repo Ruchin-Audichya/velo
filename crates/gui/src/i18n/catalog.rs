@@ -127,6 +127,15 @@ catalog! {
     VideoCall => ("Video call", "Chamada de vídeo");
     More => ("More", "Mais");
     You => ("You", "Você");
+    MessageYourself => ("Message yourself", "Envie uma mensagem para você");
+    RequestOlderMessages => ("Request up to 50 older messages", "Solicitar até 50 mensagens antigas");
+    AskingPhoneForHistory => ("Up to 50 every 60 seconds to reduce phone traffic.", "Até 50 a cada 60 segundos para reduzir o tráfego no celular.");
+    SelfHistoryRequested => ("Request sent. Your phone may return only part of the history.", "Solicitação enviada. O celular pode enviar apenas parte do histórico.");
+    SelfHistoryFailed => ("Could not request history. Check your phone connection and try again.", "Não foi possível solicitar o histórico. Verifique a conexão do celular e tente novamente.");
+    SelfHistoryInProgress => ("Recovering older messages...", "Recuperando mensagens antigas...");
+    SelfHistoryCancel => ("Cancel recovery", "Cancelar recuperação");
+    SelfHistoryCancelled => ("History recovery cancelled.", "Recuperação do histórico cancelada.");
+    SelfHistoryNone => ("No older messages received yet.", "Ainda não recebemos mensagens antigas.");
     TypeAMessage => ("Type a message", "Digite uma mensagem");
     SavingEdit => ("Saving edit...", "Salvando edição...");
     EditingMessage => ("Editing message", "Editando mensagem");
