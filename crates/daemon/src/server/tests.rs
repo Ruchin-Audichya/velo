@@ -737,6 +737,7 @@ async fn a_command_reaches_the_session_rather_than_being_refused() {
         local_id: None,
         quoted: None,
         mentions: Default::default(),
+        preview: None,
     })));
     let answer = handle_request(request, &hub, &no_plugins(), &commands, &outbox()).await;
     assert!(matches!(
@@ -929,6 +930,7 @@ async fn a_session_lost_mid_command_is_reported_as_such() {
         local_id: None,
         quoted: None,
         mentions: Default::default(),
+        preview: None,
     })));
     let answer = handle_request(request, &hub, &no_plugins(), &commands, &outbox()).await;
     assert!(matches!(
@@ -955,6 +957,7 @@ async fn a_command_is_refused_while_there_is_no_session_to_carry_it() {
         local_id: None,
         quoted: None,
         mentions: Default::default(),
+        preview: None,
     })));
     let answer = handle_request(request, &hub, &no_plugins(), &commands, &outbox()).await;
     assert!(matches!(
@@ -1419,6 +1422,7 @@ fn the_local_actions_do_not_need_a_connection() {
             local_id: None,
             quoted: None,
             mentions: Default::default(),
+            preview: None,
         })
         .needs_network()
     );
@@ -1710,6 +1714,7 @@ async fn a_refusal_names_the_request_it_refused() {
             local_id: Some("local_1".into()),
             quoted: None,
             mentions: Default::default(),
+            preview: None,
         })),
     };
     let answer = handle_request(request, &hub, &no_plugins(), &commands, &outbox()).await;
@@ -2428,6 +2433,7 @@ async fn terminal_offline_requests_never_reach_the_session_channel() {
             local_id: None,
             quoted: None,
             mentions: Default::default(),
+            preview: None,
         }),
     ];
     for action in actions {

@@ -355,6 +355,7 @@ impl Commands for Bridge {
                 kind: None,
             }),
             mentions: Default::default(),
+            preview: None,
         }))
     }
 

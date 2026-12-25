@@ -97,6 +97,9 @@ pub struct Labs {
     /// Storage preference: auto-download incoming/viewed media by type.
     /// Kept here like `voice_speed` rather than gated on `Labs::enabled`.
     pub auto_download: AutoDownload,
+    /// Privacy preference: never ask a site about a link being written.
+    /// Not an experiment either. Off is the default, as in WhatsApp.
+    pub no_link_previews: bool,
 }
 
 impl Labs {

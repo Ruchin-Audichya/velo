@@ -389,6 +389,21 @@ impl WhatsAppApp {
         cx.notify();
     }
 
+    /// Choose every message in `ids`, or drop them all when they already are.
+    pub(crate) fn toggle_selections(&mut self, jid: &str, ids: &[String], cx: &mut Context<Self>) {
+        let chosen = |app: &Self, id: &String| {
+            app.message_selection
+                .iter()
+                .any(|(chat, picked)| chat == jid && picked == id)
+        };
+        let drop_all = ids.iter().all(|id| chosen(self, id));
+        for id in ids {
+            if drop_all || !chosen(self, id) {
+                self.toggle_selection(jid, id, cx);
+            }
+        }
+    }
+
     pub(super) fn begin_selection(&mut self, jid: &str, message_id: &str, cx: &mut Context<Self>) {
         if self.message_selection.is_empty() {
             self.message_selection

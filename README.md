@@ -242,7 +242,7 @@ Keyboard-first (Ctrl+Shift+P command palette, Ctrl+N new chat, Alt+↑↓ betwee
 <img src="assets/readme/lock.svg" width="36" align="left" alt="">
 
 **Private by design**<br>
-End-to-end encrypted, exactly like WhatsApp Web. Your chats are stored only on your computer, logs leave out personal data, and nothing is sent anywhere except to WhatsApp.
+End-to-end encrypted, exactly like WhatsApp Web. Your chats are stored only on your computer, logs leave out personal data, and nothing goes anywhere except to WhatsApp, apart from link previews: when you type a link, Velo opens that site for its title and picture. You can turn that off in Settings > Privacy.
 
 </td>
 </tr>
@@ -352,7 +352,7 @@ What changed in each version is in the **[release notes](https://github.com/Ruch
 ## Is it safe?
 
 - **Your messages stay end-to-end encrypted.** Velo is a *linked device*, exactly like WhatsApp Web, and your phone stays in charge.
-- **Your data stays on your computer.** Nothing is sent anywhere except to WhatsApp itself. The only other request Velo makes is the update check, which reads this project's public release page and sends nothing about you.
+- **Your data stays on your computer.** Your messages go nowhere except to WhatsApp itself. Velo makes two other requests: the update check, which reads this project's public release page and sends nothing about you, and link previews, which open a site when you type a link to it. Links you receive are never opened for a preview, and Settings > Privacy turns the rest off.
 - **Open source, start to finish.** Everything in the installer is built from this repository by a public script.
 - **The honest part:** Velo is *unofficial*. WhatsApp's terms don't love third-party clients, so there is a small but real chance WhatsApp restricts an account that uses one. Use it at your own risk.
 

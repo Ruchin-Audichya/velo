@@ -313,6 +313,12 @@ catalog! {
     MultipleChoicesVotingUnavailableHere => ("Multiple choices · voting unavailable here", "Múltiplas opções · votação indisponível aqui");
     VoteRequestedNotConfirmedTapToRetry => ("Vote requested · not confirmed · tap to retry", "Voto solicitado · não confirmado · toque para tentar novamente");
     SelectOne => ("Select one", "Selecione uma opção");
+    LiveLocation => ("Live location", "Localização em tempo real");
+    OpenInMaps => ("Open in maps", "Abrir no mapa");
+    RemoveLinkPreview => ("Send without this preview", "Enviar sem esta prévia");
+    LinkPreviews => ("Link previews", "Prévias de links");
+    LinkPreviewsWhileTyping => ("Preview links I send", "Mostrar prévia dos links que envio");
+    LinkPreviewsHint => ("While you type a link, Velo opens that site to get its title and picture, so the site sees your IP address. Links you receive are never opened for this.", "Enquanto você digita um link, o Velo abre o site para obter o título e a imagem, então o site vê seu endereço IP. Os links que você recebe nunca são abertos para isso.");
     MultipleChoiceVotingRequiresSynchronizedBallots => ("Multiple-choice voting requires synchronized ballots", "Votação de múltipla escolha exige votos sincronizados");
     Requested => ("Requested", "Solicitado");
     Download => ("Download", "Baixar");

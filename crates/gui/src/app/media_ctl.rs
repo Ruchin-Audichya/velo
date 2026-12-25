@@ -2606,6 +2606,35 @@ impl WhatsAppApp {
         Some(image)
     }
 
+    /// The picture a location or a link preview carried, kept between frames
+    /// for the reason [`Self::get_decoded_image`] gives.
+    pub fn card_image(&self, message: &ChatMessage) -> Option<RetainedImage> {
+        /// Each is a few kilobytes, so the count is the whole bound.
+        const MAX_CARD_IMAGES: usize = 64;
+        let bytes = message
+            .location
+            .as_ref()
+            .map(|place| &place.thumbnail)
+            .or_else(|| message.link_preview.as_ref().map(|link| &link.thumbnail))
+            .filter(|bytes| !bytes.is_empty())?;
+        let mut cache = self.card_images.borrow_mut();
+        if let Some((seen, image)) = cache.get(&message.id)
+            && (Arc::ptr_eq(seen, bytes) || seen == bytes)
+        {
+            return Some(image.clone());
+        }
+        let image = RetainedImage::new(Image::from_bytes(
+            gpui::ImageFormat::Jpeg,
+            bytes.as_ref().clone(),
+        ));
+        cache.shift_remove(&message.id);
+        if cache.len() >= MAX_CARD_IMAGES {
+            cache.shift_remove_index(0);
+        }
+        cache.insert(message.id.clone(), (Arc::clone(bytes), image.clone()));
+        Some(image)
+    }
+
     /// Whether a sticker's bytes are safe to hand to the image decoder:
     /// `Some` with a verdict, or `None` while one is being reached.
     ///

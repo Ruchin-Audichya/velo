@@ -30,11 +30,33 @@ No flow identifiers or unrecognized parameter objects become fallback text.
 
 Existing dedicated display includes text, photos, video/video notes, audio/voice
 notes, stickers, documents, contacts, supported poll creations and system notices.
-Location messages outside business headers, products/catalogs, events, group invites,
-albums and future message kinds still rely on available textual projections or
+Products/catalogs, events, group invites and future message kinds still rely on available textual projections or
 kind placeholders. Poll v5/v6 voting, untranslated template localization, carousel
 media, shop/collection interactions, Bloks widgets and native-flow execution remain
 unsupported. This inventory does not claim support for every protocol type.
+
+## Locations, link previews and albums
+
+`chat-store::cards` reads all three from the decoded protobuf, for live messages
+and stored rows alike. `velo_core::cards` holds what is shown.
+
+- **Location:** the sender's thumbnail, name, address and coordinates. "Open in
+  maps" opens OpenStreetMap in the browser; no map is loaded in the window. A
+  live location shows the point its message holds. Later points arrive as
+  separate updates that are not applied, and the message has no end time, so
+  none is shown.
+- **Received link preview:** the title, description and thumbnail the message
+  carries. The page is never requested. The card opens only an address that the
+  message text shows.
+- **Sent link preview:** while a link is typed, the daemon reads the page's Open
+  Graph tags (`daemon::link_preview`): `http(s)` only, public addresses only,
+  5 seconds and 1 MiB for the page, 4 seconds and 4 MiB for the picture. A page
+  that has not answered is sent as a plain link. Edits, scheduled messages and
+  the web build have no preview.
+- **Album:** consecutive photos that name the same album share a 2x2 grid, with
+  "+N" on the last tile. A photo with a caption or a quote starts a grid of its
+  own, and videos keep their own bubble with its player. Photos sent from Velo
+  are not grouped into an album.
 
 ## Protocol evidence
 

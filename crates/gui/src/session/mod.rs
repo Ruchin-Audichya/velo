@@ -337,6 +337,7 @@ enum Awaiting {
     Channels(oneshot::Sender<Result<Vec<velo_ipc::ChannelInfo>, String>>),
     Channel(oneshot::Sender<Result<velo_ipc::ChannelInfo, String>>),
     ChatFound(oneshot::Sender<Result<Option<String>, String>>),
+    LinkPreviewed(oneshot::Sender<Option<Box<velo_core::LinkPreview>>>),
     GroupInvitePreview(oneshot::Sender<Result<velo_ipc::GroupInvitePreview, String>>),
     ChannelInvitePreview(oneshot::Sender<Result<velo_ipc::ChannelInvitePreview, String>>),
     InviteJoined(oneshot::Sender<Result<velo_ipc::JoinedInvite, String>>),
@@ -427,6 +428,7 @@ impl Awaiting {
             Self::Channels(tx) => tx.is_closed(),
             Self::Channel(tx) => tx.is_closed(),
             Self::ChatFound(tx) => tx.is_closed(),
+            Self::LinkPreviewed(tx) => tx.is_closed(),
             Self::GroupInvitePreview(tx) => tx.is_closed(),
             Self::ChannelInvitePreview(tx) => tx.is_closed(),
             Self::InviteJoined(tx) => tx.is_closed(),
@@ -495,6 +497,10 @@ impl Awaiting {
             }
             Self::ChatFound(tx) => {
                 let _ = tx.send(Err(detail.to_string()));
+            }
+            // A preview nobody could make is a message without one.
+            Self::LinkPreviewed(tx) => {
+                let _ = tx.send(None);
             }
             Self::GroupInvitePreview(tx) => {
                 let _ = tx.send(Err(detail.to_string()));
@@ -1204,6 +1210,7 @@ impl SessionHandle {
         local_id: String,
         quoted: Option<QuotedMessage>,
         mentions: velo_core::OutgoingMentions,
+        preview: Option<velo_core::LinkPreview>,
     ) {
         self.ask(
             ClientRequest::SendText(Box::new(SendText {
@@ -1212,6 +1219,7 @@ impl SessionHandle {
                 local_id: Some(local_id.clone()),
                 quoted,
                 mentions,
+                preview,
             })),
             Awaiting::Send {
                 chat_jid: jid.to_string(),
@@ -2040,6 +2048,19 @@ impl SessionHandle {
     pub fn find_chat(&self, jid: String) -> oneshot::Receiver<Result<Option<String>, String>> {
         let (tx, rx) = oneshot::channel();
         self.ask(ClientRequest::FindChat { jid }, Awaiting::ChatFound(tx));
+        rx
+    }
+
+    /// What the page at `url` says about itself.
+    pub fn preview_link(
+        &self,
+        url: String,
+    ) -> oneshot::Receiver<Option<Box<velo_core::LinkPreview>>> {
+        let (tx, rx) = oneshot::channel();
+        self.ask(
+            ClientRequest::PreviewLink { url },
+            Awaiting::LinkPreviewed(tx),
+        );
         rx
     }
 

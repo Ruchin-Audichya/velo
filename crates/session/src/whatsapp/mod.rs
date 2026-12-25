@@ -2603,6 +2603,7 @@ impl WhatsAppClient {
             .or_else(|| base_msg.text_content().map(str::to_owned))
             .or_else(|| base_msg.get_caption().map(|s| s.to_string()))
             .or_else(|| velo_chat_store::shared_contacts_text(base_msg))
+            .or_else(|| velo_chat_store::location_text(base_msg))
             .or_else(|| poll.as_ref().map(|poll| poll.question.clone()))
             .unwrap_or_else(|| live_content_fallback(base_msg, media_result.is_some()));
 
@@ -2658,6 +2659,9 @@ impl WhatsAppClient {
             system: None,
             poll,
             business,
+            location: velo_chat_store::location_content(base_msg),
+            link_preview: velo_chat_store::link_preview(base_msg),
+            album: velo_chat_store::album_part(msg),
         };
 
         if let Some(media) = media_result {
@@ -2897,6 +2901,7 @@ impl WhatsAppClient {
         local_id: String,
         quoted: Option<velo_core::QuotedMessage>,
         mentions: velo_core::OutgoingMentions,
+        preview: Option<velo_core::LinkPreview>,
     ) -> Task<()> {
         let session = self.session.clone();
         let ui_sender = self.ui_sender.clone();
@@ -2926,15 +2931,20 @@ impl WhatsAppClient {
                 // wire carries as an extended text message: a bare
                 // `conversation` has nowhere to put the context.
                 let mut message = wa::Message::default();
-                if quoted.is_some() || !mentions.is_empty() {
-                    let mut context = quoted.as_ref().map(quote_context).unwrap_or_default();
-                    context.mentioned_jid = mentions.members;
-                    if mentions.everyone {
-                        context.non_jid_mentions = Some(1);
-                    }
+                if quoted.is_some() || !mentions.is_empty() || preview.is_some() {
                     let mut extended = wa::message::ExtendedTextMessage::default();
                     extended.text = Some(content.clone());
-                    extended.context_info = whatsapp_rust::buffa::MessageField::some(context);
+                    if quoted.is_some() || !mentions.is_empty() {
+                        let mut context = quoted.as_ref().map(quote_context).unwrap_or_default();
+                        context.mentioned_jid = mentions.members;
+                        if mentions.everyone {
+                            context.non_jid_mentions = Some(1);
+                        }
+                        extended.context_info = whatsapp_rust::buffa::MessageField::some(context);
+                    }
+                    if let Some(preview) = preview {
+                        convert::attach_link_preview(&mut extended, preview);
+                    }
                     message.extended_text_message =
                         whatsapp_rust::buffa::MessageField::some(extended);
                 } else {

@@ -75,6 +75,15 @@ pub struct ChatMessage {
     /// Display-only template, interactive card or business response.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub business: Option<crate::BusinessContent>,
+    /// The place this message shares, if it shares one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<crate::LocationContent>,
+    /// What the message's sender attached about a link in its text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_preview: Option<crate::LinkPreview>,
+    /// The set of photos this message opens or belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album: Option<crate::AlbumPart>,
 }
 
 /// What a failed message can be sent again as.
@@ -169,6 +178,9 @@ impl ChatMessage {
             system: None,
             poll: None,
             business: None,
+            location: None,
+            link_preview: None,
+            album: None,
         }
     }
 
@@ -203,6 +215,9 @@ impl ChatMessage {
             system: None,
             poll: None,
             business: None,
+            location: None,
+            link_preview: None,
+            album: None,
         }
     }
 
@@ -252,6 +267,9 @@ impl ChatMessage {
         self.quoted = None;
         self.poll = None;
         self.business = None;
+        self.location = None;
+        self.link_preview = None;
+        self.album = None;
     }
 
     /// What sending this again would put on the wire, if anything.
@@ -301,6 +319,9 @@ impl ChatMessage {
         }
         if let Some(poll) = &self.poll {
             return format!("\u{1f4ca} {}", poll.question);
+        }
+        if self.location.is_some() {
+            return format!("\u{1f4cd} {}", self.content.replace('\n', ", "));
         }
         if let Some(media) = &self.media {
             let label = media.media_type.display_label();

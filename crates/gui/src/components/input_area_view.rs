@@ -4,6 +4,7 @@
 //! only this component re-renders, NOT the parent app.
 
 mod dictation;
+mod link_preview;
 mod mentions;
 
 pub(crate) use dictation::{language_choices, megabytes, save_language, voice};
@@ -32,7 +33,14 @@ use gpui::AnimationExt as _;
 #[derive(Clone, Debug)]
 pub enum InputAreaEvent {
     /// User wants to send the current message
-    SendMessage(String, velo_core::OutgoingMentions, String),
+    SendMessage(
+        String,
+        velo_core::OutgoingMentions,
+        String,
+        Option<velo_core::LinkPreview>,
+    ),
+    /// A link was written: ask its site what it is, for the preview.
+    PreviewLink(String),
     /// User picked an attachment category from the composer menu.
     ///
     /// Which conversation is the app's to know, and the files are chosen
@@ -212,6 +220,7 @@ pub struct InputAreaView {
     levels: [f32; 32],
     /// The message being replied to, if any.
     reply: Option<ReplyDraft>,
+    link: link_preview::Draft,
     /// The slot height the layout allotted. `None` before the first layout
     /// pass, where the metrics' default is the right answer.
     height: Option<gpui::Pixels>,
@@ -291,6 +300,7 @@ impl InputAreaView {
             recording_started_at: None,
             levels: [0.; 32],
             reply: None,
+            link: Default::default(),
             height: None,
             touch_target: None,
             typing_state: TypingState::default(),
@@ -327,6 +337,7 @@ impl InputAreaView {
                 self.on_keystroke(cx);
                 self.follow_quick_replies(window, cx);
                 self.refresh_mentions(cx);
+                self.follow_link(cx);
             }
             InputEvent::Blur => self.dismiss_mentions(cx),
             _ => {}
@@ -502,6 +513,7 @@ impl InputAreaView {
         });
         self.voice_fx_open = false;
         self.refresh_mentions(cx);
+        self.follow_link(cx);
         old
     }
 
@@ -527,13 +539,16 @@ impl InputAreaView {
         } else {
             self.encode_mentions(&mut text, cx)
         };
+        let preview = self.take_link_preview(&text).filter(|_| !self.editing);
         self.dismiss_mentions(cx);
         self.quick_matches.clear();
         self.input.update(cx, |state, cx| {
             state.set_value("", window, cx);
         });
         self.stop_typing_internal(cx);
-        cx.emit(InputAreaEvent::SendMessage(text, mentions, display));
+        cx.emit(InputAreaEvent::SendMessage(
+            text, mentions, display, preview,
+        ));
     }
 
     /// Empty the field, once what was in it has been handed elsewhere.
@@ -542,6 +557,7 @@ impl InputAreaView {
         self.dismiss_mentions(cx);
         self.input
             .update(cx, |state, cx| state.set_value("", window, cx));
+        self.follow_link(cx);
         self.stop_typing_internal(cx);
         cx.notify();
     }
@@ -715,6 +731,11 @@ impl Render for InputAreaView {
                     .clone()
                     .filter(|_| !self.editing)
                     .map(|reply| render_reply_bar(reply, entity.clone(), metrics, cx)),
+            )
+            .children(
+                (!self.editing)
+                    .then(|| self.render_link_preview(entity.clone(), metrics, cx))
+                    .flatten(),
             )
             .children(
                 (self.emoji_open && !is_recording).then(|| self.render_emoji_picker(metrics, cx)),
@@ -1913,7 +1934,7 @@ mod tests {
         let observed = sent.clone();
         let _subscription = cx.update(|cx| {
             cx.subscribe(&input, move |_, event: &InputAreaEvent, _| {
-                if let InputAreaEvent::SendMessage(_, _, display) = event {
+                if let InputAreaEvent::SendMessage(_, _, display, _) = event {
                     observed.borrow_mut().push(display.clone());
                 }
             })

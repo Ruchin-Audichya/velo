@@ -293,6 +293,12 @@ hindi_catalog! {
     ShowInFolder => "फ़ोल्डर में दिखाएँ";
     VideoText => "[वीडियो]";
     SelectOne => "एक चुनें";
+    LiveLocation => "लाइव लोकेशन";
+    OpenInMaps => "मैप में खोलें";
+    RemoveLinkPreview => "इस प्रीव्यू के बिना भेजें";
+    LinkPreviews => "लिंक प्रीव्यू";
+    LinkPreviewsWhileTyping => "मेरे भेजे लिंक का प्रीव्यू दिखाएँ";
+    LinkPreviewsHint => "लिंक लिखते समय Velo उस साइट को खोलकर शीर्षक और तस्वीर लेता है, इसलिए साइट को आपका IP पता दिखता है। आपको मिले लिंक इसके लिए कभी नहीं खोले जाते।";
     Download => "डाउनलोड";
     Preparing => "तैयार हो रहा है…";
     Unavailable => "उपलब्ध नहीं";

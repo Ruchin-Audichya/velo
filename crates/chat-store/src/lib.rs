@@ -32,6 +32,7 @@
 //! let mut changes = chat_store.subscribe();
 //! ```
 
+mod cards;
 mod contacts_text;
 mod error;
 #[cfg(feature = "search")]
@@ -48,6 +49,7 @@ mod storage_proto;
 mod store;
 pub mod types;
 
+pub use cards::{album_part, link_preview, location_content, location_text};
 pub use contacts_text::shared_contacts_text;
 pub use error::{ChatStoreError, Result, db_err};
 #[cfg(feature = "search")]

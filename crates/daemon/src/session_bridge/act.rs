@@ -2103,6 +2103,7 @@ impl Bridge {
                 local_id,
                 quoted,
                 mentions,
+                preview,
             }) => {
                 let Some(permit) = self.permit() else {
                     return too_busy();
@@ -2120,6 +2121,7 @@ impl Bridge {
                         local_id.unwrap_or_else(next_local_id),
                         quoted,
                         mentions,
+                        preview,
                     )],
                 );
                 CommandOutcome::Accepted
@@ -3347,6 +3349,7 @@ mod tests {
             local_id: None,
             quoted: None,
             mentions: Default::default(),
+            preview: None,
         })
     }
 

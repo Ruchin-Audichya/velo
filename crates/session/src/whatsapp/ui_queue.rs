@@ -624,6 +624,16 @@ fn message_bytes(message: &velo_core::ChatMessage) -> usize {
                     .map(|button| string_bytes(&button.label))
                     .sum::<usize>()
         })
+        + message
+            .location
+            .as_ref()
+            .map_or(0, |location| location.thumbnail.capacity())
+        + message.link_preview.as_ref().map_or(0, |preview| {
+            string_bytes(&preview.url)
+                + string_bytes(&preview.title)
+                + string_bytes(&preview.description)
+                + preview.thumbnail.capacity()
+        })
         + media
         + message
             .reactions

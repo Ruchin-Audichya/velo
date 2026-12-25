@@ -194,6 +194,12 @@ impl RetainedImage {
         }
     }
 
+    /// A card's small picture, decoded no larger than a gallery tile: a peer
+    /// chose its dimensions, and few bytes can declare a great many pixels.
+    pub(crate) fn card_source(&self) -> ImageSource {
+        self.render_source(DecodeKind::Gallery)
+    }
+
     fn render_source(&self, kind: DecodeKind) -> ImageSource {
         let owner = self.clone();
         ImageSource::from(move |window: &mut gpui::Window, cx: &mut App| {

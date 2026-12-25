@@ -265,6 +265,26 @@ pub(super) async fn handle_request(
             )
             .await
         }
+        // No session needed: the page is the site's, not WhatsApp's. On a task
+        // of its own, because a slow site must not hold up the next request on
+        // this connection, which may well be the send.
+        ClientRequest::PreviewLink { url } => {
+            let id = match addressed(id, "a link preview needs an id to answer under") {
+                Ok(id) => id,
+                Err(answer) => return answer,
+            };
+            let outbox = outbox.clone();
+            velo_session::spawn(async move {
+                let preview = crate::link_preview::fetch(url).await.map(Box::new);
+                match serde_json::to_string(&DaemonMessage::LinkPreviewed { id, preview }) {
+                    Ok(frame) => {
+                        let _ = outbox.send(frame).await;
+                    }
+                    Err(error) => log::warn!("a link preview could not be answered: {error}"),
+                }
+            });
+            Answer::frame(None)
+        }
         ClientRequest::PreviewGroupInvite { invite_code } => {
             let id = match addressed(id, "a group preview needs an id to answer under") {
                 Ok(id) => id,
