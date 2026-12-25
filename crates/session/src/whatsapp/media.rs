@@ -79,6 +79,9 @@ async fn download_media<T: Downloadable>(
     }
 }
 
+/// What audio is when its sender did not say.
+const VOICE_NOTE_MIME: &str = "audio/ogg; codecs=opus";
+
 /// Some animated stickers arrive wrapped in the `lottie_sticker_message`
 /// future-proof envelope instead of the top-level `sticker_message`.
 fn effective_sticker(msg: &wa::Message) -> Option<&wa::message::StickerMessage> {
@@ -88,6 +91,18 @@ fn effective_sticker(msg: &wa::Message) -> Option<&wa::message::StickerMessage> 
             .and_then(|w| w.message.as_option())
             .and_then(|m| m.sticker_message.as_option())
     })
+}
+
+/// The clip a sound sticker carries, fetched only when somebody taps it.
+fn sticker_sound(sticker: &wa::message::StickerMessage) -> Option<DownloadableMedia> {
+    let Some(wa::message::sticker_message::Audio::AudioMessage(audio)) = &sticker.audio else {
+        return None;
+    };
+    let mime = audio
+        .mimetype
+        .clone()
+        .unwrap_or_else(|| VOICE_NOTE_MIME.to_string());
+    downloadable_of(&**audio, &mime, audio.seconds)
 }
 
 fn image_of(msg: &wa::Message) -> Option<&wa::message::ImageMessage> {
@@ -295,7 +310,8 @@ pub(super) fn media_of(msg: &wa::Message, fetched: Option<Vec<u8>>) -> Option<Me
                 sticker.is_animated.unwrap_or(false),
             )
             .with_size(sticker.width, sticker.height)
-            .with_download(downloadable),
+            .with_download(downloadable)
+            .with_sound(sticker_sound(sticker)),
         );
     }
 
@@ -363,7 +379,7 @@ pub(super) fn media_of(msg: &wa::Message, fetched: Option<Vec<u8>>) -> Option<Me
         let mime = audio
             .mimetype
             .clone()
-            .unwrap_or_else(|| "audio/ogg; codecs=opus".to_string());
+            .unwrap_or_else(|| VOICE_NOTE_MIME.to_string());
         let downloadable = downloadable_of(audio, &mime, audio.seconds)?;
         // The waveform is drawn before a byte of audio is fetched, which is the
         // point: the shape of a voice note is most useful while deciding
@@ -858,6 +874,45 @@ mod tests {
         let media = media_of(&message, None).expect("lottie sticker");
         assert_eq!(media.media_type, MediaType::Sticker);
         assert_eq!(media.data.as_slice(), [1]);
+        assert!(media.sound.is_none(), "an ordinary sticker is silent");
+    }
+
+    /// A sound sticker is a sticker with a second file beside it, whether or
+    /// not it came in its own envelope.
+    #[test]
+    fn a_sound_sticker_keeps_its_picture_and_its_clip() {
+        let clip = {
+            let mut constructed: wa::message::AudioMessage = Default::default();
+            constructed.seconds = Some(3);
+            constructed.direct_path = Some(DIRECT_PATH.to_string());
+            constructed.media_key = key();
+            constructed.file_enc_sha256 = key();
+            constructed
+        };
+        let plain = {
+            let mut constructed: wa::message::StickerMessage = Default::default();
+            constructed.png_thumbnail = Some(vec![1]);
+            constructed.audio = Some(wa::message::sticker_message::Audio::AudioMessage(Box::new(
+                clip,
+            )));
+            sticker(constructed)
+        };
+        let mut wrapped = wa::Message::default();
+        wrapped.audio_sticker_message = MessageField::some({
+            let mut envelope: wa::message::FutureProofMessage = Default::default();
+            envelope.message = MessageField::some(plain.clone());
+            envelope
+        });
+
+        for message in [&plain, velo_chat_store::normalized_message(&wrapped)] {
+            let media = media_of(message, None).expect("sound sticker");
+            assert_eq!(media.media_type, MediaType::Sticker);
+            assert_eq!(media.data.as_slice(), [1]);
+            assert!(media.downloadable.is_none(), "the clip is not the picture");
+            let sound = media.sound.expect("its clip");
+            assert_eq!(sound.duration_secs, Some(3));
+            assert_eq!(sound.mime_type, VOICE_NOTE_MIME);
+        }
     }
 }
 

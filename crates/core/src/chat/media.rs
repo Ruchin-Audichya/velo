@@ -247,6 +247,12 @@ pub struct MediaContent {
     /// falls back to a flat bar rather than inventing a shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waveform: Option<Arc<Vec<u8>>>,
+    /// The clip a sound sticker plays when it is tapped.
+    ///
+    /// Beside [`downloadable`](Self::downloadable) rather than in it: that one
+    /// is the picture, and the two are separate files with separate keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<DownloadableMedia>,
 }
 
 impl MediaContent {
@@ -318,6 +324,7 @@ impl MediaContent {
             duration_secs: None,
             data_is_preview: false,
             waveform: None,
+            sound: None,
         }
     }
 
@@ -416,6 +423,12 @@ impl MediaContent {
         self
     }
 
+    /// The clip that plays when a sound sticker is tapped.
+    pub fn with_sound(mut self, sound: Option<DownloadableMedia>) -> Self {
+        self.sound = sound;
+        self
+    }
+
     /// Check if this media has inline data available
     pub fn has_data(&self) -> bool {
         !self.data.is_empty()
@@ -477,6 +490,20 @@ impl MediaContent {
             self.mime_type = downloadable.mime_type.clone();
         }
     }
+}
+
+/// Content-addressed media cache key derived from the encrypted file SHA-256.
+pub fn download_cache_key(file_enc_sha256: &[u8]) -> Option<String> {
+    const KEY_HASH_BYTES: usize = 16;
+    if file_enc_sha256.len() < KEY_HASH_BYTES {
+        return None;
+    }
+    let mut key = String::from("d-");
+    for byte in file_enc_sha256.iter().take(KEY_HASH_BYTES) {
+        use std::fmt::Write as _;
+        let _ = write!(key, "{byte:02x}");
+    }
+    Some(key)
 }
 
 /// `wacore`'s download [`MediaType`](DownloadMediaType) on the wire.
@@ -762,5 +789,15 @@ mod tests {
                 "{other:?}"
             );
         }
+    }
+
+    #[test]
+    fn download_cache_key_hashes_first_sixteen_bytes_lowercase_hex() {
+        assert_eq!(download_cache_key(&[0u8; 15]), None);
+        let digest = (0..32u8).collect::<Vec<_>>();
+        assert_eq!(
+            download_cache_key(&digest).as_deref(),
+            Some("d-000102030405060708090a0b0c0d0e0f")
+        );
     }
 }

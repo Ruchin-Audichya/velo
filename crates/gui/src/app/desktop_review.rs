@@ -330,6 +330,91 @@ fn review_group(app: &mut WhatsAppApp, window: &mut Window, cx: &mut Context<Wha
     }
 }
 
+/// "Message info" over a group or a direct chat, with made-up receipts.
+fn review_message_info(app: &mut WhatsAppApp, mode: &str, cx: &mut Context<WhatsAppApp>) {
+    use velo_core::{GroupMember, GroupRoster, MessageInfo, RecipientReceipt};
+    let now = wacore::time::now_utc();
+    let ago = |minutes: i64| Some(now - chrono::TimeDelta::minutes(minutes));
+    let people = [
+        ("Mira", ago(7), ago(2), None),
+        ("Kai", ago(7), ago(4), ago(3)),
+        ("Arun", ago(6), ago(5), None),
+        ("Leela Raman", ago(6), ago(5), None),
+        ("Tomás Oliveira", ago(6), ago(6), None),
+        ("Noor", ago(7), None, None),
+        ("Studio Eight front desk", ago(5), None, None),
+        ("Jonas", None, None, None),
+        ("Priya", None, None, None),
+    ];
+    let jid = |index: usize| format!("person{index}@example.invalid");
+    let direct = mode.starts_with("direct");
+    let (chat, id) = if direct {
+        ("fixture0@example.invalid", "review-0-5")
+    } else {
+        ("review-chat@g.us", "review-group-3")
+    };
+    if !direct {
+        app.group_rosters.insert(
+            chat.into(),
+            GroupRoster {
+                jid: chat.into(),
+                members: people
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (name, ..))| GroupMember {
+                        jid: jid(index),
+                        name: Some((*name).into()),
+                        phone: None,
+                        is_self: false,
+                        is_admin: false,
+                    })
+                    .collect(),
+                posting_blocked: None,
+                details: None,
+                posting_known: true,
+            },
+        );
+    }
+    if let Some(message) = app
+        .find_chat_mut(chat)
+        .and_then(|chat| chat.messages.iter_mut().find(|m| m.id == id))
+    {
+        message.status = if mode == "direct-delivered" {
+            velo_core::MessageStatus::Delivered
+        } else {
+            velo_core::MessageStatus::Read
+        };
+    }
+    let mut recipients: Vec<RecipientReceipt> = people
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, delivered, ..))| delivered.is_some())
+        .take(if direct { 1 } else { people.len() })
+        .map(
+            |(index, (name, delivered, read, played))| RecipientReceipt {
+                jid: jid(index),
+                aliases: Vec::new(),
+                name: Some((*name).into()),
+                delivered_at: *delivered,
+                read_at: *read,
+                played_at: *played,
+            },
+        )
+        .collect();
+    if direct {
+        recipients[0].delivered_at = ago(3);
+    }
+    if mode == "direct-delivered" {
+        recipients[0].read_at = None;
+    }
+    app.open_message_info(chat, id, cx);
+    app.review_message_info_answer(MessageInfo {
+        chat_jid: chat.into(),
+        message_id: id.into(),
+        recipients,
+    });
+}
+
 /// Isolated chat-path fixtures for unread, group avatars, reactions and `@`.
 fn review_chat_polish(
     app: &mut WhatsAppApp,
@@ -608,6 +693,9 @@ fn synthetic_desktop() {
                 if let Ok(mode) = std::env::var("VELO_REVIEW_CHAT") {
                     review_chat_polish(app, window, cx, &mode);
                 }
+                if let Ok(mode) = std::env::var("VELO_REVIEW_MESSAGE_INFO") {
+                    review_message_info(app, &mode, cx);
+                }
                 if std::env::var_os("VELO_REVIEW_GALLERY").is_some() {
                     app.files_open = std::env::var_os("VELO_REVIEW_VIEWER").is_none();
                 }
@@ -709,6 +797,15 @@ fn synthetic_desktop() {
                             input.update(cx, |state, cx| state.set_value(mood, window, cx));
                         }
                     }
+                });
+            }
+            // "button", "offer", or the words being said.
+            if let Ok(mode) = std::env::var("VELO_REVIEW_DICTATION") {
+                app.update(cx, |app, cx| {
+                    app.ensure_input_area(window, cx);
+                    app.input_area()
+                        .unwrap()
+                        .update(cx, |view, cx| view.review_dictation(&mode, window, cx));
                 });
             }
             if std::env::var_os("VELO_REVIEW_RECORDER").is_some() {

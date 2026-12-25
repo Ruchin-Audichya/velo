@@ -44,6 +44,23 @@ CFLAGS_wasm32_unknown_unknown = "-matomics -mbulk-memory"
 # `sqlite3_soft_heap_limit`. Re-check the list when diesel's minor moves.
 LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_STAT4 -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_SOUNDEX -DSQLITE_OMIT_JSON -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_PROGRESS_CALLBACK"
 
+# The speech engine's C++, which must run on more processors than the one that
+# compiled it. Left alone ggml tunes itself to the build machine, and a
+# release built on a runner with AVX-512 stops at the first such instruction
+# on a laptop without it. Off, it takes its own fixed set instead: AVX2, FMA,
+# F16C and BMI2 on x86, which `velo_speech::supported` checks for.
+#
+# The second one gives the engine the same C runtime as the Rust code around it
+# on Windows (see `x86_64-pc-windows-msvc` below). Elsewhere it means nothing.
+TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"
+
+# Put Microsoft's C and C++ runtime inside the programs. Linked the default way
+# they ask Windows for VCRUNTIME140.dll and MSVCP140.dll, which come with other
+# software rather than with Windows, and on a PC without them Velo does not
+# start. The Windows package workflow checks that nothing asks for them again.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-Ctarget-feature=+crt-static"]
+
 [target.x86_64-unknown-linux-gnu]
 # lld folds byte-identical sections with --icf=all. Fat LTO leaves a lot of
 # them: `cargo bsize` counted 315 KiB across 1309 groups, including three

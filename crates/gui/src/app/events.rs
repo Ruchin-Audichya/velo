@@ -340,6 +340,10 @@ impl WhatsAppApp {
                 notification_archived,
                 chat_muted_until_ms,
             } => {
+                let auto_target = crate::labs::current()
+                    .auto_download
+                    .any_media()
+                    .then(|| (chat_jid.clone(), message.id.clone()));
                 self.handle_message_received(
                     chat_jid,
                     *message,
@@ -353,6 +357,9 @@ impl WhatsAppApp {
                     .with_mute(chat_muted_until_ms),
                     cx,
                 );
+                if let Some((auto_chat, auto_id)) = auto_target {
+                    self.maybe_auto_download_message(auto_chat, auto_id, false, cx);
+                }
                 // A live status update brings its own 24-hour deadline with
                 // it, and it can be the earliest one on screen.
                 self.ensure_status_tick(cx);
@@ -466,6 +473,7 @@ impl WhatsAppApp {
                 message_ids,
                 receipt_type,
             } => {
+                self.refresh_message_info_for(&message_ids, cx);
                 self.handle_receipt_received(chat_jid, message_ids, receipt_type, cx);
                 cx.notify();
             }

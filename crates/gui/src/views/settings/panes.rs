@@ -12,6 +12,7 @@ use gpui::{
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::switch::Switch;
 use gpui_component::{Disableable as _, Icon, IconName, Selectable as _, Sizable as _};
 
 use velo_core::LogLevel;
@@ -771,11 +772,78 @@ fn storage(
 ) -> AnyElement {
     let usage = app.storage_usage(cx);
     let can_clear_media = usage.is_some_and(|u| u.media_files > 0);
+    let auto = crate::labs::current().auto_download;
+    let switch_row = |id: &'static str,
+                      title: &'static str,
+                      hint: &'static str,
+                      checked: bool,
+                      set: fn(&mut crate::labs::AutoDownload, bool)| {
+        let entity = entity.clone();
+        setting_row(
+            title,
+            Some(hint),
+            Switch::new(id)
+                .checked(checked)
+                .cursor_pointer()
+                .on_click(move |checked, _, cx| {
+                    let checked = *checked;
+                    entity.update(cx, |app, cx| {
+                        app.change_labs(move |labs| set(&mut labs.auto_download, checked), cx);
+                    });
+                }),
+            metrics,
+            cx,
+        )
+    };
+    let mut auto_rows = vec![
+        switch_row(
+            "auto-download-photos",
+            crate::tr!(AutoDownloadPhotos),
+            crate::tr!(AutoDownloadPhotosHint),
+            auto.photos,
+            |a, on| a.photos = on,
+        ),
+        switch_row(
+            "auto-download-audio",
+            crate::tr!(AutoDownloadAudio),
+            crate::tr!(AutoDownloadAudioHint),
+            auto.audio,
+            |a, on| a.audio = on,
+        ),
+        switch_row(
+            "auto-download-videos",
+            crate::tr!(AutoDownloadVideos),
+            crate::tr!(AutoDownloadVideosHint),
+            auto.videos,
+            |a, on| a.videos = on,
+        ),
+        switch_row(
+            "auto-download-documents",
+            crate::tr!(AutoDownloadDocuments),
+            crate::tr!(AutoDownloadDocumentsHint),
+            auto.documents,
+            |a, on| a.documents = on,
+        ),
+    ];
+    if crate::platform::download::SUPPORTS_SAVED_FILE_ACTIONS {
+        auto_rows.push(switch_row(
+            "auto-download-save-to-downloads",
+            crate::tr!(AutoDownloadSaveToDownloads),
+            crate::tr!(AutoDownloadSaveToDownloadsHint),
+            auto.save_to_downloads,
+            |a, on| a.save_to_downloads = on,
+        ));
+    }
 
     div()
         .flex()
         .flex_col()
         .gap(metrics.space_xxl())
+        .child(group(
+            label(crate::tr!(AutoDownloadMedia), metrics, cx),
+            setting_card(auto_rows, metrics, cx),
+            metrics,
+        ))
         .child(group(
             label(crate::tr!(OnDisk), metrics, cx),
             card(
@@ -978,9 +1046,7 @@ fn advanced(
         crate::updates::UpdateState::Available(release) => {
             format!("Velo {} is available.", release.version)
         }
-        crate::updates::UpdateState::Installing(version) => {
-            format!("Downloading Velo {version}…")
-        }
+        crate::updates::UpdateState::Installing(progress) => progress.label(),
         crate::updates::UpdateState::Failed(error) => format!("Couldn't check: {error}"),
     };
     let busy = matches!(
@@ -989,6 +1055,7 @@ fn advanced(
     );
     let check_entity = entity.clone();
     let install_entity = entity.clone();
+    let cancel_entity = entity.clone();
     let updates = crate::updates::SUPPORTED.then(|| {
         group(
             label("Updates", metrics, cx),
@@ -1002,6 +1069,21 @@ fn advanced(
                         .text_color(cx.theme().muted_foreground)
                         .child(status),
                 )
+                .when_some(state.progress(), |column, progress| {
+                    if let Some(percent) = progress.percent()
+                        && !progress.verifying
+                    {
+                        column.child(
+                            gpui_component::progress::Progress::new("update-download")
+                                .value(percent as f32),
+                        )
+                    } else {
+                        column.child(crate::components::parts::transfer_ring(
+                            "settings-update-activity".into(),
+                            cx,
+                        ))
+                    }
+                })
                 .child(
                     div()
                         .flex()
@@ -1016,6 +1098,16 @@ fn advanced(
                                         .update(cx, |app, cx| app.check_for_updates(true, cx));
                                 }),
                         )
+                        .when(state.progress().is_some_and(|p| !p.verifying), |row| {
+                            row.child(
+                                Button::new("cancel-update")
+                                    .label("Cancel download")
+                                    .outline()
+                                    .on_click(move |_, _, cx| {
+                                        cancel_entity.update(cx, |app, cx| app.cancel_update(cx));
+                                    }),
+                            )
+                        })
                         .when(state.available().is_some(), |row| {
                             row.child(
                                 Button::new("install-update")

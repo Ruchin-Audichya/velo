@@ -339,6 +339,74 @@ impl NameBook {
             .find_map(|pn| velo_core::format_phone_jid(&pn.to_string()))
     }
 
+    /// One entry per person out of the receipts stored for a message.
+    ///
+    /// A receipt is filed under whichever address it arrived with, so one
+    /// person can hold rows under their phone number and their privacy ID.
+    /// Folded by [`ChatIdentity::canonical_jid`], or the same reader is
+    /// counted twice. This account's own devices are left out.
+    pub(crate) async fn recipients<S: LidPnSource + ?Sized>(
+        &self,
+        client: &S,
+        entries: Vec<velo_chat_store::ReceiptEntry>,
+        mine: &[String],
+    ) -> Vec<velo_core::RecipientReceipt> {
+        use velo_chat_store::MessageStatus;
+        let mut recipients: Vec<velo_core::RecipientReceipt> = Vec::new();
+        let mut places = std::collections::HashMap::new();
+        for entry in entries {
+            let identity = self.identity(client, &entry.user_jid).await;
+            let canonical = &identity.canonical_jid;
+            let bare = entry.user_jid.to_non_ad_string();
+            if mine.contains(&bare) || mine.contains(canonical) {
+                continue;
+            }
+            let index = match places.get(canonical) {
+                Some(&index) => index,
+                None => {
+                    let mut aliases: Vec<String> = identity
+                        .contact_jids
+                        .iter()
+                        .map(Jid::to_non_ad_string)
+                        .chain(std::iter::once(bare))
+                        .filter(|alias| alias != canonical)
+                        .collect();
+                    aliases.sort();
+                    aliases.dedup();
+                    let name = match self.known(client, &entry.user_jid, None).await {
+                        Some(name) => Some(name),
+                        None => identity
+                            .contact_jids
+                            .iter()
+                            .find_map(|alias| velo_core::format_phone_jid(&alias.to_string())),
+                    };
+                    recipients.push(velo_core::RecipientReceipt {
+                        jid: canonical.clone(),
+                        aliases,
+                        name,
+                        delivered_at: None,
+                        read_at: None,
+                        played_at: None,
+                    });
+                    places.insert(canonical.clone(), recipients.len() - 1);
+                    recipients.len() - 1
+                }
+            };
+            let person = &mut recipients[index];
+            let slot = match entry.status {
+                MessageStatus::Delivered => &mut person.delivered_at,
+                MessageStatus::Read => &mut person.read_at,
+                MessageStatus::Played => &mut person.played_at,
+                _ => continue,
+            };
+            // The earliest report of a state is when it happened.
+            if slot.is_none_or(|held| entry.timestamp < held) {
+                *slot = Some(entry.timestamp);
+            }
+        }
+        recipients
+    }
+
     /// Drop the remembered answer for `jid` if it was "no number known".
     ///
     /// The library learns pairs on its own, from the envelope of a message or
@@ -765,6 +833,38 @@ mod tests {
         let book = self::book();
         assert_eq!(book.labelled(&unknown, &jid(PEER_LID), None).await, None);
         assert_eq!(book.phone_behind(&unknown, &jid(PEER_LID)).await, None);
+    }
+
+    /// Read on the phone under one address, delivered under the other: one
+    /// person, with the earliest instant of each state.
+    #[tokio::test]
+    async fn receipts_under_both_addresses_are_one_recipient() {
+        use velo_chat_store::MessageStatus::{Delivered, Read};
+        let pairs = Pairs::knowing("111000011112222", "559900000001");
+        let at = |secs| velo_core::fixtures::at(secs);
+        let entry = |who: &str, status, secs| velo_chat_store::ReceiptEntry {
+            user_jid: jid(who),
+            status,
+            timestamp: at(secs),
+        };
+        let entries = vec![
+            entry(PEER, Delivered, 10),
+            entry(PEER_LID, Read, 30),
+            entry(PEER, Read, 20),
+        ];
+
+        let people = book().recipients(&pairs, entries.clone(), &[]).await;
+        assert_eq!(people.len(), 1);
+        assert_eq!(people[0].jid, PEER_LID);
+        assert!(people[0].is_known_as(PEER));
+        assert_eq!(people[0].delivered_at, Some(at(10)));
+        assert_eq!(people[0].read_at, Some(at(20)));
+        // Nobody named them, and the number is known: never "Unknown contact".
+        assert!(people[0].name.is_some());
+
+        // This account's own devices are not recipients, by either address.
+        let mine = [PEER_LID.to_owned()];
+        assert!(book().recipients(&pairs, entries, &mine).await.is_empty());
     }
 
     #[tokio::test]

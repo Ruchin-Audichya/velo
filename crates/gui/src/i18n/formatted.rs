@@ -51,7 +51,10 @@ formatted_catalog! {
     message_info_failed(detail) => ("Message info could not be read: {detail}", "Não foi possível ler os dados da mensagem: {detail}");
     saved_as(name) => ("Saved {name}", "{name} salvo");
     could_not_save_file(detail) => ("The file could not be saved: {detail}", "Não foi possível salvar o arquivo: {detail}");
-    remaining_count(count) => ("{count} remaining", "{count} restantes");
+    seen_by_count(count) => ("Seen by {count}", "Vista por {count}", "{count} लोगों ने देखा");
+    seen_by_of(count, total) => ("Seen by {count} of {total}", "Vista por {count} de {total}", "{total} में से {count} ने देखा");
+    seen_by_person(name) => ("Seen by {name}", "Vista por {name}", "{name} ने देखा");
+    played_at(time) => ("Played {time}", "Reproduzida {time}", "{time} सुना");
     file_empty(file_name) => ("{file_name} is empty.", "{file_name} está vazio.");
     file_too_big(file_name, size, maximum) => ("{file_name} is {size} and the most that can be sent is {maximum}.", "{file_name} tem {size}, mas o limite de envio é {maximum}.");
     selection_full(file_name, maximum) => ("{file_name} did not fit: one trip to the file chooser can carry {maximum} in total. Send it on its own.", "{file_name} excede o limite total de {maximum} por seleção. Envie o arquivo separadamente.");
@@ -69,4 +72,7 @@ formatted_catalog! {
     channel_subscriber_total(count) => ("{count} subscribers", "{count} inscritos", "{count} सब्सक्राइबर");
     channel_reaction_total(count) => ("{count} reactions", "{count} reações", "{count} रिएक्शन");
     reaction_breakdown(emoji, names) => ("{emoji}: {names}", "{emoji}: {names}", "{emoji}: {names}");
+    voice_typing_download(size) => ("It needs one download first, {size} MB.", "Antes, é preciso um download único de {size} MB.", "पहले एक बार {size} MB डाउनलोड करना होगा।");
+    voice_typing_progress(done, total) => ("Downloading the voice model: {done} of {total} MB", "Baixando o modelo de voz: {done} de {total} MB", "वॉइस मॉडल डाउनलोड हो रहा है: {total} में से {done} MB");
+    voice_typing_installed(size) => ("The voice model is on this computer and takes {size} MB.", "O modelo de voz está neste computador e ocupa {size} MB.", "वॉइस मॉडल इस कंप्यूटर पर है और {size} MB लेता है।");
 }

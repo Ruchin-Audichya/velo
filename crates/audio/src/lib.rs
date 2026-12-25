@@ -111,7 +111,7 @@ pub use call_device::open_call_audio;
 #[cfg(not(target_family = "wasm"))]
 pub use player::{AudioPlayer, PreparedAudio};
 #[cfg(not(target_family = "wasm"))]
-pub use recorder::AudioRecorder;
+pub use recorder::{AudioRecorder, Tap};
 
 #[cfg(target_family = "wasm")]
 pub use web::{AudioPlayer, AudioRecorder, PreparedAudio, open_call_audio};

@@ -23,6 +23,11 @@ The crate map, the theme, and how the interface responds to viewport size.
   route in: it produces a container the browser picks (WebM on Chrome, MP4 on
   Safari) where a voice note is Opus in OGG, so it would have meant a demuxer
   to undo it.
+- **velo-speech**: voice typing. The engine (transcribe.cpp, on the CPU) runs
+  in a second copy of the `velo` binary, started for one dictation and ended
+  with it, so the window never holds the model. Also the model's download.
+  Compiled out on the web, where the control is not drawn. See
+  [voice-typing.md](voice-typing.md).
 - **velo-chat-store**: materializes the library's event stream into chats,
   messages, receipts and an FTS5 search index. Owns its schema and migrations;
   consumes only the library's public event surface. Extracted from

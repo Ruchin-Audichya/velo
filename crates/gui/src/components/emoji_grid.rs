@@ -360,15 +360,56 @@ pub(crate) fn reset_cursor() {
     CURSOR.with_borrow_mut(|c| *c = Cursor::default());
 }
 
-fn step(key: &str, current: Option<usize>, len: usize) -> Option<usize> {
+/// The fewest columns a grid is drawn with, and what it starts from.
+const MIN_COLUMNS: usize = 6;
+const MAX_COLUMNS: usize = 18;
+
+// How many columns each grid was last wide enough for. A grid learns its width
+// only once it is laid out, so the first frame uses the minimum.
+thread_local! {static COLUMNS:RefCell<Vec<(&'static str,usize)>>=const { RefCell::new(Vec::new()) };}
+
+fn columns_of(id: &str) -> usize {
+    COLUMNS.with_borrow(|all| {
+        all.iter()
+            .find(|(grid, _)| *grid == id)
+            .map_or(MIN_COLUMNS, |(_, columns)| *columns)
+    })
+}
+
+/// As many as fit side by side, so a wide panel holds more emoji rather than
+/// the same six with gaps between them.
+fn columns_for(width: gpui::Pixels, cell: gpui::Pixels) -> usize {
+    ((width / cell) as usize).clamp(MIN_COLUMNS, MAX_COLUMNS)
+}
+
+/// Notes the panel's width, and draws again when it holds a different number.
+fn measure(id: &'static str, cell: gpui::Pixels) -> impl IntoElement {
+    gpui::canvas(
+        move |bounds, window, _| {
+            let columns = columns_for(bounds.size.width, cell);
+            if columns != columns_of(id) {
+                COLUMNS.with_borrow_mut(|all| {
+                    all.retain(|(grid, _)| *grid != id);
+                    all.push((id, columns));
+                });
+                window.request_animation_frame();
+            }
+        },
+        |_, (), _, _| {},
+    )
+    .absolute()
+    .size_full()
+}
+
+fn step(key: &str, current: Option<usize>, len: usize, columns: usize) -> Option<usize> {
     if len == 0 {
         return None;
     }
     let last = len - 1;
     let index = current.unwrap_or(0).min(last);
     match key {
-        "down" => Some(current.map_or(0, |_| (index + 6).min(last))),
-        "up" => Some(current.map_or(last, |_| index.saturating_sub(6))),
+        "down" => Some(current.map_or(0, |_| (index + columns).min(last))),
+        "up" => Some(current.map_or(last, |_| index.saturating_sub(columns))),
         "left" if current.is_some() => Some(index.saturating_sub(1)),
         "right" if current.is_some() => Some((index + 1).min(last)),
         _ => None,
@@ -376,9 +417,9 @@ fn step(key: &str, current: Option<usize>, len: usize) -> Option<usize> {
 }
 
 // A partial final row keeps the same column centers as a full one.
-fn column(button: impl IntoElement) -> impl IntoElement {
+fn column(button: impl IntoElement, columns: usize) -> impl IntoElement {
     div()
-        .w(gpui::relative(1.0 / 6.0))
+        .w(gpui::relative(1.0 / columns as f32))
         .flex()
         .justify_center()
         .items_center()
@@ -401,6 +442,7 @@ pub(super) fn grid<
     let ids = results(query);
     let select = Rc::new(select);
     let cell = metrics.touch_target() * 1.15;
+    let columns = columns_of(id);
     let (marked, handle) = CURSOR.with_borrow_mut(|cursor| {
         if !matches!(&cursor.key,Some((id,s)) if *id==search.entity_id() && s==query) {
             *cursor = Cursor {
@@ -419,6 +461,8 @@ pub(super) fn grid<
     let close = Rc::new(close);
     let dismiss = close.clone();
     let mut panel = div()
+        .relative()
+        .child(measure(id, cell))
         .flex()
         .flex_col()
         .gap(metrics.space_xs())
@@ -442,14 +486,14 @@ pub(super) fn grid<
                     }
                 }
                 _ => {
-                    let Some(index) = step(key, current, choices.len()) else {
+                    let Some(index) = step(key, current, choices.len(), columns) else {
                         return;
                     };
                     CURSOR.with_borrow_mut(|cursor| {
                         cursor.index = Some(index);
                         cursor
                             .scroll
-                            .scroll_to_item(index / 6, gpui::ScrollStrategy::Center);
+                            .scroll_to_item(index / columns, gpui::ScrollStrategy::Center);
                     });
                     window.refresh();
                 }
@@ -474,7 +518,7 @@ pub(super) fn grid<
                         .on_click(move |_, window, cx| close(window, cx)),
                 ),
         );
-    for row in GROUPS.chunks(6) {
+    for row in GROUPS.chunks(columns) {
         let mut bar = div().flex().w_full();
         for &(label, name, _) in row {
             let value = if name == "All" {
@@ -502,6 +546,7 @@ pub(super) fn grid<
                         });
                         window.focus(&input.read(cx).focus_handle(cx), cx);
                     }),
+                columns,
             ));
         }
         panel = panel.child(bar);
@@ -536,6 +581,7 @@ pub(super) fn grid<
                     window.refresh();
                     cx.stop_propagation();
                 }),
+            columns,
         ));
     }
     panel = panel.child(tones);
@@ -569,12 +615,12 @@ pub(super) fn grid<
     }
     let list = uniform_list(
         gpui::SharedString::from(format!("{id}-{query}")),
-        ids.len().div_ceil(6),
+        ids.len().div_ceil(columns),
         move |range, _, cx| {
             range
                 .map(|r| {
                     let mut row = div().flex().w_full().h(cell);
-                    for &index in ids.iter().skip(r * 6).take(6) {
+                    for &index in ids.iter().skip(r * columns).take(columns) {
                         let item = &catalog()[index];
                         let pick = select.clone();
                         row = row.child(column(
@@ -593,6 +639,7 @@ pub(super) fn grid<
                                     cx.stop_propagation();
                                     pick(&item.emoji, window, cx);
                                 }),
+                            columns,
                         ));
                     }
                     row
@@ -617,6 +664,14 @@ pub(super) fn grid<
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_wide_panel_holds_more_emoji_and_a_narrow_one_keeps_six() {
+        let cell = gpui::px(40.);
+        assert_eq!(columns_for(gpui::px(120.), cell), MIN_COLUMNS);
+        assert_eq!(columns_for(gpui::px(419.), cell), 10);
+        assert_eq!(columns_for(gpui::px(4000.), cell), MAX_COLUMNS);
+    }
+
     #[test]
     fn mood_and_language() {
         for (query, first) in [
@@ -677,13 +732,18 @@ mod tests {
 
     #[test]
     fn grid_keys() {
-        assert_eq!(step("up", None, 0), None);
-        assert_eq!(step("left", None, 9), None);
-        assert_eq!(step("down", None, 9), Some(0));
-        assert_eq!(step("right", Some(0), 9), Some(1));
-        assert_eq!(step("down", Some(1), 9), Some(7));
-        assert_eq!(step("down", Some(7), 9), Some(8));
-        assert_eq!(step("up", Some(8), 9), Some(2));
+        assert_eq!(step("up", None, 0, 6), None);
+        assert_eq!(step("left", None, 9, 6), None);
+        assert_eq!(step("down", None, 9, 6), Some(0));
+        assert_eq!(step("right", Some(0), 9, 6), Some(1));
+        assert_eq!(step("down", Some(1), 9, 6), Some(7));
+        assert_eq!(step("down", Some(7), 9, 6), Some(8));
+        assert_eq!(step("up", Some(8), 9, 6), Some(2));
+        assert_eq!(
+            step("down", Some(1), 30, 12),
+            Some(13),
+            "a wide grid moves by its own row"
+        );
     }
 
     #[test]

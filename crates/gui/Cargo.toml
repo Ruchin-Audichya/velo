@@ -53,6 +53,7 @@ indexmap = "2.14.2"
 log = { workspace = true }
 
 velo-audio = { workspace = true }
+velo-speech = { workspace = true }
 # Settings validates advertised modes using the capture capability's exact codec limits.
 velo-video = { workspace = true }
 velo-core = { workspace = true }

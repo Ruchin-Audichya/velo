@@ -60,7 +60,7 @@ mod tests;
 #[cfg(all(test, target_family = "wasm"))]
 mod browser_tests;
 
-use calls::CallRegistry;
+use calls::{CallRegistry, RING_LIMIT};
 use convert::{account_event, poll_of, quote_context};
 use durability::ChatStoreDurabilityHook;
 use lanes::EventLanes;
@@ -2027,7 +2027,26 @@ impl WhatsAppClient {
                         *is_video,
                         &offer,
                     );
-                    calls.publish_offer(&offer, ui_call, epoch, &ui_tx);
+                    if calls.publish_offer(&offer, ui_call, epoch, &ui_tx) {
+                        let (calls, call_id) = (calls.clone(), call_id.clone());
+                        crate::exec::spawn(async move {
+                            crate::exec::sleep(RING_LIMIT).await;
+                            if calls.expire_ring(&call_id, &offer) {
+                                info!("Call {call_id} rang out");
+                                if calls.announce_ending(&call_id) {
+                                    let _ = ui_tx.send(UiEvent::CallEnded(call_id));
+                                }
+                            }
+                        });
+                    }
+                }
+                CallAction::GroupUpdate { update } if calls.ring_abandoned(update) => {
+                    info!("Call {} emptied while ringing", update.call_id);
+                    calls.ended_remotely(&update.call_id);
+                    // See the terminate arm.
+                    if calls.announce_ending(&update.call_id) {
+                        let _ = ui_tx.send(UiEvent::CallEnded(update.call_id.clone()));
+                    }
                 }
                 CallAction::Accept { call_id, .. } => {
                     info!("Call {} accepted by peer", call_id);

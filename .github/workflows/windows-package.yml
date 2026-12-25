@@ -65,6 +65,27 @@ jobs:
         shell: pwsh
         run: ./packaging/windows/build-release.ps1
 
+      # The runner has the Visual C++ runtime installed, so starting the
+      # programs here cannot show that a PC without it would refuse to.
+      - name: The programs do not need the Visual C++ runtime
+        if: ${{ !inputs.reuse_161 }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find 'VC/Tools/MSVC/**/bin/Hostx64/x64/dumpbin.exe' | Select-Object -Last 1
+          if (!$dumpbin) { throw 'dumpbin was not found' }
+          $files = @(Get-Item target/velo-payload/*.exe) + @(Get-Item dist/Velo-Setup-*-x64.exe)
+          foreach ($file in $files) {
+            $imports = & $dumpbin /nologo /dependents $file.FullName
+            if ($LASTEXITCODE) { throw "Could not read $($file.Name)" }
+            $dlls = @($imports | Where-Object { $_ -match '^\s+\S+[.]dll$' } | ForEach-Object { $_.Trim() })
+            if (!$dlls) { throw "No imports listed for $($file.Name)" }
+            Write-Host "$($file.Name): $($dlls -join ', ')"
+            $missing = $dlls -match '^(vcruntime|msvcp|vcomp|concrt)\d'
+            if ($missing) { throw "$($file.Name) needs $($missing -join ', ')" }
+          }
+
       # A separate process named velo.exe reproduces the parent/child
       # relationship of a running client with an unresponsive shutdown pipe.
       - name: Prepare a running client for the in-app upgrade test

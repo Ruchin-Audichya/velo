@@ -1952,4 +1952,168 @@ pub(super) mod tests {
             assert!(!app.read(cx).keyboard_surfaces.composer);
         });
     }
+
+    fn simulate_double_click(visual: &mut gpui::VisualTestContext, pos: gpui::Point<gpui::Pixels>) {
+        let modifiers = gpui::Modifiers::default();
+        for count in [1usize, 2usize] {
+            visual.simulate_event(gpui::MouseDownEvent {
+                position: pos,
+                modifiers,
+                button: gpui::MouseButton::Left,
+                click_count: count,
+                first_mouse: false,
+            });
+            visual.simulate_event(gpui::MouseUpEvent {
+                position: pos,
+                modifiers,
+                button: gpui::MouseButton::Left,
+                click_count: count,
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn double_clicking_in_front_of_message_replies_while_double_clicking_text_keeps_selection(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (mut visual, app) = connected_app_fixture(cx);
+        app.update(cx, |app, cx| {
+            app.account_jid = Some("1@s.whatsapp.net".into());
+            app.find_chat_mut("peer@example.invalid")
+                .unwrap()
+                .messages
+                .extend([
+                    velo_core::ChatMessage::new_incoming(
+                        "m-incoming".into(),
+                        "peer@example.invalid".into(),
+                        "Synthetic alpha beta".into(),
+                    ),
+                    velo_core::ChatMessage::new_outgoing(
+                        "m-outgoing".into(),
+                        "Synthetic outgoing reply".into(),
+                    ),
+                ]);
+            app.invalidate_message_cache("peer@example.invalid", cx);
+            cx.notify();
+        });
+        visual.run_until_parked();
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+
+        // Double-clicking a word inside the text bubble must NOT open reply.
+        let text_bounds = visual
+            .debug_bounds("message-text-wrap-m-incoming")
+            .expect("incoming message text wrap");
+        simulate_double_click(
+            &mut visual,
+            gpui::point(text_bounds.origin.x + gpui::px(8.), text_bounds.center().y),
+        );
+        visual.run_until_parked();
+        app.read_with(cx, |app, _| {
+            assert!(
+                app.reply_to.is_none(),
+                "double-clicking text inside bubble must keep text selection instead of replying"
+            );
+        });
+
+        // Double-clicking the empty space in front of the incoming bubble opens reply.
+        let incoming_row = visual.debug_bounds("row-m-incoming").expect("incoming row");
+        let incoming_bubble = visual
+            .debug_bounds("msg-m-incoming")
+            .expect("incoming bubble");
+        assert!(incoming_row.right() > incoming_bubble.right() + gpui::px(120.));
+        simulate_double_click(
+            &mut visual,
+            gpui::point(
+                incoming_row.right() - gpui::px(24.),
+                incoming_row.center().y,
+            ),
+        );
+        visual.run_until_parked();
+        app.read_with(cx, |app, _| {
+            assert_eq!(
+                app.reply_to.as_ref().map(|d| d.message_id.as_str()),
+                Some("m-incoming")
+            );
+        });
+
+        // Double-clicking the open space in front (left) of an outgoing bubble switches reply.
+        let outgoing_row = visual.debug_bounds("row-m-outgoing").expect("outgoing row");
+        let outgoing_bubble = visual
+            .debug_bounds("msg-m-outgoing")
+            .expect("outgoing bubble");
+        assert!(outgoing_bubble.left() > outgoing_row.left() + gpui::px(120.));
+        simulate_double_click(
+            &mut visual,
+            gpui::point(outgoing_row.left() + gpui::px(24.), outgoing_row.center().y),
+        );
+        visual.run_until_parked();
+        app.read_with(cx, |app, _| {
+            assert_eq!(
+                app.reply_to.as_ref().map(|d| d.message_id.as_str()),
+                Some("m-outgoing")
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn standalone_sticker_renders_compact_without_outer_header_box(cx: &mut gpui::TestAppContext) {
+        let mut bytes = Vec::new();
+        let image = image::RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 0]));
+        image::codecs::webp::WebPEncoder::new_lossless(&mut bytes)
+            .encode(&image, 1, 1, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        let sticker_bytes = Arc::new(bytes);
+
+        let (mut visual, app) = connected_app_fixture(cx);
+        app.update(cx, |app, cx| {
+            let mut standalone =
+                velo_core::ChatMessage::new_outgoing("st-plain".into(), String::new());
+            standalone.media = Some(velo_core::MediaContent::sticker(
+                Arc::clone(&sticker_bytes),
+                "image/webp".into(),
+                false,
+                false,
+            ));
+
+            let mut quoted_sticker = velo_core::ChatMessage::new_incoming(
+                "st-quoted".into(),
+                "peer@example.invalid".into(),
+                String::new(),
+            );
+            quoted_sticker.media = Some(velo_core::MediaContent::sticker(
+                sticker_bytes,
+                "image/webp".into(),
+                false,
+                false,
+            ));
+            quoted_sticker.quoted = Some(velo_core::QuotedMessage {
+                message_id: "prior-1".into(),
+                sender: "1@s.whatsapp.net".into(),
+                sender_name: "Account owner".into(),
+                preview: "Quoted prompt".into(),
+                kind: None,
+            });
+
+            app.find_chat_mut("peer@example.invalid")
+                .unwrap()
+                .messages
+                .extend([standalone, quoted_sticker]);
+            app.invalidate_message_cache("peer@example.invalid", cx);
+            cx.notify();
+        });
+        visual.run_until_parked();
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+
+        let sticker_bounds = visual.debug_bounds("sticker-image").expect("sticker image");
+        assert!(
+            f32::from(sticker_bounds.size.width) <= 165.0
+                && f32::from(sticker_bounds.size.height) <= 165.0,
+            "sticker rendered too large: {:?}",
+            sticker_bounds.size
+        );
+        assert!(visual.debug_bounds("sticker-header-st-plain").is_none());
+        assert!(visual.debug_bounds("sticker-meta-st-plain").is_some());
+        assert!(visual.debug_bounds("sticker-header-st-quoted").is_some());
+        assert!(visual.debug_bounds("sticker-meta-st-quoted").is_some());
+    }
 }

@@ -76,21 +76,8 @@ pub fn message_key(message_id: &str) -> String {
 /// of them. Two unrelated messages then shared a cache entry, and a download
 /// of the second was answered with the first one's bytes.
 pub fn download_key(file_enc_sha256: &[u8]) -> Option<String> {
-    if file_enc_sha256.len() < KEY_HASH_BYTES {
-        return None;
-    }
-    let mut key = String::from("d-");
-    for byte in file_enc_sha256.iter().take(KEY_HASH_BYTES) {
-        use std::fmt::Write as _;
-        let _ = write!(key, "{byte:02x}");
-    }
-    Some(key)
+    velo_core::download_cache_key(file_enc_sha256)
 }
-
-/// How much of the hash the key carries, and the least it may be built from.
-/// 128 bits is far past collision range for a cache and keeps the name short
-/// enough to read.
-const KEY_HASH_BYTES: usize = 16;
 
 /// Spell a key in the characters [`velo_ipc::media_path`] accepts,
 /// without letting two ids meet under one name.
