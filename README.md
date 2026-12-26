@@ -7,7 +7,7 @@
 <p align="center">
   <b>WhatsApp for your desktop, built with Rust and GPUI.</b><br>
   An unofficial native client for Windows, Linux and Apple Silicon Macs.<br>
-  <a href="#install">Install</a> · <a href="#whats-new-in-172">What’s new</a> · <a href="#everything-velo-does">Features</a> · <a href="docs/building.md">Build from source</a> · <a href="https://discord.gg/BaYD2g4WCP">Discord</a>
+  <a href="#install">Install</a> · <a href="#whats-new-in-173">What’s new</a> · <a href="#everything-velo-does">Features</a> · <a href="docs/building.md">Build from source</a> · <a href="https://discord.gg/BaYD2g4WCP">Discord</a>
 </p>
 
 <p align="center">
@@ -21,13 +21,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.2/Velo-Setup-1.7.2-x64.exe"><b>⬇ Windows</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.3/Velo-Setup-1.7.3-x64.exe"><b>⬇ Windows</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.2/velo_1.7.2_amd64.deb"><b>⬇ Ubuntu / Debian</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.3/velo_1.7.3_amd64.deb"><b>⬇ Ubuntu / Debian</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.2/velo-1.7.2-1.x86_64.rpm"><b>⬇ Fedora</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.3/velo-1.7.3-1.x86_64.rpm"><b>⬇ Fedora</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.2/Velo-1.7.2-macos-arm64.dmg"><b>⬇ Mac (Apple Silicon)</b></a>
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.3/Velo-1.7.3-macos-arm64.dmg"><b>⬇ Mac (Apple Silicon)</b></a>
   &nbsp;·&nbsp;
   <a href="https://github.com/Ruchin-Audichya/velo/releases/latest">All downloads</a>
   <br><sub>Free and open source · Windows 10 &amp; 11 · Ubuntu 22.04+, Debian 12+, Fedora · macOS 12+ on Apple Silicon</sub>
@@ -35,28 +35,11 @@
 
 ---
 
-## What's new in 1.7.2
+## What's new in 1.7.3
 
-**Calls that hear you, and Arabic that reads right.** A brief audio glitch could switch your microphone off for the rest of a call. That's fixed, and the call screen is new.
+**See who, say it, and make it yours.** Speak instead of typing, see who reacted, voted and read, and give Velo a look of your own.
 
 | | What you get |
-| --- | --- |
-| **New call screen** | Camera, microphone, speaker and end call in one row, in voice and video calls. |
-| **Choose your devices** | Pick a microphone and speaker while it rings or mid-call, and test the speaker from the same menu. |
-| **Know you're heard** | Live bars show what your microphone picks up. If it stays silent, Velo says so and offers another one. |
-| **Right-to-left text** | Arabic, Hebrew, Urdu and Persian read in the right order, with numbers, links and English mixed in. |
-| **Group mentions** | Type **@** to mention someone, or **@all** for everyone. |
-| **Invite links** | Open group and channel invite links in Velo. |
-
-**Already using Velo?** Windows and Linux offer the update inside the app, and you choose when to install it. On a Mac, replace Velo in Applications using the new disk image. You stay signed in, and **What's new** is always in Advanced settings.
-
-[Release notes and downloads](https://github.com/Ruchin-Audichya/velo/releases/tag/v1.7.2) · [Full changelog](CHANGELOG.md)
-
-### Coming in 1.7.3
-
-Finished and in the code already, so you can try it today by [building from source](docs/building.md).
-
-| | What you'll get |
 | --- | --- |
 | **Voice typing** | Speak and your words turn into text on your own computer. Nothing is sent anywhere. |
 | **Albums, links and places** | Photos sent together sit in one grid, links show a preview, and locations show as a card. |
@@ -66,6 +49,10 @@ Finished and in the code already, so you can try it today by [building from sour
 | **Fixes** | Velo starts on Windows PCs without the Visual C++ runtime, group calls stop ringing when they end, and group ticks turn blue only when everyone has read. |
 
 Much of this comes from people who sent a pull request: [@wachi35676](https://github.com/wachi35676), [@ok-rupesh](https://github.com/ok-rupesh) and [@yugdabgar21](https://github.com/yugdabgar21). Thank you! [Yours could be next](#contribute-to-velo-).
+
+**Already using Velo?** Windows and Linux offer the update inside the app, and you choose when to install it. On a Mac, replace Velo in Applications using the new disk image. You stay signed in, and **What's new** is always in Advanced settings.
+
+[Release notes and downloads](https://github.com/Ruchin-Audichya/velo/releases/tag/v1.7.3) · [Full changelog](CHANGELOG.md)
 
 ## Highlights
 
@@ -123,7 +110,7 @@ Velo is a **real desktop app**. It links to your phone exactly like WhatsApp Web
 | What it is | WhatsApp Web inside a browser engine | A native app: Rust, drawn on the GPU |
 | Memory when idle | ~1,053 MB across 8 processes | **~136 MB across 2 processes** |
 | Opens in | not measured | **~0.2 s** |
-| Download | Microsoft Store only | **~35 MB, no admin needed** |
+| Download | Microsoft Store only | **~55 MB, no admin needed** |
 | Linux | no app | **.deb, .rpm, Arch and portable** |
 | Hindi interface | yes | **yes** |
 | Hide online, freeze last seen, view deleted messages | no | **yes, in Velo Labs** |
@@ -131,7 +118,7 @@ Velo is a **real desktop app**. It links to your phone exactly like WhatsApp Web
 | Schedule messages | no | **yes** |
 | Photo preview before downloading | no | **yes** |
 
-<sub>Memory measured with Task Manager on the same laptop and account, both apps idle on the chat list (Intel i5-11300H, Windows 11). Your numbers will vary.</sub>
+<sub>Memory measured with Task Manager on the same laptop and account, both apps idle on the chat list (Intel i5-11300H, Windows 11). These figures come from earlier versions, and the opening time from 1.0.0. Your numbers will vary.</sub>
 
 ## Everything Velo does
 
@@ -150,7 +137,7 @@ Chats, groups, communities (organised like WhatsApp, with Announcements under ea
 <img src="assets/readme/attach.svg" width="36" align="left" alt="">
 
 **A full attach menu**<br>
-Document, Photos & videos, Camera, Audio, Contact, Poll and New sticker, in WhatsApp's own colours. Drag files in or paste from the clipboard too.
+Document, Photos & videos, Camera, Audio, Contact, Poll and New sticker, in WhatsApp's own colours. Drag files in or paste from the clipboard too. Photos sent together show as one album.
 
 </td>
 </tr>
@@ -178,7 +165,7 @@ Write now and pick *In 1 hour*, *Tonight*, *Tomorrow* or any time. Velo sends it
 <img src="assets/readme/poll.svg" width="36" align="left" alt="">
 
 **Polls and contact cards**<br>
-Ask a question with up to 12 options, single or multiple choice, and vote on polls you receive. Share any contact as a card the other person can message or save.
+Ask a question with up to 12 options, single or multiple choice, vote on polls you receive, and see who voted for what. Share any contact as a card the other person can message or save.
 
 </td>
 <td valign="top">
@@ -222,7 +209,7 @@ Preview photos and videos **before** downloading them, save to Downloads in one 
 <img src="assets/readme/volume.svg" width="36" align="left" alt="">
 
 **Never miss a message**<br>
-Native notifications with the Velo logo (click one to open the chat), an unread badge on the taskbar, a tray icon, start at sign-in, and Message info showing who read what.
+Native notifications with the Velo logo (click one to open the chat), an unread badge on the taskbar, a tray icon, start at sign-in, and Message info showing who read what, and when.
 
 </td>
 </tr>
@@ -232,7 +219,7 @@ Native notifications with the Velo logo (click one to open the chat), an unread 
 <img src="assets/readme/theme.svg" width="36" align="left" alt="">
 
 **Make it yours**<br>
-29 themes with live previews, your own accent colour, 18 chat wallpapers, adjustable text size, a compact or expanded sidebar (Ctrl+B), and animations from Off to Expressive.
+29 themes with live previews, your own accent colour, 38 chat wallpapers, adjustable text size, a compact or expanded sidebar (Ctrl+B), and animations from Off to Expressive.
 
 </td>
 <td valign="top">
@@ -258,7 +245,7 @@ Keyboard-first (Ctrl+Shift+P command palette, Ctrl+N new chat, Alt+↑↓ betwee
 <img src="assets/readme/lock.svg" width="36" align="left" alt="">
 
 **Private by design**<br>
-End-to-end encrypted, exactly like WhatsApp Web. Your chats are stored only on your computer, logs leave out personal data, and nothing goes anywhere except to WhatsApp, apart from link previews: when you type a link, Velo opens that site for its title and picture. You can turn that off in Settings > Privacy.
+End-to-end encrypted, exactly like WhatsApp Web. Your chats are stored only on your computer, logs leave out personal data, and your messages go nowhere except to WhatsApp. When you type a link, Velo opens that site for its title and picture, and you can turn that off in Settings > Privacy.
 
 </td>
 </tr>
@@ -294,7 +281,7 @@ Every photo, video and sticker from all your chats in one grid, newest first, se
 <img src="assets/readme/mic.svg" width="36" align="left" alt="">
 
 **Voice notes that just work**<br>
-Record and play on whatever microphone and speakers actually work, your choice in Settings first. Eight voice effects, and speeds from 1× to 2.5×.
+Record and play on whatever microphone and speakers actually work, your choice in Settings first. Rather not type? **Voice typing** turns your speech into text on your own computer. Eight voice effects, and speeds from 1× to 2.5×.
 
 </td>
 </tr>
@@ -304,7 +291,7 @@ Record and play on whatever microphone and speakers actually work, your choice i
 
 ### Windows
 
-1. Download **[Velo-Setup-1.7.2-x64.exe](https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.2/Velo-Setup-1.7.2-x64.exe)** and run it. It installs just for you, with no administrator prompt.
+1. Download **[Velo-Setup-1.7.3-x64.exe](https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.3/Velo-Setup-1.7.3-x64.exe)** and run it. It installs just for you, with no administrator prompt.
 2. Open Velo, then on your phone go to **WhatsApp → Settings → Linked devices → Link a device** and scan the QR code.
 
 That's it: your chats appear and you're in. Prefer no installer? Use the **portable zip** from the [release page](https://github.com/Ruchin-Audichya/velo/releases/latest) and run `velo.exe`.
@@ -320,17 +307,17 @@ scoop install velo
 
 ### Linux
 
-Tested on **Ubuntu 22.04 and 24.04, Debian 12, Fedora and Arch Linux**, with in-app updates, notification sounds, ringing calls and start at sign-in. Arch Linux packaging (`.pkg.tar.zst` and `PKGBUILD`) and in-app `pacman` updates were verified on `archlinux:latest` in CI (run `50640718156`); release `.pkg.tar.zst` assets ship starting after `1.7.0`. A few Windows-only extras (the notification self-check) are listed in [docs/capabilities.md](docs/capabilities.md).
+Tested on **Ubuntu 22.04 and 24.04, Debian 12, Fedora and Arch Linux**, with in-app updates, notification sounds, ringing calls and start at sign-in. Arch Linux packaging (`.pkg.tar.zst` and `PKGBUILD`) and in-app `pacman` updates are checked on `archlinux:latest` for every release. A few Windows-only extras (the notification self-check) are listed in [docs/capabilities.md](docs/capabilities.md).
 
 ```bash
 # Ubuntu, Debian, Linux Mint, Pop!_OS
-wget https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.2/velo_1.7.2_amd64.deb
-sudo apt install ./velo_1.7.2_amd64.deb
+wget https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.3/velo_1.7.3_amd64.deb
+sudo apt install ./velo_1.7.3_amd64.deb
 ```
 
 ```bash
 # Fedora
-sudo dnf install https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.2/velo-1.7.2-1.x86_64.rpm
+sudo dnf install https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.3/velo-1.7.3-1.x86_64.rpm
 ```
 
 ```bash
@@ -340,16 +327,16 @@ git clone https://github.com/Ruchin-Audichya/velo.git
 cd velo
 cd packaging/linux/arch && makepkg -si
 # Or install the release package:
-# sudo pacman -U velo-1.7.2-1-x86_64.pkg.tar.zst
+# sudo pacman -U velo-1.7.3-1-x86_64.pkg.tar.zst
 # Remove the application, keeping your profile
 # sudo pacman -R velo
 ```
 
-Then open **Velo** from your app menu and scan the QR code. On another distribution, extract `velo-1.7.2-linux-x86_64.tar.gz` and run `./velo` (`./install-desktop.sh` adds it to your menu).
+Then open **Velo** from your app menu and scan the QR code. On another distribution, extract `velo-1.7.3-linux-x86_64.tar.gz` and run `./velo` (`./install-desktop.sh` adds it to your menu).
 
 ### Mac (Apple Silicon)
 
-Download **[Velo-1.7.2-macos-arm64.dmg](https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.2/Velo-1.7.2-macos-arm64.dmg)**, open it and drag **Velo** to Applications. It's built natively for M1 and later, with no Rosetta.
+Download **[Velo-1.7.3-macos-arm64.dmg](https://github.com/Ruchin-Audichya/velo/releases/download/v1.7.3/Velo-1.7.3-macos-arm64.dmg)**, open it and drag **Velo** to Applications. It's built natively for M1 and later, with no Rosetta.
 
 Or install and upgrade with **[Homebrew](https://github.com/Ruchin-Audichya/homebrew-velo)**:
 
@@ -368,7 +355,7 @@ What changed in each version is in the **[release notes](https://github.com/Ruch
 ## Is it safe?
 
 - **Your messages stay end-to-end encrypted.** Velo is a *linked device*, exactly like WhatsApp Web, and your phone stays in charge.
-- **Your data stays on your computer.** Your messages go nowhere except to WhatsApp itself. Velo makes two other requests: the update check, which reads this project's public release page and sends nothing about you, and link previews, which open a site when you type a link to it. Links you receive are never opened for a preview, and Settings > Privacy turns the rest off.
+- **Your data stays on your computer.** Your messages go nowhere except to WhatsApp itself. Velo makes three other requests: the update check, which reads this project's public release page and sends nothing about you; link previews, which open a site when you type a link to it; and the voice typing model, which is downloaded once, only if you turn voice typing on. Your voice never leaves your computer. Links you receive are never opened for a preview, and you can turn previews off in Settings > Privacy.
 - **Open source, start to finish.** Everything in the installer is built from this repository by a public script.
 - **The honest part:** Velo is *unofficial*. WhatsApp's terms don't love third-party clients, so there is a small but real chance WhatsApp restricts an account that uses one. Use it at your own risk.
 
@@ -397,6 +384,8 @@ The **background service** owns your one WhatsApp session, so messages, calls an
 The reasoning behind the less obvious decisions is in [docs/architecture.md](docs/architecture.md) and [docs/gotchas.md](docs/gotchas.md).
 
 ## Contribute to Velo 💚
+
+**Our next milestone is 1,000 stars.** If Velo makes your day easier, [star it](https://github.com/Ruchin-Audichya/velo/stargazers): it's how other people find it.
 
 **Velo is built in the open, and you can make it better this week.** Every feature above started as one person's idea. Yours could be next, and you don't need to be a Rust expert to help.
 
@@ -450,7 +439,11 @@ The full guide, with the house rules that keep the code tidy, is in **[CONTRIBUT
 <table>
   <tr>
     <td><a href="https://github.com/yugdabgar21"><img src="https://avatars.githubusercontent.com/u/170228956?v=4&amp;s=112" width="56" height="56" alt="GitHub profile photo of Yug Dabgar"></a></td>
-    <td><strong><a href="https://github.com/yugdabgar21">Yug Dabgar</a></strong> contributed clearer message ticks in every theme, group mentions with @all, invite links, Escape-key conversation navigation and window size, position, and maximized-state persistence. <a href="https://github.com/Ruchin-Audichya/velo/pull/10">PR #10</a> · <a href="https://github.com/Ruchin-Audichya/velo/pull/11">PR #11</a> · <a href="https://github.com/Ruchin-Audichya/velo/pull/22">PR #22</a> · <a href="https://github.com/Ruchin-Audichya/velo/pull/29">PR #29</a> · <a href="https://github.com/Ruchin-Audichya/velo/pull/35">PR #35</a></td>
+    <td><strong><a href="https://github.com/yugdabgar21">Yug Dabgar</a></strong> contributed clearer message ticks in every theme, group mentions with @all, invite links, Escape-key conversation navigation window size, position, and maximized-state persistence, and download progress for updates. <a href="https://github.com/Ruchin-Audichya/velo/pull/10">PR #10</a> · <a href="https://github.com/Ruchin-Audichya/velo/pull/11">PR #11</a> · <a href="https://github.com/Ruchin-Audichya/velo/pull/22">PR #22</a> · <a href="https://github.com/Ruchin-Audichya/velo/pull/29">PR #29</a> · <a href="https://github.com/Ruchin-Audichya/velo/pull/35">PR #35</a> · <a href="https://github.com/Ruchin-Audichya/velo/pull/40">PR #40</a></td>
+  </tr>
+  <tr>
+    <td><a href="https://github.com/wachi35676"><img src="https://avatars.githubusercontent.com/u/76695420?v=4&amp;s=112" width="56" height="56" alt="GitHub profile photo of @wachi35676"></a></td>
+    <td><strong><a href="https://github.com/wachi35676">Muhammad Wasif Ali Wasif (@wachi35676)</a></strong> contributed ten changes to 1.7.3: doodle wallpapers, see-through windows, the system accent colour, who reacted, poll votes, pictures of people in groups, message grouping, clearer reply quotes, honest group ticks, and the sender's device in Labs. <a href="https://github.com/Ruchin-Audichya/velo/pulls?q=is%3Apr+author%3Awachi35676">Pull requests</a></td>
   </tr>
   <tr>
     <td><a href="https://github.com/onecboyina"><img src="https://avatars.githubusercontent.com/u/93427316?v=4&amp;s=112" width="56" height="56" alt="GitHub profile photo of @onecboyina"></a></td>
@@ -458,7 +451,7 @@ The full guide, with the house rules that keep the code tidy, is in **[CONTRIBUT
   </tr>
   <tr>
     <td><a href="https://github.com/ok-rupesh"><img src="https://avatars.githubusercontent.com/u/121383558?v=4&amp;s=112" width="56" height="56" alt="GitHub profile photo of Rupesh (@ok-rupesh)"></a></td>
-    <td><strong><a href="https://github.com/ok-rupesh">Rupesh (@ok-rupesh)</a></strong> contributed Arch Linux <code>.pkg.tar.zst</code> packaging, <code>PKGBUILD</code>, in-app <code>pacman</code> updates, and CI verification. <a href="https://github.com/Ruchin-Audichya/velo/pull/23">PR #23</a></td>
+    <td><strong><a href="https://github.com/ok-rupesh">Rupesh (@ok-rupesh)</a></strong> contributed Arch Linux <code>.pkg.tar.zst</code> packaging, <code>PKGBUILD</code>, in-app <code>pacman</code> updates, and CI verification, plus double-click reply, auto-download and compact stickers. <a href="https://github.com/Ruchin-Audichya/velo/pull/23">PR #23</a> · <a href="https://github.com/Ruchin-Audichya/velo/pull/51">PR #51</a></td>
   </tr>
   <tr>
     <td><a href="https://github.com/Zureor"><img src="https://github.com/Zureor.png?size=112" width="56" height="56" alt="GitHub profile photo of @Zureor"></a></td>

@@ -123,11 +123,11 @@ pub(super) fn render(
     let close = app.clone();
     let advance = app.clone();
     let rows = [
-        (ProductIcon::Phone, crate::tr!(NewsTheme)),
-        (ProductIcon::Mic, crate::tr!(NewsGroup)),
-        (ProductIcon::MessageSquare, crate::tr!(NewsSave)),
-        (ProductIcon::Users, crate::tr!(NewsDocument)),
-        (ProductIcon::Channels, crate::tr!(NewsChat)),
+        (ProductIcon::VoiceTyping, crate::tr!(NewsDocument)),
+        (ProductIcon::Image, crate::tr!(NewsSave)),
+        (ProductIcon::Users, crate::tr!(NewsGroup)),
+        (ProductIcon::Grid, crate::tr!(NewsTheme)),
+        (ProductIcon::Reply, crate::tr!(NewsChat)),
     ];
     let card = div()
         .id("release-highlights")

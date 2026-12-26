@@ -192,11 +192,11 @@ catalog! {
     QuickDocument => ("Attach a document", "Anexar documento");
     QuickPalette => ("Command palette", "Paleta de comandos");
     NewsTitle => ("What’s new in Velo", "Novidades do Velo");
-    NewsDocument => ("Type @ in a group to mention someone, or @all for everyone.", "Digite @ em um grupo para mencionar alguém, ou @all para todos.");
-    NewsSave => ("Arabic, Hebrew and other right-to-left messages read in the right order.", "Mensagens em árabe, hebraico e outros idiomas da direita para a esquerda aparecem na ordem certa.");
-    NewsGroup => ("Your microphone stays on through audio glitches, and Velo tells you if it isn’t picking anything up.", "O microfone continua ligado após falhas de áudio, e o Velo avisa se ele não estiver captando nada.");
-    NewsTheme => ("Choose your microphone and speaker during a call, from one row of buttons.", "Escolha o microfone e o alto-falante durante a chamada, em uma única fileira de botões.");
-    NewsChat => ("Open group and channel invite links in Velo.", "Abra links de convite de grupos e canais no Velo.");
+    NewsDocument => ("Speak instead of typing. Your words turn into text on your own computer.", "Fale em vez de digitar. Suas palavras viram texto no seu próprio computador.");
+    NewsSave => ("Photos sent together show as one album. Links and locations show a preview.", "Fotos enviadas juntas aparecem em um álbum. Links e locais mostram uma prévia.");
+    NewsGroup => ("See who reacted, who voted in a poll and who has seen your message.", "Veja quem reagiu, quem votou em uma enquete e quem viu sua mensagem.");
+    NewsTheme => ("Pick a doodle wallpaper, a see-through window or your computer’s accent colour.", "Escolha um papel de parede de rabiscos, uma janela translúcida ou a cor de destaque do computador.");
+    NewsChat => ("Double-click beside a message to reply to it.", "Clique duas vezes ao lado de uma mensagem para responder.");
     NewsContinue => ("Continue", "Continuar");
     KeepInVelo => ("Download to Velo", "Baixar no Velo");
     SaveToDownloads => ("Download", "Baixar");

@@ -335,7 +335,6 @@ h1{font-size:clamp(38px,11.4vw,46px)}.hero{gap:44px}.hero p.sub{font-size:18px;m
 <p style="margin-top:8px;max-width:70ch">The certificates that make those warnings go away cost money, and Velo is free. Here’s how to get past them.</p>
 <div>
 <p><b>Windows says it protected your PC</b>Click “More info”, then “Run anyway”. If Smart App Control is on, Windows won’t run Velo at all.</p>
-<p><b>Windows says VCRUNTIME140.dll is missing</b>Install <a href="https://aka.ms/vc14/vc_redist.x64.exe">this free file from Microsoft</a>, then open Velo again.</p>
 <p><b>Mac won’t open it</b>Go to System Settings, then Privacy &amp; Security, and click “Open Anyway”.</p>
 </div></div>
 </div></section>
@@ -347,7 +346,7 @@ h1{font-size:clamp(38px,11.4vw,46px)}.hero{gap:44px}.hero p.sub{font-size:18px;m
 <details><summary>Will it work on my computer?</summary><p>You need Windows 10 or 11, a Mac with an M1 chip or newer, or Linux (Ubuntu 22.04+, Debian 12+, Fedora or Arch). Intel Macs aren’t supported. On some Linux computers, voice notes and videos may not play yet.</p></details>
 <details><summary>How do I remove it?</summary><p>Uninstall it like any other app, then remove it from Linked devices on your phone. Your chats on the phone aren’t touched.</p></details>
 </div></div>
-<div class="files" id="files"><div><h2>All downloads</h2><p id="ver">Version 1.7.2</p><p id="tally"></p><p id="pc" hidden>These files are for computers. On your phone, send yourself the link instead.</p></div><ul id="list"><li class="f"><a href="https://github.com/Ruchin-Audichya/velo/releases/latest">Every file is on GitHub</a></li></ul></div>
+<div class="files" id="files"><div><h2>All downloads</h2><p id="ver">Version 1.7.3</p><p id="tally"></p><p id="pc" hidden>These files are for computers. On your phone, send yourself the link instead.</p></div><ul id="list"><li class="f"><a href="https://github.com/Ruchin-Audichya/velo/releases/latest">Every file is on GitHub</a></li></ul></div>
 </div></section>
 
 <section class="band green end" data-run><div class="fly" aria-hidden="true"></div><div class="in">
@@ -364,15 +363,15 @@ h1{font-size:clamp(38px,11.4vw,46px)}.hero{gap:44px}.hero p.sub{font-size:18px;m
 {
 const $=s=>document.querySelector(s), $$=s=>document.querySelectorAll(s), REPO='Ruchin-Audichya/velo', BASE=`https://github.com/${REPO}/releases/`;
 // Known-good release. The page asks GitHub for a newer one when it loads and keeps these if that fails.
-let tag='1.7.2';
+let tag='1.7.3';
 const files=[
- {id:'win',n:'Windows 10 or 11',m:56,f:'Velo-Setup-1.7.2-x64.exe',re:/^Velo-Setup-.*-x64\.exe$/},
- {id:'mac',n:'Mac with an M1 chip or newer',m:43,f:'Velo-1.7.2-macos-arm64.dmg',re:/macos-arm64\.dmg$/},
- {id:'linux',n:'Ubuntu, Debian or Mint',m:41,f:'velo_1.7.2_amd64.deb',re:/_amd64\.deb$/},
- {id:'rpm',n:'Fedora',m:50,f:'velo-1.7.2-1.x86_64.rpm',re:/x86_64\.rpm$/},
- {id:'arch',n:'Arch Linux',m:49,f:'velo-1.7.2-1-x86_64.pkg.tar.zst',re:/\.pkg\.tar\.zst$/},
- {id:'tar',n:'Other Linux',m:50,f:'velo-1.7.2-linux-x86_64.tar.gz',re:/linux-x86_64\.tar\.gz$/},
- {id:'zip',n:'Windows, without installing',m:44,f:'Velo-1.7.2-x64-portable.zip',re:/x64-portable\.zip$/}];
+ {id:'win',n:'Windows 10 or 11',m:56,f:'Velo-Setup-1.7.3-x64.exe',re:/^Velo-Setup-.*-x64\.exe$/},
+ {id:'mac',n:'Mac with an M1 chip or newer',m:43,f:'Velo-1.7.3-macos-arm64.dmg',re:/macos-arm64\.dmg$/},
+ {id:'linux',n:'Ubuntu, Debian or Mint',m:41,f:'velo_1.7.3_amd64.deb',re:/_amd64\.deb$/},
+ {id:'rpm',n:'Fedora',m:50,f:'velo-1.7.3-1.x86_64.rpm',re:/x86_64\.rpm$/},
+ {id:'arch',n:'Arch Linux',m:49,f:'velo-1.7.3-1-x86_64.pkg.tar.zst',re:/\.pkg\.tar\.zst$/},
+ {id:'tar',n:'Other Linux',m:50,f:'velo-1.7.3-linux-x86_64.tar.gz',re:/linux-x86_64\.tar\.gz$/},
+ {id:'zip',n:'Windows, without installing',m:44,f:'Velo-1.7.3-x64-portable.zip',re:/x64-portable\.zip$/}];
 for(const x of files)x.u=`${BASE}download/v${tag}/${x.f}`;
 
 const ua=navigator.userAgent, uad=navigator.userAgentData;
