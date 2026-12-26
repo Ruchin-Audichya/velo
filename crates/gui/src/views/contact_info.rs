@@ -356,6 +356,18 @@ fn directory(
         .when(count > 0, |el| {
             el.child(
                 uniform_list("group-directory-rows", count, move |range, _, cx| {
+                    let in_sight: Vec<String> = entity
+                        .read(cx)
+                        .group_members(&jid)
+                        .map(|roster| {
+                            range
+                                .clone()
+                                .filter_map(|index| roster.members.get(*rows.get(index)?))
+                                .map(|member| member.jid.clone())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    crate::app::people::ask_for_people(&entity, in_sight, cx);
                     let app = entity.read(cx);
                     let Some(roster) = app.group_members(&jid) else {
                         return Vec::new();
@@ -373,9 +385,7 @@ fn directory(
                                     .details
                                     .as_ref()
                                     .is_some_and(|d| !d.protected_members.contains(&member.jid));
-                            let avatar_key = app
-                                .find_chat(&member.jid)
-                                .and_then(|c| c.avatar_cache_key.clone());
+                            let avatar_key = app.person_picture(&member.jid);
                             let person = member.jid.clone();
                             // The new-chat fallback knows only the address.
                             // Pass the visible label even for unnamed privacy IDs.

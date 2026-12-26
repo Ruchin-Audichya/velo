@@ -538,6 +538,17 @@ impl AvatarRecorder {
             return false;
         };
         let store = &live.chat_store;
+        // Most group members asked about never had a picture here. Nothing is
+        // written for them: the store keeps few removals, and past that limit
+        // it retires every older picture along with them.
+        if store.flush().await.is_ok()
+            && store
+                .avatar_descriptors_for(&[jid.to_string()])
+                .await
+                .is_ok_and(|descriptors| descriptors.is_empty())
+        {
+            return true;
+        }
         if let Err(e) = store.clear_avatar(&jid, seq) {
             warn!("could not drop the avatar descriptor: {e}");
             return false;

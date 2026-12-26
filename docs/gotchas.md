@@ -1931,6 +1931,15 @@ Non-obvious behaviour, and the reasoning behind it. Read the entry before changi
   advances the generation so visible chats are revalidated once per connect, but
   does not trigger an eager full pass.
 
+  A group member usually has no chat, so no row carries their picture: the
+  window keeps it by address instead (`app/people.rs`), without the device a
+  live message names. Everything that draws a member goes through
+  `ask_for_people` and `person_picture`, with only the rows on screen. The
+  first ask of a session is answered from the descriptors before the lookup,
+  which also finds a picture stored under the person's other address. "Not
+  authorized" is an answer for the whole connection, and a 429 stops every
+  lookup for as long as the server says.
+
   Live picture events outrank history hydration, including a history read
   captured before a replacement or removal. A completed local disk/blob read
   only wakes the renderer; it never selects a picture. Persistent reads are

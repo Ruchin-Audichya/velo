@@ -1,12 +1,15 @@
 use super::*;
 use crate::components::{jid_user, member_label};
 use gpui_component::input::{InlineToken, InputContent};
+use std::collections::HashMap;
 use std::ops::Range;
 use velo_core::{GroupMember, GroupRoster, OutgoingMentions};
 
 /// The most people the picker lists at once. It draws every row it holds, and
 /// a community can have thousands of members.
 const MAX_MATCHES: usize = 50;
+/// The most rows its height shows, a cut one at either end included.
+const ROWS_IN_SIGHT: usize = 8;
 
 gpui::actions!(velo, [NextMention, PreviousMention]);
 
@@ -25,11 +28,26 @@ pub(super) struct Picker {
     matches: Vec<InlineToken>,
     selected: usize,
     scroll: gpui::ScrollHandle,
+    /// The people in sight, as the app last heard, and the avatar cache keys
+    /// it answered with.
+    in_sight: Vec<String>,
+    pictures: HashMap<String, String>,
 }
 
 impl Picker {
     pub(super) fn visible(&self) -> bool {
         !self.matches.is_empty()
+    }
+
+    fn people_in_sight(&self) -> Vec<String> {
+        self.matches
+            .iter()
+            .skip(self.scroll.top_item())
+            .take(ROWS_IN_SIGHT)
+            .map(|token| token.id().as_str())
+            .filter(|id| *id != "@all")
+            .map(str::to_owned)
+            .collect()
     }
 
     fn can_mention_all(&self) -> bool {
@@ -142,9 +160,26 @@ impl InputAreaView {
         }
     }
 
+    /// Whose pictures the open list needs.
+    pub(crate) fn mentions_in_sight(&self) -> &[String] {
+        &self.mentions.in_sight
+    }
+
+    pub(crate) fn set_mention_pictures(
+        &mut self,
+        pictures: HashMap<String, String>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.mentions.pictures != pictures {
+            self.mentions.pictures = pictures;
+            cx.notify();
+        }
+    }
+
     pub(super) fn dismiss_mentions(&mut self, cx: &mut Context<Self>) {
         if self.mentions.visible() {
             self.mentions.matches.clear();
+            self.mentions.in_sight.clear();
             cx.notify();
         }
     }
@@ -220,6 +255,16 @@ impl InputAreaView {
         metrics: Metrics,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
+        let in_sight = self.mentions.people_in_sight();
+        if in_sight != self.mentions.in_sight {
+            let entity = cx.entity();
+            cx.defer(move |cx| {
+                entity.update(cx, |view, cx| {
+                    view.mentions.in_sight = in_sight;
+                    cx.emit(InputAreaEvent::MentionsInSight);
+                });
+            });
+        }
         let hover = cx.theme().secondary;
         let primary = cx.theme().primary;
         let rows = self.mentions.matches.iter().enumerate().map(|(i, token)| {
@@ -231,6 +276,10 @@ impl InputAreaView {
                 metrics.avatar_inline(),
             )
             .group(everyone)
+            .picture(
+                self.mentions.pictures.get(token.id().as_str()).cloned(),
+                None,
+            )
             .on(cx.theme().popover);
             div()
                 .id(("mention", i))

@@ -421,6 +421,7 @@ mod tests {
                         is_own_number: false,
                         quoted_sender_is_self: false,
                         starts_run: true,
+                        sender_picture: None,
                         ends_run: true,
                         video_player_state: None,
                         video_frame: None,

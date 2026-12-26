@@ -193,6 +193,21 @@ impl AvatarManager {
             .clear();
     }
 
+    /// WhatsApp is within reach again. What failed while it was not may be
+    /// asked for at once, and what the last connection settled, "no picture"
+    /// included, is worth asking once more: it may have changed since.
+    pub fn on_connected(&self) {
+        self.failed_cooldowns
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.revalidated
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.bump_demand_epoch();
+    }
+
     /// Queue a demand for one chat (e.g. from the chat header or active conversation)
     /// with high priority.
     pub fn demand_chat(&self, chat: &ChatDemand) {

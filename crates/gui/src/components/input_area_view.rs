@@ -66,6 +66,8 @@ pub enum InputAreaEvent {
     CancelEdit,
     /// The emoji panel opened: the app hands it the stickers and GIFs it has.
     PickerOpened,
+    /// The `@` list shows other people: the app hands it their pictures.
+    MentionsInSight,
     /// One of Velo's built-in stickers, by name, for the open chat.
     SendBuiltinSticker(String),
     /// A sticker or GIF from the panel, sent again to the open chat.

@@ -291,8 +291,23 @@ fn seed_chats(app: &mut WhatsAppApp) {
     }
 }
 
+/// A made-up picture for somebody there is no chat with, as if WhatsApp had
+/// answered. The other members keep the silhouette.
+fn review_member_picture(app: &mut WhatsAppApp, jid: &str) {
+    let key = format!("review-member-{jid}");
+    let pixels = image::RgbaImage::from_fn(96, 96, |x, y| {
+        let face = (x as f32 - 48.).hypot(y as f32 - 42.) < 22.;
+        let shade = if face { 235 } else { 60 + y as u8 };
+        image::Rgba([110, 90, shade, 255])
+    });
+    let picture = gpui::RenderImage::new(smallvec::smallvec![image::Frame::new(pixels)]);
+    crate::session::put_avatar_image(key.clone(), Arc::new(picture), 96 * 96 * 4);
+    app.people_pictures.keep(jid, key);
+}
+
 fn review_group(app: &mut WhatsAppApp, window: &mut Window, cx: &mut Context<WhatsAppApp>) {
     let jid = "review@g.us";
+    review_member_picture(app, "sample1@example.invalid");
     let mut group = Chat::new(jid.into());
     group.is_group = true;
     group.name = "Studio collective".into();
@@ -482,6 +497,7 @@ fn seed_unread_review_chat(app: &mut WhatsAppApp) {
 }
 
 fn seed_group_review_chat(app: &mut WhatsAppApp) {
+    review_member_picture(app, "sample1@example.invalid");
     let jid = "review-chat@g.us";
     let mut group = Chat::new(jid.into());
     group.is_group = true;

@@ -92,7 +92,6 @@ impl WhatsAppApp {
         });
         // Who is still waiting is the roster less everyone who answered.
         self.request_group_members(jid);
-        self.demand_member_avatars();
         self.ask_message_info(cx);
         cx.notify();
     }
@@ -654,13 +653,13 @@ fn render_group(
                 },
                 rows.len(),
                 move |range, _, cx| {
+                    let in_sight = range.clone().filter_map(|index| rows.get(index));
+                    people::ask_for_people(&entity, in_sight.map(|person| &person.jid), cx);
                     let state = entity.read(cx);
                     range
                         .filter_map(|index| {
                             let person = rows.get(index)?;
-                            let picture = state
-                                .find_chat(&person.jid)
-                                .and_then(|chat| chat.avatar_cache_key.clone());
+                            let picture = state.person_picture(&person.jid);
                             let media = state.media_cache();
                             Some(render_person(person, current, picture, media, metrics, cx))
                         })

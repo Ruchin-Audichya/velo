@@ -21,9 +21,12 @@ use std::sync::Arc;
 use log::debug;
 use velo_chat_store::ChatStore;
 use velo_core::UiEvent;
+use wacore::time::Instant;
 use whatsapp_rust::client::Client;
 use whatsapp_rust::wacore_binary::jid::{Jid, JidExt};
-use whatsapp_rust::{ProfilePictureRequest, ProfilePictureTarget, ProfilePictureType};
+use whatsapp_rust::{
+    ContactError, IqError, ProfilePictureRequest, ProfilePictureTarget, ProfilePictureType,
+};
 
 use super::WhatsAppClient;
 use super::ui_queue::Sender as UiEventSender;
@@ -57,9 +60,29 @@ enum Lookup {
     /// The lookup failed. Deliberately not remembered, so a transient failure
     /// is retried the next time a page names the chat.
     Failed,
+    /// WhatsApp wants fewer questions, and says for how long.
+    RateLimited(std::time::Duration),
 }
 
 impl Lookup {
+    /// What an error says about the next question.
+    fn failed(jid: &Jid, error: &ContactError) -> Self {
+        const PAUSE_SECS: u32 = 60;
+        // Facts only: never the URL or any token it carries.
+        debug!(
+            "avatar metadata lookup failed for {}: {error}",
+            jid.observe()
+        );
+        match error {
+            ContactError::Iq(IqError::ServerError {
+                code: 429, backoff, ..
+            }) => Self::RateLimited(std::time::Duration::from_secs(u64::from(
+                backoff.unwrap_or(PAUSE_SECS).max(1),
+            ))),
+            _ => Self::Failed,
+        }
+    }
+
     /// The group query's outcome, plus the community fallback.
     ///
     /// A community parent is an ordinary `@g.us` address, so the JID cannot
@@ -132,12 +155,16 @@ pub(super) enum AvatarResolutionState {
     BytesReady,
     /// WhatsApp confirmed chat has no picture.
     NotFound,
+    /// There may be a picture, and this account may not see it.
+    Refused,
 }
 
 #[derive(Default)]
 pub(super) struct Resolver {
     order: VecDeque<String>,
     asked: HashMap<String, (u64, AvatarResolutionState)>,
+    /// Until when WhatsApp asked for no more questions.
+    quiet_until: Option<Instant>,
 }
 
 impl Resolver {
@@ -154,7 +181,7 @@ impl Resolver {
                     true
                 } else {
                     match state {
-                        AvatarResolutionState::NotFound => false,
+                        AvatarResolutionState::NotFound | AvatarResolutionState::Refused => false,
                         // The daemon can outlive every window, so its earlier
                         // `BytesReady` observation may describe a file the
                         // cache budget (or the OS runtime-directory cleanup)
@@ -168,6 +195,16 @@ impl Resolver {
                 }
             }
         }
+    }
+
+    /// Whether WhatsApp already said, on this connection, that it won't show
+    /// this picture.
+    fn is_refused(&self, jid: &str, generation: u64) -> bool {
+        self.asked.get(jid) == Some(&(generation, AvatarResolutionState::Refused))
+    }
+
+    fn is_quiet(&self) -> bool {
+        self.quiet_until.is_some_and(|until| Instant::now() < until)
     }
 
     fn mark(&mut self, jid: &str, generation: u64, state: AvatarResolutionState) {
@@ -269,13 +306,7 @@ async fn lookup(
                 .await
             {
                 Ok(outcome) => Lookup::of(outcome),
-                Err(error) => {
-                    debug!(
-                        "avatar metadata lookup failed for {}: {error}",
-                        jid.observe()
-                    );
-                    return Lookup::Failed;
-                }
+                Err(error) => return Lookup::failed(jid, &error),
             };
             if !asked.wants_community_fallback() {
                 return asked;
@@ -302,7 +333,7 @@ async fn lookup(
         .await;
         if matches!(
             own,
-            Lookup::Found { .. } | Lookup::Unchanged | Lookup::Failed
+            Lookup::Found { .. } | Lookup::Unchanged | Lookup::Failed | Lookup::RateLimited(_)
         ) {
             return own;
         }
@@ -320,14 +351,7 @@ async fn lookup(
             .await
         {
             Ok(outcome) => Lookup::of(outcome),
-            Err(error) => {
-                // Facts only: never the URL or any token it carries.
-                debug!(
-                    "avatar metadata lookup failed for {}: {error}",
-                    jid.observe()
-                );
-                Lookup::Failed
-            }
+            Err(error) => Lookup::failed(jid, &error),
         }
     }
 }
@@ -411,6 +435,40 @@ fn channel_picture(path: Option<String>) -> Option<(String, String)> {
     Some((format!("ch{hash:016x}"), source))
 }
 
+/// Publish the pictures this device already has of people somebody asks for.
+///
+/// A chat's picture travels with its row, but a group member without a chat
+/// has no row to carry one, so after a restart nobody would know that theirs
+/// is on disk, or that it was stored under their other address. The lookup
+/// that follows still says whether it has changed.
+pub(super) async fn publish_kept(
+    chat_store: &ChatStore,
+    ui_tx: &UiEventSender,
+    resolver: &Resolver,
+    demands: &[velo_core::AvatarDemand],
+    generation: u64,
+) {
+    let jids: Vec<String> = demands
+        .iter()
+        .filter(|demand| {
+            demand.need_bytes && resolver.needs(&demand.jid, generation, true, demand.cache_miss)
+        })
+        .map(|demand| demand.jid.clone())
+        .collect();
+    if jids.is_empty() {
+        return;
+    }
+    let Ok(kept) = chat_store.avatar_descriptors_for(&jids).await else {
+        return;
+    };
+    for descriptor in kept {
+        let _ = ui_tx.send(UiEvent::AvatarReady {
+            jid: descriptor.jid.to_string(),
+            key: descriptor.cache_key,
+        });
+    }
+}
+
 /// Resolve avatar demands and publish what was learned, a chunk at a time.
 ///
 /// Bounded and deduplicated. The caller is viewport demand or an explicit ask.
@@ -443,6 +501,14 @@ pub(super) async fn resolve(
         if matches!(resolver.asked.get(&demand.jid), Some((known_generation, AvatarResolutionState::NotFound)) if *known_generation == generation)
         {
             cached_absent.insert(demand.jid);
+            continue;
+        }
+        // Hidden is an answer too, and asking again would only repeat it.
+        if demand.need_bytes && resolver.is_refused(&demand.jid, generation) {
+            let _ = ui_tx.send(UiEvent::AvatarFailed {
+                jid: demand.jid,
+                retryable: false,
+            });
             continue;
         }
         if !resolver.needs(
@@ -488,6 +554,17 @@ pub(super) async fn resolve(
     let total = pending.len();
     let mut published = 0usize;
     for chunk in pending.chunks(AVATAR_CONCURRENCY) {
+        if resolver.is_quiet() {
+            // Answered without a question. Whoever still draws them asks
+            // again after the front end's own wait.
+            for (jid, ..) in chunk {
+                let _ = ui_tx.send(UiEvent::AvatarFailed {
+                    jid: jid.to_string(),
+                    retryable: true,
+                });
+            }
+            continue;
+        }
         let answered = whatsapp_rust::futures::future::join_all(chunk.iter().map(
             |(jid, known_id, need_bytes)| {
                 let jid = jid.clone();
@@ -533,15 +610,23 @@ pub(super) async fn resolve(
                     }
                     continue;
                 }
-                Lookup::NotAuthorized | Lookup::Unknown => {
-                    resolver.mark(&jid_str, generation, AvatarResolutionState::MetadataKnown);
+                refusal @ (Lookup::NotAuthorized | Lookup::Unknown) => {
+                    let state = if matches!(refusal, Lookup::NotAuthorized) {
+                        AvatarResolutionState::Refused
+                    } else {
+                        AvatarResolutionState::MetadataKnown
+                    };
+                    resolver.mark(&jid_str, generation, state);
                     let _ = ui_tx.send(UiEvent::AvatarFailed {
                         jid: jid_str,
                         retryable: false,
                     });
                     continue;
                 }
-                Lookup::Failed => {
+                failure @ (Lookup::Failed | Lookup::RateLimited(_)) => {
+                    if let Lookup::RateLimited(pause) = failure {
+                        resolver.quiet_until = Some(Instant::now() + pause);
+                    }
                     resolver.mark_failed(&jid_str);
                     let _ = ui_tx.send(UiEvent::AvatarFailed {
                         jid: jid_str,
@@ -621,6 +706,14 @@ impl WhatsAppClient {
                     resolver.mark_failed(&jid);
                 }
                 if !request.demands.is_empty() {
+                    publish_kept(
+                        &chat_store,
+                        &ui_tx,
+                        &resolver,
+                        &request.demands,
+                        request.generation,
+                    )
+                    .await;
                     resolve(
                         &client,
                         &ui_tx,
@@ -738,6 +831,55 @@ mod tests {
             assert!(!resolver.needs(&demand.jid, 1, true, false));
             assert!(resolver.needs(&demand.jid, 2, true, false));
         }
+    }
+
+    /// Neither a hidden picture nor a pause WhatsApp asked for costs a
+    /// question, and both still answer whoever is waiting.
+    #[cfg(not(target_family = "wasm"))]
+    #[tokio::test]
+    async fn hidden_pictures_and_a_requested_pause_are_answered_without_network() {
+        let store = super::super::SqliteStore::open("file:avatar-quiet?mode=memory&cache=shared")
+            .await
+            .unwrap();
+        let bot = super::super::persistent_companion(whatsapp_rust::bot::Bot::builder())
+            .with_backend(store)
+            .build()
+            .await
+            .unwrap();
+        let (sender, mut receiver) = super::super::ui_queue::channel(
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(super::super::ui_queue::HistoryBudget::new()),
+        );
+        let mut resolver = Resolver::new();
+        let ask = |jid: &str| {
+            vec![velo_core::AvatarDemand {
+                jid: jid.into(),
+                known_picture_id: None,
+                cache_key: None,
+                need_bytes: true,
+                cache_miss: true,
+            }]
+        };
+        let hidden = "15550000001@s.whatsapp.net";
+        resolver.mark(hidden, 1, AvatarResolutionState::Refused);
+        resolve(&bot.client(), &sender, &mut resolver, ask(hidden), 1).await;
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(UiEvent::AvatarFailed { jid, retryable: false }) if jid == hidden
+        ));
+        assert!(
+            resolver.needs(hidden, 2, true, true),
+            "worth asking again on the next connection"
+        );
+
+        let waiting = "15550000002@s.whatsapp.net";
+        resolver.quiet_until = Some(Instant::now() + std::time::Duration::from_secs(60));
+        resolve(&bot.client(), &sender, &mut resolver, ask(waiting), 1).await;
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(UiEvent::AvatarFailed { jid, retryable: true }) if jid == waiting
+        ));
+        assert!(resolver.needs(waiting, 1, true, true));
     }
 
     #[test]

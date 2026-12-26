@@ -211,34 +211,8 @@ impl WhatsAppApp {
                     }
                 }
             }
-            UiEvent::AvatarReady { jid, key } => {
-                self.avatar_manager.on_avatar_ready(&jid, &key);
-                if let Some(chat) = self.find_chat_mut(&jid) {
-                    // An empty key is WhatsApp saying this chat has no
-                    // picture: the placeholder is the right drawing, and any
-                    // cached bytes have to stop being pointed at.
-                    chat.ready_avatar(key);
-                    self.invalidate_chat_cache();
-                    cx.notify();
-                }
-            }
-            UiEvent::AvatarFailed { jid, retryable } => {
-                let until = self.avatar_manager.on_avatar_failed(&jid, retryable);
-                self.last_avatar_window_fingerprint = None;
-                if retryable {
-                    let duration = until.saturating_duration_since(wacore::time::Instant::now());
-                    let entity = cx.entity().downgrade();
-                    cx.spawn(async move |_, cx| {
-                        crate::platform::sleep(duration).await;
-                        let _ = entity.update(cx, |app, cx| {
-                            app.avatar_manager.bump_demand_epoch();
-                            app.last_avatar_window_fingerprint = None;
-                            cx.notify();
-                        });
-                    })
-                    .detach();
-                }
-            }
+            UiEvent::AvatarReady { jid, key } => self.avatar_ready(&jid, key, cx),
+            UiEvent::AvatarFailed { jid, retryable } => self.avatar_failed(&jid, retryable, cx),
             UiEvent::QrCode { code, timeout_secs } => {
                 // The phone code keeps the deadline it was issued with. A
                 // QR rotates every few seconds and a phone code lives for
@@ -292,6 +266,7 @@ impl WhatsAppApp {
             UiEvent::Connected => {
                 self.recovery.update(cx, |recovering, _| recovering.stop());
                 self.app_state = AppState::Connected;
+                self.avatar_manager.on_connected();
                 if let Some(client) = self.client.as_ref() {
                     client.set_online(self.window_focused);
                 }

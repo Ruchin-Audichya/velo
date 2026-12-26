@@ -21,6 +21,7 @@ use gpui_component::ActiveTheme as _;
 use gpui_component::scroll::Scrollbar;
 
 use crate::app::BubbleIds;
+use crate::app::people::ask_for_people;
 use crate::app::{MessageListCache, TimelineItem, WhatsAppApp};
 use crate::components::message_bubble::render_encryption_notice;
 use crate::components::message_bubble::{AudioProgress, BubbleProps};
@@ -337,7 +338,15 @@ fn render_row(
             render_unread_divider(*count, metrics, cx).into_any_element()
         }
         TimelineItem::Typing(summary) => {
-            render_typing(summary, is_group, metrics, cx).into_any_element()
+            let pictures = if is_group {
+                let typists = summary.typists.iter().map(|typist| &typist.jid);
+                ask_for_people(entity, typists.clone(), cx);
+                let app = entity.read(cx);
+                typists.map(|jid| app.person_picture(jid)).collect()
+            } else {
+                Vec::new()
+            };
+            render_typing(summary, pictures, is_group, metrics, cx).into_any_element()
         }
         TimelineItem::Encryption => div()
             .w_full()
@@ -404,6 +413,12 @@ fn render_row(
                 });
             }
 
+            // The rows that draw an avatar: see `render_message_bubble`.
+            let shows_sender = is_group && *starts_run && !msg.is_from_me && msg.system.is_none();
+            if shows_sender {
+                ask_for_people(entity, [&msg.sender], cx);
+            }
+
             let app = entity.read(cx);
             // Decoded once and reused: stickers additionally need the stable
             // Arc for animation state.
@@ -452,6 +467,9 @@ fn render_row(
                     .as_ref()
                     .is_some_and(|quote| quote.sender == "Me" || app.is_own_number(&quote.sender)),
                 starts_run: *starts_run,
+                sender_picture: shows_sender
+                    .then(|| app.person_picture(&msg.sender))
+                    .flatten(),
                 ends_run: *ends_run,
                 video_player_state: app.video_player_state(message_id),
                 video_frame: app.video_current_frame(message_id),
@@ -580,6 +598,7 @@ fn render_date_divider(
 /// is typing" in a busy group is not useful on its own.
 fn render_typing(
     summary: &TypingSummary,
+    pictures: Vec<Option<String>>,
     is_group: bool,
     metrics: Metrics,
     cx: &App,
@@ -623,6 +642,7 @@ fn render_typing(
                                     &typist.name,
                                     metrics.avatar_inline(),
                                 )
+                                .picture(pictures.get(ix).cloned().flatten(), None)
                                 .on(cx.theme().background),
                             )
                     }))

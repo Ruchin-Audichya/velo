@@ -83,6 +83,8 @@ pub struct BubbleProps {
     /// First message of a run by this author, which is what earns the sender
     /// name and the wider gap above.
     pub starts_run: bool,
+    /// The sender's picture, by its avatar cache key.
+    pub sender_picture: Option<String>,
     /// Last message of a run by this author, which is the bubble that keeps
     /// the tight authored corner.
     pub ends_run: bool,
@@ -573,6 +575,7 @@ pub fn render_message_bubble(
                     message.author_label().as_ref(),
                     metrics.avatar_inline(),
                 )
+                .picture(props.sender_picture, None)
                 .into_any_element()
             } else {
                 div()

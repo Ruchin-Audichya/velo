@@ -41,6 +41,7 @@ pub(crate) mod message_pins;
 mod messages;
 pub mod notices;
 mod paging;
+pub(crate) mod people;
 mod plugins_ctl;
 pub(crate) mod poll_composer;
 mod recording;
@@ -1349,6 +1350,8 @@ pub struct WhatsAppApp {
     pub(crate) avatar_manager: crate::session::avatar::AvatarManager,
     /// Cached fingerprint of the visible row range and avatar state to avoid redundant work.
     last_avatar_window_fingerprint: Option<u64>,
+    /// Pictures of people this account has no chat with.
+    people_pictures: people::PeoplePictures,
 }
 
 /// Store-backed conversation and attention facts delivered with a message.
@@ -1641,18 +1644,11 @@ impl WhatsAppApp {
                         cx.notify();
                     }),
                     FromDaemon::Avatar { jid, key } => entity.update(cx, |app, cx| {
-                        app.last_avatar_window_fingerprint = None;
-                        app.avatar_manager.on_avatar_ready(&jid, &key);
-                        if let Some(chat) = app.find_chat_mut(&jid) {
-                            chat.ready_avatar(key);
-                            app.invalidate_chat_cache();
-                            cx.notify();
-                        }
+                        app.avatar_ready(&jid, key, cx);
                     }),
                     FromDaemon::AvatarLoaded => entity.update(cx, |_app, cx| cx.notify()),
-                    FromDaemon::AvatarFailed { jid, retryable } => entity.update(cx, |app, _cx| {
-                        app.last_avatar_window_fingerprint = None;
-                        app.avatar_manager.on_avatar_failed(&jid, retryable);
+                    FromDaemon::AvatarFailed { jid, retryable } => entity.update(cx, |app, cx| {
+                        app.avatar_failed(&jid, retryable, cx);
                     }),
                     // Refused, or it never left this process. The ring came
                     // down when the update was opened, which is right — a
@@ -2053,6 +2049,7 @@ impl WhatsAppApp {
             heartbeat: None,
             avatar_manager: crate::session::avatar::AvatarManager::new(),
             last_avatar_window_fingerprint: None,
+            people_pictures: Default::default(),
         }
     }
 
@@ -2451,12 +2448,6 @@ impl WhatsAppApp {
         self.phones.get(jid).cloned().flatten()
     }
 
-    /// Ask for the pictures of a group's members, for Group info.
-    ///
-    /// Only members this account also has a chat with: their picture has a
-    /// cache key to land under and a row that already knows how to show it.
-    /// Bounded, because a group can have a thousand members and the panel
-    /// shows the first screenful before anyone scrolls.
     /// Ask for the pictures of the people whose updates the Status list
     /// shows, the way a chat row asks for its own when it scrolls into view.
     pub(crate) fn demand_status_avatars(&mut self) {
@@ -2653,7 +2644,6 @@ impl WhatsAppApp {
         .detach();
         window.focus(&input.read(cx).focus_handle(cx), cx);
         self.member_search = Some(input);
-        self.demand_member_avatars();
         cx.notify();
     }
 
@@ -2672,34 +2662,6 @@ impl WhatsAppApp {
 
     pub(crate) fn loading_members(&self, jid: &str) -> bool {
         self.rosters_in_flight.contains(jid) || self.member_writes.contains_key(jid)
-    }
-
-    fn demand_member_avatars(&mut self) {
-        const MAX: usize = 60;
-        let Some(jid) = self.selected_chat.clone() else {
-            return;
-        };
-        let Some(roster) = self.group_rosters.get(&jid) else {
-            return;
-        };
-        let demands: Vec<crate::session::avatar::ChatDemand> = roster
-            .members
-            .iter()
-            .filter_map(|member| self.find_chat(&member.jid))
-            .take(MAX)
-            .map(|chat| crate::session::avatar::ChatDemand {
-                jid: chat.jid.clone(),
-                picture_id: chat.avatar_picture_id.clone(),
-                cache_key: chat.avatar_cache_key.clone(),
-            })
-            .collect();
-        if demands.is_empty() {
-            return;
-        }
-        self.avatar_manager.demand_chats(&demands);
-        if let Some(session) = &self.client {
-            self.avatar_manager.flush_demands(session);
-        }
     }
 
     /// The account's own number, when the session has said.
@@ -3365,6 +3327,7 @@ impl WhatsAppApp {
         self.status_feed_cache.borrow_mut().take();
         self.decoded_images.borrow_mut().clear();
         self.avatar_manager.clear();
+        self.people_pictures = Default::default();
         self.avatar_manager.set_session(None);
         self.last_avatar_window_fingerprint = None;
         let _ = crate::session::avatar::rotate_account_scope();
@@ -4613,6 +4576,7 @@ impl WhatsAppApp {
                     input.update(cx, |view, cx| view.set_recent_media(media, cx));
                 }
             }
+            InputAreaEvent::MentionsInSight => self.show_mention_pictures(cx),
             InputAreaEvent::SendExisting {
                 chat_jid,
                 message_id,
