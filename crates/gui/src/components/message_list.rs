@@ -47,6 +47,42 @@ pub fn new_timeline_state(item_count: usize, metrics: Metrics) -> ListState {
     )
 }
 
+/// The chat's wallpaper, as a layer under the timeline and the message box.
+///
+/// Both stand on one sheet of it: the box grows with a reply, a long draft or
+/// the emoji tray, and what shows around it has to stay the conversation.
+pub fn render_chat_backdrop(empty: bool, cx: &App) -> gpui::Div {
+    let theme = cx.product();
+    if liquid_glass::active(cx) {
+        // The same scene spans both the header and timeline.
+        return div().absolute().inset_0();
+    }
+    // Classic can share the window backdrop. Explicit artwork keeps its
+    // original paint, and Plain always opts out of transparency.
+    if crate::theme::material::native_enabled(cx)
+        && theme.wallpaper == crate::theme::wallpaper::Wallpaper::Classic
+    {
+        return div()
+            .absolute()
+            .inset_0()
+            .bg(theme.hsla(theme.palette.background).opacity(0.025));
+    }
+    theme
+        .wallpaper
+        .paint(&theme.palette, theme.preset)
+        .absolute()
+        .inset_0()
+        // An empty conversation has a sentence to read over the artwork.
+        .when(empty && theme.wallpaper.image().is_some(), |el| {
+            el.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .bg(cx.theme().background.opacity(0.86)),
+            )
+        })
+}
+
 /// The conversation, as one frame draws it.
 ///
 /// Three things share the pane and each takes its position from a different
@@ -69,29 +105,6 @@ pub fn render_message_list(
     cx: &App,
 ) -> impl IntoElement + use<> {
     let metrics = *layout.metrics();
-    let theme = cx.product();
-    // The chat's wallpaper, as a layer under everything the list draws.
-    let wallpaper = || {
-        if liquid_glass::active(cx) {
-            // The same scene spans both the header and timeline.
-            return div().absolute().inset_0();
-        }
-        // Classic can share the window backdrop. Explicit artwork keeps its
-        // original paint, and Plain always opts out of transparency.
-        if crate::theme::material::native_enabled(cx)
-            && theme.wallpaper == crate::theme::wallpaper::Wallpaper::Classic
-        {
-            return div()
-                .absolute()
-                .inset_0()
-                .bg(theme.hsla(theme.palette.background).opacity(0.025));
-        }
-        theme
-            .wallpaper
-            .paint(&theme.palette, theme.preset)
-            .absolute()
-            .inset_0()
-    };
 
     // What the list holds, not what the chat holds. In a conversation with no
     // history the other side may still be typing, and that row is the only
@@ -107,18 +120,6 @@ pub fn render_message_list(
             .items_center()
             .p(metrics.space_xxxl())
             .relative()
-            .child(wallpaper())
-            .when(
-                !liquid_glass::active(cx) && theme.wallpaper.image().is_some(),
-                |el| {
-                    el.child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .bg(cx.theme().background.opacity(0.86)),
-                    )
-                },
-            )
             .child({
                 let empty = EmptyState::new(crate::tr!(NoMessagesYet))
                     .icon(ProductIcon::MessageSquare)
@@ -156,7 +157,6 @@ pub fn render_message_list(
         .flex_1()
         .min_h_0()
         .relative()
-        .child(wallpaper())
         .overflow_hidden()
         .on_children_prepainted(move |_, _, cx| {
             if !media_entity

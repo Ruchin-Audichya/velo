@@ -7,8 +7,8 @@
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 use velo_core::{
-    Chat, ChatMessage, GroupHierarchy, MediaType, MessageStatus, SubgroupKind, SystemNotice,
-    TypingSummary, format_duration, plain_message_text,
+    Chat, ChatMessage, GroupHierarchy, MediaType, MessageStatus, QuotedKind, SubgroupKind,
+    SystemNotice, TypingSummary, format_duration, plain_message_text,
 };
 
 /// The badge at the end of a row.
@@ -60,6 +60,16 @@ impl PreviewGlyph {
             MediaType::Audio => Self::Audio,
             MediaType::Document => Self::Document,
             MediaType::Sticker => Self::Sticker,
+        }
+    }
+
+    pub(crate) fn quoted(kind: QuotedKind) -> Self {
+        match kind {
+            QuotedKind::Image => Self::Image,
+            QuotedKind::Video => Self::Video,
+            QuotedKind::Audio => Self::Audio,
+            QuotedKind::Document => Self::Document,
+            QuotedKind::Sticker => Self::Sticker,
         }
     }
 
@@ -387,7 +397,7 @@ pub fn display_name(name: &str, is_own_number: bool) -> String {
 }
 
 /// Collapse whitespace so a multi-line message cannot stretch a fixed row.
-fn single_line(text: &str) -> String {
+pub(crate) fn single_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

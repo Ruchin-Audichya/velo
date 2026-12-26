@@ -25,6 +25,7 @@ pub mod parts;
 mod paste_preview;
 pub mod photo_edit;
 pub mod plugin_ui;
+mod quoted_line;
 mod rich_text;
 pub(crate) mod rich_text_selection;
 mod status;
@@ -47,7 +48,7 @@ pub use input_area_view::{InputAreaEvent, InputAreaView, PickerMedia, ReplyDraft
 pub use media_viewer::{ViewerProps, render_media_viewer};
 pub(crate) use mentions::{candidates_from_members, jid_user, member_label, rewrite_from_roster};
 pub use message_bubble::render_message_bubble;
-pub use message_list::{new_timeline_state, render_message_list};
+pub use message_list::{new_timeline_state, render_chat_backdrop, render_message_list};
 pub use nav_rail::{RailScreen, render_nav_rail};
 pub(crate) use paste_preview::{PastePreviewProps, PreviewFile, render_paste_preview};
 pub use plugin_ui::PluginContext;

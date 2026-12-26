@@ -1,12 +1,11 @@
 //! The quote bar inside a reply.
 
-use gpui::{App, Entity, IntoElement, ParentElement, SharedString, Styled, div};
-use gpui_component::ActiveTheme as _;
+use gpui::{App, Entity, IntoElement, ParentElement, SharedString, Styled};
 use gpui_component::button::{Button, ButtonVariants as _};
-use velo_core::{QuotedMessage, plain_message_text};
+use velo_core::QuotedMessage;
 
 use crate::app::WhatsAppApp;
-use crate::components::parts;
+use crate::components::quoted_line::quoted_line;
 use crate::theme::{ActiveProductTheme as _, Metrics};
 
 /// The message being replied to, drawn inside the replying bubble.
@@ -27,12 +26,6 @@ pub fn render_quote(
         .quote_author(quoted, sender_is_self)
         .to_owned()
         .into();
-    // One line with nowhere to put emphasis: the markers come out, the same
-    // way they do in a chat row's preview.
-    let summary: SharedString =
-        plain_message_text(crate::i18n::Language::current().quoted_summary(quoted))
-            .into_owned()
-            .into();
 
     // Jumping to the original is a command, so it is a `Button` — that is
     // what carries focus and keyboard activation. Styled flat and full width,
@@ -42,33 +35,20 @@ pub fn render_quote(
         .ghost()
         .w_full()
         .h_auto()
-        .flex()
-        .gap(metrics.space_md())
+        // The bar stands on the bubble's own text edge.
+        .px_0()
         .py(metrics.space_xxs())
         .rounded(metrics.radius_sm())
         .child(
-            div()
-                .w(metrics.selection_bar_width())
-                .flex_shrink_0()
-                .rounded_full()
-                .bg(hue),
-        )
-        .child(
-            parts::detail_stack()
-                .gap(metrics.space_xxs())
-                .child(
-                    div()
-                        .text_size(metrics.text_small())
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(hue)
-                        .child(name),
-                )
-                .child(
-                    parts::one_line()
-                        .text_size(metrics.text_secondary())
-                        .text_color(cx.theme().muted_foreground)
-                        .child(summary),
-                ),
+            quoted_line(
+                name,
+                hue,
+                quoted.kind,
+                crate::i18n::Language::current().quoted_summary(quoted),
+                metrics,
+                cx,
+            )
+            .w_full(),
         )
         .cursor_pointer()
         .on_click(move |_, _window, cx| {

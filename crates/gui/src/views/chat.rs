@@ -15,8 +15,9 @@ use crate::app::{Destination, MessageListCache, OfflineRecovery, WhatsAppApp};
 use crate::components::{
     ChatListProps, EmptyState, InputAreaView, PluginContext, ProductIcon, StatusListProps,
     StatusSelection, StatusViewProps, ViewerProps, parts, plugin_ui, render_call_card,
-    render_chat_header, render_chat_list, render_conversation_search, render_media_viewer,
-    render_message_list, render_nav_rail, render_status_list, render_status_view,
+    render_chat_backdrop, render_chat_header, render_chat_list, render_conversation_search,
+    render_media_viewer, render_message_list, render_nav_rail, render_status_list,
+    render_status_view,
 };
 use crate::responsive::ResponsiveLayout;
 use crate::theme::Metrics;
@@ -885,126 +886,149 @@ fn render_chat_area(
                 .children(banner.map(|(name, elapsed)| {
                     render_return_banner(name, elapsed, entity.clone(), metrics, cx)
                 }))
-                .children(message_cache.map(|cache| {
-                    // Keep row state scoped to this chat, but paint the cached
-                    // timeline in full on the first frame, even on rapid switches.
-                    let jump_entity = entity.clone();
+                // One sheet of wallpaper under the timeline and the message
+                // box, whatever height the box has grown to.
+                .child(
                     div()
-                        .id(SharedString::from(format!("chat-in-{}", chat.jid)))
                         .flex_1()
                         .min_h_0()
+                        .relative()
                         .flex()
                         .flex_col()
-                        .relative()
-                        .child(render_message_list(
-                            cache,
-                            message_list,
-                            entity.clone(),
-                            SharedString::from(chat.jid.clone()),
-                            is_group,
-                            is_own_number,
-                            layout,
-                            overlap,
-                            cx,
-                        ))
-                        // Scrolled up: a round button back to the newest
-                        // message, where WhatsApp keeps its own.
-                        .when(away_from_latest, |el| {
-                            let jump_tip = if jump_count > 0 {
-                                crate::tr!(jump_new_messages, jump_count)
-                            } else {
-                                crate::tr!(JumpToLatest).to_string()
-                            };
-                            el.child(
-                                div()
-                                    .absolute()
-                                    .right(metrics.space_xl())
-                                    .bottom(metrics.space_lg() + overlap)
-                                    .child(crate::motion::pop_in(
-                                        div()
-                                            .relative()
-                                            .child(
-                                                gpui_component::button::Button::new(
-                                                    "jump-to-latest",
-                                                )
-                                                .icon(gpui_component::IconName::ChevronDown)
-                                                .tooltip(jump_tip)
-                                                .rounded_full()
-                                                .size(metrics.icon_button() * 1.15)
-                                                .shadow_md()
-                                                .on_click(move |_, _, cx| {
-                                                    jump_entity.update(cx, |app, cx| {
-                                                        app.jump_to_latest(cx)
-                                                    });
-                                                }),
-                                            )
-                                            .when(jump_count > 0, |el| {
-                                                el.child(
-                                                    div()
-                                                        .absolute()
-                                                        .top(metrics.scaled(-4.))
-                                                        .right(metrics.scaled(-4.))
-                                                        .min_w(metrics.scaled(18.))
-                                                        .h(metrics.scaled(18.))
-                                                        .px(metrics.space_xs())
-                                                        .rounded_full()
-                                                        .bg(cx.theme().primary)
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_center()
-                                                        .font_features(
-                                                            crate::components::parts::tabular(),
-                                                        )
-                                                        .text_size(metrics.text_micro())
-                                                        .text_color(cx.theme().primary_foreground)
-                                                        .child(if jump_count > 99 {
-                                                            "99+".to_string()
-                                                        } else {
-                                                            jump_count.to_string()
-                                                        }),
-                                                )
-                                            }),
-                                        "jump-to-latest-in",
-                                    )),
-                            )
+                        .when_some(message_cache.as_ref(), |el, cache| {
+                            el.child(render_chat_backdrop(cache.items.is_empty(), cx))
                         })
-                }))
-                .map(|el| {
-                    if let Some(recovery) = offline_recovery {
-                        el.child(render_offline_strip(entity.clone(), recovery, metrics, cx))
-                    } else {
-                        match composer_access {
-                            ComposerAccess::Blocked(block) => {
-                                el.child(render_posting_strip(block, metrics, cx))
-                            }
-                            ComposerAccess::Checking => {
-                                el.child(render_posting_checking_strip(metrics, cx))
-                            }
-                            ComposerAccess::Open => el
-                                .children(scheduled.map(|(count, next)| {
-                                    crate::app::scheduling::render_scheduled_strip(
-                                        count,
-                                        next,
-                                        entity.clone(),
-                                        cx,
-                                    )
-                                }))
-                                .children(input_area.map(|input| {
-                                    if floating {
-                                        div()
-                                            .flex_shrink_0()
-                                            .mx(metrics.space_md())
-                                            .mb(metrics.space_sm())
-                                            .mt(-overlap)
-                                            .child(input)
-                                            .into_any_element()
+                        .children(message_cache.map(|cache| {
+                            // Keep row state scoped to this chat, but paint the cached
+                            // timeline in full on the first frame, even on rapid switches.
+                            let jump_entity = entity.clone();
+                            div()
+                                .id(SharedString::from(format!("chat-in-{}", chat.jid)))
+                                .flex_1()
+                                .min_h_0()
+                                .flex()
+                                .flex_col()
+                                .relative()
+                                .child(render_message_list(
+                                    cache,
+                                    message_list,
+                                    entity.clone(),
+                                    SharedString::from(chat.jid.clone()),
+                                    is_group,
+                                    is_own_number,
+                                    layout,
+                                    overlap,
+                                    cx,
+                                ))
+                                // Scrolled up: a round button back to the newest
+                                // message, where WhatsApp keeps its own.
+                                .when(away_from_latest, |el| {
+                                    let jump_tip = if jump_count > 0 {
+                                        crate::tr!(jump_new_messages, jump_count)
                                     } else {
-                                        input.into_any_element()
+                                        crate::tr!(JumpToLatest).to_string()
+                                    };
+                                    el.child(
+                                        div()
+                                            .absolute()
+                                            .right(metrics.space_xl())
+                                            .bottom(metrics.space_lg() + overlap)
+                                            .child(crate::motion::pop_in(
+                                                div()
+                                                    .relative()
+                                                    .child(
+                                                        gpui_component::button::Button::new(
+                                                            "jump-to-latest",
+                                                        )
+                                                        .icon(gpui_component::IconName::ChevronDown)
+                                                        .tooltip(jump_tip)
+                                                        .rounded_full()
+                                                        .size(metrics.icon_button() * 1.15)
+                                                        .shadow_md()
+                                                        .on_click(move |_, _, cx| {
+                                                            jump_entity.update(cx, |app, cx| {
+                                                                app.jump_to_latest(cx)
+                                                            });
+                                                        }),
+                                                    )
+                                                    .when(jump_count > 0, |el| {
+                                                        el.child(
+                                                            div()
+                                                                .absolute()
+                                                                .top(metrics.scaled(-4.))
+                                                                .right(metrics.scaled(-4.))
+                                                                .min_w(metrics.scaled(18.))
+                                                                .h(metrics.scaled(18.))
+                                                                .px(metrics.space_xs())
+                                                                .rounded_full()
+                                                                .bg(cx.theme().primary)
+                                                                .flex()
+                                                                .items_center()
+                                                                .justify_center()
+                                                                .font_features(
+                                                                    crate::components::parts::tabular(),
+                                                                )
+                                                                .text_size(metrics.text_micro())
+                                                                .text_color(cx.theme().primary_foreground)
+                                                                .child(if jump_count > 99 {
+                                                                    "99+".to_string()
+                                                                } else {
+                                                                    jump_count.to_string()
+                                                                }),
+                                                        )
+                                                    }),
+                                                "jump-to-latest-in",
+                                            )),
+                                    )
+                                })
+                        }))
+                        .map(|el| {
+                            if let Some(recovery) = offline_recovery {
+                                el.child(render_offline_strip(entity.clone(), recovery, metrics, cx))
+                            } else {
+                                match composer_access {
+                                    ComposerAccess::Blocked(block) => {
+                                        el.child(render_posting_strip(block, metrics, cx))
                                     }
-                                })),
-                        }
-                    }
-                })
+                                    ComposerAccess::Checking => {
+                                        el.child(render_posting_checking_strip(metrics, cx))
+                                    }
+                                    ComposerAccess::Open => el
+                                        .children(scheduled.map(|(count, next)| {
+                                            // The strip is only a tint, and its
+                                            // line is not read over artwork.
+                                            div()
+                                                .when(
+                                                    !crate::theme::material::native_enabled(cx)
+                                                        && !liquid_glass::active(cx),
+                                                    |el| el.bg(cx.theme().background),
+                                                )
+                                                .child(
+                                                    crate::app::scheduling::render_scheduled_strip(
+                                                        count,
+                                                        next,
+                                                        entity.clone(),
+                                                        cx,
+                                                    ),
+                                                )
+                                        }))
+                                        .children(input_area.map(|input| {
+                                            if floating {
+                                                div()
+                                                    .flex_shrink_0()
+                                                    .mx(metrics.space_md())
+                                                    .mb(metrics.space_sm())
+                                                    .mt(-overlap)
+                                                    .child(input)
+                                                    .into_any_element()
+                                            } else {
+                                                input.into_any_element()
+                                            }
+                                        })),
+                                }
+                            }
+                        })
+                )
                 .on_drop({
                     let entity = entity.clone();
                     move |paths: &gpui::ExternalPaths, _window, cx| {

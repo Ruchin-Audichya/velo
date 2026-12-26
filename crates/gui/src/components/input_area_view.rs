@@ -23,7 +23,9 @@ use gpui_component::{
     input::{Enter, Input, InputEvent, InputState, Textarea, TextareaState},
 };
 
-use crate::components::{ProductIcon, command_button::CommandButton, parts};
+use crate::components::{
+    ProductIcon, command_button::CommandButton, parts, quoted_line::quoted_line,
+};
 use crate::platform::picker::AttachmentCategory;
 use crate::theme::{ActiveProductTheme as _, Metrics};
 use gpui::AnimationExt as _;
@@ -691,15 +693,19 @@ impl Render for InputAreaView {
             })
             .children(self.editing.then(|| {
                 let entity = entity.clone();
-                div()
-                    .flex()
-                    .items_center()
+                above_field(control, metrics)
                     .justify_between()
-                    .child(if self.edit_pending {
-                        crate::tr!(SavingEdit)
-                    } else {
-                        crate::tr!(EditingMessage)
-                    })
+                    // No bar in front of this one, so its words step in by
+                    // what a reply's bar takes and start at the typed text.
+                    .child(
+                        div()
+                            .pl(metrics.selection_bar_width() + metrics.space_md())
+                            .child(if self.edit_pending {
+                                crate::tr!(SavingEdit)
+                            } else {
+                                crate::tr!(EditingMessage)
+                            }),
+                    )
                     .child(
                         Button::new("cancel-edit")
                             .ghost()
@@ -714,7 +720,7 @@ impl Render for InputAreaView {
                 self.reply
                     .clone()
                     .filter(|_| !self.editing)
-                    .map(|reply| render_reply_bar(reply, entity.clone(), metrics, cx)),
+                    .map(|reply| render_reply_bar(reply, entity.clone(), control, metrics, cx)),
             )
             .children(
                 (self.emoji_open && !is_recording).then(|| self.render_emoji_picker(metrics, cx)),
@@ -1682,6 +1688,7 @@ fn position_at(text: &str, byte_offset: usize) -> gpui_component::input::Positio
 fn render_reply_bar(
     reply: ReplyDraft,
     entity: Entity<InputAreaView>,
+    control: gpui::Pixels,
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
@@ -1700,46 +1707,34 @@ fn render_reply_bar(
         reply.preview
     };
 
+    above_field(control, metrics)
+        .child(quoted_line(replying_to.into(), hue, reply.kind, &summary, metrics, cx).flex_1())
+        .child(
+            parts::icon_button(
+                "cancel-reply",
+                Icon::new(IconName::Close),
+                crate::tr!(CancelReply),
+                control,
+            )
+            .on_click(move |_, _window, cx| {
+                entity.update(cx, |view, cx| view.clear_reply(cx));
+            }),
+        )
+}
+
+/// What the message box is doing, said above the field: replying or editing.
+///
+/// Starts where the typed text does, past the attach button, which also keeps
+/// it out of the box's round corner. The way out stands over the last button
+/// of the row below.
+fn above_field(control: gpui::Pixels, metrics: Metrics) -> gpui::Div {
     div()
         .flex()
         .items_center()
         .gap(metrics.space_md())
-        .pb(metrics.space_md())
-        .child(
-            div()
-                .w(metrics.selection_bar_width())
-                .h(metrics.avatar_inline())
-                .rounded_full()
-                .flex_shrink_0()
-                .bg(hue),
-        )
-        .child(
-            parts::detail_stack()
-                .child(
-                    div()
-                        .text_size(metrics.text_small())
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(hue)
-                        .child(replying_to),
-                )
-                .child(
-                    parts::one_line()
-                        .text_size(metrics.text_secondary())
-                        .text_color(cx.theme().muted_foreground)
-                        .child(summary),
-                ),
-        )
-        .child(
-            Button::new("cancel-reply")
-                .icon(IconName::Close)
-                .ghost()
-                .xsmall()
-                .tooltip(crate::tr!(CancelReply))
-                .cursor_pointer()
-                .on_click(move |_, _window, cx| {
-                    entity.update(cx, |view, cx| view.clear_reply(cx));
-                }),
-        )
+        .pt(metrics.space_xs())
+        .pb(metrics.space_sm())
+        .pl(control + metrics.space_md() + metrics.space_lg())
 }
 
 #[cfg(test)]

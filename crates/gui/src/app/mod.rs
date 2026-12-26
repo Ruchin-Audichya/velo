@@ -59,6 +59,7 @@ pub use calls::CallCard;
 pub(crate) use calls_ctl::UNHEARD_AFTER_MS;
 #[cfg(all(test, unix))]
 pub(crate) use calls_ctl::exercise_call_frame_adoption;
+pub(crate) use chat_row::single_line;
 pub use chat_row::{ChatRow, Preview, PreviewGlyph, Unread};
 pub use chats::{
     ChatFilter, ChatListCache, Survival, survives_archived_scan, survives_complete_load,
