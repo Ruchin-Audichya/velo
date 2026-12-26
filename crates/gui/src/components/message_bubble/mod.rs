@@ -119,8 +119,8 @@ pub struct BubbleProps {
     pub selected: bool,
     /// Whether its downloaded audio is being decoded or retimed for playback.
     pub is_preparing: bool,
-    /// Names this window already knows for reaction senders, keyed by JID.
-    pub reaction_names: std::collections::HashMap<String, String>,
+    /// The pictures drawn beside each reaction, keyed by its emoji.
+    pub reaction_faces: std::collections::HashMap<String, Vec<crate::app::reactors::ReactionFace>>,
 }
 
 /// How far into the voice note the player is.
@@ -272,6 +272,7 @@ pub fn render_message_bubble(
     // message has none, and one already saved has nothing left to fetch.
     let menu_download = menu_has_media && props.saved_document_path.is_none();
     let menu_pinned = props.pinned;
+    let menu_reactions = !props.reaction_faces.is_empty();
     let selecting = props.selecting;
     let menu_entity = entity.clone();
     // The list is built when the row is right-clicked rather than here: the
@@ -353,6 +354,16 @@ pub fn render_message_bubble(
                     crate::tr!(Forward),
                     Icon::from(ProductIcon::Forward),
                     Box::new(crate::app::forward::ForwardMessage {
+                        jid: jid.clone(),
+                        id: id.clone().into(),
+                    }),
+                );
+            }
+            if menu_reactions {
+                menu = menu.menu_with_icon(
+                    crate::tr!(Reactions),
+                    Icon::from(ProductIcon::Smile),
+                    Box::new(crate::app::reactors::ShowReactors {
                         jid: jid.clone(),
                         id: id.clone().into(),
                     }),
@@ -585,6 +596,10 @@ pub fn render_message_bubble(
             metrics.bubble_gap_authored()
         } else {
             metrics.bubble_gap_grouped()
+        })
+        // What hangs under a bubble needs more air than the gap inside a run.
+        .when(!props.ends_run && (can_retry || has_reactions), |el| {
+            el.pb(metrics.space_sm())
         })
         .items_end()
         .gap(metrics.space_md())
@@ -1025,8 +1040,10 @@ pub fn render_message_bubble(
                         message.reactions.clone(),
                         is_from_me,
                         props.chat_jid.ends_with("@newsletter"),
-                        &props.reaction_names,
+                        props.reaction_faces,
+                        &props.chat_jid,
                         &message.id,
+                        layout.max_bubble_width(),
                         entity.clone(),
                         metrics,
                         cx,

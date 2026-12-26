@@ -38,12 +38,12 @@ pub(super) fn glyph(index: usize, size: Pixels) -> impl IntoElement + use<> {
         cache.truncate(CAPACITY);
         image
     });
-    img(image.source(false))
+    img(image.emoji_source(size))
         .size(size)
         .object_fit(ObjectFit::Contain)
 }
 
-pub(super) fn symbol(text: &str, size: Pixels) -> gpui::AnyElement {
+pub(crate) fn symbol(text: &str, size: Pixels) -> gpui::AnyElement {
     use gpui::ParentElement as _;
     if let Some(index) = super::emoji_grid::glyph_index(text) {
         glyph(index, size).into_any_element()

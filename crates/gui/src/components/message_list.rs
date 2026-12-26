@@ -431,6 +431,8 @@ fn render_row(
                 elapsed_secs: app.audio_elapsed_secs(),
                 total_secs: app.audio_total_secs(),
             });
+            let reaction_faces = app.reaction_faces(chat_jid, msg);
+            let unasked = app.unasked_reactors(&reaction_faces);
             let props = BubbleProps {
                 reaction_at: app.reaction_arrivals.start(chat_jid, message_id),
                 pinned: app.selected_chat_data().is_some_and(|chat| {
@@ -474,15 +476,7 @@ fn render_row(
                     .iter()
                     .any(|(chat, id)| chat == chat_jid && id == message_id),
                 is_preparing: app.is_audio_preparing(message_id),
-                reaction_names: msg
-                    .reactions
-                    .values()
-                    .flatten()
-                    .filter_map(|jid| {
-                        app.reaction_sender_label(jid)
-                            .map(|name| (jid.clone(), name))
-                    })
-                    .collect(),
+                reaction_faces,
             };
 
             let bubble = render_message_bubble(props, entity.clone(), layout, cx);
@@ -498,6 +492,14 @@ fn render_row(
             } else {
                 bubble.into_any_element()
             };
+            if !unasked.is_empty() {
+                let entity = entity.clone();
+                // Deferred until the list releases its read of the app.
+                cx.defer(move |cx| {
+                    entity.update(cx, |app, _| app.demand_reactor_avatars(unasked));
+                });
+            }
+            let app = entity.read(cx);
             if !cx.reduce_motion()
                 && let Some(at) = app.arrivals.start(chat_jid, message_id)
             {

@@ -43,6 +43,7 @@ pub mod notices;
 mod paging;
 mod plugins_ctl;
 pub(crate) mod poll_composer;
+pub(crate) mod reactors;
 mod recording;
 mod recovery;
 pub(crate) mod reminders;
@@ -1266,6 +1267,11 @@ pub struct WhatsAppApp {
     /// The "Message info" panel, while it is up.
     news: whats_new::State,
     message_info: Option<message_info::MessageInfoPanel>,
+    /// The list of everybody who reacted to one message, while it is up.
+    reactors: Option<reactors::ShowReactors>,
+    /// Who the timeline has asked a picture for, and the avatar epoch it
+    /// asked in: a row that is drawn again asks for nobody twice.
+    asked_reactors: (u64, HashSet<String>),
     /// A poll being written, while its composer is open.
     poll_composer: Option<poll_composer::PollComposer>,
     /// The size photos were last sent at, offered again next time.
@@ -2019,6 +2025,8 @@ impl WhatsAppApp {
             message_menu: None,
             news: whats_new::State::initial(),
             message_info: None,
+            reactors: None,
+            asked_reactors: Default::default(),
             poll_composer: None,
             photo_quality: Default::default(),
             camera_capture: None,
@@ -3394,6 +3402,7 @@ impl WhatsAppApp {
         self.contact_info_open = false;
         self.shared_files_open = false;
         self.message_info = None;
+        self.reactors = None;
         self.group_rosters.clear();
         self.channel_details.clear();
         self.channel_details_in_flight.clear();
@@ -3917,6 +3926,7 @@ impl WhatsAppApp {
             self.contact_info_open = false;
             self.shared_files_open = false;
             self.message_info = None;
+            self.reactors = None;
         }
     }
 
@@ -4159,6 +4169,7 @@ impl WhatsAppApp {
             self.contact_info_open = false;
             self.shared_files_open = false;
             self.message_info = None;
+            self.reactors = None;
             self.cancel_message_delete(cx);
             // A selection and an open reaction picker both belong to the
             // conversation being left: their rows are not on screen here, so
@@ -5983,6 +5994,11 @@ impl Render for WhatsAppApp {
                     app.open_message_info(&show.jid, &show.id, cx);
                 }),
             )
+            .on_action(
+                cx.listener(|app, show: &reactors::ShowReactors, _window, cx| {
+                    app.open_reactors(show, cx);
+                }),
+            )
             .on_action(cx.listener(|app, delete: &DeleteSentMessage, _window, cx| {
                 app.begin_message_delete(&delete.jid, &delete.id, delete.for_everyone, cx);
             }))
@@ -6085,6 +6101,18 @@ impl Render for WhatsAppApp {
                 self.message_info.as_ref().map(|panel| {
                     message_info::render_message_info(
                         panel,
+                        self,
+                        cx.entity().clone(),
+                        &self.message_delete_focus,
+                        cx,
+                    )
+                    .into_any_element()
+                })
+            })
+            .or_else(|| {
+                self.reactors.as_ref().map(|shown| {
+                    reactors::render_reactors(
+                        shown,
                         self,
                         cx.entity().clone(),
                         &self.message_delete_focus,

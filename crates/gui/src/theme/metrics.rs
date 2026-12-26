@@ -450,11 +450,10 @@ tokens! {
     typing_row_height = dense(46.0);
     /// Reactions overlap the bubble's lower edge by this much.
     reaction_overlap = dense(6.0);
-    #[expect(
-        dead_code,
-        reason = "a step nothing draws today is still the step between the ones that do"
-    )]
-    reaction_height = dense(22.0);
+    reaction_height = dense(28.0);
+    /// The emoji in a reaction chip, and the pictures beside it.
+    reaction_emoji = scaled(20.0);
+    reaction_avatar = scaled(18.0);
     /// How far beyond the viewport the timeline keeps rows laid out.
     ///
     /// About a screen either way, which is a claim about the rows rather than

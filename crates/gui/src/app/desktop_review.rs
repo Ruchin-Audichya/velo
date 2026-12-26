@@ -432,6 +432,17 @@ fn review_chat_polish(
                 cx,
             );
         }
+        "reactions" | "reactions-hover" | "reactions-list" => {
+            seed_reactions_review_chat(app);
+            app.select_chat(REACTIONS_CHAT.into(), ChatOpen::ToCompose, window, cx);
+            if mode == "reactions-list" {
+                let show = reactors::ShowReactors {
+                    jid: REACTIONS_CHAT.into(),
+                    id: "review-reactions-0".into(),
+                };
+                app.open_reactors(&show, cx);
+            }
+        }
         "group" | "reaction" | "mention" => {
             seed_group_review_chat(app);
             app.select_chat("review-chat@g.us".into(), ChatOpen::ToCompose, window, cx);
@@ -479,6 +490,139 @@ fn seed_unread_review_chat(app: &mut WhatsAppApp) {
     }
     chat.unread_count = 2;
     app.invalidate_chat_cache();
+}
+
+/// Each emoji with who gave it.
+type Reacted = Vec<(&'static str, Vec<String>)>;
+
+const REACTIONS_CHAT: &str = "review-reactions@g.us";
+
+/// One, several and many people on a reaction, with and without pictures and
+/// with our own, then more emoji than fit in a line.
+fn seed_reactions_review_chat(app: &mut WhatsAppApp) {
+    const ME: &str = "1@lid";
+    const MIRA: &str = "fixture0@example.invalid";
+    const KAI: &str = "fixture3@example.invalid";
+    const ARUN: &str = "fixture5@example.invalid";
+    const EMOJI: [&str; 16] = [
+        "👍", "❤️", "😂", "😮", "😢", "🙏", "🎉", "🔥", "👏", "💯", "😍", "🤔", "😅", "🥳", "😎",
+        "🤝",
+    ];
+    app.account_lid = Some(ME.into());
+    let mut own = Chat::new(ME.into());
+    own.name = "My notes".into();
+    app.chats.push(Arc::new(own));
+    for (seed, jid) in [ME, MIRA, KAI].into_iter().enumerate() {
+        let key = format!("review-picture-{seed}");
+        let pixels = image::RgbaImage::from_fn(96, 96, |x, y| {
+            let face = (x as f32 - 48.).hypot(y as f32 - 42.) < 22.;
+            let shade = if face { 235 } else { 60 + y as u8 };
+            let mut pixel = [70, 90, 110, 255];
+            pixel[seed] = shade;
+            image::Rgba(pixel)
+        });
+        let picture = gpui::RenderImage::new(smallvec::smallvec![image::Frame::new(pixels)]);
+        crate::session::put_avatar_image(key.clone(), Arc::new(picture), 96 * 96 * 4);
+        app.find_chat_mut(jid)
+            .expect("review person")
+            .avatar_cache_key = Some(key);
+    }
+    let guest = |n: usize| format!("guest{n}@example.invalid");
+    for (n, name) in [
+        "Noor",
+        "Jonas",
+        "Priya",
+        "Leela Raman",
+        "Tomás Oliveira",
+        "Studio Eight front desk and deliveries",
+        "Ines",
+        "Omar",
+        "Yuki",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        app.name_cache.insert(guest(n), name.into());
+    }
+    let of = |people: &[&str]| {
+        people
+            .iter()
+            .map(|jid| (*jid).to_owned())
+            .collect::<Vec<_>>()
+    };
+    let crowd = || {
+        (0..9)
+            .map(guest)
+            .chain(of(&[ARUN, KAI, MIRA, ME]))
+            .collect::<Vec<_>>()
+    };
+    let rows: Vec<(&str, &str, Reacted)> = vec![
+        (
+            MIRA,
+            "We finished hanging the prints this morning.",
+            vec![
+                ("👍", crowd()),
+                ("❤️", vec![guest(20), guest(21)]),
+                ("🎉", of(&[KAI])),
+            ],
+        ),
+        (MIRA, "Lunch?", vec![("😂", of(&[ME]))]),
+        (MIRA, "The side door is open.", vec![]),
+        (ME, "On my way", vec![("🙏", of(&[MIRA, KAI]))]),
+        (ME, "Ok", vec![("👍", of(&[ARUN]))]),
+        (ME, "Ten minutes", vec![]),
+        (
+            KAI,
+            "Vote for the poster with an emoji",
+            EMOJI
+                .into_iter()
+                .enumerate()
+                .map(|(n, emoji)| (emoji, (0..=n % 4).map(|k| guest(n * 4 + k)).collect()))
+                .collect(),
+        ),
+        (KAI, "Thanks all", vec![]),
+    ];
+    let mut group = Chat::new(REACTIONS_CHAT.into());
+    group.is_group = true;
+    group.name = "Studio collective".into();
+    let now = wacore::time::now_utc();
+    for (i, (sender, body, reactions)) in rows.into_iter().enumerate() {
+        let id = format!("review-reactions-{i}");
+        let mut msg = if sender == ME {
+            ChatMessage::new_outgoing(id, body.into())
+        } else {
+            ChatMessage::new_incoming(id, sender.into(), body.into())
+        };
+        if sender != ME {
+            msg.sender_name = Some(if sender == KAI { "Kai" } else { "Mira" }.into());
+        }
+        msg.is_read = true;
+        msg.timestamp = now - chrono::TimeDelta::minutes(10 - i as i64);
+        for (emoji, people) in reactions {
+            msg.reactions.insert(emoji.into(), people);
+        }
+        group.messages.push(msg);
+    }
+    app.chats.push(Arc::new(group));
+    app.invalidate_chat_cache();
+}
+
+/// The window with the card of one reaction on it, as under a pointer.
+struct ReactorsHover {
+    app: Entity<WhatsAppApp>,
+    card: gpui::AnyView,
+}
+
+impl Render for ReactorsHover {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().relative().size_full().child(self.app.clone()).child(
+            div()
+                .absolute()
+                .right(px(80.))
+                .top(px(120.))
+                .child(self.card.clone()),
+        )
+    }
 }
 
 fn seed_group_review_chat(app: &mut WhatsAppApp) {
@@ -845,6 +989,17 @@ fn synthetic_desktop() {
             }
             if !passive {
                 window.activate_window();
+            }
+            if std::env::var("VELO_REVIEW_CHAT").as_deref() == Ok("reactions-hover") {
+                let card = reactors::ReactorsCard::build(
+                    app.clone(),
+                    REACTIONS_CHAT.into(),
+                    "review-reactions-0".into(),
+                    "👍".into(),
+                    cx,
+                );
+                let hover = cx.new(|_| ReactorsHover { app, card });
+                return cx.new(|cx| gpui_component::Root::new(hover, window, cx));
             }
             cx.new(|cx| gpui_component::Root::new(app, window, cx))
         })

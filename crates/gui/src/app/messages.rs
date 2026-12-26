@@ -408,6 +408,7 @@ mod tests {
                 .flex()
                 .flex_col()
                 .children(self.rows.iter().cloned().map(|(jid, is_group, message)| {
+                    let reaction_faces = self.app.read(cx).reaction_faces(&jid, &message);
                     let props = BubbleProps {
                         reaction_at: None,
                         chat_jid: jid.into(),
@@ -437,7 +438,7 @@ mod tests {
                         pinned: false,
                         selecting: false,
                         selected: false,
-                        reaction_names: std::collections::HashMap::new(),
+                        reaction_faces,
                     };
                     render_message_bubble(props, self.app.clone(), layout, cx)
                 }))
@@ -839,6 +840,44 @@ mod tests {
         ] {
             assert!(cx.debug_bounds(unmarked).is_none(), "{unmarked}");
         }
+    }
+
+    #[gpui::test]
+    fn many_reactions_wrap_inside_a_narrow_conversation(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::theme::init(cx);
+        });
+        let emoji = [
+            "👍", "😂", "😮", "😢", "🙏", "🎉", "🔥", "👏", "💯", "😍", "🤔", "😅", "🥳", "😎",
+            "🤝", "💪", "🌟", "🍀", "🎈", "📷",
+        ];
+        let mut message = fixtures::message("REACTED", fixtures::PEER, "hi");
+        for (which, emoji) in emoji.iter().enumerate() {
+            let people = if which == 0 { 7 } else { 2 };
+            message.reactions.insert(
+                (*emoji).into(),
+                (0..people)
+                    .map(|n| format!("{which}{n}@s.whatsapp.net"))
+                    .collect(),
+            );
+        }
+        let rows = vec![(fixtures::PEER.into(), true, message)];
+        let window = cx.open_window(gpui::size(gpui::px(480.), gpui::px(800.)), |window, cx| {
+            let app = cx.new(WhatsAppApp::new);
+            let fixture = cx.new(|_| EditedBubbleFixture { app, rows });
+            gpui_component::Root::new(fixture, window, cx)
+        });
+        let mut cx = gpui::VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let first = cx.debug_bounds("reaction-chip-REACTED-0").unwrap();
+        let last = cx.debug_bounds("reaction-chip-REACTED-19").unwrap();
+        assert!(last.top() >= first.bottom(), "{first:?} {last:?}");
+        for chip in [first, last] {
+            assert!(chip.left() >= gpui::px(0.) && chip.right() <= gpui::px(480.));
+        }
+        assert_eq!(first.size.height, last.size.height);
     }
 
     fn typing(names: &[&str]) -> TypingSummary {

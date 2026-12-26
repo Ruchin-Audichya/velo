@@ -16,8 +16,12 @@ use std::{
 
 use gpui::{
     App, AppContext as _, Asset, ElementId, Entity, Global, Image, ImageCacheError, ImageSource,
-    RenderImage, WeakEntity,
+    Pixels, RenderImage, WeakEntity,
 };
+
+/// How wide the bundled emoji are drawn. From there on they are painted as
+/// they are.
+const EMOJI_STRIKE: u32 = 136;
 
 #[derive(Clone)]
 pub(crate) struct RetainedImage(Rc<Inner>);
@@ -48,6 +52,8 @@ enum DecodeKind {
     SoftPreview,
     Timeline,
     Gallery,
+    /// An emoji at the size it is painted, in device pixels.
+    Emoji(u32),
 }
 
 impl DecodeKind {
@@ -56,6 +62,18 @@ impl DecodeKind {
             Self::Sticker
         } else {
             Self::Original
+        }
+    }
+
+    /// Which decodes an image has been charged for. Emoji sizes share one.
+    fn bit(self) -> u8 {
+        match self {
+            Self::Original => 1,
+            Self::Sticker => 1 << 1,
+            Self::SoftPreview => 1 << 2,
+            Self::Timeline => 1 << 3,
+            Self::Gallery => 1 << 4,
+            Self::Emoji(_) => 1 << 5,
         }
     }
 }
@@ -100,6 +118,37 @@ fn scaled_photo(bytes: &[u8], edge: u32) -> image::ImageResult<Arc<RenderImage>>
     ])))
 }
 
+/// An emoji strike is 136 pixels wide. The GPU samples four of them per
+/// painted pixel, so at text size it skips most of the picture and the emoji
+/// looks ragged. This averages all of it down to the size it is painted.
+fn scaled_emoji(bytes: &[u8], edge: u32) -> image::ImageResult<Arc<RenderImage>> {
+    let strike = image::load_from_memory(bytes)?.into_rgba8();
+    let side = strike.width().max(strike.height());
+    let left = (side - strike.width()) / 2;
+    let top = (side - strike.height()) / 2;
+    // Premultiplied while it is filtered: the colour of a clear pixel would
+    // otherwise darken the edge.
+    let mut square = image::Rgba32FImage::new(side, side);
+    for (x, y, pixel) in strike.enumerate_pixels() {
+        let [r, g, b, a] = pixel.0.map(|channel| f32::from(channel) / 255.0);
+        square.put_pixel(x + left, y + top, image::Rgba([r * a, g * a, b * a, a]));
+    }
+    let small =
+        image::imageops::resize(&square, edge, edge, image::imageops::FilterType::CatmullRom);
+    let byte = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let mut pixels = image::RgbaImage::new(edge, edge);
+    for (out, pixel) in pixels.pixels_mut().zip(small.pixels()) {
+        let [r, g, b, a] = pixel.0;
+        if a > 0.0 {
+            // BGRA, as GPUI wants it.
+            out.0 = [byte(b / a), byte(g / a), byte(r / a), byte(a)];
+        }
+    }
+    Ok(Arc::new(RenderImage::new(smallvec::smallvec![
+        image::Frame::new(pixels)
+    ])))
+}
+
 struct Decoder;
 
 impl Asset for Decoder {
@@ -119,6 +168,8 @@ impl Asset for Decoder {
                     },
                 )
                 .map_err(Into::into)
+            } else if let DecodeKind::Emoji(edge) = source.kind {
+                scaled_emoji(&source.image.bytes, edge).map_err(Into::into)
             } else if source.kind == DecodeKind::SoftPreview {
                 soft_preview(&source.image.bytes).map_err(Into::into)
             } else if source.kind == DecodeKind::Sticker {
@@ -194,6 +245,23 @@ impl RetainedImage {
         }
     }
 
+    /// An emoji strike resampled for `size` on the screen it is painted on.
+    pub(crate) fn emoji_source(&self, size: Pixels) -> ImageSource {
+        let owner = self.clone();
+        ImageSource::from(move |window: &mut gpui::Window, cx: &mut App| {
+            let edge = (f32::from(size) * window.scale_factor()).round().max(1.0) as u32;
+            let kind = if edge < EMOJI_STRIKE {
+                DecodeKind::Emoji(edge)
+            } else {
+                DecodeKind::Original
+            };
+            match owner.render_source(kind) {
+                ImageSource::Custom(load) => load(window, cx),
+                _ => None,
+            }
+        })
+    }
+
     fn render_source(&self, kind: DecodeKind) -> ImageSource {
         let owner = self.clone();
         ImageSource::from(move |window: &mut gpui::Window, cx: &mut App| {
@@ -259,6 +327,8 @@ impl RetainedImage {
                         "soft-preview-asset"
                     } else if kind == DecodeKind::Sticker {
                         "sticker-asset"
+                    } else if matches!(kind, DecodeKind::Emoji(_)) {
+                        "emoji-asset"
                     } else {
                         "image-asset"
                     }
@@ -274,7 +344,7 @@ impl RetainedImage {
             // The element lease above keeps this texture resident across paints.
             // An owner may use several resolutions and may acquire an
             // already decoded texture through the content cache.
-            let bit = 1u8 << (kind as u8);
+            let bit = kind.bit();
             let charge = |image: &RenderImage| {
                 let seen = owner.0.charged.get();
                 if seen & bit == 0 {
@@ -366,6 +436,41 @@ mod tests {
             let height = u32::from(size.height);
             assert_eq!(width, edge);
             assert!((height * dimensions.0).abs_diff(width * dimensions.1) <= dimensions.0);
+        }
+    }
+
+    #[test]
+    fn a_small_emoji_averages_the_whole_strike_and_keeps_its_edge_clean() {
+        // One white column in four, and nothing at all in the right half.
+        let strike = image::RgbaImage::from_fn(136, 128, |x, _| {
+            if x >= 68 {
+                image::Rgba([0, 0, 0, 0])
+            } else if x % 4 == 0 {
+                image::Rgba([255, 255, 255, 255])
+            } else {
+                image::Rgba([0, 0, 0, 255])
+            }
+        });
+        let mut data = std::io::Cursor::new(Vec::new());
+        strike.write_to(&mut data, image::ImageFormat::Png).unwrap();
+        let small = scaled_emoji(&data.into_inner(), 17).unwrap();
+        assert_eq!(u32::from(small.size(0).width), 17);
+        assert_eq!(u32::from(small.size(0).height), 17);
+        let pixels = small.as_bytes(0).unwrap();
+        let at = |x: usize| &pixels[(8 * 17 + x) * 4..][..4];
+        assert!((54..=74).contains(&at(3)[0]), "a quarter grey: {:?}", at(3));
+        assert_eq!(at(3)[3], 255);
+        assert_eq!(at(14)[3], 0);
+
+        // White next to nothing stays white, however thin it gets.
+        let half = image::RgbaImage::from_fn(136, 136, |x, _| {
+            image::Rgba(if x < 60 { [255; 4] } else { [0; 4] })
+        });
+        let mut data = std::io::Cursor::new(Vec::new());
+        half.write_to(&mut data, image::ImageFormat::Png).unwrap();
+        let small = scaled_emoji(&data.into_inner(), 17).unwrap();
+        for pixel in small.as_bytes(0).unwrap().as_chunks::<4>().0 {
+            assert!(pixel[3] == 0 || pixel[0] >= 254, "{pixel:?}");
         }
     }
 

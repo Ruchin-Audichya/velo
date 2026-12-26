@@ -300,6 +300,7 @@ catalog! {
     CallBack => ("Call back", "Retornar chamada");
     MessagesAreEndToEndEncryptedNobodyOutsideThisChatCanReadThem => ("Messages are end-to-end encrypted. Nobody outside this chat can read them.", "As mensagens são protegidas com criptografia de ponta a ponta. Ninguém fora desta conversa pode lê-las.");
     React => ("React", "Reagir");
+    Reactions => ("Reactions", "Reações");
     Reply => ("Reply", "Responder");
     ImageTapToDownload => ("Photo", "Foto");
     Image => ("[Image]", "[Imagem]");

@@ -282,6 +282,7 @@ hindi_catalog! {
     CallBack => "वापस कॉल करें";
     MessagesAreEndToEndEncryptedNobodyOutsideThisChatCanReadThem => "संदेश एंड-टू-एंड एन्क्रिप्टेड हैं। इस चैट के बाहर कोई इन्हें नहीं पढ़ सकता।";
     React => "प्रतिक्रिया दें";
+    Reactions => "रिएक्शन";
     Reply => "जवाब दें";
     ImageTapToDownload => "फ़ोटो";
     Image => "[तस्वीर]";

@@ -11,8 +11,9 @@ use gpui_component::ActiveTheme as _;
 use gpui_component::button::ButtonVariants as _;
 use gpui_component::{Icon, IconName, Sizable as _};
 
+use crate::app::reactors::{ReactionFace, ReactorsCard};
 use crate::app::{BubbleIds, WhatsAppApp};
-use crate::components::{ProductIcon, parts};
+use crate::components::{Avatar, ProductIcon, parts};
 use crate::theme::Metrics;
 
 /// The reaction chips hanging off a bubble's lower edge.
@@ -25,20 +26,22 @@ pub fn render_reactions_with_total(
     reactions: HashMap<String, Vec<String>>,
     is_from_me: bool,
     show_total: bool,
-    names: &HashMap<String, String>,
+    mut faces: HashMap<String, Vec<ReactionFace>>,
+    chat_jid: &SharedString,
     message_id: &str,
+    max_width: gpui::Pixels,
     entity: Entity<WhatsAppApp>,
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    // Most-reacted first, ties broken by emoji so the order is stable between
-    // frames rather than following the hash map.
     let total: usize = reactions.values().map(Vec::len).sum();
-    let mut sorted: Vec<_> = reactions.into_iter().collect();
-    sorted.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.cmp(&b.0)));
+    let sorted = crate::app::reactors::by_count(reactions);
+    let ground = cx.theme().secondary;
 
     div()
         .flex()
+        .flex_wrap()
+        .max_w(max_width)
         .gap(metrics.space_xs())
         .mt(-metrics.reaction_overlap())
         .px(metrics.space_md())
@@ -64,24 +67,24 @@ pub fn render_reactions_with_total(
                 .enumerate()
                 .map(|(index, (emoji, senders))| {
                     let count = senders.len();
-                    let named: Vec<&str> = senders
-                        .iter()
-                        .filter_map(|jid| names.get(jid).map(String::as_str))
-                        .collect();
+                    let faces = faces.remove(&emoji).unwrap_or_default();
+                    let shown = faces.len();
                     let emoji: SharedString = emoji.into();
                     let toggle_emoji = emoji.to_string();
                     let toggle_id = message_id.to_string();
                     let toggle_entity = entity.clone();
+                    let selector = format!("reaction-chip-{message_id}-{index}");
                     let chip = div()
-                        .id(SharedString::from(format!(
-                            "reaction-chip-{message_id}-{index}"
-                        )))
+                        .id(SharedString::from(selector.clone()))
+                        .debug_selector(move || selector)
                         .flex()
+                        .flex_shrink_0()
                         .items_center()
-                        .gap(metrics.space_xxs())
+                        .h(metrics.reaction_height())
+                        .gap(metrics.space_xs())
                         .px(metrics.space_sm())
                         .rounded_full()
-                        .bg(cx.theme().secondary)
+                        .bg(ground)
                         .border_1()
                         .border_color(cx.theme().border)
                         .cursor_pointer()
@@ -91,28 +94,63 @@ pub fn render_reactions_with_total(
                                 app.toggle_reaction(&toggle_id, &toggle_emoji, window, cx)
                             });
                         })
-                        .child(crate::components::emoji_art::symbol(
-                            &emoji,
-                            metrics.text_small() * 1.18,
-                        ))
-                        // A lone reaction needs no "1" beside it; the chip is the count.
-                        .when(count > 1 || show_total, |el| {
+                        .child(
+                            // The text of a reaction comes from the network,
+                            // and one that is no emoji is drawn as it is.
+                            div()
+                                .max_w(metrics.touch_target() * 2.0)
+                                .truncate()
+                                .line_height(gpui::relative(1.0))
+                                .child(crate::components::emoji_art::symbol(
+                                    &emoji,
+                                    metrics.reaction_emoji(),
+                                )),
+                        )
+                        .when(shown > 0, |el| {
+                            el.child(div().flex().items_center().children(
+                                faces.into_iter().enumerate().map(|(place, face)| {
+                                    // Overlapping, each ringed in the chip's colour.
+                                    div()
+                                        .when(place > 0, |el| el.ml(-metrics.space_sm()))
+                                        .rounded_full()
+                                        .border_1()
+                                        .border_color(ground)
+                                        .bg(ground)
+                                        .child(
+                                            Avatar::new(face.jid, "", metrics.reaction_avatar())
+                                                .picture(face.picture, None),
+                                        )
+                                }),
+                            ))
+                        })
+                        // The pictures are the count until there are more
+                        // people than pictures. A channel names nobody: there
+                        // the number is all there is.
+                        .when(count > shown.max(1) || (shown == 0 && show_total), |el| {
                             el.child(
                                 div()
                                     .font_features(crate::components::parts::tabular())
                                     .text_size(metrics.text_micro())
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(count.to_string()),
+                                    .child(if shown == 0 {
+                                        count.to_string()
+                                    } else {
+                                        format!("+{}", count - shown)
+                                    }),
                             )
                         });
-                    chip.when(!named.is_empty(), |el| {
-                        let tip = SharedString::from(crate::tr!(
-                            reaction_breakdown,
-                            emoji.clone(),
-                            named.join(", ")
-                        ));
-                        el.tooltip(move |window, cx| {
-                            gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    chip.when(shown > 0, |el| {
+                        let app = entity.clone();
+                        let chat = chat_jid.clone();
+                        let message = SharedString::from(message_id.to_owned());
+                        el.tooltip_show_delay(HOVER_DELAY).tooltip(move |_, cx| {
+                            ReactorsCard::build(
+                                app.clone(),
+                                chat.clone(),
+                                message.clone(),
+                                emoji.clone(),
+                                cx,
+                            )
                         })
                     })
                 }),
@@ -212,6 +250,9 @@ pub fn render_reaction_picker(
         metrics.space_md(),
     )
 }
+
+/// How long the pointer rests on a chip before it says who reacted.
+const HOVER_DELAY: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// How long one emoji takes to pop, and how far behind the previous one it
 /// starts: six of them land in about a third of a second.
