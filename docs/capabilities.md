@@ -105,6 +105,7 @@
 | View deleted messages and statuses | ✅ | Only deletions that arrive while it is on, for content Velo had received; your own deletions still wipe |
 | Allow chats through Focus | ✅ | |
 | Hide call buttons | ✅ | |
+| Sender's device beside the time | 🟡 | Android, Apple or a computer, from the shape of the message ID. Not official: an unknown shape shows nothing |
 | Focus mode, quiet hours | ✅ | Unit tested; badges still count |
 | Unlimited pins (local) | ✅ | Only this computer sees them |
 | Hidden chats | ✅ | Shown again from Labs |

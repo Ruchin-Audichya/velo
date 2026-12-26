@@ -12,6 +12,7 @@ mod media;
 mod poll;
 mod quote;
 mod reactions;
+mod sender_device;
 mod system;
 
 use crate::retained_image::RetainedImage;
@@ -28,6 +29,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 
 pub use audio::SPEEDS;
+pub(crate) use sender_device::sender_device_label;
 pub use system::render_encryption_notice;
 
 use media::{MediaProps, render_media_content};
@@ -39,6 +41,8 @@ use reactions::{
     render_full_reaction_picker, render_hover_actions, render_reaction_picker,
     render_reactions_with_total,
 };
+
+use sender_device::render_sender_device;
 
 use crate::app::{
     BubbleIds, CopyMessage, DeleteMessage, DownloadMessage, EditMessage, OpenMessageLink,
@@ -121,6 +125,8 @@ pub struct BubbleProps {
     pub is_preparing: bool,
     /// Names this window already knows for reaction senders, keyed by JID.
     pub reaction_names: std::collections::HashMap<String, String>,
+    /// What it was sent from, when that is known and to be shown.
+    pub sender_device: Option<velo_core::SenderDevice>,
 }
 
 /// How far into the voice note the player is.
@@ -788,11 +794,13 @@ pub fn render_message_bubble(
                             )
                         })
                         .child(render_meta(
+                            props
+                                .sender_device
+                                .map(|device| (device, message_id.as_str())),
                             time,
                             status,
                             is_from_me,
-                            edited,
-                            ids.edited.clone(),
+                            edited.then(|| ids.edited.clone()),
                             metrics,
                             cx,
                         ))
@@ -1135,13 +1143,14 @@ fn style_bubble_surface<E: Styled>(
     }
 }
 
-/// The time and, on our own messages, its tick.
+/// The time and, on our own messages, its tick; what it was sent from before
+/// them, where that is shown.
 fn render_meta(
+    device: Option<(velo_core::SenderDevice, &str)>,
     time: SharedString,
     status: Option<velo_core::MessageStatus>,
     is_from_me: bool,
-    edited: bool,
-    edited_id: SharedString,
+    edited: Option<SharedString>,
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
@@ -1159,7 +1168,8 @@ fn render_meta(
         .flex_shrink_0()
         .items_center()
         .gap(metrics.space_xs())
-        .children(edited.then(|| {
+        .children(device.map(|(device, id)| render_sender_device(device, id, colour, metrics)))
+        .children(edited.map(|edited_id| {
             let selector = edited_id.clone();
             div()
                 .id(edited_id)

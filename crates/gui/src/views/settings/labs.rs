@@ -618,6 +618,40 @@ pub fn render(
         ));
     }
 
+    if shows("sender device sent from android iphone apple computer")
+        || [crate::tr!(LabsDevice), crate::tr!(LabsDeviceMark)]
+            .into_iter()
+            .any(shows)
+    {
+        let body = setting_card(
+            vec![setting_row(
+                crate::tr!(LabsDeviceMark),
+                Some(crate::tr!(LabsDeviceMarkHint)),
+                toggle(
+                    "labs-sender-device",
+                    labs.show_sender_device,
+                    on,
+                    entity.clone(),
+                    |l, v| l.show_sender_device = v,
+                ),
+                metrics,
+                cx,
+            )],
+            metrics,
+            cx,
+        )
+        .into_any_element();
+        modules.push(module(
+            Icon::new(ProductIcon::DeviceComputer),
+            crate::tr!(LabsDevice),
+            crate::tr!(LabsDeviceHint),
+            count(&[labs.show_sender_device]),
+            body,
+            metrics,
+            cx,
+        ));
+    }
+
     if shows("calls call buttons header phone video")
         || [crate::tr!(LabsCalls), crate::tr!(LabsHideCalls)]
             .into_iter()

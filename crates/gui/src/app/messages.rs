@@ -410,6 +410,7 @@ mod tests {
                 .children(self.rows.iter().cloned().map(|(jid, is_group, message)| {
                     let props = BubbleProps {
                         reaction_at: None,
+                        sender_device: velo_core::SenderDevice::of(&message),
                         chat_jid: jid.into(),
                         ids: BubbleIds::of(&message),
                         selection_order: 0,
@@ -839,6 +840,43 @@ mod tests {
         ] {
             assert!(cx.debug_bounds(unmarked).is_none(), "{unmarked}");
         }
+    }
+
+    #[gpui::test]
+    fn a_known_device_is_marked_and_an_unknown_one_is_not(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::theme::init(cx);
+        });
+        let ids = [
+            "AC00112233445566778899AABBCCDDEE",
+            "3A00112233445566778A",
+            "3EB000112233445566AABB",
+            "UNKNOWN",
+        ];
+        let rows = ids
+            .into_iter()
+            .map(|id| {
+                let message = fixtures::message(id, fixtures::PEER, "ok");
+                (fixtures::PEER.into(), false, message)
+            })
+            .collect();
+        let window = cx.open_window(gpui::size(gpui::px(1000.), gpui::px(800.)), |window, cx| {
+            let app = cx.new(WhatsAppApp::new);
+            let fixture = cx.new(|_| EditedBubbleFixture { app, rows });
+            gpui_component::Root::new(fixture, window, cx)
+        });
+        let mut cx = gpui::VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        for known in [
+            "device-AC00112233445566778899AABBCCDDEE",
+            "device-3A00112233445566778A",
+            "device-3EB000112233445566AABB",
+        ] {
+            assert!(cx.debug_bounds(known).is_some(), "{known}");
+        }
+        assert!(cx.debug_bounds("device-UNKNOWN").is_none());
     }
 
     fn typing(names: &[&str]) -> TypingSummary {

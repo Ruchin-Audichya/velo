@@ -39,6 +39,7 @@ mod presence;
 mod quoted;
 mod receipts;
 mod rich_text;
+mod sender_device;
 mod status;
 mod system_notice;
 mod whatsapp_links;
@@ -97,6 +98,7 @@ pub use rich_text::{
     Emphasis, RichText, Span as TextSpan, parse as parse_rich_text,
     plain_text as plain_message_text,
 };
+pub use sender_device::SenderDevice;
 pub use status::{StatusAuthor, StatusFeed};
 mod call_history;
 pub use call_history::CallHistoryEntry;

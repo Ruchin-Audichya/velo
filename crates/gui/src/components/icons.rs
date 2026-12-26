@@ -78,11 +78,16 @@ pub enum ProductIcon {
     Forward,
     /// Picking messages out for a bulk action, in the context menu.
     SelectBox,
+    /// What a message was sent from, beside its time. Velo's own drawings,
+    /// not the makers' logos.
+    DeviceAndroid,
+    DeviceApple,
+    DeviceComputer,
 }
 
 impl ProductIcon {
     /// Every icon, so a test can prove each one actually loads.
-    pub const ALL: [Self; 54] = [
+    pub const ALL: [Self; 57] = [
         Self::Phone,
         Self::PhoneOff,
         Self::Video,
@@ -137,6 +142,9 @@ impl ProductIcon {
         Self::Pencil,
         Self::Forward,
         Self::SelectBox,
+        Self::DeviceAndroid,
+        Self::DeviceApple,
+        Self::DeviceComputer,
     ];
 
     /// Path inside the embedded asset bundle.
@@ -196,6 +204,9 @@ impl ProductIcon {
             Self::Pencil => "icons/pencil.svg",
             Self::Forward => "icons/forward.svg",
             Self::SelectBox => "icons/select-box.svg",
+            Self::DeviceAndroid => "icons/device-android.svg",
+            Self::DeviceApple => "icons/device-apple.svg",
+            Self::DeviceComputer => "icons/device-computer.svg",
         }
     }
 }

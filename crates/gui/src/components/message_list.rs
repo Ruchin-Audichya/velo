@@ -432,6 +432,10 @@ fn render_row(
                 total_secs: app.audio_total_secs(),
             });
             let props = BubbleProps {
+                // How a channel's posts come by their ids is not known.
+                sender_device: (!chat_jid.ends_with("@newsletter"))
+                    .then(|| crate::labs::sender_device_shown(msg))
+                    .flatten(),
                 reaction_at: app.reaction_arrivals.start(chat_jid, message_id),
                 pinned: app.selected_chat_data().is_some_and(|chat| {
                     chat.pinned_messages.iter().any(|(id, _, expires)| {

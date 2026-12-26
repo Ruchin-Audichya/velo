@@ -41,6 +41,13 @@ catalog! {
     LabsScheduleHint => ("Messages that send themselves, once or on repeat.", "Envie mensagens uma vez ou de forma recorrente.");
     LabsCallsHint => ("Keep the voice and video call buttons out of the chat header. Calls can still come in.", "Oculte os botões de voz e vídeo no topo da conversa. Você ainda recebe chamadas.");
     LabsHeaderHint => ("A calmer chat header.", "Menos botões no topo da conversa.");
+    LabsDevice => ("Sender's device", "Aparelho de quem envia");
+    LabsDeviceHint => ("Android, Apple or a computer, beside the time.", "Android, Apple ou computador, ao lado da hora.");
+    LabsDeviceMark => ("Show what messages were sent from", "Mostrar de onde as mensagens foram enviadas");
+    LabsDeviceMarkHint => ("Worked out on this computer from each message's ID, so it can be wrong. Nothing is asked or sent. Messages Velo can't place show nothing.", "O Velo descobre isso neste computador pelo ID da mensagem e pode errar. Nada é consultado nem enviado. Sem certeza, nada aparece.");
+    SentFromAndroid => ("Sent from Android", "Enviada de um Android");
+    SentFromApple => ("Sent from an Apple device", "Enviada de um aparelho Apple");
+    SentFromComputer => ("Sent from a computer", "Enviada de um computador");
     LabsPluginsHint => ("Add-ons you install yourself, each asking only for what it needs.", "Você instala os complementos e cada um pede só o necessário.");
     LabsResetHint => ("Turns every experiment off and forgets local pins, hidden chats and the PIN. Quick replies and reminders stay.", "Desativa os experimentos e esquece fixações locais, conversas ocultas e o PIN. Mantém respostas rápidas e lembretes.");
     LabsMoreHint => ("Add-ons, and a clean slate.", "Complementos e opções para recomeçar.");

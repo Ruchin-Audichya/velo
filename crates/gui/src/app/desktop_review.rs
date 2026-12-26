@@ -2,6 +2,8 @@
 //! Compare fixed-size captures with VELO_REVIEW_FONT set to an installed
 //! family. Leave it unset for the production default. VELO_REVIEW_MIXED=1
 //! exercises script fallback; VELO_REVIEW_MESSAGE_SCALE uses percentages.
+//! VELO_REVIEW_DEVICES marks what messages were sent from: `group`, `direct`,
+//! `info` for Message info, or with VELO_REVIEW_LABS the switch itself.
 use super::*;
 use crate::theme::{self, Preset, ThemeSettings};
 use gpui::{Bounds, WindowBounds, WindowOptions, px, size};
@@ -415,6 +417,112 @@ fn review_message_info(app: &mut WhatsAppApp, mode: &str, cx: &mut Context<Whats
     });
 }
 
+/// One message of every kind that can carry a device mark, or go without.
+/// The ids only have the shapes of real ones.
+fn review_sender_devices(
+    app: &mut WhatsAppApp,
+    mode: &str,
+    window: &mut Window,
+    cx: &mut Context<WhatsAppApp>,
+) {
+    let group = mode == "group";
+    let jid = if group {
+        "review-devices@g.us"
+    } else {
+        "review-devices@example.invalid"
+    };
+    let mut chat = Chat::new(jid.into());
+    chat.is_group = group;
+    chat.name = if group { "Studio collective" } else { "Mira" }.into();
+    let picture =
+        || Arc::new(include_bytes!("../../assets/wallpapers/previews/sunset-coast.jpg").to_vec());
+    // A plain disc: a sticker has to be a WebP to be drawn.
+    let sticker = || {
+        let disc = image::RgbaImage::from_fn(128, 128, |x, y| {
+            let (x, y) = (x as i32 - 64, y as i32 - 64);
+            let inside = x * x + y * y < 60 * 60;
+            image::Rgba([240, 180, 60, if inside { 255 } else { 0 }])
+        });
+        let mut bytes = Vec::new();
+        image::codecs::webp::WebPEncoder::new_lossless(&mut bytes)
+            .encode(disc.as_raw(), 128, 128, image::ExtendedColorType::Rgba8)
+            .expect("fixture WebP");
+        Arc::new(bytes)
+    };
+    let now = wacore::time::now_utc();
+    let long = "Around four would be perfect. The sun comes through the west windows just before five, so we can try the lamps in the dark as well.";
+    let rows = [
+        ("AC000000000000000000000000000001", "Mira", "ok"),
+        ("AC000000000000000000000000000002", "Mira", long),
+        (
+            "3A000000000000000003",
+            "Kai",
+            "I can help with the lighting.",
+        ),
+        ("3A000000000000000004", "Kai", "[photo]"),
+        ("3EB0000000000000000005", "Arun", "Sent the guest list"),
+        ("AC000000000000000000000000000006", "Arun", "[sticker]"),
+        ("unknown-7", "Noor", "Nobody can tell where this is from."),
+        ("3A000000000000000008", "", "From my phone"),
+        ("3EB0000000000000000009", "", "👍 from here"),
+        ("3EB000000000000000000A", "", "[photo]"),
+    ];
+    for (index, (id, name, body)) in rows.into_iter().enumerate() {
+        let from_me = name.is_empty();
+        let mut message = if from_me {
+            ChatMessage::new_outgoing(id.into(), body.into())
+        } else {
+            let sender = if group {
+                format!("{}@example.invalid", name.to_lowercase())
+            } else {
+                jid.to_owned()
+            };
+            ChatMessage::new_incoming(id.into(), sender, body.into())
+        };
+        if from_me {
+            message.status = velo_core::MessageStatus::Read;
+        } else if group {
+            message.sender_name = Some(name.into());
+        }
+        let media = match body {
+            "[photo]" => {
+                let mut photo =
+                    velo_core::MediaContent::image(picture(), "image/jpeg".into(), false);
+                photo.width = Some(1600);
+                photo.height = Some(1000);
+                Some(photo)
+            }
+            "[sticker]" => Some(velo_core::MediaContent::sticker(
+                sticker(),
+                "image/webp".into(),
+                false,
+                false,
+            )),
+            _ => None,
+        };
+        if media.is_some() {
+            message.content.clear();
+            message.is_text = false;
+            message.media = media;
+        }
+        message.edited = index == 1;
+        message.timestamp = now - chrono::TimeDelta::minutes(12 - index as i64);
+        chat.messages.push(message);
+    }
+    app.chats.push(Arc::new(chat));
+    app.invalidate_chat_cache();
+    app.select_chat(jid.into(), ChatOpen::ToCompose, window, cx);
+    if mode == "info" {
+        let id = "3A000000000000000008";
+        app.open_message_info(jid, id, cx);
+        app.review_message_info_answer(velo_core::MessageInfo {
+            chat_jid: jid.into(),
+            message_id: id.into(),
+            recipients: Vec::new(),
+        });
+    }
+}
+
 /// Isolated chat-path fixtures for unread, group avatars, reactions and `@`.
 fn review_chat_polish(
     app: &mut WhatsAppApp,
@@ -665,6 +773,13 @@ fn synthetic_desktop() {
                 app.destination = Destination::Chats;
                 app.set_modal_window(window.window_handle());
                 seed_chats(app);
+                let devices = std::env::var("VELO_REVIEW_DEVICES").ok();
+                if devices.is_some() {
+                    crate::labs::review(|labs| {
+                        labs.enabled = true;
+                        labs.show_sender_device = true;
+                    });
+                }
                 let appearance = std::env::var_os("VELO_REVIEW_APPEARANCE").is_some();
                 if appearance || std::env::var_os("VELO_REVIEW_LABS").is_some() {
                     // Show the settings state directly without requesting storage or plugins.
@@ -676,6 +791,15 @@ fn synthetic_desktop() {
                     };
                     app.settings
                         .update(cx, |settings, cx| settings.show(state, cx));
+                    if devices.is_some() && !appearance {
+                        // Only this experiment, or it is below the fold.
+                        app.ensure_labs_inputs(window, cx);
+                        if let Some(search) = &app.labs_search {
+                            search.update(cx, |search, cx| {
+                                search.set_value(crate::tr!(LabsDevice), window, cx)
+                            });
+                        }
+                    }
                     return;
                 }
                 if std::env::var_os("VELO_REVIEW_NEWS").is_some() {
@@ -695,6 +819,9 @@ fn synthetic_desktop() {
                 }
                 if let Ok(mode) = std::env::var("VELO_REVIEW_MESSAGE_INFO") {
                     review_message_info(app, &mode, cx);
+                }
+                if let Some(mode) = &devices {
+                    review_sender_devices(app, mode, window, cx);
                 }
                 if std::env::var_os("VELO_REVIEW_GALLERY").is_some() {
                     app.files_open = std::env::var_os("VELO_REVIEW_VIEWER").is_none();

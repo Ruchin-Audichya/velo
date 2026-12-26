@@ -97,6 +97,9 @@ pub struct Labs {
     /// Storage preference: auto-download incoming/viewed media by type.
     /// Kept here like `voice_speed` rather than gated on `Labs::enabled`.
     pub auto_download: AutoDownload,
+    /// Show what each message was sent from, beside its time.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub show_sender_device: bool,
 }
 
 impl Labs {
@@ -128,6 +131,11 @@ impl Labs {
     /// Whether messages others deleted are kept and shown.
     pub fn shows_deleted(&self) -> bool {
         self.on(self.show_deleted)
+    }
+
+    /// Whether messages show what they were sent from.
+    pub fn shows_sender_device(&self) -> bool {
+        self.on(self.show_sender_device)
     }
 
     /// The language to listen for: its code, and its name to show. `None` to
@@ -249,6 +257,17 @@ pub fn shows_deleted_now() -> bool {
         .shows_deleted()
 }
 
+/// What `message` was sent from, if that is to be shown: asked once per
+/// message drawn, like [`shows_deleted_now`].
+pub fn sender_device_shown(message: &velo_core::ChatMessage) -> Option<velo_core::SenderDevice> {
+    CURRENT
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .shows_sender_device()
+        .then(|| velo_core::SenderDevice::of(message))
+        .flatten()
+}
+
 /// Whether a message's content is gone from view: deleted by its sender,
 /// and either not kept or not to be shown.
 pub fn hidden_by_delete(message: &velo_core::ChatMessage) -> bool {
@@ -280,9 +299,31 @@ pub fn update(change: impl FnOnce(&mut Labs)) -> Result<(), String> {
     std::fs::rename(&temporary, &path).map_err(|error| error.to_string())
 }
 
+/// Change the settings for the synthetic review window only: the file is the
+/// reader's own and stays as it is.
+#[cfg(all(test, any(target_os = "windows", target_os = "linux")))]
+pub(crate) fn review(change: impl FnOnce(&mut Labs)) {
+    change(&mut CURRENT.write().unwrap_or_else(|e| e.into_inner()));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sender_device_needs_labs_and_is_saved_only_when_on() {
+        let mut labs: Labs = serde_json::from_str("{}").unwrap();
+        assert!(!labs.show_sender_device);
+        let saved = serde_json::to_string(&labs).unwrap();
+        assert!(!saved.contains("show_sender_device"));
+
+        labs.show_sender_device = true;
+        assert!(!labs.shows_sender_device());
+        labs.enabled = true;
+        assert!(labs.shows_sender_device());
+        let saved = serde_json::to_string(&labs).unwrap();
+        assert_eq!(serde_json::from_str::<Labs>(&saved).unwrap(), labs);
+    }
 
     #[test]
     fn presence_and_deleted_switches_need_labs_on() {

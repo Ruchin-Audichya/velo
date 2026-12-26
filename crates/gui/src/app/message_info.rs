@@ -44,6 +44,8 @@ pub(super) struct MessageInfoPanel {
     is_group: bool,
     preview: String,
     sent_at: DateTime<Utc>,
+    /// What it was sent from, when that is known and to be shown.
+    device: Option<velo_core::SenderDevice>,
     /// The tab the reader chose. Until they do, the panel opens on the first
     /// one with anybody in it.
     tab: Option<Tab>,
@@ -86,6 +88,7 @@ impl WhatsAppApp {
             is_group: chat.is_group,
             preview: message.preview_text().chars().take(240).collect(),
             sent_at: message.timestamp,
+            device: crate::labs::sender_device_shown(message),
             tab: None,
             refresh_queued: false,
             answer: None,
@@ -356,7 +359,7 @@ fn render_preview(
         || product.hsla(product.palette.message_sent).into(),
         |glass| glass.bubble(true),
     );
-    div().flex().flex_shrink_0().justify_end().child(
+    let bubble = div().flex().flex_shrink_0().justify_end().child(
         div()
             .max_w_full()
             .min_w_0()
@@ -391,7 +394,21 @@ fn render_preview(
                         cx,
                     )),
             ),
-    )
+    );
+    div()
+        .flex()
+        .flex_col()
+        .flex_shrink_0()
+        .gap(metrics.space_xs())
+        .child(bubble)
+        .children(panel.device.map(|device| {
+            note(
+                crate::components::message_bubble::sender_device_label(device),
+                metrics,
+                cx,
+            )
+            .text_right()
+        }))
 }
 
 fn headline(text: impl Into<SharedString>, metrics: Metrics) -> gpui::Stateful<gpui::Div> {
