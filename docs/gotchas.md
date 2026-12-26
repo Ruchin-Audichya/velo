@@ -1841,6 +1841,18 @@ Non-obvious behaviour, and the reasoning behind it. Read the entry before changi
   or starred outgoing rows that survive the action.
   Ordinary live misses still disappear. A phone echo or server ACK alone is
   still one tick; two ticks require recipient delivery evidence.
+- **A group receipt is one member's, and the ticks are everybody's.** The
+  store files it and moves `messages.status` only when each person who was in
+  the group at the time of the message has got that far (`store/group_ticks.rs`).
+  Who that was comes from the library's `group_metadata`, with the joins and
+  leaves recorded in the timeline since then taken back, so a later member is
+  not waited for and one who left still is. The library drops that list when
+  membership changes while the group is not in its cache; without one nothing
+  moves, and the session asks for it when a receipt arrives or the group is
+  opened. The live `ReceiptReceived` stays per person, for message info and
+  plugins, and a front end must not turn it into ticks. History's own status is
+  taken as the group's total. `group_tick_repairs` lists the groups saved before
+  this rule: each is settled downwards once, when its list is known.
 - **Migration versions are shared with `whatsapp-rust-sqlite-storage`, so name
   them apart.** `chat-store` and the device store migrate the *same SQLite
   file*, and diesel keeps one ledger — `__diesel_schema_migrations` — for both.

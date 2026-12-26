@@ -173,10 +173,16 @@ pub(super) fn apply(
                 continue;
             };
             if !revoked {
-                let advanced = super::receipt::advance_status(conn, device, &key, &id, status)?;
+                // One member's receipt does not speak for a group.
+                let group = super::group_ticks::is_group(&key);
+                let advanced =
+                    !group && super::receipt::advance_status(conn, device, &key, &id, status)?;
                 let recorded = super::receipt::record_receipt(
                     conn, device, &key, &id, &user, status, timestamp,
                 )?;
+                if group && recorded {
+                    changes.group_receipt(&key, &id);
+                }
                 if advanced || recorded {
                     changes.message_chats.insert(wire_chat.clone());
                     changes.message_chats.insert(key);

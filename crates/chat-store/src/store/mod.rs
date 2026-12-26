@@ -18,6 +18,7 @@ mod edit;
 mod event;
 mod group_hierarchy;
 mod group_membership;
+mod group_ticks;
 mod history_sync;
 mod inbound;
 pub(crate) mod message_identity;
@@ -187,6 +188,8 @@ pub(crate) enum WriterMsg {
     /// first history page lands.
     EnsureChat(Jid),
     GroupJoined(Jid, i64),
+    /// The member list of a group was saved where there was none.
+    GroupMembersKnown(Jid),
     RestoreChannel(Jid),
     /// Delete local rows for channels the server no longer lists as followed.
     /// Candidates are the local newsletter JIDs observed before the server
@@ -618,6 +621,7 @@ impl ChatStore {
                         device_id,
                         &mut changes,
                     )?;
+                    group_ticks::repair_known(conn, device_id, &mut changes)?;
                     avatar::recover(conn, device_id)?;
                     use crate::schema::avatar_descriptors::dsl;
                     let highest: Option<i64> = dsl::avatar_descriptors
@@ -1155,6 +1159,14 @@ impl ChatStore {
     pub fn group_joined(&self, group: &Jid, at_ms: i64) -> Result<()> {
         self.tx
             .send(WriterMsg::GroupJoined(group.clone(), at_ms))
+            .map_err(|error| ChatStoreError::Store(StoreError::Validation(error.to_string())))
+    }
+
+    /// Settle the ticks that waited for a group's member list, once the
+    /// library has saved one.
+    pub fn group_members_known(&self, group: &Jid) -> Result<()> {
+        self.tx
+            .send(WriterMsg::GroupMembersKnown(group.clone()))
             .map_err(|error| ChatStoreError::Store(StoreError::Validation(error.to_string())))
     }
 

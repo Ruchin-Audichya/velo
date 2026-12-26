@@ -147,6 +147,7 @@ async fn recipient_delivery_survives_database_reopen_and_stale_ack() {
         .await
         .unwrap();
     let store = ChatStore::new(&db).await.unwrap();
+    save_members(&db, &[(PEER, None)]).await;
     for chat in [PEER, GROUP] {
         store
             .record_outgoing(

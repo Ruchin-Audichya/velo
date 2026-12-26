@@ -269,8 +269,17 @@ impl Chat {
             // with, and the push name on group bubbles. `advance` is what
             // makes this safe in both directions — whichever side is further
             // along wins, so a reload can neither un-fail a send nor pull a
-            // read bubble back to delivered.
-            message.status.advance(existing.status);
+            // read bubble back to delivered. A group's ticks past Sent only
+            // ever come from the store, which counts the members, so there
+            // its answer stands even where it took back a tick given too soon.
+            let counted_by_store = self.is_group
+                && message.is_from_me
+                && existing.status >= MessageStatus::Delivered
+                && !existing.is_failed()
+                && message.status.has_left_this_device();
+            if !counted_by_store {
+                message.status.advance(existing.status);
+            }
             // An accepted edit cannot become unedited. A history read begun
             // before that commit can finish after the live edit acknowledgement;
             // its stale row must not briefly remove the label while the next
@@ -619,6 +628,51 @@ mod tests {
             "hi".into(),
         ));
         assert_eq!(chat.unread_count, u32::MAX);
+    }
+
+    /// The store counts a group's members and can take back a tick that was
+    /// given for one of them. Between two people a late reload still cannot.
+    #[test]
+    fn only_a_groups_ticks_follow_the_store_down() {
+        let row = |status| {
+            let mut row = make_message("m1", 10);
+            row.is_from_me = true;
+            row.status = status;
+            row
+        };
+        for (jid, held, stored, expected) in [
+            (
+                "120363000000000001@g.us",
+                MessageStatus::Read,
+                MessageStatus::Sent,
+                MessageStatus::Sent,
+            ),
+            (
+                fixtures::PEER,
+                MessageStatus::Read,
+                MessageStatus::Sent,
+                MessageStatus::Read,
+            ),
+            // The live acknowledgement can be ahead of the store, and a
+            // failure stays one.
+            (
+                "120363000000000001@g.us",
+                MessageStatus::Sent,
+                MessageStatus::Pending,
+                MessageStatus::Sent,
+            ),
+            (
+                "120363000000000001@g.us",
+                MessageStatus::Failed,
+                MessageStatus::Sent,
+                MessageStatus::Failed,
+            ),
+        ] {
+            let mut chat = Chat::new(jid.to_string());
+            chat.messages = vec![row(held)];
+            chat.insert_history_message(row(stored));
+            assert_eq!(chat.messages[0].status, expected, "{held:?} in {jid}");
+        }
     }
 
     /// A late `SendFailed` must not overwrite an answer the server already

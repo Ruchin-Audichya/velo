@@ -427,6 +427,9 @@ pub(super) fn apply_history_message(
                     },
                     cs,
                 )?;
+                if from_me && !shared && super::group_ticks::is_group(chat) {
+                    super::group_ticks::file_history(conn, device_id, chat, msg_id, wmi, cs)?;
+                }
                 if shared && stored_row == StoredRow::Inserted {
                     use schema::messages::dsl;
                     diesel::update(

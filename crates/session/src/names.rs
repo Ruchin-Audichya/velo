@@ -23,7 +23,7 @@
 //! group. A full history reload is what re-reads the address book, so it is
 //! also what forgets these.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -125,6 +125,12 @@ pub(crate) struct NameBook {
     /// consequently `forget` cannot slip between that comparison and write
     /// and let an old miss repopulate the cache it just cleared.
     cache: Mutex<NameCache>,
+    /// Groups whose member list is being asked for, so that a burst of
+    /// receipts asks once.
+    member_lists: Mutex<HashSet<String>>,
+    /// One such question at a time: a reconnect can bring receipts for many
+    /// groups at once.
+    pub(crate) member_list_lane: tokio::sync::Mutex<()>,
 }
 
 #[derive(Default)]
@@ -144,7 +150,19 @@ impl NameBook {
         Self {
             chat_store,
             cache: Mutex::new(NameCache::default()),
+            member_lists: Mutex::default(),
+            member_list_lane: tokio::sync::Mutex::default(),
         }
+    }
+
+    /// Whether nobody is asking for this group's member list yet. The caller
+    /// then does, and says so with [`Self::member_list_done`].
+    pub(crate) fn begin_member_list(&self, group: &str) -> bool {
+        lock(&self.member_lists).insert(group.to_owned())
+    }
+
+    pub(crate) fn member_list_done(&self, group: &str) {
+        lock(&self.member_lists).remove(group);
     }
 
     /// The same durable store the live path uses for names and chat policy.

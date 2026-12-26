@@ -347,6 +347,7 @@ impl WhatsAppClient {
                     live_roster_with_pairs(&live.client, &group, None).await
             {
                 learn_pairs(&live, pairs, &reload).await;
+                super::group_ticks::ensure_members(&live.client, &live.names, &group);
                 for member in &mut roster.members {
                     if !member.is_self
                         && let Ok(jid) = member.jid.parse::<Jid>()

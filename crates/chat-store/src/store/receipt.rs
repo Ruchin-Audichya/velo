@@ -1,6 +1,7 @@
 //! Receipts: the peer's delivery/read/played reports, and our own reads from
-//! another device. The first advance a message's status and file the per-state
-//! rows message info is made of; the second fold into the chat's read state.
+//! another device. The first advance a message's status (in a group only once
+//! they are everybody's, see [`super::group_ticks`]) and file the per-state rows
+//! message info is made of; the second fold into the chat's read state.
 
 use diesel::prelude::*;
 use wacore::types::presence::ReceiptType;
@@ -151,6 +152,10 @@ pub(super) fn apply_receipt(
         _ => return Ok(()),
     };
 
+    // One member's receipt does not speak for a group. It is filed below, and
+    // `group_ticks` moves the ticks once it is everybody's.
+    let is_group = receipt.source.chat.is_group();
+
     // One read-by row per participant, not per device: a member reading on
     // their phone and on Web emits one receipt each.
     let user = receipt.source.sender.to_non_ad_string();
@@ -164,7 +169,7 @@ pub(super) fn apply_receipt(
         // Zero rows covers both the real PN/LID miss and a replay against a
         // row already at/past the target; the alt retry stays harmless for
         // the latter (advance-only) and still heals a lagging split copy.
-        if advance_status(conn, device_id, &chat, msg_id, status)? {
+        if !is_group && advance_status(conn, device_id, &chat, msg_id, status)? {
             wrote = true;
         } else {
             missed.push(msg_id);
@@ -188,7 +193,7 @@ pub(super) fn apply_receipt(
     // Resolved only when something actually missed, so a receipt whose messages
     // all answered under the key they were addressed by pays nothing extra —
     // which is the overwhelmingly common case and the one worth keeping free.
-    let counterparts = if missed.is_empty() || receipt.source.chat.is_group() {
+    let counterparts = if missed.is_empty() || is_group {
         Vec::new()
     } else {
         crate::lid::chat_key_candidates(conn, device_id, &chat)?
@@ -266,7 +271,11 @@ pub(super) fn apply_receipt(
             }
             None => &chat,
         };
-        wrote |= record_receipt(conn, device_id, key, msg_id, &user, status, ts_ms)?;
+        let filed = record_receipt(conn, device_id, key, msg_id, &user, status, ts_ms)?;
+        if is_group && filed {
+            cs.group_receipt(key, msg_id);
+        }
+        wrote |= filed;
     }
 
     if wrote {

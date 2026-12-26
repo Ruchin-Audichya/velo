@@ -6,7 +6,7 @@
 //! one owns the loop, its batching and barrier rules, and the post-commit
 //! invalidation fan-out.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -46,6 +46,19 @@ pub(crate) struct ChangeSet {
     pub(crate) retained_offline_receipts: bool,
     pub(crate) pending_receipt_chats: BTreeSet<String>,
     pub(crate) pending_audio_chats: BTreeSet<String>,
+    /// Our group messages somebody's receipt was filed for, by chat.
+    pub(crate) group_receipts: BTreeMap<String, BTreeSet<String>>,
+    /// Groups whose member list or recorded joins and leaves changed.
+    pub(crate) group_members: BTreeSet<String>,
+}
+
+impl ChangeSet {
+    pub(crate) fn group_receipt(&mut self, chat: &str, msg_id: &str) {
+        self.group_receipts
+            .entry(chat.to_string())
+            .or_default()
+            .insert(msg_id.to_string());
+    }
 }
 
 pub(super) async fn writer_loop(
@@ -322,6 +335,12 @@ async fn attempt_batch(
                     }
                     if cs.retained_offline_receipts {
                         super::offline_receipts::prune(conn, device_id)?;
+                    }
+                    for chat in std::mem::take(&mut cs.group_members) {
+                        super::group_ticks::settle(conn, device_id, &chat, None, &mut cs)?;
+                    }
+                    for (chat, ids) in std::mem::take(&mut cs.group_receipts) {
+                        super::group_ticks::settle(conn, device_id, &chat, Some(&ids), &mut cs)?;
                     }
                     if !cs.pending_audio_chats.is_empty()
                         || (!cs.message_chats.is_empty()
@@ -782,6 +801,10 @@ fn apply_writer_msg(
                 .set((dsl::last_message_ts.eq(*at_ms), dsl::archived.eq(false)))
                 .execute(conn)?;
             cs.message_chats.insert(jid);
+            Ok(())
+        }
+        WriterMsg::GroupMembersKnown(group) => {
+            cs.group_members.insert(group.to_non_ad_string());
             Ok(())
         }
         WriterMsg::EnsureChat(chat) | WriterMsg::RestoreChannel(chat) => {

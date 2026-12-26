@@ -181,7 +181,8 @@ pub mod kinds {
     pub const MESSAGE: i32 = 1;
     /// The connection to WhatsApp changed. `CONNECTION_STATE` says how.
     pub const CONNECTION: i32 = 2;
-    /// A receipt landed on one or more messages.
+    /// A receipt landed on one or more messages. In a group it is one
+    /// member's, not everybody's.
     pub const RECEIPT: i32 = 3;
     /// Somebody reacted to a message.
     pub const REACTION: i32 = 4;

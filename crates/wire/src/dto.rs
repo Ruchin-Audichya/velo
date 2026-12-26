@@ -41,7 +41,8 @@ pub struct MessageDto {
     pub text: Option<String>,
     /// "text", "image", "video", "audio", "document", "sticker", "poll", "reaction", "revoked", "call", "system"
     pub kind: String,
-    /// "pending", "sent", "delivered", "read", "failed"
+    /// "pending", "sent", "delivered", "read", "played", "failed". In a group
+    /// the last three before "failed" are said once they hold for everybody.
     pub status: String,
     pub is_starred: bool,
     pub reply_to_id: Option<String>,

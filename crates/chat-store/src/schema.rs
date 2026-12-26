@@ -127,6 +127,16 @@ diesel::table! {
     }
 }
 
+// Also the device store's: the member list it routes a group's messages by, as
+// JSON. Read (never written) to know who a group message went to.
+diesel::table! {
+    group_metadata (group_jid, device_id) {
+        group_jid -> Text,
+        info -> Binary,
+        device_id -> Integer,
+    }
+}
+
 // Also the device store's: the sync keys every app-state MAC is keyed by.
 // Read (never written) by the session's muted-status removal matching.
 diesel::table! {
@@ -167,6 +177,13 @@ diesel::table! {
         in_snapshot -> Integer,
         muted -> Integer,
         decided_at_ms -> BigInt,
+    }
+}
+
+diesel::table! {
+    group_tick_repairs (device_id, chat_jid) {
+        device_id -> Integer,
+        chat_jid -> Text,
     }
 }
 

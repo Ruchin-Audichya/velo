@@ -339,6 +339,27 @@ fn status_mute_event_with_times(
     )
 }
 
+/// Save who is in [`GROUP`], the way the library does before it sends there.
+/// Each member is the address the group knows them by and their number, when
+/// that is another one.
+pub async fn save_members(store: &SqliteStore, members: &[(&str, Option<&str>)]) {
+    use wacore::client::context::GroupRoutingInfo;
+    use wacore::store::traits::ProtocolStore;
+    use wacore::types::message::AddressingMode;
+    let info = GroupRoutingInfo::with_lid_to_pn_map(
+        members.iter().map(|(member, _)| jid(member)).collect(),
+        AddressingMode::Lid,
+        members
+            .iter()
+            .filter_map(|(member, phone)| Some((jid(member).user, jid((*phone)?))))
+            .collect(),
+    );
+    store
+        .put_group_metadata(GROUP, &serde_json::to_vec(&info).unwrap())
+        .await
+        .expect("save the member list");
+}
+
 /// The whole-chat mark-read (or mark-unread) another device performed.
 pub fn mark_read_event(chat: &str, read: bool, ts_secs: i64) -> Event {
     Event::MarkChatAsReadUpdate(

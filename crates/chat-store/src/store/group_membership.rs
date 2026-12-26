@@ -75,6 +75,7 @@ pub(super) fn apply(
             },
             row_id,
         )?;
+        changes.group_members.insert(chat.clone());
         changes.message_chats.insert(chat);
     }
     Ok(())

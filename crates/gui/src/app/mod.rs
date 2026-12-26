@@ -5328,7 +5328,11 @@ impl WhatsAppApp {
         let Some(chat) = self.find_chat_mut(&chat_jid) else {
             return;
         };
-        let advanced = if receipt_type == ReceiptType::PlayedSelf {
+        let advanced = if is_one_members_receipt(&chat_jid, &receipt_type) {
+            // The store counts the members, and the ticks follow with the
+            // reload it asks for.
+            0
+        } else if receipt_type == ReceiptType::PlayedSelf {
             advance_authorless_self_play(chat, &chat_jid, &message_ids)
         } else {
             chat.advance_status(&message_ids, status)
@@ -5587,6 +5591,15 @@ fn receipt_status(receipt_type: ReceiptType) -> Option<MessageStatus> {
         // Retries, errors and sender echoes say nothing about delivery.
         _ => None,
     }
+}
+
+/// Whether a receipt says what one member of a group did. The ticks there
+/// speak for everybody, so it cannot move them by itself.
+fn is_one_members_receipt(chat_jid: &str, receipt_type: &ReceiptType) -> bool {
+    matches!(
+        receipt_type,
+        ReceiptType::Delivered | ReceiptType::Read | ReceiptType::Played
+    ) && chat_jid.parse::<Jid>().is_ok_and(|jid| jid.is_group())
 }
 
 // The live event has no original-author field. Participant-keyed plays must
@@ -6749,6 +6762,22 @@ mod tests {
             0,
             "our delivery state never belongs on an incoming message"
         );
+    }
+
+    #[test]
+    fn one_members_receipt_does_not_move_a_groups_ticks() {
+        let group = "120363000000000001@g.us";
+        let person = "12025550143@s.whatsapp.net";
+        for receipt in [
+            ReceiptType::Delivered,
+            ReceiptType::Read,
+            ReceiptType::Played,
+        ] {
+            assert!(is_one_members_receipt(group, &receipt));
+            assert!(!is_one_members_receipt(person, &receipt));
+        }
+        // The server's own answer is about the whole message.
+        assert!(!is_one_members_receipt(group, &ReceiptType::Sent));
     }
 
     #[test]
