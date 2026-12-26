@@ -455,7 +455,8 @@ fn class_of(event: &UiEvent) -> Class {
         UiEvent::MessageReceived { .. }
         | UiEvent::HistoryLoaded { .. }
         | UiEvent::ReceiptReceived { .. }
-        | UiEvent::ReactionReceived { .. } => Class::Recoverable,
+        | UiEvent::ReactionReceived { .. }
+        | UiEvent::PollVotesChanged { .. } => Class::Recoverable,
         UiEvent::ChatPresence { .. } | UiEvent::PresenceUpdated { .. } => Class::Ephemeral,
         // A batch of resolved pictures is control, not data. It is bounded by
         // the chunk the resolver publishes (a handful of small strings), and
@@ -500,6 +501,7 @@ fn needs_recovery(event: &UiEvent) -> bool {
         event,
         UiEvent::MessageReceived { .. }
             | UiEvent::ReactionReceived { .. }
+            | UiEvent::PollVotesChanged { .. }
             | UiEvent::HistoryLoaded { .. }
     )
 }
@@ -624,6 +626,15 @@ fn message_bytes(message: &velo_core::ChatMessage) -> usize {
                     .map(|button| string_bytes(&button.label))
                     .sum::<usize>()
         })
+        + message.poll.as_ref().map_or(0, |poll| {
+            string_bytes(&poll.question)
+                + poll
+                    .options
+                    .iter()
+                    .map(|option| string_bytes(option))
+                    .sum::<usize>()
+                + poll_votes_bytes(&poll.votes)
+        })
         + media
         + message
             .reactions
@@ -642,6 +653,18 @@ fn message_bytes(message: &velo_core::ChatMessage) -> usize {
                 + string_bytes(&quoted.sender_name)
                 + string_bytes(&quoted.preview)
         })
+}
+
+fn poll_votes_bytes(votes: &[velo_core::PollVote]) -> usize {
+    votes
+        .iter()
+        .map(|vote| {
+            std::mem::size_of_val(vote)
+                + string_bytes(&vote.voter)
+                + vote.name.as_deref().map(string_bytes).unwrap_or_default()
+                + std::mem::size_of_val(vote.options.as_slice())
+        })
+        .sum()
 }
 
 /// Estimate heap bytes held by the variable-sized fields of an event.
@@ -673,6 +696,11 @@ fn event_strings(event: &UiEvent) -> usize {
                 + string_bytes(sender_jid)
                 + sender_name.as_deref().map(string_bytes).unwrap_or_default()
         }
+        UiEvent::PollVotesChanged {
+            chat_jid,
+            message_id,
+            votes,
+        } => string_bytes(chat_jid) + string_bytes(message_id) + poll_votes_bytes(votes),
         UiEvent::ReceiptReceived {
             chat_jid,
             message_ids,

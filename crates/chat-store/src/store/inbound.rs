@@ -132,6 +132,28 @@ pub(super) fn apply_inbound(
                 cs.message_chats.insert(chat);
             }
         }
+        MessageOp::PollVote {
+            poll_id,
+            payload,
+            iv,
+            sender_timestamp_ms,
+        } => {
+            if super::poll_vote::apply_sealed(
+                conn,
+                device_id,
+                &chat,
+                super::poll_vote::SealedVote {
+                    poll_id: &poll_id,
+                    payload: &payload,
+                    iv: &iv,
+                },
+                &sender,
+                info.source.is_from_me,
+                sender_timestamp_ms.unwrap_or(ts_ms),
+            )? {
+                cs.message_chats.insert(chat);
+            }
+        }
         MessageOp::Edit {
             target_id,
             new_text,

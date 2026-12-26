@@ -24,6 +24,7 @@ pub(crate) mod message_identity;
 mod message_rows;
 mod offline_receipts;
 pub(crate) mod pins;
+pub(crate) mod poll_vote;
 mod reaction;
 pub(crate) mod read_state;
 mod receipt;
@@ -133,6 +134,10 @@ pub(crate) enum WriterMsg {
         chat: Jid,
         message: Box<wa::Message>,
         sender: String,
+    },
+    PollVote {
+        chat: Jid,
+        message: Arc<wa::Message>,
     },
     Event(Arc<Event>),
     Operation {
@@ -1071,6 +1076,14 @@ impl ChatStore {
             .map_err(|e| ChatStoreError::Store(StoreError::Validation(e.to_string())))
     }
 
+    /// Store the vote this client just sent, from the envelope it sent it in.
+    /// Nothing echoes it back to the device that cast it.
+    pub fn record_poll_vote(&self, chat: Jid, message: Arc<wa::Message>) -> Result<()> {
+        self.tx
+            .send(WriterMsg::PollVote { chat, message })
+            .map_err(|e| ChatStoreError::Store(StoreError::Validation(e.to_string())))
+    }
+
     /// Reconcile proven duplicate authors in a chat and, for a 1:1 peer,
     /// merge every PN- and LID-keyed thread in the known alias component.
     ///
@@ -1725,6 +1738,7 @@ mod migration_tests {
                     "INSERT INTO chats (device_id, jid) VALUES (1, 'a@s.whatsapp.net'), (2, 'b@s.whatsapp.net')",
                     "INSERT INTO messages (device_id, chat_jid, msg_id, sender_jid, timestamp_ms, kind) VALUES (1, 'a@s.whatsapp.net', 'a', 'a@s.whatsapp.net', 1, 'text'), (2, 'b@s.whatsapp.net', 'b', 'b@s.whatsapp.net', 1, 'text')",
                     "INSERT INTO reactions (device_id, chat_jid, msg_id, sender_jid, emoji, ts_ms) VALUES (1, 'a@s.whatsapp.net', 'a', 'a@s.whatsapp.net', '👍', 1), (2, 'b@s.whatsapp.net', 'b', 'b@s.whatsapp.net', '👍', 1)",
+                    "INSERT INTO poll_votes (device_id, chat_jid, msg_id, voter_jid, selected, voted_ms) VALUES (1, 'a@s.whatsapp.net', 'a', 'a@s.whatsapp.net', X'', 1), (2, 'b@s.whatsapp.net', 'b', 'b@s.whatsapp.net', X'', 1)",
                     "INSERT INTO contacts (device_id, jid) VALUES (1, 'a@s.whatsapp.net'), (2, 'b@s.whatsapp.net')",
                     "INSERT INTO message_receipts (device_id, chat_jid, msg_id, user_jid, receipt_type, ts_ms) VALUES (1, 'a@s.whatsapp.net', 'a', 'a@s.whatsapp.net', 3, 1), (2, 'b@s.whatsapp.net', 'b', 'b@s.whatsapp.net', 3, 1)",
                     "INSERT INTO media_refs (device_id, file_sha256, file_path, downloaded_at_ms) VALUES (1, X'01', 'a', 1), (2, X'02', 'b', 1)",
@@ -1750,6 +1764,7 @@ mod migration_tests {
             "chats",
             "messages",
             "reactions",
+            "poll_votes",
             "contacts",
             "message_receipts",
             "media_refs",

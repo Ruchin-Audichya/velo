@@ -679,7 +679,7 @@ pub struct PollVoteArgs {
     /// Poll message ID
     #[usage(long)]
     pub poll: String,
-    /// Option indexes to select (0-based)
+    /// Option indexes to select (0-based); none takes the vote back
     pub options: Vec<u32>,
 }
 

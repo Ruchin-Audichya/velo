@@ -196,9 +196,9 @@ velo-cli mcp   # usage-spec KDL for MCP hosts
 
 ## Limits worth knowing
 
-- Poll listing shows the creation (question, options). Live tallies are not
-  decrypted: a vote arrives encrypted to the creation's secret, and
-  counting them is a separate pass the store does not keep.
+- Poll counts hold the votes this device has received. A vote cast before the
+  device was linked, or before a version that keeps votes, is not among them
+  unless a history sync brings it.
 - `history backfill` asks the primary phone for older messages through
   PDO, then re-reads the local store. A phone that refuses the request is
   not fatal; what it warms is what already exists here.

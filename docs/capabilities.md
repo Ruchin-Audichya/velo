@@ -50,7 +50,7 @@
 | Attach menu (Document, Photos & videos, Camera, Audio, Contact, Poll, New sticker) | ✅ | Tried in the app |
 | Photo editing: rotate, crop, Standard / HD | ✅ | Unit tested; HD keeps up to 4096 px |
 | Camera photo | 🟡 | Uses the Settings camera preview; needs a webcam to try |
-| Polls (create, vote) | 🟡 | Creating uses WhatsApp's own poll message; tried up to the composer |
+| Polls (create, vote, change or take back a vote, see who voted) | 🟡 | Creating uses WhatsApp's own poll message; tried up to the composer. Votes are kept and counted from this version on; unit tested |
 | Contact cards | 🟡 | vCard with `waid`; unit tested |
 | Scheduled messages | 🟡 | Sent by the background service; survives restarts; no duplicates (removed once accepted) |
 | Recurring scheduled messages | ✅ | Daily, weekly, monthly; unit tested |

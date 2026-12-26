@@ -1063,7 +1063,8 @@ pub struct SendPoll {
 pub struct VotePoll {
     pub chat_jid: String,
     pub poll_id: String,
-    /// Options by index into the creation's option list.
+    /// Options by index into the creation's option list. The whole ballot: it
+    /// replaces the vote before it, and an empty one takes the vote back.
     pub selected_option_indices: Vec<u32>,
 }
 

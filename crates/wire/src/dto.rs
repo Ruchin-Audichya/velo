@@ -47,9 +47,8 @@ pub struct MessageDto {
     pub reply_to_id: Option<String>,
     pub media: Option<MediaDto>,
     pub reactions: Vec<ReactionDto>,
-    /// The poll this message opens, when `kind` is `"poll"`. Tallies are
-    /// not carried — see [`PollDto` as built by `poll_view_to_dto`]: votes
-    /// arrive as separate updates and this task counts none of them.
+    /// The poll this message opens, when `kind` is `"poll"`. The votes
+    /// are not here: asking for the poll itself answers with them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub poll: Option<MessagePollDto>,
 }

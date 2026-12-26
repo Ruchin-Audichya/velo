@@ -887,6 +887,7 @@ impl WhatsAppClient {
                 )
                 .await;
                 Self::hydrate_reactions(chat_store, client, names, &entry.jid, &mut msgs).await;
+                Self::hydrate_poll_votes(chat_store, client, names, &entry.jid, &mut msgs).await;
                 Self::hydrate_quoted_authors(client, names, &mut msgs).await;
                 // Groups *and* the status broadcast: both carry rows written
                 // by many people, and a hydrated row has no push name on it.
@@ -966,6 +967,8 @@ impl WhatsAppClient {
             )
             .await;
             Self::hydrate_reactions(chat_store, client, names, &entry.jid, &mut chat.messages)
+                .await;
+            Self::hydrate_poll_votes(chat_store, client, names, &entry.jid, &mut chat.messages)
                 .await;
             Self::hydrate_quoted_authors(client, names, &mut chat.messages).await;
             if chat.is_group || chat.is_status {

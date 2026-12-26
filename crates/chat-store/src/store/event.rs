@@ -556,6 +556,15 @@ pub(super) fn apply_event(
                     ),
                 )
                 .execute(conn)?;
+                diesel::delete(
+                    schema::poll_votes::table.filter(
+                        schema::poll_votes::device_id
+                            .eq(device_id)
+                            .and(schema::poll_votes::chat_jid.eq(&chat))
+                            .and(schema::poll_votes::msg_id.eq(&update.message_id)),
+                    ),
+                )
+                .execute(conn)?;
             }
             // The deleted row may have been the chat's preview.
             recompute_chat_preview(conn, device_id, &chat)?;

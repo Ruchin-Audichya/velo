@@ -158,6 +158,14 @@ pub enum UiEvent {
         sender: String,
         emoji: String,
     },
+    /// Votes in a poll changed. Carries all of its current votes rather than
+    /// the one that moved, so a front end replaces what it holds and one that
+    /// missed an event is right again at the next.
+    PollVotesChanged {
+        chat_jid: String,
+        message_id: String,
+        votes: Vec<crate::PollVote>,
+    },
     /// Someone started or stopped composing in a chat.
     ///
     /// The notice expires on its own (see [`crate::PresenceRegistry`]): the

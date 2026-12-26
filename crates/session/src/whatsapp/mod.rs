@@ -52,6 +52,8 @@ mod outgoing_video;
 
 /// Pages, their cursors, and where a read stops.
 mod paging;
+/// Stored ballots read back as who voted for what.
+mod polls;
 mod ui_queue;
 
 #[cfg(all(test, not(target_family = "wasm")))]
@@ -2180,6 +2182,21 @@ impl WhatsAppClient {
                         cached_read,
                     )
                     .await;
+                }
+                // After the loop, once per poll: a drain can hold a whole
+                // group's votes in one poll. The store committed the batch
+                // before this event was handed out.
+                if let Some(store) = names.chat_store() {
+                    let mut told = HashSet::new();
+                    for inbound in batch.iter() {
+                        let chat = &inbound.info.source.chat;
+                        if let Some(poll_id) = polls::voted_poll(&inbound.message)
+                            && told.insert((chat.to_non_ad_string(), poll_id.clone()))
+                        {
+                            polls::publish_votes(store, &client, &names, &ui_tx, chat, poll_id)
+                                .await;
+                        }
+                    }
                 }
                 if let (Some(resolve), Some(sighted)) = (&resolve_chat_names, sighted)
                     && !sighted.is_empty()

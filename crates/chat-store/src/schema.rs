@@ -1,4 +1,15 @@
 diesel::table! {
+    poll_votes (device_id, chat_jid, msg_id, voter_jid) {
+        device_id -> Integer,
+        chat_jid -> Text,
+        msg_id -> Text,
+        voter_jid -> Text,
+        selected -> Binary,
+        voted_ms -> BigInt,
+    }
+}
+
+diesel::table! {
     pruned_channels (device_id, jid) {
         device_id -> Integer,
         jid -> Text,

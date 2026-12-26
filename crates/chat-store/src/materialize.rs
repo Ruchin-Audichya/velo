@@ -17,6 +17,13 @@ pub(crate) enum MessageOp {
     },
     /// A reaction to another message. `emoji` empty means "remove my reaction".
     Reaction { target_id: String, emoji: String },
+    /// A vote in a poll, still encrypted to the poll's own secret.
+    PollVote {
+        poll_id: String,
+        payload: Vec<u8>,
+        iv: Vec<u8>,
+        sender_timestamp_ms: Option<i64>,
+    },
     /// An edit of another message: replace its content in place.
     Edit {
         target_id: String,
@@ -266,6 +273,23 @@ pub(crate) fn classify(msg: &wa::Message) -> MessageOp {
 
     if base.message_history_bundle.is_set() {
         return MessageOp::HistoryBundle;
+    }
+
+    if let Some(update) = base.poll_update_message.as_option()
+        && let Some(poll_id) = update
+            .poll_creation_message_key
+            .as_option()
+            .and_then(|key| key.id.clone())
+            .filter(|id| !id.is_empty())
+        && let Some(vote) = update.vote.as_option()
+        && let (Some(payload), Some(iv)) = (&vote.enc_payload, &vote.enc_iv)
+    {
+        return MessageOp::PollVote {
+            poll_id,
+            payload: payload.clone(),
+            iv: iv.clone(),
+            sender_timestamp_ms: update.sender_timestamp_ms,
+        };
     }
 
     if is_control_carrier(base) {
@@ -878,6 +902,33 @@ mod tests {
             constructed
         };
         assert!(is_control_only(&wrapped));
+
+        // A vote that says which poll it is for amends that poll, and is no
+        // more of a bubble for it.
+        let vote = {
+            let mut constructed: wa::Message = Default::default();
+            constructed.poll_update_message = MessageField::some({
+                let mut constructed: wa::message::PollUpdateMessage = Default::default();
+                constructed.poll_creation_message_key = MessageField::some({
+                    let mut constructed: wa::MessageKey = Default::default();
+                    constructed.id = Some("POLL".into());
+                    constructed
+                });
+                constructed.vote = MessageField::some({
+                    let mut constructed: wa::message::PollEncValue = Default::default();
+                    constructed.enc_payload = Some(vec![1; 48]);
+                    constructed.enc_iv = Some(vec![2; 12]);
+                    constructed
+                });
+                constructed
+            });
+            constructed
+        };
+        assert!(is_control_only(&vote));
+        assert!(matches!(
+            classify(&vote),
+            MessageOp::PollVote { poll_id, .. } if poll_id == "POLL"
+        ));
 
         // An ordinary message is not, which is what keeps the skip off the
         // conversation.

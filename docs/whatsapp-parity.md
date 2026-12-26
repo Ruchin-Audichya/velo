@@ -19,7 +19,7 @@ A working list, checked against the code and the running app on 19 Nov 2026.
 | **@mention picker in groups** | ✅ | Since 1.7.2, with `@all` |
 | **Link previews** | ❌ | **P1** |
 | Disappearing messages, view once | ❌ | P3 |
-| Polls | ⚠️ | Vote ✅; creating one ❌ |
+| Polls | ✅ | Create, vote, change or take back a vote, see who voted |
 | Location, contact cards | ⚠️ | Shown as text, no map or card |
 
 ## Media

@@ -156,7 +156,10 @@ pub(super) fn poll_of(message: &wa::Message) -> Option<PollContent> {
             .iter()
             .map(|o| o.option_name.clone().unwrap_or_default())
             .collect(),
-        selectable_count: creation.selectable_options_count.unwrap_or(1).max(1),
+        // Absent and zero both mean any number, which is how WhatsApp and
+        // this client send a poll that takes several answers.
+        selectable_count: creation.selectable_options_count.unwrap_or(0),
+        votes: Vec::new(),
     })
 }
 
@@ -436,6 +439,7 @@ mod tests {
             vec!["Centro".to_string(), "Praia".to_string()]
         );
         assert_eq!(poll.selectable_count, 1);
+        assert!(poll.votes.is_empty());
         assert_eq!(message.content, "Onde jantamos?");
     }
 

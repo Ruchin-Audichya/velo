@@ -32,16 +32,17 @@ pub(super) fn history_sync_progressed(before: MessageCoverage, after: MessageCov
 
 /// One poll, as its creation message describes it.
 ///
-/// Tallies are not decrypted here: votes arrive encrypted to the creation's
-/// secret and counting them is a separate pass. What listing answers is
-/// what exists and what can be voted on.
+/// With the votes this device has received for it, which is not a promise
+/// that nobody else voted.
 #[derive(Debug, Clone)]
 pub struct PollView {
     pub id: String,
     pub chat_jid: String,
     pub question: String,
     pub options: Vec<String>,
+    /// How many options one vote may select; zero is any number.
     pub selectable_count: u32,
+    pub votes: Vec<velo_core::PollVote>,
 }
 
 /// Whether a phone number is on WhatsApp.
@@ -175,7 +176,8 @@ impl WhatsAppClient {
         })
     }
 
-    /// Vote on a poll by option index.
+    /// Vote on a poll by option index. The whole ballot, not a change to it:
+    /// it replaces the vote before it, and an empty one takes the vote back.
     ///
     /// The names, the secret and the creator behind those indexes come from
     /// the stored creation message: a vote encrypts the option hashes to
@@ -191,13 +193,11 @@ impl WhatsAppClient {
         selected_option_indices: Vec<u32>,
     ) -> Task<Result<(), String>> {
         let session = self.session.clone();
+        let ui = self.ui_sender.clone();
         self.exec.spawn(async move {
             let chat: Jid = chat_jid
                 .parse()
                 .map_err(|_| "not a chat address".to_string())?;
-            if selected_option_indices.is_empty() {
-                return Err("no options selected".to_string());
-            }
             let Some(live) = session.lock().await.clone() else {
                 return Err("no session yet".to_string());
             };
@@ -214,8 +214,16 @@ impl WhatsAppClient {
             let base = proto.get_base_message();
             let creation =
                 poll_creation_of(base).ok_or_else(|| "that message is not a poll".to_string())?;
-            let mut names = Vec::with_capacity(selected_option_indices.len());
-            for index in &selected_option_indices {
+            let mut chosen = selected_option_indices;
+            chosen.sort_unstable();
+            chosen.dedup();
+            // Zero, like no limit at all, is any number.
+            let limit = creation.selectable_options_count.unwrap_or(0) as usize;
+            if limit != 0 && chosen.len() > limit {
+                return Err(format!("this poll takes at most {limit} options"));
+            }
+            let mut names = Vec::with_capacity(chosen.len());
+            for index in &chosen {
                 let option = creation
                     .options
                     .get(*index as usize)
@@ -223,16 +231,28 @@ impl WhatsAppClient {
                     .ok_or_else(|| format!("poll has no option {index}"))?;
                 names.push(option);
             }
-            // Outgoing direct history rows can have an empty sender. The
-            // poll's creator is us, not the default JID hydrated from that
-            // empty column; encryption and the vote key both need our real
-            // identity in the chat's addressing namespace.
-            let creator = if stored.from_me && !chat.is_group() {
-                if chat.is_lid() {
+            // Our own rows are stored without a sender. The poll's creator is
+            // us, not the default JID hydrated from that empty column;
+            // encryption and the vote key both need our real identity in the
+            // namespace the chat, or the group, addresses people by.
+            let creator = if stored.from_me {
+                let by_lid = if chat.is_group() {
+                    live.client
+                        .groups()
+                        .routing_info(&chat)
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .addressing_mode
+                        == whatsapp_rust::wacore::types::message::AddressingMode::Lid
+                } else {
+                    chat.is_lid()
+                };
+                if by_lid {
                     live.client.lid().or_else(|| live.client.pn())
                 } else {
                     live.client.pn()
                 }
+                .map(|jid| jid.to_non_ad())
                 .ok_or_else(|| "account JID unavailable for poll vote".to_string())?
             } else {
                 stored.sender_jid.clone()
@@ -263,6 +283,29 @@ impl WhatsAppClient {
                 log::warn!(
                     "poll vote was sent but its acknowledgement could not be tracked: {error}"
                 );
+            }
+            // Sent is what the caller asked about. A vote that then cannot be
+            // kept is a count that is one short here, not a failed vote.
+            let kept = match live
+                .chat_store
+                .record_poll_vote(chat.clone(), result.message.clone())
+            {
+                Ok(()) => live.chat_store.flush().await,
+                Err(error) => Err(error),
+            };
+            match kept {
+                Ok(()) => {
+                    super::polls::publish_votes(
+                        &live.chat_store,
+                        &live.client,
+                        &live.names,
+                        &ui,
+                        &chat,
+                        poll_id,
+                    )
+                    .await;
+                }
+                Err(error) => log::warn!("poll vote was sent but could not be stored: {error}"),
             }
             Ok(())
         })
@@ -299,11 +342,25 @@ impl WhatsAppClient {
                 }
                 let page_is_short = rows.len() < limit;
                 before = rows.last().map(velo_chat_store::MessageCursor::from);
-                polls.extend(
-                    rows.into_iter()
-                        .filter_map(poll_view_of)
-                        .take(limit - polls.len()),
-                );
+                for row in rows {
+                    if polls.len() == limit {
+                        break;
+                    }
+                    let chat = row.chat_jid.clone();
+                    let Some(mut poll) = poll_view_of(row) else {
+                        continue;
+                    };
+                    poll.votes = super::polls::votes_in(
+                        &live.chat_store,
+                        &live.client,
+                        &live.names,
+                        &chat,
+                        &poll.id,
+                        &poll.options,
+                    )
+                    .await?;
+                    polls.push(poll);
+                }
                 if page_is_short {
                     break;
                 }
@@ -331,7 +388,19 @@ impl WhatsAppClient {
                 .message(&chat, &poll_id)
                 .await
                 .map_err(|e| format!("database query failed: {e}"))?;
-            Ok(stored.and_then(poll_view_of))
+            let Some(mut poll) = stored.and_then(poll_view_of) else {
+                return Ok(None);
+            };
+            poll.votes = super::polls::votes_in(
+                &live.chat_store,
+                &live.client,
+                &live.names,
+                &chat,
+                &poll.id,
+                &poll.options,
+            )
+            .await?;
+            Ok(Some(poll))
         })
     }
 
@@ -1307,7 +1376,8 @@ fn poll_view_of(stored: velo_chat_store::StoredMessage) -> Option<PollView> {
             .iter()
             .map(|o| o.option_name.clone().unwrap_or_default())
             .collect(),
-        selectable_count: creation.selectable_options_count.unwrap_or(1),
+        selectable_count: creation.selectable_options_count.unwrap_or(0),
+        votes: Vec::new(),
     })
 }
 

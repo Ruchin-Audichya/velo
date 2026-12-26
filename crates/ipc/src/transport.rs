@@ -313,7 +313,13 @@ use std::path::PathBuf;
 /// opening invite links, and adds `CallDeviceAction::Audio`. A v54 daemon
 /// would refuse a message that mentions somebody and could not say what a
 /// call's microphone is doing.
-pub const PROTOCOL_VERSION: u32 = 55;
+///
+/// 56 adds `PollContent.votes` and the `PollVotesChanged` event, reads a
+/// `PollContent.selectable_count` of zero as any number of options, and lets
+/// `VotePoll` carry no option to take a vote back. A v55 daemon would refuse
+/// that ballot and never say who voted, and a v55 window would fail to read
+/// the event.
+pub const PROTOCOL_VERSION: u32 = 56;
 
 /// Where the daemon's web bridge listens when nobody says otherwise.
 ///

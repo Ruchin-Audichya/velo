@@ -459,6 +459,28 @@ pub(super) fn apply_history_message(
             MessageOp::Reaction { target_id, emoji } => {
                 apply_reaction(conn, device_id, chat, &target_id, sender, &emoji, ts_ms)?;
             }
+            // Not from history another member shares: every member holds the
+            // poll's secret, so a sharer could write anybody's vote, ours too.
+            MessageOp::PollVote {
+                poll_id,
+                payload,
+                iv,
+                sender_timestamp_ms,
+            } if !shared => {
+                super::poll_vote::apply_sealed(
+                    conn,
+                    device_id,
+                    chat,
+                    super::poll_vote::SealedVote {
+                        poll_id: &poll_id,
+                        payload: &payload,
+                        iv: &iv,
+                    },
+                    sender,
+                    from_me,
+                    sender_timestamp_ms.unwrap_or(ts_ms),
+                )?;
+            }
             MessageOp::Edit {
                 target_id,
                 new_text,
@@ -503,7 +525,7 @@ pub(super) fn apply_history_message(
                     cs.chats = true;
                 }
             }
-            MessageOp::HistoryBundle | MessageOp::Ignore => {}
+            MessageOp::PollVote { .. } | MessageOp::HistoryBundle | MessageOp::Ignore => {}
         }
     }
 
@@ -525,6 +547,41 @@ pub(super) fn apply_history_message(
             .unwrap_or("");
         let reaction_ts = reaction.sender_timestamp_ms.unwrap_or(ts_ms);
         apply_reaction(conn, device_id, chat, msg_id, reactor, text, reaction_ts)?;
+    }
+
+    // Votes the phone already opened and folded onto the poll. Our own phone:
+    // see the sealed ones above.
+    if shared {
+        return Ok(());
+    }
+    for update in &wmi.poll_updates {
+        let (Some(key), Some(vote)) = (
+            update.poll_update_message_key.as_option(),
+            update.vote.as_option(),
+        ) else {
+            continue;
+        };
+        let own_vote = key.from_me.unwrap_or(false);
+        let voter = key.participant.as_deref().or(key.remote_jid.as_deref());
+        let voter = match voter {
+            _ if own_vote => "",
+            // A group's own address says nothing about who voted in it.
+            Some(voter) if !voter.ends_with("@g.us") => voter,
+            _ => continue,
+        };
+        super::poll_vote::record(
+            conn,
+            device_id,
+            chat,
+            msg_id,
+            voter,
+            own_vote,
+            &vote.selected_options,
+            update
+                .sender_timestamp_ms
+                .or(update.server_timestamp_ms)
+                .unwrap_or(ts_ms),
+        )?;
     }
     Ok(())
 }

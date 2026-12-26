@@ -670,6 +670,35 @@ fn apply_writer_msg(
             }
             Ok(())
         }
+        WriterMsg::PollVote { chat, message } => {
+            use crate::materialize::{MessageOp, classify};
+            let MessageOp::PollVote {
+                poll_id,
+                payload,
+                iv,
+                sender_timestamp_ms,
+            } = classify(message)
+            else {
+                return Ok(());
+            };
+            let chat = route_chat(conn, device_id, chat.to_string(), cs)?;
+            if super::poll_vote::apply_sealed(
+                conn,
+                device_id,
+                &chat,
+                super::poll_vote::SealedVote {
+                    poll_id: &poll_id,
+                    payload: &payload,
+                    iv: &iv,
+                },
+                "",
+                true,
+                sender_timestamp_ms.unwrap_or_else(wacore::time::now_millis),
+            )? {
+                cs.message_chats.insert(chat);
+            }
+            Ok(())
+        }
         WriterMsg::Avatar {
             jid,
             picture_id,

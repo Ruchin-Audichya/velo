@@ -64,8 +64,8 @@ pub use store::shared_history::PendingHistoryBundle;
 pub use types::{
     ArrivalCursor, AvatarDescriptor, ChannelMuteSnapshot, ChatArchiveFilter, ChatCursor, ChatEntry,
     ChatNameExpected, ChatNameWrite, ChatNotificationMetadata, ContactEntry, GroupHierarchyWrite,
-    MediaRef, MessageCoverage, MessageCursor, MessageKind, MessageStatus, ReactionEntry,
-    ReceiptEntry, StoreChange, StoredMessage,
+    MediaRef, MessageCoverage, MessageCursor, MessageKind, MessageStatus, PollVoteEntry,
+    ReactionEntry, ReceiptEntry, StoreChange, StoredMessage,
 };
 
 mod business;

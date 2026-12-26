@@ -18,7 +18,7 @@ use crate::store::ChatStore;
 use crate::types::{
     ArrivalCursor, AvatarDescriptor, ChatArchiveFilter, ChatCursor, ChatEntry,
     ChatNotificationMetadata, ContactEntry, MediaRef, MessageCoverage, MessageCursor, MessageKind,
-    MessageStatus, ReactionEntry, ReceiptEntry, StoredMessage,
+    MessageStatus, PollVoteEntry, ReactionEntry, ReceiptEntry, StoredMessage,
 };
 
 /// A conversation's durable read verdicts at one point in time.
@@ -2096,6 +2096,61 @@ impl ChatStore {
             .collect())
     }
 
+    /// Every ballot cast in these polls, keyed by the poll's message id and
+    /// oldest first.
+    ///
+    /// One row per address: a person known under a phone number and a privacy
+    /// ID can appear twice, and joining the two is up to whoever knows the
+    /// pair. The newer ballot is theirs.
+    pub async fn poll_votes_for(
+        &self,
+        chat: &Jid,
+        poll_ids: Vec<String>,
+    ) -> Result<HashMap<String, Vec<PollVoteEntry>>> {
+        use schema::poll_votes::dsl;
+        if poll_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let device_id = self.device_id();
+        let chat = chat.to_string();
+        let rows: Vec<(String, String, Vec<u8>, i64)> = self
+            .db()
+            .read(move |conn| {
+                let keys =
+                    crate::lid::chat_key_candidates(conn, device_id, &chat).map_err(db_err)?;
+                let mut rows = Vec::new();
+                for page in poll_ids.chunks(BIND_CHUNK) {
+                    rows.extend(
+                        dsl::poll_votes
+                            .filter(
+                                dsl::device_id
+                                    .eq(device_id)
+                                    .and(dsl::chat_jid.eq_any(keys.clone()))
+                                    .and(dsl::msg_id.eq_any(page)),
+                            )
+                            .select((dsl::msg_id, dsl::voter_jid, dsl::selected, dsl::voted_ms))
+                            .order(dsl::voted_ms.asc())
+                            .load::<(String, String, Vec<u8>, i64)>(conn)
+                            .map_err(db_err)?,
+                    );
+                }
+                Ok(rows)
+            })
+            .await?;
+        let mut by_poll: HashMap<String, Vec<PollVoteEntry>> = HashMap::new();
+        for (poll_id, voter, selected, voted_ms) in rows {
+            by_poll.entry(poll_id).or_default().push(PollVoteEntry {
+                voter_jid: parse_jid(&voter),
+                selected: selected
+                    .chunks_exact(crate::store::poll_vote::OPTION_HASH_LEN)
+                    .filter_map(|hash| hash.try_into().ok())
+                    .collect(),
+                timestamp: ms_to_utc(voted_ms).unwrap_or_default(),
+            });
+        }
+        Ok(by_poll)
+    }
+
     /// Every reaction on a page of messages, keyed by message id.
     ///
     /// One query for the page rather than one per message. The per-message
@@ -2601,8 +2656,8 @@ impl ChatStore {
 
     /// Poll creation messages, optionally scoped to one chat, newest first.
     ///
-    /// The rows carry the creation proto votes were cast against; tallies
-    /// live in the vote messages, not here.
+    /// The rows carry the creation proto votes were cast against; the
+    /// votes themselves are in [`Self::poll_votes_for`].
     pub async fn poll_messages(
         &self,
         chat: Option<&Jid>,

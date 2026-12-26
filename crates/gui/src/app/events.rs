@@ -486,6 +486,14 @@ impl WhatsAppApp {
                 self.handle_reaction_received(chat_jid, message_id, sender, emoji, cx);
                 cx.notify();
             }
+            UiEvent::PollVotesChanged {
+                chat_jid,
+                message_id,
+                votes,
+            } => {
+                self.handle_poll_votes_changed(&chat_jid, &message_id, votes, cx);
+                cx.notify();
+            }
             // A call is state, and the daemon is the only thing that writes
             // it. Every transition below was already folded into the shared
             // `CallState` and published as `CallsChanged`, which arrives on

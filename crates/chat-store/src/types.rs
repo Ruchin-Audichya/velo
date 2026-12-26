@@ -466,6 +466,18 @@ pub struct ReactionEntry {
     pub timestamp: DateTime<Utc>,
 }
 
+/// One person's newest ballot in a poll.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PollVoteEntry {
+    /// Empty for this account's own vote, whichever device cast it.
+    pub voter_jid: Jid,
+    /// SHA-256 of the name of each option chosen. Empty means the vote was
+    /// taken back, which is reported because it may be newer than a vote the
+    /// same person has under their other address.
+    pub selected: Vec<[u8; 32]>,
+    pub timestamp: DateTime<Utc>,
+}
+
 /// Per-user delivery/read state of one message (group "read by" lists).
 #[derive(Debug, Clone)]
 pub struct ReceiptEntry {

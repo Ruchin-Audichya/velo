@@ -5572,6 +5572,26 @@ impl WhatsAppApp {
             }
         }
     }
+
+    /// Take a poll's votes as they stand now.
+    fn handle_poll_votes_changed(
+        &mut self,
+        chat_jid: &str,
+        message_id: &str,
+        votes: Vec<velo_core::PollVote>,
+        cx: &mut App,
+    ) {
+        let Some(poll) = self.find_chat_mut(chat_jid).and_then(|chat| {
+            chat.messages
+                .iter_mut()
+                .filter(|message| message.id == message_id)
+                .find_map(|message| message.poll.as_mut())
+        }) else {
+            return;
+        };
+        poll.votes = votes;
+        self.invalidate_message_cache(chat_jid, cx);
+    }
 }
 
 /// The delivery state carried by one receipt, when it says anything the
