@@ -2142,9 +2142,9 @@ impl ChatStore {
             by_poll.entry(poll_id).or_default().push(PollVoteEntry {
                 voter_jid: parse_jid(&voter),
                 selected: selected
-                    .chunks_exact(crate::store::poll_vote::OPTION_HASH_LEN)
-                    .filter_map(|hash| hash.try_into().ok())
-                    .collect(),
+                    .as_chunks::<{ crate::store::poll_vote::OPTION_HASH_LEN }>()
+                    .0
+                    .to_vec(),
                 timestamp: ms_to_utc(voted_ms).unwrap_or_default(),
             });
         }

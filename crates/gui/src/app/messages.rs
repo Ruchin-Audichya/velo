@@ -415,7 +415,7 @@ mod tests {
                         selection_order: 0,
                         text: BubbleText::of_message(&message),
                         message: Arc::new(message),
-                        attempted_vote: None,
+                        poll_marks: Default::default(),
                         playing_message_id: None,
                         is_group,
                         is_own_number: false,

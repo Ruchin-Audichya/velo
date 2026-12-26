@@ -43,6 +43,7 @@ pub mod notices;
 mod paging;
 mod plugins_ctl;
 pub(crate) mod poll_composer;
+pub(crate) mod poll_votes;
 mod recording;
 mod recovery;
 pub(crate) mod reminders;
@@ -1038,10 +1039,11 @@ pub struct WhatsAppApp {
     /// every row is a row without messages, so two of them can be opened
     /// before either load lands.
     owed_reads: std::collections::HashSet<String>,
-    /// The last option this window attempted to vote for. An attempted vote
-    /// is not a confirmed one: legacy IPC does not report async completion.
-    /// Kept only to display honest feedback and allow retry.
-    attempted_poll_votes: std::collections::HashMap<(String, String), u32>,
+    /// The ballot this window last asked for in a poll, by chat and message,
+    /// until the poll's own votes say the same. A request is not a vote: the
+    /// daemon may refuse it, so the bubble marks it as requested and a tap
+    /// asks again.
+    pending_ballots: std::collections::HashMap<(String, String), Vec<u32>>,
     /// Where both paged lists continue, and whether either is asking. See
     /// [`paging`].
     pages: Entity<paging::Pages>,
@@ -1266,6 +1268,8 @@ pub struct WhatsAppApp {
     /// The "Message info" panel, while it is up.
     news: whats_new::State,
     message_info: Option<message_info::MessageInfoPanel>,
+    /// Who voted for what in one poll, while that panel is up.
+    poll_votes: Option<poll_votes::PollVotesPanel>,
     /// A poll being written, while its composer is open.
     poll_composer: Option<poll_composer::PollComposer>,
     /// The size photos were last sent at, offered again next time.
@@ -1903,7 +1907,7 @@ impl WhatsAppApp {
             departed_chats: std::collections::HashSet::new(),
             archived_scan: std::collections::HashSet::new(),
             owed_reads: std::collections::HashSet::new(),
-            attempted_poll_votes: std::collections::HashMap::new(),
+            pending_ballots: std::collections::HashMap::new(),
             pages: cx.new(|_| paging::Pages::new()),
             watched_status: std::collections::HashSet::new(),
             viewer: cx.new(viewer::Viewer::new),
@@ -2019,6 +2023,7 @@ impl WhatsAppApp {
             message_menu: None,
             news: whats_new::State::initial(),
             message_info: None,
+            poll_votes: None,
             poll_composer: None,
             photo_quality: Default::default(),
             camera_capture: None,
@@ -2778,6 +2783,7 @@ impl WhatsAppApp {
         layout: ResponsiveLayout,
         cx: &mut App,
     ) -> MessageListCache {
+        let mut poll_voters = Vec::new();
         let rows = {
             let Some(chat) = self.find_chat(chat_jid) else {
                 return MessageListCache::new(&[], false, typing);
@@ -2803,9 +2809,15 @@ impl WhatsAppApp {
                 let mut cache = self.message_list_cache.borrow_mut();
                 cache.insert(chat_jid.to_string(), built.clone());
                 evict_stale_timelines(&mut cache, chat_jid);
+                poll_voters = timeline_ctl::drawn_poll_voters(messages);
                 built
             })
         };
+        // Once per build of the rows: the people drawn on a poll may be far
+        // down the chat list, whose own rows are what ask for pictures.
+        if !poll_voters.is_empty() {
+            self.demand_avatars_for(&poll_voters);
+        }
 
         // Asked before the rows are handed over, because the question is
         // about the frame that was drawn: a splice replaces measurements with
@@ -3351,7 +3363,7 @@ impl WhatsAppApp {
         // account's rows are not behind them.
         self.forget_paging(cx);
         self.owed_reads.clear();
-        self.attempted_poll_votes.clear();
+        self.pending_ballots.clear();
         // The reader is a selection too, and a JID-keyed one. Left alone, it
         // pointed the new account at the old account's contact: at their
         // updates if that contact exists there — watched by nobody in this
@@ -3394,6 +3406,7 @@ impl WhatsAppApp {
         self.contact_info_open = false;
         self.shared_files_open = false;
         self.message_info = None;
+        self.poll_votes = None;
         self.group_rosters.clear();
         self.channel_details.clear();
         self.channel_details_in_flight.clear();
@@ -3917,6 +3930,7 @@ impl WhatsAppApp {
             self.contact_info_open = false;
             self.shared_files_open = false;
             self.message_info = None;
+            self.poll_votes = None;
         }
     }
 
@@ -4159,6 +4173,7 @@ impl WhatsAppApp {
             self.contact_info_open = false;
             self.shared_files_open = false;
             self.message_info = None;
+            self.poll_votes = None;
             self.cancel_message_delete(cx);
             // A selection and an open reaction picker both belong to the
             // conversation being left: their rows are not on screen here, so
@@ -5590,6 +5605,7 @@ impl WhatsAppApp {
             return;
         };
         poll.votes = votes;
+        self.settle_ballots(chat_jid);
         self.invalidate_message_cache(chat_jid, cx);
     }
 }
@@ -6104,6 +6120,18 @@ impl Render for WhatsAppApp {
             .or_else(|| {
                 self.message_info.as_ref().map(|panel| {
                     message_info::render_message_info(
+                        panel,
+                        self,
+                        cx.entity().clone(),
+                        &self.message_delete_focus,
+                        cx,
+                    )
+                    .into_any_element()
+                })
+            })
+            .or_else(|| {
+                self.poll_votes.as_ref().map(|panel| {
+                    poll_votes::render_poll_votes(
                         panel,
                         self,
                         cx.entity().clone(),

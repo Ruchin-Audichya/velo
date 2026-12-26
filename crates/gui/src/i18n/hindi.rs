@@ -292,7 +292,15 @@ hindi_catalog! {
     Open => "खोलें";
     ShowInFolder => "फ़ोल्डर में दिखाएँ";
     VideoText => "[वीडियो]";
+    VoteRequestedNotConfirmedTapToRetry => "वोट भेजा गया · पुष्टि नहीं हुई · फिर से कोशिश के लिए टैप करें";
+    Requested => "भेजा गया";
     SelectOne => "एक चुनें";
+    SelectOneOrMore => "एक या ज़्यादा चुनें";
+    TakeBackVote => "अपना वोट वापस लें";
+    ViewVotes => "वोट देखें";
+    PollVotesTitle => "वोट";
+    NoVotesYet => "अभी तक कोई वोट नहीं";
+    OnePersonVoted => "1 व्यक्ति ने वोट दिया";
     Download => "डाउनलोड";
     Preparing => "तैयार हो रहा है…";
     Unavailable => "उपलब्ध नहीं";

@@ -14,6 +14,8 @@ formatted_catalog! {
     also_calling(name) => ("{name} is also calling", "{name} também está ligando");
     react_emoji(emoji) => ("React {emoji}", "Reagir com {emoji}");
     vote_for(option) => ("Vote for {option}", "Votar em {option}");
+    select_up_to(count) => ("Select up to {count}", "Selecione até {count}", "ज़्यादा से ज़्यादा {count} चुनें");
+    people_voted(count) => ("{count} people voted", "{count} pessoas votaram", "{count} लोगों ने वोट दिया");
     open_target(target) => ("Open {target}", "Abrir {target}");
     allowed_to(capabilities) => ("Allowed to: {capabilities}", "Permitido: {capabilities}");
     wants_to(capabilities) => ("Wants to: {capabilities}", "Solicita: {capabilities}");

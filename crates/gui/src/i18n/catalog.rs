@@ -310,10 +310,14 @@ catalog! {
     Open => ("Open", "Abrir");
     ShowInFolder => ("Show in folder", "Mostrar na pasta");
     VideoText => ("[Video]", "[Vídeo]");
-    MultipleChoicesVotingUnavailableHere => ("Multiple choices · voting unavailable here", "Múltiplas opções · votação indisponível aqui");
     VoteRequestedNotConfirmedTapToRetry => ("Vote requested · not confirmed · tap to retry", "Voto solicitado · não confirmado · toque para tentar novamente");
     SelectOne => ("Select one", "Selecione uma opção");
-    MultipleChoiceVotingRequiresSynchronizedBallots => ("Multiple-choice voting requires synchronized ballots", "Votação de múltipla escolha exige votos sincronizados");
+    SelectOneOrMore => ("Select one or more", "Selecione uma ou mais opções");
+    TakeBackVote => ("Take back your vote", "Retirar seu voto");
+    ViewVotes => ("View votes", "Ver votos");
+    PollVotesTitle => ("Votes", "Votos");
+    NoVotesYet => ("No votes yet", "Nenhum voto ainda");
+    OnePersonVoted => ("1 person voted", "1 pessoa votou");
     Requested => ("Requested", "Solicitado");
     Download => ("Download", "Baixar");
     Preparing => ("Preparing…", "Preparando…");

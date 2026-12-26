@@ -448,8 +448,114 @@ fn review_chat_polish(
                 }
             }
         }
+        "poll" | "poll-votes" => {
+            seed_poll_review_chat(app);
+            app.select_chat("review-poll@g.us".into(), ChatOpen::ToCompose, window, cx);
+            if mode == "poll-votes" {
+                app.open_poll_votes("review-poll@g.us", "review-poll-several", cx);
+            }
+        }
         _ => {}
     }
+}
+
+/// Three polls: one choice with our vote in it, several choices with enough
+/// voters to need "+N", and one nobody is known to have voted in.
+fn seed_poll_review_chat(app: &mut WhatsAppApp) {
+    let jid = "review-poll@g.us";
+    let mut group = Chat::new(jid.into());
+    group.is_group = true;
+    group.name = "Weekend walks".into();
+    let now = wacore::time::now_utc();
+    let ago = |minutes| now - chrono::TimeDelta::minutes(minutes);
+    let people = [
+        "Mira",
+        "Kai",
+        "Arun",
+        "Noor",
+        "Jonas",
+        "Priya",
+        "Leela Raman",
+    ];
+    let vote = |person: usize, options: &[u32]| velo_core::PollVote {
+        voter: format!("sample{}@example.invalid", person + 1),
+        name: Some(people[person].into()),
+        from_me: false,
+        options: options.to_vec(),
+        at: Some(ago(5 + person as i64)),
+    };
+    let own = |options: &[u32]| velo_core::PollVote {
+        voter: String::new(),
+        name: None,
+        from_me: true,
+        options: options.to_vec(),
+        at: Some(ago(4)),
+    };
+    let polls = [
+        (
+            "review-poll-one",
+            false,
+            "Which day suits you?",
+            &["Saturday", "Sunday"][..],
+            1,
+            vec![own(&[0]), vote(0, &[0]), vote(1, &[1])],
+        ),
+        (
+            "review-poll-several",
+            true,
+            "Where should we go?",
+            &[
+                "The lake",
+                "The old railway path, if the bridge by the mill is open again",
+                "The hills",
+                "The coast",
+            ][..],
+            0,
+            vec![
+                own(&[0, 2]),
+                vote(0, &[0]),
+                vote(1, &[0, 1]),
+                vote(2, &[0, 2]),
+                vote(3, &[0]),
+                vote(4, &[0, 1]),
+                vote(5, &[2]),
+                vote(6, &[0]),
+            ],
+        ),
+        (
+            "review-poll-none",
+            false,
+            "Who brings lunch?",
+            &["I can", "Next time"][..],
+            1,
+            Vec::new(),
+        ),
+    ];
+    for (place, (id, from_me, question, options, selectable_count, votes)) in
+        polls.into_iter().enumerate()
+    {
+        let mut message = if from_me {
+            ChatMessage::new_outgoing(id.into(), String::new())
+        } else {
+            let mut message = ChatMessage::new_incoming(
+                id.into(),
+                "sample1@example.invalid".into(),
+                String::new(),
+            );
+            message.sender_name = Some("Mira".into());
+            message
+        };
+        message.timestamp = ago(30 - place as i64);
+        message.poll = Some(velo_core::PollContent {
+            question: question.into(),
+            options: options.iter().map(|option| option.to_string()).collect(),
+            selectable_count,
+            votes,
+        });
+        group.messages.push(message);
+    }
+    app.chats.push(Arc::new(group));
+    app.invalidate_chat_cache();
 }
 
 fn seed_unread_review_chat(app: &mut WhatsAppApp) {

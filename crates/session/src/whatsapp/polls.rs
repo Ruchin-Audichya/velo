@@ -63,7 +63,7 @@ fn tally(options: &[String], ballots: Vec<Ballot>) -> Vec<PollVote> {
                 .collect();
             chosen.sort_unstable();
             chosen.dedup();
-            (!chosen.is_empty()).then(|| PollVote {
+            (!chosen.is_empty()).then_some(PollVote {
                 from_me: voter.is_empty(),
                 voter,
                 name: None,
