@@ -65,6 +65,19 @@ struct Counts {
     links: usize,
 }
 
+impl Counts {
+    fn summary(&self) -> String {
+        [
+            (self.photos, "photo"),
+            (self.videos, "video"),
+            (self.docs, "doc"),
+            (self.links, "link"),
+        ]
+        .map(|(count, noun)| format!("{count} {noun}{}", if count == 1 { "" } else { "s" }))
+        .join(" · ")
+    }
+}
+
 fn counts(chat: &Chat) -> Counts {
     let mut counts = Counts::default();
     for message in chat.messages.iter().filter(|m| !m.revoked) {
@@ -684,13 +697,17 @@ pub fn render(
                                 .text_center()
                                 .child(name),
                         )
-                        .child(
-                            div()
-                                .text_size(metrics.text_secondary())
-                                .text_color(cx.theme().muted_foreground)
-                                .text_center()
-                                .child(subtitle),
-                        ),
+                        // Nothing to say is no line, not an empty one: it left
+                        // a gap over the buttons.
+                        .when(!subtitle.is_empty(), |el| {
+                            el.child(
+                                div()
+                                    .text_size(metrics.text_secondary())
+                                    .text_color(cx.theme().muted_foreground)
+                                    .text_center()
+                                    .child(subtitle),
+                            )
+                        }),
                 )
                 // What to do: the three things people open this to do.
                 .child(
@@ -920,10 +937,11 @@ pub fn render(
                                 cx.notify();
                             })
                         })
-                        .child(div().text_size(metrics.text_secondary()).child(format!(
-                            "{} photos · {} videos · {} docs · {} links",
-                            counts.photos, counts.videos, counts.docs, counts.links
-                        )))
+                        .child(
+                            div()
+                                .text_size(metrics.text_secondary())
+                                .child(counts.summary()),
+                        )
                         .child(
                             Icon::new(IconName::ChevronRight)
                                 .size(metrics.icon_small())
@@ -978,26 +996,28 @@ pub fn render(
                 .child(section("Chat"))
                 .child(fact("Notifications", mute_line(chat).into()))
                 .child(
-                    Button::new("info-mute")
-                        .outline()
-                        .small()
-                        .label(mute_label)
-                        .tab_stop(true)
-                        .disabled(!connected)
-                        .on_click(move |_, _, cx| {
-                            mute.update(cx, |app, cx| {
-                                let duration = if muted {
-                                    0
-                                } else {
-                                    crate::app::chat_actions::MUTE_EIGHT_HOURS
-                                };
-                                app.run_chat_action(
-                                    jid.clone(),
-                                    velo_ipc::ChatAction::Mute(Some(duration)),
-                                    cx,
-                                );
-                            })
-                        }),
+                    div().py(metrics.space_sm()).child(
+                        Button::new("info-mute")
+                            .outline()
+                            .w_full()
+                            .label(mute_label)
+                            .tab_stop(true)
+                            .disabled(!connected)
+                            .on_click(move |_, _, cx| {
+                                mute.update(cx, |app, cx| {
+                                    let duration = if muted {
+                                        0
+                                    } else {
+                                        crate::app::chat_actions::MUTE_EIGHT_HOURS
+                                    };
+                                    app.run_chat_action(
+                                        jid.clone(),
+                                        velo_ipc::ChatAction::Mute(Some(duration)),
+                                        cx,
+                                    );
+                                })
+                            }),
+                    ),
                 )
                 .child(fact(
                     "Pinned",
@@ -1020,14 +1040,16 @@ pub fn render(
                         .text_size(metrics.text_small())
                         .text_color(cx.theme().muted_foreground)
                         .child(
+                            // Level with the first line, not with its top.
                             Icon::new(ProductIcon::Lock)
                                 .size(metrics.icon_small())
+                                .mt(metrics.scaled(3.))
                                 .text_color(cx.theme().muted_foreground),
                         )
-                        .child(
+                        .child(div().flex_1().min_w_0().child(
                             "Messages and calls are end-to-end encrypted. Only the people in \
                              this chat can read or listen to them.",
-                        ),
+                        )),
                 ),
         )
         .into_any_element()
@@ -1035,7 +1057,18 @@ pub fn render(
 
 #[cfg(test)]
 mod tests {
-    use super::{GroupMember, GroupRoster, describe_address, member_order};
+    use super::{Counts, GroupMember, GroupRoster, describe_address, member_order};
+
+    #[test]
+    fn one_shared_item_is_counted_in_the_singular() {
+        let counts = Counts {
+            photos: 1,
+            docs: 1,
+            links: 2,
+            ..Default::default()
+        };
+        assert_eq!(counts.summary(), "1 photo · 0 videos · 1 doc · 2 links");
+    }
 
     #[test]
     fn directory_searches_the_entire_roster_and_never_matches_an_opaque_id() {
