@@ -12,7 +12,7 @@
 | Area | Implemented locally | Still to verify or unavailable |
 |-|-|-|
 | Motion and themes | Liquid Glass uses a solid window background with bordered, tinted chat surfaces. Mirror Glass retains desktop composition where supported. Clicking a theme or wallpaper saves that choice immediately. | The default Windows Prism build samples the scene under Clear composers and popovers. Other platforms use tinting. High contrast and frame pacing still need device checks. |
-| Wallpapers | Appearance includes 28 offline options, including ten new landscapes and abstract designs with lightweight previews. | Verify cropping on ultrawide and portrait displays. |
+| Wallpapers | Appearance includes 38 offline options, including landscapes and abstract designs with lightweight previews, and four hand-drawn doodles in three sizes, tinted by the theme. | Verify cropping on ultrawide and portrait displays. Verify the doodles on macOS and Linux. |
 | Copy | Use the document card or hover over a message. Windows can offer files and captions together after download. | The receiving app chooses supported clipboard formats. |
 | Text | Independent message sizing from 90% to 150%. Synthetic Windows review included Hindi, Portuguese and Japanese. | Arabic and Hebrew order and wrapping are tested on Windows, macOS and Linux since 1.7.2. |
 | Groups | Searchable directory, Back and Escape. Admin actions include add by number, remove, promote and demote with confirmation and a fresh role check. | Group settings support posting and editing permissions, copying or resetting invites, reviewing join requests and leaving. These operations still need a controlled live group. |

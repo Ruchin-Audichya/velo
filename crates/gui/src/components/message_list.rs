@@ -88,7 +88,7 @@ pub fn render_message_list(
         }
         theme
             .wallpaper
-            .paint(&theme.palette, theme.preset)
+            .paint(&theme.palette, theme.preset, theme.doodle_size)
             .absolute()
             .inset_0()
     };

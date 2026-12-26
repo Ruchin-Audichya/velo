@@ -24,6 +24,7 @@
 pub mod accent;
 mod apply;
 pub mod config;
+pub mod doodle;
 pub mod liquid_glass;
 pub mod material;
 pub mod metrics;
@@ -108,6 +109,7 @@ pub struct ProductTheme {
     dark_theme: Preset,
     /// What the conversation is drawn on.
     pub wallpaper: wallpaper::Wallpaper,
+    pub doodle_size: doodle::DoodleSize,
     /// How much the interface moves.
     pub motion: crate::motion::MotionLevel,
     pub reduce_transparency: bool,
@@ -162,6 +164,7 @@ impl ProductTheme {
             light_theme: settings.light_theme,
             dark_theme: settings.dark_theme,
             wallpaper: settings.wallpaper,
+            doodle_size: settings.doodle_size,
             motion: settings.motion,
             reduce_transparency: settings.reduce_transparency,
             rail_expanded: settings.rail_expanded,
@@ -187,6 +190,7 @@ impl ProductTheme {
             message_scale: self.metrics.message_scale,
             language: self.language,
             wallpaper: self.wallpaper,
+            doodle_size: self.doodle_size,
             motion: self.motion,
             reduce_transparency: self.reduce_transparency,
             rail_expanded: self.rail_expanded,
@@ -308,6 +312,9 @@ fn install_resolved(
     });
     let metrics = Metrics::new(settings.font_size * fit, settings.density)
         .with_message_scale(settings.message_scale);
+    if settings.wallpaper.doodle().is_none() {
+        doodle::release(cx);
+    }
     let system_dark = system_is_dark(cx);
     apply::apply(&settings.effective(system_dark), metrics.rem_size(), cx);
     cx.set_global(ProductTheme::from_settings(

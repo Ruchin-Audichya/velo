@@ -305,6 +305,14 @@ hindi_catalog! {
     NotSentRetry => "नहीं भेजा गया · फिर कोशिश करें";
     SendThisMessageAgain => "यह संदेश फिर से भेजें";
     Edit => "बदलें";
+    DoodleBallpoint => "बॉलपॉइंट";
+    DoodleFeltTip => "स्केच पेन";
+    DoodleStorybook => "कहानी की किताब";
+    DoodleSketchbook => "स्केचबुक";
+    DoodleSizeTitle => "चित्रों का आकार";
+    DoodleSmall => "छोटा";
+    DoodleMedium => "मध्यम";
+    DoodleLarge => "बड़ा";
     AppearanceAutoSave => "थीम और वॉलपेपर अपने आप सेव होते हैं।";
     Copy => "कॉपी करें";
     CopyText => "टेक्स्ट कॉपी करें";

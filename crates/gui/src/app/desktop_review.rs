@@ -77,6 +77,10 @@ fn review_settings() -> ThemeSettings {
             |_| Default::default(),
             |id| id.parse().expect("review wallpaper"),
         ),
+        doodle_size: std::env::var("VELO_REVIEW_DOODLE_SIZE").map_or_else(
+            |_| Default::default(),
+            |id| id.parse().expect("review doodle size"),
+        ),
         ..Default::default()
     }
 }

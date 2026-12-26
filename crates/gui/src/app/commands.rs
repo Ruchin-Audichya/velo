@@ -739,6 +739,18 @@ impl WhatsAppApp {
         });
     }
 
+    /// How large the drawings of a doodle wallpaper are.
+    pub fn set_doodle_size(
+        &mut self,
+        size: crate::theme::doodle::DoodleSize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.update(cx, |settings, cx| {
+            settings.set_doodle_size(size, window, cx)
+        });
+    }
+
     pub fn set_message_scale(&mut self, scale: u16, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.update(cx, |settings, cx| {
             settings.set_message_scale(scale, window, cx)

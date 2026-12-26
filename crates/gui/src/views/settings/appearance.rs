@@ -11,6 +11,7 @@ use gpui_component::{Disableable as _, Icon, IconName, Selectable as _, Sizable 
 
 use crate::app::{SettingsState, WhatsAppApp};
 use crate::theme::config::{MAX_FONT_SIZE, MIN_FONT_SIZE};
+use crate::theme::doodle::DoodleSize;
 use crate::theme::material::Glass;
 use crate::theme::metrics::Density;
 use crate::theme::{ActiveProductTheme as _, Metrics, Preset};
@@ -426,8 +427,22 @@ fn render_wallpapers(
     let active = settings.draft.wallpaper;
     let palette = settings.draft.palette;
     let preset = settings.draft.preset;
+    let doodles = settings.draft.doodle_size;
+    let sizes = active
+        .doodle()
+        .map(|_| render_doodle_sizes(doodles, entity.clone(), metrics, cx));
     group(
-        label("Chat wallpaper", metrics, cx),
+        // The sizes come and go beside the heading, in room it always has:
+        // choosing a wallpaper must not move the cards under the pointer.
+        div()
+            .min_h(metrics.scaled(24.))
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(metrics.space_md())
+            .child(label("Chat wallpaper", metrics, cx))
+            .children(sizes),
         div()
             .flex()
             .flex_wrap()
@@ -474,7 +489,12 @@ fn render_wallpapers(
                                     .h(metrics.space_xxxl() * 2.4)
                                     .rounded(metrics.radius_md())
                                     .overflow_hidden()
-                                    .child(wallpaper.swatch(&palette, preset).absolute().inset_0())
+                                    .child(
+                                        wallpaper
+                                            .swatch(&palette, preset, doodles)
+                                            .absolute()
+                                            .inset_0(),
+                                    )
                                     .child(
                                         div()
                                             .relative()
@@ -512,6 +532,37 @@ fn render_wallpapers(
             })),
         metrics,
     )
+}
+
+/// How large the chosen doodle's drawings are.
+fn render_doodle_sizes(
+    active: DoodleSize,
+    entity: Entity<WhatsAppApp>,
+    metrics: Metrics,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(metrics.space_sm())
+        .child(
+            div()
+                .text_size(metrics.text_small())
+                .text_color(cx.theme().muted_foreground)
+                .child(crate::tr!(DoodleSizeTitle)),
+        )
+        .children(DoodleSize::ALL.into_iter().map(|size| {
+            let entity = entity.clone();
+            Button::new(SharedString::from(format!("doodle-size-{}", size.id())))
+                .small()
+                .label(size.label())
+                .map(|button| super::panes::chosen(button, size == active))
+                .cursor_pointer()
+                .on_click(move |_, window, cx| {
+                    entity.update(cx, |app, cx| app.set_doodle_size(size, window, cx));
+                })
+        }))
 }
 
 fn hsla_of(colour: crate::theme::palette::Rgb) -> Hsla {

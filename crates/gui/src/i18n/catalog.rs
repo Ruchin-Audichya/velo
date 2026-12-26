@@ -330,6 +330,14 @@ catalog! {
     SendThisMessageAgain => ("Send this message again", "Enviar esta mensagem novamente");
     Edit => ("Edit", "Editar");
     AppearanceAutoSave => ("Theme and wallpaper choices save automatically.", "O tema e o papel de parede são salvos automaticamente.");
+    DoodleBallpoint => ("Ballpoint", "Esferográfica");
+    DoodleFeltTip => ("Felt tip", "Canetinha");
+    DoodleStorybook => ("Storybook", "Livro de histórias");
+    DoodleSketchbook => ("Sketchbook", "Caderno de esboços");
+    DoodleSizeTitle => ("Drawing size", "Tamanho dos desenhos");
+    DoodleSmall => ("Small", "Pequeno");
+    DoodleMedium => ("Medium", "Médio");
+    DoodleLarge => ("Large", "Grande");
     Copy => ("Copy", "Copiar");
     CopyText => ("Copy text", "Copiar texto");
     Forward => ("Forward", "Encaminhar");

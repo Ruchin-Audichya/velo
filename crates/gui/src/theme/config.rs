@@ -16,6 +16,7 @@ pub use prefs::Revision;
 
 use serde::{Deserialize, Serialize};
 
+use super::doodle::{DoodleSize, UnknownDoodleSizeError};
 use super::metrics::Density;
 use super::palette::{Palette, Preset, Rgb};
 
@@ -57,6 +58,9 @@ pub struct ThemeFile {
     pub language: Option<String>,
     /// The chat wallpaper, by the ids in [`super::wallpaper::Wallpaper`].
     pub wallpaper: Option<String>,
+    /// `small`, `medium` or `large`: the drawings of a doodle wallpaper.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doodle_size: Option<String>,
     /// `off`, `minimal`, `balanced` or `expressive`.
     pub motion: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -90,6 +94,7 @@ pub struct ThemeSettings {
     pub message_scale: u16,
     pub language: crate::i18n::Language,
     pub wallpaper: super::wallpaper::Wallpaper,
+    pub doodle_size: DoodleSize,
     pub motion: crate::motion::MotionLevel,
     pub reduce_transparency: bool,
     /// The side rail shows labels beside its icons.
@@ -117,6 +122,7 @@ impl Default for ThemeSettings {
             message_scale: 100,
             language: crate::i18n::Language::default(),
             wallpaper: super::wallpaper::Wallpaper::default(),
+            doodle_size: DoodleSize::default(),
             motion: crate::motion::MotionLevel::default(),
             reduce_transparency: false,
             rail_expanded: false,
@@ -241,6 +247,14 @@ impl ThemeSettings {
             },
         };
 
+        let doodle_size = match file.doodle_size.as_deref() {
+            None => DoodleSize::default(),
+            Some(name) => name.parse().unwrap_or_else(|err: UnknownDoodleSizeError| {
+                problems.push(err.to_string());
+                DoodleSize::default()
+            }),
+        };
+
         let motion = match file.motion.as_deref() {
             None => crate::motion::MotionLevel::default(),
             Some(name) => crate::motion::MotionLevel::parse(name).unwrap_or_else(|| {
@@ -289,6 +303,7 @@ impl ThemeSettings {
                 .map(crate::i18n::Language::parse)
                 .unwrap_or_default(),
             wallpaper,
+            doodle_size,
             motion,
             reduce_transparency: file.reduce_transparency.unwrap_or_default(),
             rail_expanded,
@@ -352,6 +367,9 @@ impl ThemeSettings {
             message_scale: (self.message_scale != 100).then_some(self.message_scale),
             language: Some(self.language.code().to_string()),
             wallpaper: Some(self.wallpaper.id().to_string()),
+            // Older readers reject a document with a key they do not know.
+            doodle_size: (self.doodle_size != DoodleSize::default())
+                .then(|| self.doodle_size.id().to_string()),
             motion: Some(self.motion.id().to_string()),
             reduce_transparency: self.reduce_transparency.then_some(true),
             follow_system: self.follow_system.then_some(true),
@@ -643,6 +661,7 @@ mod tests {
             message_scale: 125,
             language: crate::i18n::Language::Portuguese,
             wallpaper: crate::theme::wallpaper::Wallpaper::Ocean,
+            doodle_size: DoodleSize::Small,
             motion: crate::motion::MotionLevel::Expressive,
             reduce_transparency: true,
             rail_expanded: true,
@@ -669,6 +688,7 @@ mod tests {
         assert_eq!(reloaded.message_scale, settings.message_scale);
         assert_eq!(reloaded.language, settings.language);
         assert_eq!(reloaded.wallpaper, settings.wallpaper);
+        assert_eq!(reloaded.doodle_size, settings.doodle_size);
     }
 
     #[test]
@@ -832,6 +852,37 @@ mod tests {
             assert_eq!(s.preset, Preset::Dracula);
             assert!(s.follow_system);
         }
+    }
+
+    #[test]
+    fn doodle_wallpapers_and_their_size_round_trip() {
+        use crate::theme::wallpaper::Wallpaper;
+        let settings = resolve(r#"{ "wallpaper": "felt-tip", "doodle_size": "large" }"#);
+        assert!(settings.problems.is_empty(), "{:?}", settings.problems);
+        assert_eq!(settings.wallpaper, Wallpaper::FeltTip);
+        assert_eq!(settings.doodle_size, DoodleSize::Large);
+        let again = parse(&preview(&settings));
+        assert_eq!(again.wallpaper, settings.wallpaper);
+        assert_eq!(again.doodle_size, settings.doodle_size);
+    }
+
+    /// A file from before the doodles must save back without a key that an
+    /// older Velo would refuse, and a bad value costs only itself.
+    #[test]
+    fn doodle_size_is_absent_by_default_and_falls_back_alone() {
+        let old = resolve(r#"{ "wallpaper": "ocean" }"#);
+        assert_eq!(old.doodle_size, DoodleSize::Medium);
+        assert!(!preview(&old).contains("doodle_size"));
+
+        let odd = resolve(r#"{ "wallpaper": "ballpoint", "doodle_size": "huge" }"#);
+        assert_eq!(odd.doodle_size, DoodleSize::Medium);
+        assert_eq!(odd.wallpaper.id(), "ballpoint");
+        assert_eq!(odd.problems.len(), 1);
+
+        let unknown = resolve(r#"{ "wallpaper": "crayon", "doodle_size": "small" }"#);
+        assert_eq!(unknown.wallpaper, Default::default());
+        assert_eq!(unknown.doodle_size, DoodleSize::Small);
+        assert_eq!(unknown.problems.len(), 1);
     }
 
     #[test]

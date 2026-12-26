@@ -2,6 +2,7 @@
 //!
 //! Most backgrounds are procedural. The two photographic and optical
 //! designs use cached embedded resources shared with the Appearance picker.
+//! The doodles are repeating drawings with a module of their own.
 //! The image is stationary while the virtualized conversation scrolls.
 //!
 //! Colours live here rather than in the palette for the reason the palette
@@ -19,6 +20,7 @@ use gpui::{
 };
 use serde::{Deserialize, Serialize};
 
+use super::doodle::{Doodle, DoodleSize};
 use super::palette::{Palette, Preset, Rgb};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -77,17 +79,30 @@ pub enum Wallpaper {
     SolarBloom,
     LunarEclipse,
     GoldenCoast,
+    /// Hand-drawn doodles, one pen each: see [`super::doodle`].
+    Ballpoint,
+    FeltTip,
+    Storybook,
+    Sketchbook,
 }
+
+/// The Classic backdrop.
+const CLASSIC_DARK: Rgb = Rgb(0x111212);
+const CLASSIC_LIGHT: Rgb = Rgb(0xefeae2);
 
 const AURORA: (u32, u32) = (0x2dd4bf, 0x8b5cf6);
 const SUNSET: (u32, u32) = (0xfb923c, 0xec4899);
 
 impl Wallpaper {
     /// In the order Settings offers them.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 38] = [
         Self::Classic,
         Self::Mist,
         Self::Plain,
+        Self::Ballpoint,
+        Self::FeltTip,
+        Self::Storybook,
+        Self::Sketchbook,
         Self::BlueTide,
         Self::AuroraVeil,
         Self::OceanGlass,
@@ -158,6 +173,10 @@ impl Wallpaper {
             Self::SolarBloom => "solar-bloom",
             Self::LunarEclipse => "lunar-eclipse",
             Self::GoldenCoast => "golden-coast",
+            Self::Ballpoint => "ballpoint",
+            Self::FeltTip => "felt-tip",
+            Self::Storybook => "storybook",
+            Self::Sketchbook => "sketchbook",
         }
     }
 
@@ -197,6 +216,10 @@ impl Wallpaper {
             Self::SolarBloom => "Solar Bloom",
             Self::LunarEclipse => "Lunar Eclipse",
             Self::GoldenCoast => "Golden Coast",
+            Self::Ballpoint => crate::tr!(DoodleBallpoint),
+            Self::FeltTip => crate::tr!(DoodleFeltTip),
+            Self::Storybook => crate::tr!(DoodleStorybook),
+            Self::Sketchbook => crate::tr!(DoodleSketchbook),
         }
     }
 
@@ -220,6 +243,17 @@ impl Wallpaper {
             Self::SolarBloom => Some("wallpapers/solar-bloom.jpg"),
             Self::LunarEclipse => Some("wallpapers/lunar-eclipse.jpg"),
             Self::GoldenCoast => Some("wallpapers/golden-coast.jpg"),
+            _ => None,
+        }
+    }
+
+    /// The drawing this wallpaper is, for the ones that are.
+    pub fn doodle(self) -> Option<Doodle> {
+        match self {
+            Self::Ballpoint => Some(Doodle::Ballpoint),
+            Self::FeltTip => Some(Doodle::FeltTip),
+            Self::Storybook => Some(Doodle::Storybook),
+            Self::Sketchbook => Some(Doodle::Sketchbook),
             _ => None,
         }
     }
@@ -251,7 +285,11 @@ impl Wallpaper {
             | Self::PacificMist
             | Self::SolarBloom
             | Self::LunarEclipse
-            | Self::GoldenCoast => {
+            | Self::GoldenCoast
+            | Self::Ballpoint
+            | Self::FeltTip
+            | Self::Storybook
+            | Self::Sketchbook => {
                 return None;
             }
             Self::Dusk => (0x221a3d, 0xece6fb),
@@ -303,7 +341,7 @@ impl Wallpaper {
     /// Returns a full-size box whose background is the wallpaper. The glow
     /// of `Mist` is a second, translucent layer over the ground, which is
     /// why this returns an element rather than a single fill.
-    pub fn paint(self, palette: &Palette, preset: Preset) -> Div {
+    pub fn paint(self, palette: &Palette, preset: Preset, doodles: DoodleSize) -> Div {
         let dark = preset.is_dark();
         let ground = hsla(palette.background);
         let base = div().size_full().relative();
@@ -324,6 +362,11 @@ impl Wallpaper {
                     0.19
                 })));
         }
+        if let Some(doodle) = self.doodle() {
+            return base
+                .bg(hsla(paper(palette, preset)))
+                .child(doodle.paint(palette, dark, doodles));
+        }
         match self {
             Self::Plain => base.bg(ground),
             // Classic under glass picks up the material's cool reflection.
@@ -335,7 +378,7 @@ impl Wallpaper {
                     linear_color_stop(ground, 0.92),
                 ))
             }
-            Self::Classic => base.bg(gpui::rgb(if dark { 0x111212 } else { 0xefeae2 })),
+            Self::Classic => base.bg(hsla(if dark { CLASSIC_DARK } else { CLASSIC_LIGHT })),
             Self::Mist => {
                 // The theme's own accent, so the glow follows a theme.json
                 // that moves `ring`.
@@ -403,7 +446,7 @@ impl Wallpaper {
 
     /// A small swatch of this wallpaper for the picker: the same paint, at
     /// whatever size the caller gives the box.
-    pub fn swatch(self, palette: &Palette, preset: Preset) -> Div {
+    pub fn swatch(self, palette: &Palette, preset: Preset, doodles: DoodleSize) -> Div {
         if let Some(path) = self
             .image()
             .filter(|_| !matches!(self, Self::GoldenCoast | Self::BlueTide))
@@ -416,7 +459,28 @@ impl Wallpaper {
                 .object_fit(gpui::ObjectFit::Cover),
             );
         }
-        self.paint(palette, preset)
+        if let Some(doodle) = self.doodle() {
+            return div()
+                .size_full()
+                .bg(hsla(paper(palette, preset)))
+                .child(doodle.preview(palette, preset.is_dark(), doodles));
+        }
+        self.paint(palette, preset, doodles)
+    }
+}
+
+/// What a doodle is drawn on: the theme's own background, unless received
+/// bubbles are that very colour. They would be holes in the drawing rather
+/// than bubbles, so those themes get Classic's paper. Glass bubbles have an
+/// edge of their own.
+pub(super) fn paper(palette: &Palette, preset: Preset) -> Rgb {
+    let lost = palette.message_received.contrast(palette.background) < 1.03;
+    if !lost || preset.is_liquid() {
+        palette.background
+    } else if preset.is_dark() {
+        CLASSIC_DARK
+    } else {
+        CLASSIC_LIGHT
     }
 }
 
