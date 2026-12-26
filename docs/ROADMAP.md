@@ -8,34 +8,34 @@
 
 Here's where Velo is heading, in plain words. I don't promise dates, because I'd rather ship it working than ship it fast.
 
-## 🎁 In the next version
-
-Finished and waiting for the release.
+## 🎁 New in 1.7.3
 
 - **Voice typing.** Speak and your words turn into text, on your own computer.
-- **Who has seen it.** Open a message's info to see who read it and when.
+- **Photo albums, link previews and location cards.**
+- **See who** reacted, voted in a poll, or read your message.
+- **Faces in groups,** beside people's messages.
+- **Doodle wallpapers** and see-through windows.
 - **Quick reply.** Double-click beside a message to reply to it.
-- **Auto-download.** Choose if photos, videos and files save by themselves.
-- **Group calls stop ringing** when the caller hangs up.
-- **Sound stickers** play when you tap them.
-- **Fuller emoji picker,** smaller stickers and a progress bar for updates.
+- **Fixes** for Windows PCs where Velo wouldn't open, and group calls that kept ringing.
 
-## 🔨 Coming soon
+## 🔨 Coming next
 
-Being worked on right now.
-
-- **Photo albums.** Several photos in one neat group, not one by one.
-- **Link previews.** See the title and picture of a link before you open it.
-- **Locations** shown as a proper card.
-- **Chats that don't load.** Finding out why it happens for some people.
+- **Lighter and faster.** Less memory, and quicker to open a chat.
+- **Smoother motion** when you send, switch chats and open photos.
+- **Block** someone, and **reply privately** from a group.
+- **Forward to several chats** at once, and a list of your **starred messages**.
+- **Create a group,** and edit your own profile.
+- **Voice notes as text,** made on your own computer.
 
 ## 💭 Planned
 
 On the list, not started yet.
 
 - **More than one account** in the same app
-- **Block and report** someone
 - **Disappearing messages** timer
 - **Post your own status**
-- **Privacy settings and your profile** inside Velo
+- **Privacy settings** inside Velo
 - **Send your location**
+- **Group calls and screen sharing**
+
+**1,000 stars is the next big goal.** If you like where this is going, a ⭐ on GitHub helps people find Velo.
