@@ -14,8 +14,8 @@ use crate::theme::liquid_glass::{self, Surface};
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Entity, IntoElement, ListAlignment, ListState, ParentElement, SharedString,
-    Styled, div, list, prelude::FluentBuilder as _,
+    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ListAlignment, ListState,
+    ParentElement, SharedString, Styled, div, list, prelude::FluentBuilder as _,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::scroll::Scrollbar;
@@ -255,14 +255,29 @@ pub fn render_message_list(
         // nothing: how far back a reader is in a history that keeps growing
         // upwards as they page through it is exactly what a scrollbar is for.
         // The list's own state is the handle, because a self-measuring list is
-        // the only thing that knows how tall its rows turned out — and it is
-        // also what decides *where* the bar is drawn: a `Scrollbar` paints
-        // itself over the bounds its handle reports, not over the element it
-        // was hung from. So the overlay covers the pane rather than pinning an
-        // edge of it, exactly as gpui-component hangs its own; the trailing
-        // edge comes from the list reaching that edge, which is why the gutter
-        // is on the rows.
-        .child(div().absolute().inset_0().child(Scrollbar::vertical(state)))
+        // the only thing that knows how tall its rows turned out.
+        //
+        // Left to itself the bar covers the bounds that handle reports, and the
+        // list runs on behind a floating message box. So it takes this overlay's
+        // instead, which ends where the box begins, and counts the hidden strip
+        // out of the content too: the thumb still reaches both ends.
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .bottom(underlap)
+                .debug_selector(|| "timeline-scrollbar".into())
+                .child(
+                    Scrollbar::vertical(state)
+                        .viewport_from_layout()
+                        .scroll_size(gpui::size(
+                            state.viewport_bounds().size.width,
+                            state.viewport_bounds().size.height
+                                + state.max_offset_for_scrollbar().y
+                                - underlap,
+                        )),
+                ),
+        )
         .when(!cx.reduce_motion() && cache.items.len() > 8, |el| {
             el.when_some(sticky_date_label(&cache, state), |el, label| {
                 el.child(
