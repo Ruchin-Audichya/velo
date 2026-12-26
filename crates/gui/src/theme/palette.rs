@@ -210,17 +210,17 @@ pub struct Palette {
 /// Contrast a delivered tick must clear against the sent bubble. The dull
 /// tick is drawn in the bubble's own hue, and thin strokes below this fade
 /// on the dark presets.
-const DELIVERED_TICK_CONTRAST: f32 = 4.0;
+pub(super) const DELIVERED_TICK_CONTRAST: f32 = 4.0;
 
 /// Contrast a read tick must clear against the surface it sits on. WCAG AA
 /// for text; the ticks are small enough that the 3:1 graphics floor leaves
 /// them hard to pick out.
-const READ_TICK_CONTRAST: f32 = 4.5;
+pub(super) const READ_TICK_CONTRAST: f32 = 4.5;
 
 /// How far, in sRGB channel distance, a read tick has to sit from the
 /// delivered tick. Both are double ticks, so at icon size the colour is the
 /// only thing separating "delivered" from "read".
-const READ_TICK_SEPARATION: f32 = 80.0;
+pub(super) const READ_TICK_SEPARATION: f32 = 80.0;
 
 /// Mix `colour` toward `target` only as far as `floor` requires against
 /// `ground`.

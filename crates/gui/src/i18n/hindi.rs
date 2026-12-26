@@ -386,6 +386,8 @@ hindi_catalog! {
     CloseSettings => "सेटिंग्स बंद करें";
     ThemePreset => "थीम";
     MatchSystemAppearance => "सिस्टम लाइट/डार्क के अनुसार";
+    AccentAutomatic => "अपने आप";
+    AccentAutomaticHint => "अपने डिवाइस के एक्सेंट रंग के अनुसार";
     LightThemeSlot => "लाइट थीम";
     DarkThemeSlot => "डार्क थीम";
     Custom => "कस्टम";

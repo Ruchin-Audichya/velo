@@ -9,6 +9,7 @@
 //! [`ThemeSettings`]; everything it could not honour comes back alongside it in
 //! [`ThemeSettings::problems`] for Settings to show.
 
+use crate::app::settings::is_classic;
 use crate::platform::prefs;
 use std::collections::BTreeMap;
 
@@ -16,6 +17,7 @@ pub use prefs::Revision;
 
 use serde::{Deserialize, Serialize};
 
+use super::accent::Accent;
 use super::metrics::Density;
 use super::palette::{Palette, Preset, Rgb};
 
@@ -30,6 +32,13 @@ pub const MAX_FONT_SIZE: f32 = 24.0;
 
 /// Percentages relative to the fitted body size, independent of density.
 pub const MESSAGE_SCALES: [u16; 5] = [90, 100, 110, 125, 150];
+
+/// What `colors.primary` says to follow the system's accent colour.
+///
+/// Written where a colour goes, not as a key of its own: a version of Velo
+/// that has never heard of it reports one bad colour and draws the preset's
+/// accent, where an unknown key would cost it the whole file.
+pub const SYSTEM_ACCENT: &str = "system";
 
 /// The file exactly as it is written on disk.
 ///
@@ -85,6 +94,9 @@ pub const DEFAULT_DARK_THEME: Preset = Preset::ClassicDark;
 pub struct ThemeSettings {
     pub preset: Preset,
     pub palette: Palette,
+    /// The accent is the system's. `palette` keeps the preset's own, and
+    /// [`ThemeSettings::drawn`] puts the system's in its place.
+    pub follow_accent: bool,
     pub density: Density,
     pub font_size: f32,
     pub message_scale: u16,
@@ -112,6 +124,7 @@ impl Default for ThemeSettings {
         Self {
             preset,
             palette: preset.palette(),
+            follow_accent: false,
             density: Density::default(),
             font_size: DEFAULT_FONT_SIZE,
             message_scale: 100,
@@ -174,7 +187,21 @@ impl ThemeSettings {
     pub fn choose_preset(&mut self, preset: Preset) {
         self.preset = preset;
         self.palette = preset.palette();
+        self.follow_accent = false;
         self.follow_system = false;
+    }
+
+    /// Wear `accent` from now on.
+    pub fn choose_accent(&mut self, accent: Accent) {
+        self.follow_accent = matches!(accent, Accent::System(_));
+        if self.follow_accent {
+            let own = self.preset.palette();
+            self.palette.primary = own.primary;
+            self.palette.ring = own.ring;
+            self.palette.message_sent = own.message_sent;
+        } else {
+            accent.apply(&mut self.palette, self.preset.is_dark());
+        }
     }
 
     pub fn remember_preset(&mut self) {
@@ -203,14 +230,20 @@ impl ThemeSettings {
         let light_theme = slot(file.light_theme.as_deref(), false, &mut problems);
         let dark_theme = slot(file.dark_theme.as_deref(), true, &mut problems);
 
+        let mut colors = file.colors.clone();
+        let mut follow_accent = colors.get("primary").is_some_and(|v| v == SYSTEM_ACCENT);
+        if follow_accent {
+            colors.remove("primary");
+            if !is_classic(preset) {
+                problems.push(format!(
+                    "colors.primary: {SYSTEM_ACCENT:?} works with the Classic themes only"
+                ));
+                follow_accent = false;
+            }
+        }
+
         let mut palette = preset.palette();
-        apply_overrides(
-            &mut palette,
-            &file.colors,
-            PALETTE_KEYS,
-            "colors",
-            &mut problems,
-        );
+        apply_overrides(&mut palette, &colors, PALETTE_KEYS, "colors", &mut problems);
         apply_overrides(
             &mut palette,
             &file.brand,
@@ -273,6 +306,7 @@ impl ThemeSettings {
         Self {
             preset,
             palette,
+            follow_accent,
             density,
             font_size,
             message_scale: match file.message_scale {
@@ -318,11 +352,34 @@ impl ThemeSettings {
         };
         out.preset = target;
         out.palette = target.palette();
-        let carried = crate::app::settings::is_classic(self.preset)
-            .then(|| super::accent::Accent::of(&self.palette, self.preset.is_dark()))
+        // The system's accent is put on by `drawn`, over the preset's own.
+        let carried = (is_classic(self.preset) && !self.follow_accent)
+            .then(|| Accent::of(&self.palette, self.preset.is_dark()))
             .flatten();
-        if let Some(accent) = carried.filter(|_| crate::app::settings::is_classic(target)) {
+        if let Some(accent) = carried.filter(|_| is_classic(target)) {
             accent.apply(&mut out.palette, target.is_dark());
+        }
+        out
+    }
+
+    /// [`Self::effective`], wearing the system's accent if it is followed.
+    /// `system_accent` is `None` where the system has none to give, and the
+    /// preset's own then stands.
+    pub fn drawn(&self, system_dark: bool, system_accent: Option<Rgb>) -> ThemeSettings {
+        let mut out = self.effective(system_dark);
+        let Some(colour) = system_accent.filter(|_| self.follow_accent && is_classic(out.preset))
+        else {
+            return out;
+        };
+        let own = out.preset.palette();
+        let named = out.palette;
+        Accent::System(colour).apply(&mut out.palette, out.preset.is_dark());
+        // A colour somebody wrote beside it in the file is still theirs.
+        if named.ring != own.ring {
+            out.palette.ring = named.ring;
+        }
+        if named.message_sent != own.message_sent {
+            out.palette.message_sent = named.message_sent;
         }
         out
     }
@@ -340,11 +397,16 @@ impl ThemeSettings {
                 .collect()
         };
 
+        let mut colors = diff(PALETTE_KEYS);
+        if self.follow_accent {
+            colors.insert("primary".to_string(), SYSTEM_ACCENT.to_string());
+        }
+
         ThemeFile {
             extends: Some(self.preset.id().to_string()),
             favourites: self.favourites.iter().map(|p| p.id().to_owned()).collect(),
             recent: self.recent.iter().map(|p| p.id().to_owned()).collect(),
-            colors: diff(PALETTE_KEYS),
+            colors,
             brand: diff(BRAND_KEYS),
             density: Some(self.density.id().to_string()),
             font_size: Some(self.font_size),
@@ -638,6 +700,7 @@ mod tests {
         let mut settings = ThemeSettings {
             preset: Preset::TokyoNightStorm,
             palette: Preset::TokyoNightStorm.palette(),
+            follow_accent: false,
             density: Density::Compact,
             font_size: 18.0,
             message_scale: 125,
@@ -791,7 +854,6 @@ mod tests {
 
     #[test]
     fn effective_carries_classic_accent() {
-        use crate::theme::accent::Accent;
         let mut s = ThemeSettings {
             follow_system: true,
             ..ThemeSettings::default()
@@ -803,6 +865,73 @@ mod tests {
         let dark = s.effective(true);
         assert_eq!(dark.preset, Preset::ClassicDark);
         assert_eq!(Accent::of(&dark.palette, true), Some(Accent::Violet));
+    }
+
+    #[test]
+    fn the_system_accent_is_followed_and_never_saved_as_a_colour() {
+        let mut s = ThemeSettings::default();
+        s.choose_accent(Accent::Violet);
+        s.choose_accent(Accent::System(Rgb(0x0078d4)));
+        let file = s.to_file();
+        assert_eq!(file.colors.len(), 1, "{:?}", file.colors);
+        assert_eq!(file.colors["primary"], SYSTEM_ACCENT);
+        assert!(file.brand.is_empty(), "{:?}", file.brand);
+
+        let again = ThemeSettings::resolve(&file);
+        assert!(again.problems.is_empty(), "{:?}", again.problems);
+        assert!(again.follow_accent);
+        // The computer's colour moves, and the same settings draw the new one.
+        for colour in [0x0078d4, 0xe81123].map(Rgb) {
+            let mut expected = CLASSIC_DARK;
+            Accent::System(colour).apply(&mut expected, true);
+            assert_eq!(again.drawn(true, Some(colour)).palette, expected);
+        }
+        assert_eq!(again.drawn(true, None).palette, CLASSIC_DARK);
+
+        s.choose_accent(Accent::Coral);
+        assert!(!s.follow_accent);
+        assert_eq!(Accent::of(&s.palette, true), Some(Accent::Coral));
+    }
+
+    #[test]
+    fn the_system_accent_follows_onto_classic_slots_only() {
+        let colour = Rgb(0xffb900);
+        let mut s = resolve(
+            r##"{ "colors": { "primary": "system" }, "follow_system": true,
+                "dark_theme": "nord" }"##,
+        );
+        let mut light = Preset::ClassicLight.palette();
+        Accent::System(colour).apply(&mut light, false);
+        assert_eq!(s.drawn(false, Some(colour)).palette, light);
+        assert_eq!(s.drawn(true, Some(colour)).palette, Preset::Nord.palette());
+
+        s.choose_preset(Preset::Dracula);
+        assert!(!s.follow_accent);
+        let refused = resolve(r##"{ "extends": "dracula", "colors": { "primary": "system" } }"##);
+        assert!(!refused.follow_accent);
+        assert_eq!(refused.palette, Preset::Dracula.palette());
+        assert_eq!(refused.problems.len(), 1);
+    }
+
+    #[test]
+    fn colours_written_beside_the_system_accent_are_kept() {
+        let s = resolve(
+            r##"{ "colors": { "primary": "system", "danger": "#ff0000" },
+                "brand": { "message_sent": "#123456" } }"##,
+        );
+        let drawn = s.drawn(true, Some(Rgb(0x0078d4))).palette;
+        assert_eq!(drawn.message_sent, Rgb(0x123456));
+        assert_eq!(drawn.danger, Rgb(0xff0000));
+        assert_ne!(drawn.primary, CLASSIC_DARK.primary);
+    }
+
+    /// What a build from before the system accent does with the same value.
+    #[test]
+    fn an_accent_value_nobody_knows_costs_one_colour() {
+        let s = resolve(r##"{ "font_size": 18, "colors": { "primary": "someday" } }"##);
+        assert_eq!(s.palette, CLASSIC_DARK);
+        assert_eq!(s.font_size, 18.0);
+        assert_eq!(s.problems.len(), 1);
     }
 
     #[test]

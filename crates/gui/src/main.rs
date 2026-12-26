@@ -106,6 +106,7 @@ fn open_the_window() {
         // missing or malformed file resolves to the product default and
         // reports what it could not honour in Settings.
         theme::init(cx);
+        theme::watch_system_accent(cx);
         init_app_bindings(cx);
 
         // Where the window was last time, if it knows. A place that no longer

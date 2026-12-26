@@ -427,6 +427,8 @@ catalog! {
     KeptInThisBrowserAndLoadedByTheTabHoldingThisAccount => ("Kept in this browser, and loaded by the tab holding this account.", "Salvos neste navegador e carregados pela aba responsável por esta conta.");
     ThemePreset => ("Theme preset", "Tema");
     MatchSystemAppearance => ("Match system light/dark", "Seguir claro/escuro do sistema");
+    AccentAutomatic => ("Automatic", "Automática");
+    AccentAutomaticHint => ("Match your device's accent colour", "Seguir a cor de destaque do dispositivo");
     LightThemeSlot => ("Light theme", "Tema claro");
     DarkThemeSlot => ("Dark theme", "Tema escuro");
     EditedByHand => ("edited by hand", "editado manualmente");

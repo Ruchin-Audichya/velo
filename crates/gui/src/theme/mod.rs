@@ -102,6 +102,10 @@ pub struct ProductTheme {
     /// which differs while following the system; Settings saves these.
     chosen_preset: Preset,
     chosen_palette: Palette,
+    /// The accent is the system's, and what that is now. `None` where the
+    /// system has none to read, or before [`watch_system_accent`] looked.
+    follow_accent: bool,
+    pub system_accent: Option<Rgb>,
     /// The follow-system choice, carried so Settings and reloads keep it.
     follow_system: bool,
     light_theme: Preset,
@@ -133,12 +137,13 @@ impl ProductTheme {
     fn from_settings(
         settings: ThemeSettings,
         system_dark: bool,
+        system_accent: Option<Rgb>,
         fit: f32,
         metrics: Metrics,
         loaded_at: Option<config::Revision>,
     ) -> Self {
         let location = config::config_location();
-        let drawn = settings.effective(system_dark);
+        let drawn = settings.drawn(system_dark, system_accent);
         let glass = if settings.reduce_transparency {
             None
         } else {
@@ -148,6 +153,8 @@ impl ProductTheme {
         Self {
             chosen_preset: settings.preset,
             chosen_palette: settings.palette,
+            follow_accent: settings.follow_accent,
+            system_accent,
             metrics,
             base_font_size: settings.font_size,
             language: settings.language,
@@ -182,6 +189,7 @@ impl ProductTheme {
             light_theme: self.light_theme,
             dark_theme: self.dark_theme,
             palette: self.chosen_palette,
+            follow_accent: self.follow_accent,
             density: self.metrics.density(),
             font_size: self.base_font_size,
             message_scale: self.metrics.message_scale,
@@ -192,6 +200,15 @@ impl ProductTheme {
             rail_expanded: self.rail_expanded,
             problems: self.problems.clone(),
         }
+    }
+
+    /// The accent on screen, or `None` for a colour that is no accent of
+    /// ours.
+    pub fn accent(&self) -> Option<accent::Accent> {
+        self.system_accent
+            .filter(|_| self.follow_accent && crate::app::settings::is_classic(self.preset))
+            .map(accent::Accent::System)
+            .or_else(|| accent::Accent::of(&self.palette, self.preset.is_dark()))
     }
 
     /// A palette colour as gpui's colour type.
@@ -309,10 +326,15 @@ fn install_resolved(
     let metrics = Metrics::new(settings.font_size * fit, settings.density)
         .with_message_scale(settings.message_scale);
     let system_dark = system_is_dark(cx);
-    apply::apply(&settings.effective(system_dark), metrics.rem_size(), cx);
+    let system_accent = cx
+        .try_global::<ProductTheme>()
+        .and_then(|current| current.system_accent);
+    let drawn = settings.drawn(system_dark, system_accent);
+    apply::apply(&drawn, metrics.rem_size(), cx);
     cx.set_global(ProductTheme::from_settings(
         settings,
         system_dark,
+        system_accent,
         fit,
         metrics,
         loaded_at,
@@ -337,11 +359,53 @@ pub fn follow_appearance(cx: &mut App) -> bool {
         return false;
     }
     let (settings, fit, loaded_at) = (current.settings(), current.fit, current.loaded_at);
-    let drawn = settings.effective(system_is_dark(cx));
+    let drawn = settings.drawn(system_is_dark(cx), current.system_accent);
     if drawn.preset == current.preset && drawn.palette == current.palette {
         return false;
     }
     install_resolved(settings, fit, loaded_at, cx);
+    true
+}
+
+/// Read the system's accent colour, and keep up with it from now on. Call
+/// once during startup, after [`init`].
+pub fn watch_system_accent(cx: &mut App) {
+    use crate::platform::accent;
+    set_system_accent(accent::current(), cx);
+    // One permit however many times the system says so: a single change of
+    // colour is announced several times over.
+    let changed = std::sync::Arc::new(tokio::sync::Notify::new());
+    let announce = changed.clone();
+    if !accent::watch(move || announce.notify_one()) {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        loop {
+            changed.notified().await;
+            cx.update(|cx| {
+                if set_system_accent(accent::current(), cx) {
+                    cx.refresh_windows();
+                }
+            });
+        }
+    })
+    .detach();
+}
+
+/// Take `colour` as the system's accent, re-theming if it is being followed.
+///
+/// Returns whether it moved, so the caller can refresh: the picker shows the
+/// colour even while another accent is worn.
+pub fn set_system_accent(colour: Option<Rgb>, cx: &mut App) -> bool {
+    let current = cx.global_mut::<ProductTheme>();
+    if current.system_accent == colour {
+        return false;
+    }
+    current.system_accent = colour;
+    if current.follow_accent {
+        let (settings, fit, loaded_at) = (current.settings(), current.fit, current.loaded_at);
+        install_resolved(settings, fit, loaded_at, cx);
+    }
     true
 }
 
@@ -395,7 +459,7 @@ mod tests {
             ..config::ThemeSettings::default()
         };
         let metrics = Metrics::new(16.0, manual.density);
-        let product = ProductTheme::from_settings(manual, false, 1.0, metrics, None);
+        let product = ProductTheme::from_settings(manual, false, None, 1.0, metrics, None);
         assert_eq!(product.preset, Preset::GitHubLight);
         assert_eq!(product.palette, Preset::GitHubLight.palette());
         let back = product.settings();
@@ -406,5 +470,34 @@ mod tests {
             (back.light_theme, back.dark_theme),
             (Preset::GitHubLight, Preset::Nord)
         );
+    }
+
+    #[gpui::test]
+    fn a_new_system_accent_repaints_only_what_follows_it(cx: &mut gpui::TestAppContext) {
+        use accent::Accent;
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            init(cx);
+            let mut settings = config::ThemeSettings::default();
+            install(settings.clone(), cx);
+            let green = cx.product().palette;
+
+            let (blue, red) = (Rgb(0x0078d4), Rgb(0xe81123));
+            assert!(set_system_accent(Some(blue), cx));
+            assert!(!set_system_accent(Some(blue), cx), "said twice, moved once");
+            assert_eq!(cx.product().palette, green);
+            assert_eq!(cx.product().accent(), Some(Accent::Green));
+
+            settings.choose_accent(Accent::System(blue));
+            install(settings, cx);
+            for colour in [blue, red] {
+                set_system_accent(Some(colour), cx);
+                let mut expected = green;
+                Accent::System(colour).apply(&mut expected, true);
+                assert_eq!(cx.product().palette, expected);
+                assert_eq!(cx.product().accent(), Some(Accent::System(colour)));
+                assert_eq!(cx.product().settings().palette, green, "nothing to save");
+            }
+        });
     }
 }

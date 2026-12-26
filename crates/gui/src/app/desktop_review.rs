@@ -45,6 +45,12 @@ const MIXED: &[&str] = &[
     "ठीक है, see you at 4:00 👋🏽",
 ];
 
+/// The accent to follow as if it were this computer's, like `#0078d4`.
+fn review_accent() -> Option<theme::Rgb> {
+    let colour = std::env::var("VELO_REVIEW_ACCENT").ok()?;
+    Some(colour.parse().expect("review accent"))
+}
+
 fn review_settings() -> ThemeSettings {
     let preset = if let Ok(id) = std::env::var("VELO_REVIEW_PRESET") {
         id.parse::<Preset>().expect("review preset")
@@ -62,6 +68,7 @@ fn review_settings() -> ThemeSettings {
     ThemeSettings {
         preset,
         palette: preset.palette(),
+        follow_accent: review_accent().is_some(),
         message_scale,
         font_size: std::env::var("VELO_REVIEW_FONT_SIZE").map_or_else(
             |_| ThemeSettings::default().font_size,
@@ -581,6 +588,7 @@ fn synthetic_desktop() {
         theme::init(cx);
         init_app_bindings(cx);
         theme::install(review_settings(), cx);
+        theme::set_system_accent(review_accent(), cx);
         eprintln!(
             "Native glass enabled: {}",
             theme::material::native_enabled(cx)

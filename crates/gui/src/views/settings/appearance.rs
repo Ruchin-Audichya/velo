@@ -339,21 +339,22 @@ fn render_accents(
     // the active slot, not the manual preset Settings still saves.
     let drawn = crate::theme::ActiveProductTheme::product(cx);
     let dark = drawn.preset.is_dark();
-    let active = Accent::of(&drawn.palette, dark);
+    let active = drawn.accent();
+    let system = drawn.system_accent.map(Accent::System);
     let ground = drawn.palette.background;
     group(
         label("Accent colour", metrics, cx),
-        div()
-            .flex()
-            .flex_wrap()
-            .gap(metrics.space_lg())
-            .children(Accent::ALL.into_iter().map(|accent| {
+        div().flex().flex_wrap().gap(metrics.space_lg()).children(
+            system.into_iter().chain(Accent::ALL).map(|accent| {
                 let selected = Some(accent) == active;
                 let entity = entity.clone();
                 let swatch = accent.swatch(dark);
                 Button::new(SharedString::from(format!("accent-{}", accent.id())))
                     .ghost()
                     .selected(selected)
+                    .when(Some(accent) == system, |el| {
+                        el.tooltip(crate::tr!(AccentAutomaticHint))
+                    })
                     .h_auto()
                     .p(metrics.space_sm())
                     .rounded(metrics.radius_lg())
@@ -409,13 +410,14 @@ fn render_accents(
                     .on_click(move |_, window, cx| {
                         entity.update(cx, |app, cx| app.set_accent(accent, window, cx));
                     })
-            })),
+            }),
+        ),
         metrics,
     )
 }
 
 /// The chat wallpapers, each drawn as itself under a pair of bubbles, in
-/// the colours of the theme being edited.
+/// the colours of the theme on screen.
 fn render_wallpapers(
     settings: &SettingsState,
     entity: Entity<WhatsAppApp>,
@@ -424,8 +426,8 @@ fn render_wallpapers(
 ) -> impl IntoElement + use<> {
     use crate::theme::wallpaper::Wallpaper;
     let active = settings.draft.wallpaper;
-    let palette = settings.draft.palette;
-    let preset = settings.draft.preset;
+    let drawn = crate::theme::ActiveProductTheme::product(cx);
+    let (palette, preset) = (drawn.palette, drawn.preset);
     group(
         label("Chat wallpaper", metrics, cx),
         div()
@@ -435,7 +437,7 @@ fn render_wallpapers(
             .children(Wallpaper::ALL.into_iter().map(|wallpaper| {
                 let selected = wallpaper == active;
                 let entity = entity.clone();
-                let glass = Glass::resolve(settings.draft.preset, palette, wallpaper);
+                let glass = Glass::resolve(preset, palette, wallpaper);
                 let bubble = |colour, right: bool| {
                     div().flex().when(right, |el| el.justify_end()).child(
                         div()

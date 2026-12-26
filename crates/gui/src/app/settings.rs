@@ -94,6 +94,7 @@ impl SettingsState {
             |saved, draft| {
                 saved.preset = draft.preset;
                 saved.palette = draft.palette;
+                saved.follow_accent = draft.follow_accent;
                 saved.follow_system = draft.follow_system;
             },
             write,
@@ -135,6 +136,7 @@ impl SettingsState {
     pub fn is_dirty(&self) -> bool {
         self.draft.favourites != self.original.favourites
             || self.draft.palette != self.original.palette
+            || self.draft.follow_accent != self.original.follow_accent
             || self.draft.preset != self.original.preset
             || self.draft.density != self.original.density
             || self.draft.font_size != self.original.font_size
@@ -390,10 +392,12 @@ impl Settings {
             // Between the two Classic presets the accent travels with the
             // switch: someone who chose violet wants violet in the light
             // theme too. Other presets carry an accent of their own.
-            let carried = is_classic(settings.draft.preset)
+            let follow_accent = settings.draft.follow_accent;
+            let carried = (is_classic(settings.draft.preset) && !follow_accent)
                 .then(|| Accent::of(&settings.draft.palette, settings.draft.preset.is_dark()))
                 .flatten();
             settings.draft.choose_preset(preset);
+            settings.draft.follow_accent = follow_accent && is_classic(preset);
             if let Some(accent) = carried.filter(|_| is_classic(preset)) {
                 accent.apply(&mut settings.draft.palette, preset.is_dark());
             }
@@ -409,8 +413,7 @@ impl Settings {
         cx: &mut Context<Self>,
     ) {
         if let Some(settings) = &mut self.open {
-            let dark = settings.draft.preset.is_dark();
-            accent.apply(&mut settings.draft.palette, dark);
+            settings.draft.choose_accent(accent);
             settings.save_theme(crate::theme::config::save);
         }
         self.apply_draft(window, cx);
@@ -1033,6 +1036,7 @@ mod tests {
             |s: &mut SettingsState| s.draft.language = crate::i18n::Language::Portuguese,
             |s: &mut SettingsState| s.draft.preset = Preset::TokyoNightLight,
             |s: &mut SettingsState| s.draft.palette.primary = crate::theme::Rgb::new(0xff00ff),
+            |s: &mut SettingsState| s.draft.follow_accent = true,
         ] {
             let mut state = SettingsState::new(ThemeSettings::default());
             mutate(&mut state);
