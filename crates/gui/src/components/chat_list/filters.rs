@@ -73,6 +73,8 @@ fn render_chip(
     Button::new(SharedString::from(format!("filter-{}", filter.id())))
         .ghost()
         .h(metrics.filter_chip_height())
+        // Wide enough that the shortest label is still a pill, not a circle.
+        .min_w(metrics.filter_chip_height() * 1.5)
         .px(metrics.space_sm())
         .rounded_full()
         .toggled(is_selected)

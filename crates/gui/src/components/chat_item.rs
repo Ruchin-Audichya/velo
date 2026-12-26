@@ -315,6 +315,10 @@ fn render_name_row(
                 .map(|_| {
                     Icon::new(crate::components::ProductIcon::BellOff)
                         .flex_shrink_0()
+                        // A picture sits on the baseline by its box, which
+                        // leaves it lower than the figures beside it.
+                        .relative()
+                        .bottom(metrics.scaled(1.5))
                         .size(metrics.icon_small())
                         .text_color(parts::subtle(cx))
                 }),
@@ -322,6 +326,8 @@ fn render_name_row(
         .children(row.pinned.then(|| {
             Icon::new(crate::components::ProductIcon::Pin)
                 .flex_shrink_0()
+                .relative()
+                .bottom(metrics.scaled(1.5))
                 .size(metrics.icon_small())
                 .text_color(parts::subtle(cx))
         }))
@@ -517,6 +523,8 @@ pub(super) fn icon_for(glyph: PreviewGlyph) -> ProductIcon {
         PreviewGlyph::Audio => ProductIcon::Mic,
         PreviewGlyph::Document => ProductIcon::FileText,
         PreviewGlyph::Sticker => ProductIcon::Sticker,
+        PreviewGlyph::VoiceCall => ProductIcon::Phone,
+        PreviewGlyph::VideoCall => ProductIcon::Video,
     }
 }
 

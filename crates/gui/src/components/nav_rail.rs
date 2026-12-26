@@ -13,7 +13,8 @@
 
 use gpui::prelude::*;
 use gpui::{
-    App, Entity, InteractiveElement, IntoElement, ParentElement, SharedString, Styled, div,
+    App, Div, Entity, InteractiveElement, IntoElement, ParentElement, SharedString, Stateful,
+    Styled, div,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -420,6 +421,15 @@ fn render_item(
         parts::subtle(cx)
     };
     let badge_id = id.clone();
+    // The selected item is filled with the accent itself, so there the pill
+    // and the strip's colour trade places.
+    let pill = || {
+        count_pill(&badge_id, badge, metrics, cx).when(selected, |pill| {
+            pill.bg(cx.theme().sidebar)
+                .border_color(cx.theme().primary)
+                .text_color(cx.theme().foreground)
+        })
+    };
     let mut button = Button::new(id.clone())
         .ghost()
         .selected(selected)
@@ -463,9 +473,7 @@ fn render_item(
                     .when(selected, |el| el.font_weight(gpui::FontWeight::SEMIBOLD))
                     .child(label),
             )
-            .when(badge > 0, |el| {
-                el.child(count_pill(&badge_id, badge, metrics, cx))
-            });
+            .when(badge > 0, |el| el.child(pill()));
     } else {
         button = button.w(target).justify_center().tooltip(label);
     }
@@ -486,7 +494,7 @@ fn render_item(
                     .absolute()
                     .top(metrics.space_xxs())
                     .right(metrics.space_xxs())
-                    .child(count_pill(&badge_id, badge, metrics, cx)),
+                    .child(pill()),
             )
         })
         .into_any_element()
@@ -494,12 +502,7 @@ fn render_item(
 
 /// An unread count: a pill ringed in the strip's colour so it stands off the
 /// icon it overlaps, wide enough for "99+".
-fn count_pill(
-    id: &SharedString,
-    count: usize,
-    metrics: Metrics,
-    cx: &App,
-) -> impl IntoElement + use<> {
+fn count_pill(id: &SharedString, count: usize, metrics: Metrics, cx: &App) -> Stateful<Div> {
     let id = id.to_string();
     div()
         .id(SharedString::from(format!("nav-badge-{id}")))
