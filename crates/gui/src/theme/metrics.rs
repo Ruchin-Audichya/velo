@@ -317,6 +317,9 @@ tokens! {
     radius_bubble = scaled(18.0);
     /// The tight corner that marks the authored side of a bubble.
     radius_bubble_tail = scaled(9.0);
+    /// Where two bubbles of one run meet: tighter than the tail, so the run
+    /// reads as one group and still ends on it.
+    radius_bubble_joint = scaled(4.0);
     /// Floating message field and its inset highlight.
     composer_radius = dense(30.0);
 

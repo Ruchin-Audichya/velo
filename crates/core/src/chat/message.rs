@@ -101,6 +101,12 @@ pub struct PollContent {
     pub selectable_count: u32,
 }
 
+/// A sender's user and server, without the device the message came from.
+fn bare_address(jid: &str) -> (&str, &str) {
+    let (user, server) = jid.split_once('@').unwrap_or((jid, ""));
+    (user.split([':', '.']).next().unwrap_or(user), server)
+}
+
 impl ChatMessage {
     /// Whether `other` is this same message, delivered or hydrated again.
     ///
@@ -121,14 +127,20 @@ impl ChatMessage {
         {
             return true;
         }
-        let bare = |jid: &str| -> (String, String) {
-            let (user, server) = jid.split_once('@').unwrap_or((jid, ""));
-            let user = user.split([':', '.']).next().unwrap_or(user);
-            (user.to_string(), server.to_string())
-        };
-        let (mine, my_server) = bare(&self.sender);
-        let (theirs, their_server) = bare(&other.sender);
+        let (mine, my_server) = bare_address(&self.sender);
+        let (theirs, their_server) = bare_address(&other.sender);
         my_server != their_server || mine == theirs
+    }
+
+    /// Whether one person wrote both messages.
+    ///
+    /// The addresses alone do not say: our own row carries `"Me"` until the
+    /// store hands it back under this account's address, and a member's names
+    /// whichever of their devices sent it.
+    #[must_use]
+    pub fn same_author(&self, other: &ChatMessage) -> bool {
+        self.is_from_me == other.is_from_me
+            && (self.is_from_me || bare_address(&self.sender) == bare_address(&other.sender))
     }
 
     /// What to draw for whoever wrote this: the name somebody has for them,

@@ -338,13 +338,13 @@ fn build_items(
             items.push(TimelineItem::UnreadDivider { count: mark.count });
         }
 
-        // A run is broken by a different author, a change of side, or a
-        // divider — after a date heading the next message reads as a first.
+        // A run is broken by a different author, a change of side, a divider
+        // — after a date heading the next message reads as a first — or a row
+        // nobody typed, which is drawn between the two sides whoever it names.
         let starts_run = needs_divider
             || unread_here
-            || previous
-                .map(|prev| prev.sender != message.sender || prev.is_from_me != message.is_from_me)
-                .unwrap_or(true);
+            || message.system.is_some()
+            || previous.is_none_or(|prev| prev.system.is_some() || !prev.same_author(message));
 
         items.push(TimelineItem::Message {
             ix,
@@ -703,6 +703,60 @@ mod tests {
             panic!("expected a second message");
         };
         assert!(starts_run, "our own reply is not a continuation of theirs");
+    }
+
+    /// `(starts_run, ends_run)` of every message row.
+    fn runs(messages: &[ChatMessage]) -> Vec<(bool, bool)> {
+        build_items(messages, None, None)
+            .iter()
+            .filter_map(|item| match item {
+                TimelineItem::Message {
+                    starts_run,
+                    ends_run,
+                    ..
+                } => Some((*starts_run, *ends_run)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// What we just sent is still by `"Me"`, and what the store gave back is
+    /// by this account's address. Both are ours.
+    #[test]
+    fn a_run_survives_one_person_under_several_addresses() {
+        let whole = vec![(true, false), (false, false), (false, true)];
+        assert_eq!(
+            runs(&[
+                message("sample0:3@example.invalid", true, at(14, 9)),
+                message("Me", true, at(14, 10)),
+                message("sample0@example.invalid", true, at(14, 11)),
+            ]),
+            whole
+        );
+        assert_eq!(
+            runs(&[
+                message("sample1@example.invalid", false, at(14, 9)),
+                message("sample1:7@example.invalid", false, at(14, 10)),
+                message("sample1@example.invalid", false, at(14, 11)),
+            ]),
+            whole
+        );
+    }
+
+    /// A call is stored under whoever placed it, so the author alone carried
+    /// the run across the row and the next message lost its sender name.
+    #[test]
+    fn a_run_breaks_around_a_row_nobody_typed() {
+        let mut call = message("a", false, at(14, 10));
+        call.system = Some(velo_core::SystemNotice::GroupChanged("Renamed".into()));
+        assert_eq!(
+            runs(&[
+                message("a", false, at(14, 9)),
+                call,
+                message("a", false, at(14, 11)),
+            ]),
+            vec![(true, true); 3]
+        );
     }
 
     #[test]

@@ -448,8 +448,113 @@ fn review_chat_polish(
                 }
             }
         }
+        "runs" | "runs-media" => {
+            seed_runs_review_chat(app, mode == "runs-media");
+            app.select_chat("review-runs@g.us".into(), ChatOpen::ToCompose, window, cx);
+        }
         _ => {}
     }
+}
+
+/// Runs of three and more on both sides. The rows carry the addresses real
+/// ones do: ours before and after the store has them, and a member writing
+/// from two devices.
+fn seed_runs_review_chat(app: &mut WhatsAppApp, media: bool) {
+    use velo_core::{CallOutcome, CallRecord, MediaContent, SystemNotice};
+    let jid = "review-runs@g.us";
+    let mut group = Chat::new(jid.into());
+    group.is_group = true;
+    group.name = "Studio collective".into();
+    let picture = review_images().swap_remove(3);
+    let photo = || {
+        MediaContent::image(picture.clone(), "image/jpeg".into(), false)
+            .with_size(Some(320), Some(180))
+    };
+    let sticker = || MediaContent::sticker(picture.clone(), "image/jpeg".into(), false, false);
+    let file = || MediaContent::document("application/pdf".into(), Some("Floor plan.pdf".into()));
+    let voice = || {
+        let bars = (0..64u8).map(|i| 20 + i % 9 * 8).collect();
+        MediaContent::audio(
+            Arc::new(vec![0; 64]),
+            "audio/ogg".into(),
+            Some(14),
+            Some(Arc::new(bars)),
+        )
+    };
+    const MIRA: &str = "sample1@example.invalid";
+    const MIRA_LAPTOP: &str = "sample1:7@example.invalid";
+    const KAI: &str = "sample2@example.invalid";
+    const ME: &str = "Me";
+    const ME_STORED: &str = "sample0:3@example.invalid";
+    let rows: Vec<(&str, &str, Option<MediaContent>)> = if media {
+        vec![
+            (MIRA, "", Some(photo())),
+            (MIRA_LAPTOP, "The west wall", Some(photo())),
+            (MIRA, "", Some(file())),
+            (ME_STORED, "", Some(voice())),
+            (ME, "", Some(photo())),
+            (ME, "", Some(file())),
+            (ME, "", Some(sticker())),
+            (ME, "Done", None),
+        ]
+    } else {
+        vec![
+            (MIRA, "How is it going?", None),
+            (
+                MIRA_LAPTOP,
+                "We finished hanging the prints this morning.",
+                None,
+            ),
+            (MIRA, "deleted", None),
+            (MIRA, "Lunch?", None),
+            (KAI, "I can help with the lighting.", None),
+            (ME_STORED, "Around four would be perfect.", None),
+            (ME, "reply", None),
+            (ME, "I'll bring the tripod", None),
+            (ME, "Ok", None),
+            (KAI, "call", None),
+            (KAI, "Sorry, wrong button", None),
+            (KAI, "See you at four", None),
+        ]
+    };
+    let now = wacore::time::now_utc();
+    for (i, (sender, body, media)) in rows.into_iter().enumerate() {
+        let id = format!("review-runs-{i}");
+        let mut msg = ChatMessage::new_incoming(id, sender.into(), body.into());
+        msg.is_from_me = sender == ME || sender == ME_STORED;
+        msg.is_read = true;
+        msg.status = velo_core::MessageStatus::Read;
+        msg.sender_name = Some(if sender == KAI { "Kai" } else { "Mira" }.into());
+        msg.timestamp = now - chrono::TimeDelta::minutes(20 - i as i64);
+        msg.media = media;
+        match body {
+            "deleted" => msg.mark_revoked(),
+            "call" => {
+                msg.system = Some(SystemNotice::Call(CallRecord {
+                    is_video: false,
+                    is_outgoing: false,
+                    outcome: CallOutcome::Missed,
+                }))
+            }
+            "reply" => {
+                msg.content = "Yes, right after the light check".into();
+                msg.quoted = Some(velo_core::QuotedMessage {
+                    message_id: "review-runs-3".into(),
+                    sender: MIRA.into(),
+                    sender_name: "Mira".into(),
+                    preview: "Lunch?".into(),
+                    kind: None,
+                });
+            }
+            "I'll bring the tripod" => {
+                msg.reactions.insert("👍".into(), vec![MIRA.into()]);
+            }
+            _ => {}
+        }
+        group.messages.push(msg);
+    }
+    app.chats.push(Arc::new(group));
+    app.invalidate_chat_cache();
 }
 
 fn seed_unread_review_chat(app: &mut WhatsAppApp) {

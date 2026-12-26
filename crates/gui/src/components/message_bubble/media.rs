@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use gpui::StyledImage as _;
 use gpui::{
-    App, Entity, Image, ImageSource, InteractiveElement, IntoElement, ObjectFit, ParentElement,
-    RenderImage, SharedString, StatefulInteractiveElement, Styled, div, img,
+    App, Corners, Entity, Image, ImageSource, InteractiveElement, IntoElement, ObjectFit,
+    ParentElement, RenderImage, SharedString, StatefulInteractiveElement, Styled, div, img,
     prelude::FluentBuilder as _, px,
 };
 use gpui_component::ActiveTheme as _;
@@ -16,6 +16,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{Disableable as _, Icon, IconName};
 use image::{AnimationDecoder as _, ImageDecoder as _};
 
+use super::rounded_corners;
 use crate::app::WhatsAppApp;
 use crate::components::parts;
 use crate::theme::ActiveProductTheme as _;
@@ -42,10 +43,8 @@ pub(super) struct MediaProps {
     pub max_media_size: f32,
     pub max_video_size: f32,
     pub sticker_size: f32,
-    /// Photos and videos that sit flush with the bubble use its corner.
-    pub flush_radius: Option<gpui::Pixels>,
-    /// Last bubble in a run: the authored tail stays tight, including on media.
-    pub flush_tail: Option<bool>,
+    /// The corners of a photo or video that sits flush with its bubble.
+    pub flush_corners: Option<Corners<gpui::Pixels>>,
 }
 
 /// A sticker with a clip behind it: the ordinary sticker, a badge that says it
@@ -122,11 +121,9 @@ pub(super) fn render_media_content(
         max_media_size,
         max_video_size,
         sticker_size,
-        flush_radius,
-        flush_tail,
+        flush_corners,
     } = props;
-    let media_radius = flush_radius.unwrap_or_else(|| cx.product().metrics.radius_lg());
-    let tail_radius = cx.product().metrics.radius_bubble_tail();
+    let corners = flush_corners.unwrap_or_else(|| Corners::all(cx.product().metrics.radius_lg()));
     match media_content.media_type {
         MediaType::Image => {
             let (display_w, display_h) = scale_media_dimensions(
@@ -140,29 +137,23 @@ pub(super) fn render_media_content(
                 // Prefer the app-level cache: rebuilding from bytes clones the
                 // buffer and makes GPUI decode it again on every render.
                 let image = match decoded_image.clone() {
-                    Some(cached) => img(if pending {
-                        cached.preview_source(true)
-                    } else {
-                        cached.tile_source(false)
-                    })
-                    .w(px(display_w))
-                    .h(px(display_h))
-                    .object_fit(gpui::ObjectFit::Contain)
-                    .rounded(media_radius)
-                    .when_some(flush_tail, |el, from_me| {
-                        if from_me {
-                            el.rounded_br(tail_radius)
+                    Some(cached) => rounded_corners(
+                        img(if pending {
+                            cached.preview_source(true)
                         } else {
-                            el.rounded_bl(tail_radius)
-                        }
-                    }),
+                            cached.tile_source(false)
+                        })
+                        .w(px(display_w))
+                        .h(px(display_h))
+                        .object_fit(gpui::ObjectFit::Contain),
+                        corners,
+                    ),
                     None => render_image_from_bytes(
                         media_content.data,
                         format,
                         display_w,
                         display_h,
-                        media_radius,
-                        true,
+                        Some(corners),
                         pending,
                     ),
                 };
@@ -273,6 +264,7 @@ pub(super) fn render_media_content(
                     is_downloading,
                     display_w,
                     display_h,
+                    corners,
                     cx,
                 ))
             } else {
@@ -280,6 +272,7 @@ pub(super) fn render_media_content(
                     crate::tr!(Image),
                     display_w,
                     display_h,
+                    corners,
                     cx,
                 ))
             }
@@ -315,8 +308,7 @@ pub(super) fn render_media_content(
                         format,
                         display_w,
                         display_h,
-                        cx.product().metrics.radius_lg(),
-                        false,
+                        None,
                         false,
                     )
                     .aspect_square()
@@ -377,8 +369,7 @@ pub(super) fn render_media_content(
                                     format,
                                     display_w,
                                     display_h,
-                                    cx.product().metrics.radius_lg(),
-                                    false,
+                                    None,
                                     false,
                                 )
                                 .aspect_square()
@@ -398,6 +389,7 @@ pub(super) fn render_media_content(
                                 is_downloading,
                                 display_w,
                                 display_h,
+                                corners,
                                 cx,
                             ))
                         } else {
@@ -405,6 +397,7 @@ pub(super) fn render_media_content(
                                 crate::tr!(Sticker),
                                 display_w,
                                 display_h,
+                                corners,
                                 cx,
                             ))
                         }
@@ -420,10 +413,9 @@ pub(super) fn render_media_content(
                 state: video_player_state,
                 frame: video_frame,
                 poster: decoded_image,
-                flush_tail,
             },
             max_video_size,
-            media_radius,
+            corners,
             cx,
         )),
         MediaType::Audio => el.child(super::audio::render_audio_player(
@@ -487,13 +479,14 @@ fn render_download_placeholder(
     is_downloading: bool,
     width: f32,
     height: f32,
+    corners: Corners<gpui::Pixels>,
     cx: &App,
 ) -> impl IntoElement + use<> {
     let metrics = cx.product().metrics;
     let placeholder_id: SharedString = format!("{id_prefix}-{message_id}").into();
     let size = dl.file_length;
 
-    div()
+    rounded_corners(div(), corners)
         .id(placeholder_id)
         .w(px(width))
         .h(px(height))
@@ -505,7 +498,6 @@ fn render_download_placeholder(
         .glass_card(cx.theme().secondary, cx)
         .border_1()
         .border_color(cx.theme().border)
-        .rounded(metrics.radius_lg())
         .flex()
         .flex_col()
         .justify_center()
@@ -583,15 +575,15 @@ fn render_media_placeholder(
     text: &'static str,
     width: f32,
     height: f32,
+    corners: Corners<gpui::Pixels>,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    div()
+    rounded_corners(div(), corners)
         .w(px(width))
         .h(px(height))
         .glass_card(cx.theme().secondary, cx)
         .border_1()
         .border_color(cx.theme().border)
-        .rounded(cx.product().metrics.radius_lg())
         .flex()
         .justify_center()
         .items_center()
@@ -604,16 +596,22 @@ fn render_media_placeholder(
 }
 
 /// One decoded video frame, filling the player's box.
-fn render_video_frame(frame: Arc<RenderImage>, width: f32, height: f32) -> gpui::AnyElement {
+fn render_video_frame(
+    frame: Arc<RenderImage>,
+    width: f32,
+    height: f32,
+    corners: Corners<gpui::Pixels>,
+) -> gpui::AnyElement {
     div()
         .w_full()
         .h_full()
-        .child(
+        .child(rounded_corners(
             img(crate::video::video_image(frame))
                 .w(px(width))
                 .h(px(height))
                 .object_fit(ObjectFit::Contain),
-        )
+            corners,
+        ))
         .into_any_element()
 }
 
@@ -740,8 +738,7 @@ fn render_image_from_bytes(
     format: gpui::ImageFormat,
     width: f32,
     height: f32,
-    radius: gpui::Pixels,
-    rounded: bool,
+    corners: Option<Corners<gpui::Pixels>>,
     blurred: bool,
 ) -> gpui::Img {
     let image_data = Arc::unwrap_or_clone(data);
@@ -752,10 +749,9 @@ fn render_image_from_bytes(
         .h(px(height))
         .object_fit(gpui::ObjectFit::Contain);
 
-    if rounded {
-        img_el.rounded(radius)
-    } else {
-        img_el
+    match corners {
+        Some(corners) => rounded_corners(img_el, corners),
+        None => img_el,
     }
 }
 /// A document: what it is, what it weighs, and how to keep it.
@@ -1039,7 +1035,6 @@ struct VideoProps {
     frame: Option<Arc<RenderImage>>,
     /// Decoded once by the app. See `MediaProps`.
     poster: Option<RetainedImage>,
-    flush_tail: Option<bool>,
 }
 
 fn render_video_player(
@@ -1048,14 +1043,13 @@ fn render_video_player(
     entity: Entity<WhatsAppApp>,
     video: VideoProps,
     max_media_size: f32,
-    media_radius: gpui::Pixels,
+    corners: Corners<gpui::Pixels>,
     cx: &App,
 ) -> impl IntoElement + use<> {
     let VideoProps {
         state: video_player_state,
         frame: video_frame,
         poster,
-        flush_tail,
     } = video;
     let (display_w, display_h) = scale_media_dimensions(
         media_content.width.unwrap_or(300),
@@ -1076,20 +1070,11 @@ fn render_video_player(
     let scrim = parts::scrim(cx);
     let on_scrim = parts::on_scrim(cx);
     let metrics = cx.product().metrics;
-    let tail_radius = metrics.radius_bubble_tail();
 
-    div()
+    rounded_corners(div(), corners)
         .relative()
         .w(px(display_w))
         .h(px(display_h))
-        .rounded(media_radius)
-        .when_some(flush_tail, |el, from_me| {
-            if from_me {
-                el.rounded_br(tail_radius)
-            } else {
-                el.rounded_bl(tail_radius)
-            }
-        })
         .overflow_hidden()
         .child(
             // Frame is a pre-decoded RGBA `RenderImage`; render with the
@@ -1101,7 +1086,7 @@ fn render_video_player(
             // file arrives: `adopt_full_bytes` then puts the MP4 in `data`,
             // and a decoded frame is the only picture left to draw.
             if let Some(frame) = video_frame.clone().filter(|_| is_playing || is_paused) {
-                render_video_frame(frame, display_w, display_h)
+                render_video_frame(frame, display_w, display_h, corners)
             } else if let Some(cached) = poster {
                 // The poster, decoded once. Rebuilding it from the bytes
                 // clones the whole buffer and hashes every byte of it to name
@@ -1109,7 +1094,7 @@ fn render_video_player(
                 div()
                     .w_full()
                     .h_full()
-                    .child(
+                    .child(rounded_corners(
                         img(if pending {
                             cached.preview_source(true)
                         } else {
@@ -1117,16 +1102,9 @@ fn render_video_player(
                         })
                         .w(px(display_w))
                         .h(px(display_h))
-                        .object_fit(gpui::ObjectFit::Contain)
-                        .rounded(media_radius)
-                        .when_some(flush_tail, |el, from_me| {
-                            if from_me {
-                                el.rounded_br(tail_radius)
-                            } else {
-                                el.rounded_bl(tail_radius)
-                            }
-                        }),
-                    )
+                        .object_fit(gpui::ObjectFit::Contain),
+                        corners,
+                    ))
                     .into_any_element()
             } else if let Some(format) = still_image_format(&media_content) {
                 div()
@@ -1137,13 +1115,12 @@ fn render_video_player(
                         format,
                         display_w,
                         display_h,
-                        media_radius,
-                        false,
+                        Some(corners),
                         pending,
                     ))
                     .into_any_element()
             } else if let Some(frame) = video_frame {
-                render_video_frame(frame, display_w, display_h)
+                render_video_frame(frame, display_w, display_h, corners)
             } else {
                 div()
                     .w_full()
@@ -1397,8 +1374,7 @@ mod tests {
                             max_media_size: 300.0,
                             max_video_size: 300.0,
                             sticker_size: self.canvas,
-                            flush_radius: None,
-                            flush_tail: None,
+                            flush_corners: None,
                         },
                         cx,
                     ))
