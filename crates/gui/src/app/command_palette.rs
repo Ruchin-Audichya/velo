@@ -345,6 +345,9 @@ pub(super) fn render_command_palette(
         .absolute()
         .inset_0()
         .flex()
+        // As tall as what it lists. Stretched, a short list sat on top of an
+        // empty card that ran to the foot of the window.
+        .items_start()
         .justify_center()
         .pt(metrics.scaled(90.))
         .bg(crate::components::parts::scrim(cx).opacity(0.55))
@@ -363,6 +366,7 @@ pub(super) fn render_command_palette(
             div()
                 .id("command-palette-card")
                 .w(metrics.bubble_max_width())
+                .max_h_full()
                 .flex()
                 .flex_col()
                 .rounded(metrics.radius_xl())
