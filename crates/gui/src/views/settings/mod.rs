@@ -53,14 +53,19 @@ pub fn render_settings_view(
         .size_full()
         .flex()
         .when(!crate::theme::liquid_glass::active(cx), |el| {
-            el.bg(cx.theme().background)
+            // What shows between the two columns belongs to the window.
+            el.bg(crate::theme::material::ground(
+                crate::theme::material::Area::Lists,
+                cx,
+                cx.theme().background,
+            ))
         })
         .when(!is_mobile, |el| {
             el.child(render_nav(section, account, entity.clone(), metrics, cx))
         })
         .child(
             parts::detail_stack()
-                .glass_pane(cx.theme().background, cx)
+                .glass_page(cx.theme().background, cx)
                 .child(render_header(
                     section,
                     is_mobile,

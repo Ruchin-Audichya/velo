@@ -56,7 +56,7 @@ pub fn render_chat_item(
 
     // The row's own ground, which the avatar's badge rings itself in.
     let ground = if is_selected {
-        cx.theme().list_active
+        crate::theme::material::selected_row(cx)
     } else {
         cx.theme().sidebar
     };
@@ -80,7 +80,7 @@ pub fn render_chat_item(
         .rounded(metrics.radius_lg())
         .relative()
         .cursor_pointer()
-        .when(is_selected, |el| el.bg(cx.theme().list_active))
+        .when(is_selected, |el| el.bg(ground))
         .when(!is_selected, |el| {
             let hover = cx.theme().list_hover;
             el.hover(move |s| s.bg(hover))

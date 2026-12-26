@@ -831,7 +831,8 @@ pub struct WhatsAppApp {
     /// The side rail shows labels as well as icons. Read from the theme
     /// file at start; Ctrl+B and the rail's own button change it.
     pub(crate) rail_expanded: bool,
-    glass_appearance: gpui::WindowBackgroundAppearance,
+    /// What the window was last told to be made of.
+    backdrop: crate::platform::backdrop::Backdrop,
     pub(crate) arrivals: crate::motion::Arrivals,
     pub(crate) reaction_arrivals: crate::motion::Arrivals,
     pub(crate) rail_motion: crate::motion::LayoutSpring,
@@ -1845,7 +1846,7 @@ impl WhatsAppApp {
             phones: std::collections::HashMap::new(),
             sidebar_preference_rem: None,
             rail_expanded: crate::theme::config::load().rail_expanded,
-            glass_appearance: gpui::WindowBackgroundAppearance::Opaque,
+            backdrop: Default::default(),
             rail_motion: Default::default(),
             arrivals: Default::default(),
             reaction_arrivals: Default::default(),
@@ -3149,7 +3150,13 @@ impl WhatsAppApp {
         if self.system_appearance.is_some() {
             return;
         }
-        self.system_appearance = Some(cx.observe_window_appearance(window, |_, _, cx| {
+        self.system_appearance = Some(cx.observe_window_appearance(window, |app, _, cx| {
+            if app.backdrop.dark.is_some() {
+                // GPUI is about to put the window's own light or dark back in
+                // step with the system. The next frame returns the theme's.
+                app.backdrop = Default::default();
+                cx.notify();
+            }
             if crate::theme::follow_appearance(cx) {
                 // Theme tokens are global. Refresh every window, the same way
                 // a `theme.json` reload does, so a second window is not left
@@ -5847,10 +5854,11 @@ impl Render for WhatsAppApp {
             // including the rem gpui-component's own controls resolve from.
             window.refresh();
         }
-        let appearance = crate::theme::material::appearance(cx);
-        if self.glass_appearance != appearance {
-            window.set_background_appearance(appearance);
-            self.glass_appearance = appearance;
+        let backdrop = crate::theme::material::window_backdrop(cx);
+        if self.backdrop != backdrop {
+            let system_dark = crate::theme::system_is_dark(cx);
+            crate::platform::backdrop::apply(window, backdrop, system_dark);
+            self.backdrop = backdrop;
             window.refresh();
         }
         let entity = cx.entity();

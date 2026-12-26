@@ -21,7 +21,7 @@ use crate::components::parts;
 use crate::components::status::status_ring;
 use crate::components::{EmptyState, ProductIcon};
 use crate::responsive::ResponsiveLayout;
-use crate::theme::Metrics;
+use crate::theme::{Metrics, material};
 use crate::utils::format_status_time;
 
 use velo_core::{StatusAuthor, StatusFeed};
@@ -129,7 +129,11 @@ impl gpui::RenderOnce for StatusList {
             .flex_col()
             .h_full()
             .min_h_0()
-            .bg(cx.theme().sidebar)
+            .bg(material::ground(
+                material::Area::Lists,
+                cx,
+                cx.theme().sidebar,
+            ))
             .child(render_title_bar(metrics, cx))
             .child(
                 div()
@@ -567,7 +571,7 @@ fn render_author_row(
         .into()
     });
     let ground = if is_selected {
-        cx.theme().list_active
+        material::selected_row(cx)
     } else {
         cx.theme().sidebar
     };
@@ -590,7 +594,7 @@ fn render_author_row(
         .gap(metrics.space_lg())
         .px(metrics.chat_row_padding_x())
         .rounded(metrics.radius_lg())
-        .when(is_selected, |el| el.bg(cx.theme().list_active))
+        .when(is_selected, |el| el.bg(ground))
         .cursor_pointer()
         .on_click(move |_, _window, cx| {
             entity.update(cx, |app, cx| app.open_status(jid.clone(), cx));

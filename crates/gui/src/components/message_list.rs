@@ -91,6 +91,7 @@ pub fn render_message_list(
             .paint(&theme.palette, theme.preset)
             .absolute()
             .inset_0()
+            .opacity(crate::theme::material::wallpaper_opacity(cx))
     };
 
     // What the list holds, not what the chat holds. In a conversation with no

@@ -22,7 +22,7 @@ use crate::components::media_viewer::CAPTION_LINES;
 use crate::components::parts;
 use crate::components::{Avatar, EmptyState, ProductIcon};
 use crate::responsive::ResponsiveLayout;
-use crate::theme::Metrics;
+use crate::theme::{Metrics, material};
 use crate::utils::format_status_time;
 
 use velo_core::ChatMessage;
@@ -61,7 +61,11 @@ pub fn render_status_view(
         .flex()
         .flex_col()
         .h_full()
-        .bg(cx.theme().background)
+        .bg(material::ground(
+            material::Area::Page,
+            cx,
+            cx.theme().background,
+        ))
         .overflow_hidden();
 
     let Some(props) = props else {

@@ -505,6 +505,11 @@ impl Preset {
         self.is_clear() || matches!(self, Self::LiquidGlassDark | Self::LiquidGlassLight)
     }
 
+    /// Presets that are themselves a glass material.
+    pub fn is_glass(self) -> bool {
+        self.is_liquid() || self == Self::MirrorGlass
+    }
+
     pub fn is_clear(self) -> bool {
         matches!(self, Self::ClearDark | Self::ClearLight)
     }

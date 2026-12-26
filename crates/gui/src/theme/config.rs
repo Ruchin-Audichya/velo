@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::metrics::Density;
 use super::palette::{Palette, Preset, Rgb};
+use super::window_material::{SeeThrough, WindowMaterial};
 
 /// Base font size in logical pixels, which `Root` turns into the window's
 /// `rem` — so this is the application's zoom control, not just body type.
@@ -61,6 +62,13 @@ pub struct ThemeFile {
     pub motion: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reduce_transparency: Option<bool>,
+    /// What an ordinary theme's window is made of, by the ids in
+    /// [`super::window_material::WindowMaterial`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_material: Option<String>,
+    /// How far it shows: `frame`, `lists` or `everything`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub see_through: Option<String>,
     /// `compact` (icons) or `expanded` (icons and labels).
     pub rail: Option<String>,
     pub favourites: Vec<String>,
@@ -92,6 +100,8 @@ pub struct ThemeSettings {
     pub wallpaper: super::wallpaper::Wallpaper,
     pub motion: crate::motion::MotionLevel,
     pub reduce_transparency: bool,
+    pub window_material: WindowMaterial,
+    pub see_through: SeeThrough,
     /// The side rail shows labels beside its icons.
     pub rail_expanded: bool,
     pub favourites: Vec<Preset>,
@@ -119,6 +129,8 @@ impl Default for ThemeSettings {
             wallpaper: super::wallpaper::Wallpaper::default(),
             motion: crate::motion::MotionLevel::default(),
             reduce_transparency: false,
+            window_material: WindowMaterial::default(),
+            see_through: SeeThrough::default(),
             rail_expanded: false,
             favourites: Vec::new(),
             recent: Vec::new(),
@@ -153,6 +165,21 @@ fn slot(name: Option<&str>, dark: bool, problems: &mut Vec<String>) -> Preset {
             fallback
         }
     }
+}
+
+/// One of a fixed set of choices by its id, or the default with a problem
+/// reported.
+fn choice<T: Default + std::str::FromStr<Err: std::fmt::Display>>(
+    id: Option<&str>,
+    problems: &mut Vec<String>,
+) -> T {
+    id.map(str::parse)
+        .transpose()
+        .unwrap_or_else(|err: T::Err| {
+            problems.push(err.to_string());
+            None
+        })
+        .unwrap_or_default()
 }
 
 fn known_presets(ids: &[String], limit: usize) -> Vec<Preset> {
@@ -259,6 +286,9 @@ impl ThemeSettings {
             }
         };
 
+        let window_material = choice(file.window_material.as_deref(), &mut problems);
+        let see_through = choice(file.see_through.as_deref(), &mut problems);
+
         let font_size = match file.font_size {
             None => DEFAULT_FONT_SIZE,
             Some(size) if (MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(&size) => size,
@@ -291,6 +321,8 @@ impl ThemeSettings {
             wallpaper,
             motion,
             reduce_transparency: file.reduce_transparency.unwrap_or_default(),
+            window_material,
+            see_through,
             rail_expanded,
             favourites: known_presets(&file.favourites, Preset::ALL.len()),
             recent: known_presets(&file.recent, 5),
@@ -354,6 +386,10 @@ impl ThemeSettings {
             wallpaper: Some(self.wallpaper.id().to_string()),
             motion: Some(self.motion.id().to_string()),
             reduce_transparency: self.reduce_transparency.then_some(true),
+            window_material: (self.window_material != WindowMaterial::default())
+                .then(|| self.window_material.id().to_string()),
+            see_through: (self.see_through != SeeThrough::default())
+                .then(|| self.see_through.id().to_string()),
             follow_system: self.follow_system.then_some(true),
             light_theme: (self.light_theme != DEFAULT_LIGHT_THEME)
                 .then(|| self.light_theme.id().to_string()),
@@ -645,6 +681,8 @@ mod tests {
             wallpaper: crate::theme::wallpaper::Wallpaper::Ocean,
             motion: crate::motion::MotionLevel::Expressive,
             reduce_transparency: true,
+            window_material: WindowMaterial::MicaAlt,
+            see_through: SeeThrough::Everything,
             rail_expanded: true,
             favourites: vec![Preset::ClassicDark],
             recent: vec![Preset::TokyoNightStorm],
@@ -658,6 +696,8 @@ mod tests {
         let json = serde_json::to_string(&settings.to_file()).unwrap();
         let reloaded = parse(&json);
         assert!(reloaded.reduce_transparency);
+        assert_eq!(reloaded.window_material, settings.window_material);
+        assert_eq!(reloaded.see_through, settings.see_through);
 
         assert!(reloaded.problems.is_empty(), "{:?}", reloaded.problems);
         assert_eq!(reloaded.favourites, settings.favourites);
@@ -669,6 +709,26 @@ mod tests {
         assert_eq!(reloaded.message_scale, settings.message_scale);
         assert_eq!(reloaded.language, settings.language);
         assert_eq!(reloaded.wallpaper, settings.wallpaper);
+    }
+
+    /// Older versions refuse a file with a key they do not know, so an opaque
+    /// window must not mention materials at all.
+    #[test]
+    fn an_opaque_window_leaves_the_file_as_it_was() {
+        let json = serde_json::to_string(&ThemeSettings::default().to_file()).unwrap();
+        assert!(!json.contains("window_material") && !json.contains("see_through"));
+        let old = resolve(r#"{"extends":"classic-light"}"#);
+        assert!(old.problems.is_empty());
+        assert_eq!(old.window_material, WindowMaterial::Off);
+        assert_eq!(old.see_through, SeeThrough::Lists);
+    }
+
+    #[test]
+    fn an_unknown_material_is_reported_and_leaves_the_window_opaque() {
+        let settings = resolve(r#"{"window_material":"vibrancy","see_through":"half"}"#);
+        assert_eq!(settings.problems.len(), 2, "{:?}", settings.problems);
+        assert_eq!(settings.window_material, WindowMaterial::Off);
+        assert_eq!(settings.see_through, SeeThrough::Lists);
     }
 
     #[test]

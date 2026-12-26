@@ -28,6 +28,7 @@
 
 pub(crate) mod account;
 mod activity;
+pub mod backdrop;
 mod capabilities;
 pub(crate) mod channel_preview;
 pub mod clipboard;

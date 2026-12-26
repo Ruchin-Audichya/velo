@@ -3,7 +3,7 @@
 //! There is no per-frame readback, texture allocation or animation timer.
 use super::{
     ActiveProductTheme as _, Palette, Preset, Rgb,
-    material::{Glass, ink},
+    material::{Area, Glass, ink},
     wallpaper::Wallpaper,
 };
 use gpui::{App, Background, BoxShadow, Hsla, Styled, linear_color_stop, linear_gradient};
@@ -191,8 +191,17 @@ pub enum Surface {
 /// keep a denser reading surface, with a single inset highlight and no blur.
 pub trait LiquidSurface: Styled + Sized {
     fn glass_pane(self, fallback: Hsla, cx: &App) -> Self {
+        self.glass_pane_in(Area::Lists, fallback, cx)
+    }
+
+    /// A pane that is the thing being read rather than something beside it.
+    fn glass_page(self, fallback: Hsla, cx: &App) -> Self {
+        self.glass_pane_in(Area::Page, fallback, cx)
+    }
+
+    fn glass_pane_in(self, area: Area, fallback: Hsla, cx: &App) -> Self {
         if !active(cx) {
-            return self.bg(fallback);
+            return self.bg(super::material::ground(area, cx, fallback));
         }
         glass_panel(
             self.bg(super::material::panel(cx, fallback)),

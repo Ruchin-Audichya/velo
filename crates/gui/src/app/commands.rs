@@ -706,6 +706,30 @@ impl WhatsAppApp {
         });
     }
 
+    /// Choose what an ordinary theme's window is made of.
+    pub fn set_window_material(
+        &mut self,
+        material: crate::theme::window_material::WindowMaterial,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.update(cx, |settings, cx| {
+            settings.set_window_material(material, window, cx)
+        });
+    }
+
+    /// Choose how much of the window that material shows in.
+    pub fn set_see_through(
+        &mut self,
+        reach: crate::theme::window_material::SeeThrough,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.update(cx, |settings, cx| {
+            settings.set_see_through(reach, window, cx)
+        });
+    }
+
     pub fn set_theme_motion(
         &mut self,
         motion: crate::motion::MotionLevel,

@@ -88,7 +88,11 @@ pub fn render_nav_rail(
         layout.rail_width()
     };
 
-    let surface = crate::theme::material::panel(cx, cx.theme().sidebar);
+    let surface = crate::theme::material::panel_in(
+        crate::theme::material::Area::Frame,
+        cx,
+        cx.theme().sidebar,
+    );
     let base = div()
         .id("navigation-rail")
         .tab_group()

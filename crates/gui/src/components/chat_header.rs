@@ -212,11 +212,19 @@ pub fn render_chat_header(
         .gap(metrics.space_lg())
         .pl(layout.padding())
         .pr(metrics.space_lg())
-        .bg(crate::theme::material::panel(cx, cx.theme().sidebar))
+        .bg(crate::theme::material::panel_in(
+            crate::theme::material::Area::Page,
+            cx,
+            cx.theme().sidebar,
+        ))
         .mx(metrics.space_sm())
         .my(metrics.space_xs())
         .rounded(metrics.radius_xl())
-        .shadow_sm()
+        // A shadow lies under the whole card and would grey a see-through one.
+        .when(
+            !crate::theme::material::shows(crate::theme::material::Area::Page, cx),
+            |el| el.shadow_sm(),
+        )
         .child(render_identity(
             chat, name, subtitle, presence, &entity, layout, metrics, media, cx,
         ))

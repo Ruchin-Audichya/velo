@@ -14,7 +14,7 @@ use gpui::{App, IntoElement, ParentElement, Styled, div};
 use gpui_component::{ActiveTheme as _, Icon, TitleBar, h_flex};
 
 use crate::components::{ProductIcon, parts};
-use crate::theme::ActiveProductTheme as _;
+use crate::theme::{ActiveProductTheme as _, material};
 
 pub fn render_window_bar(cx: &App) -> impl IntoElement + use<> {
     let metrics = cx.product().metrics;
@@ -22,9 +22,9 @@ pub fn render_window_bar(cx: &App) -> impl IntoElement + use<> {
         // The panels' colour, so the strip is part of them rather than a
         // frame around them, and no hairline under it to say otherwise.
         .bg(if crate::theme::liquid_glass::active(cx) {
-            crate::theme::material::panel(cx, cx.theme().sidebar)
+            material::panel(cx, cx.theme().sidebar)
         } else {
-            cx.theme().sidebar.into()
+            material::ground(material::Area::Frame, cx, cx.theme().sidebar).into()
         })
         .border_b_0()
         .child(

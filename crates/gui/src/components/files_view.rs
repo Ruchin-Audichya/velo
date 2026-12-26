@@ -500,7 +500,7 @@ impl Render for FilesView {
         let nothing = list.is_empty();
 
         div().size_full().flex().flex_col().gap(metrics.space_md()).px(metrics.space_xl()).pb(metrics.space_lg())
-            .glass_pane(cx.theme().background,cx).text_color(cx.theme().foreground)
+            .glass_page(cx.theme().background,cx).text_color(cx.theme().foreground)
             // The rail is the way back, as on every other screen.
             .child(div().h(metrics.sidebar_header_height()).flex_shrink_0().flex().items_center().justify_between()
                 .child(self.mode_tabs(cx))
@@ -631,7 +631,7 @@ impl FilesView {
             .gap(metrics.space_md())
             .px(metrics.space_xl())
             .pb(metrics.space_lg())
-            .glass_pane(cx.theme().background,cx)
+            .glass_page(cx.theme().background,cx)
             .text_color(cx.theme().foreground)
             .child(
                 div()

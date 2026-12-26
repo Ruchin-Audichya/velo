@@ -68,6 +68,11 @@ fn review_settings() -> ThemeSettings {
             |v| v.parse().unwrap(),
         ),
         reduce_transparency: std::env::var_os("VELO_REVIEW_OPAQUE").is_some(),
+        // VELO_REVIEW_MATERIAL and VELO_REVIEW_SEE_THROUGH take theme.json's ids.
+        window_material: std::env::var("VELO_REVIEW_MATERIAL")
+            .map_or_else(|_| Default::default(), |id| id.parse().unwrap()),
+        see_through: std::env::var("VELO_REVIEW_SEE_THROUGH")
+            .map_or_else(|_| Default::default(), |id| id.parse().unwrap()),
         motion: if std::env::var_os("VELO_REVIEW_STILL").is_some() {
             crate::motion::MotionLevel::Off
         } else {

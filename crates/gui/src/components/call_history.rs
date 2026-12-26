@@ -468,7 +468,11 @@ impl Render for CallHistory {
             .flex()
             .items_center()
             .justify_center()
-            .bg(cx.theme().background)
+            .bg(crate::theme::material::ground(
+                crate::theme::material::Area::Page,
+                cx,
+                cx.theme().background,
+            ))
             .child(crate::motion::rise_in(
                 div()
                     .flex()

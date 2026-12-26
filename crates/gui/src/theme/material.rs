@@ -1,10 +1,19 @@
 //! Native blur is applied once per window transition. A dark backing limits
 //! light transmitted from the desktop even over white. No screen capture.
 //! Other compositors keep the opaque base and in-app wallpaper reflections.
+//!
+//! An ordinary theme can have a material behind it too, by choice. Which one,
+//! and how thin the theme's tint over it may be, is [`super::window_material`];
+//! what is drawn see-through because of it is [`ground`].
 
 use gpui::{App, Background, Hsla, linear_color_stop, linear_gradient};
 
-use super::{ActiveProductTheme as _, Palette, Preset, Rgb, wallpaper::Wallpaper};
+use super::{
+    ActiveProductTheme as _, Palette, Preset, Rgb,
+    wallpaper::Wallpaper,
+    window_material::{SeeThrough, Tint},
+};
+use crate::platform::backdrop::{self, Backdrop};
 
 pub struct Glass {
     pub(super) native: bool,
@@ -92,28 +101,8 @@ impl Glass {
     }
 }
 
-#[cfg(windows)]
-mod imp {
-    pub(super) const SYSTEM_EFFECTS: bool = true;
-    use windows::UI::ViewManagement::{AccessibilitySettings, UISettings};
-
-    pub(super) fn allowed() -> bool {
-        AccessibilitySettings::new()
-            .and_then(|s| s.HighContrast())
-            .is_ok_and(|on| !on)
-            && UISettings::new()
-                .and_then(|s| s.AdvancedEffectsEnabled())
-                .unwrap_or(false)
-    }
-}
-
-#[cfg(not(windows))]
-mod imp {
-    pub(super) const SYSTEM_EFFECTS: bool = false;
-    pub(super) fn allowed() -> bool {
-        false
-    }
-}
+/// The glass presets ask only Windows for a backdrop.
+const SYSTEM_EFFECTS: bool = cfg!(windows);
 
 // Neutral carbon under the glass lets more colour through than the
 // regular navy base at the same maximum luminance.
@@ -140,7 +129,19 @@ fn safe_backing(p: Palette) -> bool {
 }
 
 pub fn appearance(cx: &App) -> gpui::WindowBackgroundAppearance {
-    appearance_for(native_enabled(cx))
+    window_backdrop(cx).appearance
+}
+
+/// What the window has to be made of for the theme in force.
+pub fn window_backdrop(cx: &App) -> Backdrop {
+    let product = cx.product();
+    if product.window.is_some() {
+        return product.window_material.backdrop(product.preset.is_dark());
+    }
+    Backdrop {
+        appearance: appearance_for(native_enabled(cx)),
+        ..Backdrop::default()
+    }
 }
 
 fn appearance_for(native: bool) -> gpui::WindowBackgroundAppearance {
@@ -157,6 +158,7 @@ pub fn native_enabled(cx: &App) -> bool {
 
 pub fn refresh_backdrop(cx: &mut App) {
     let product = cx.global_mut::<super::ProductTheme>();
+    product.system_effects = backdrop::allowed();
     // Re-focusing a Clear window must never undo the saved accessibility choice.
     if product.reduce_transparency {
         return;
@@ -165,7 +167,7 @@ pub fn refresh_backdrop(cx: &mut App) {
     // Keep the window opaque even when the OS allows transparency.
     if product.preset.is_liquid() {
         let p = product.palette;
-        if imp::SYSTEM_EFFECTS && !imp::allowed() {
+        if SYSTEM_EFFECTS && !product.system_effects {
             product.glass = None;
             product.ticks = super::Ticks::resolve(p, None);
         } else if product.glass.is_none() {
@@ -180,11 +182,35 @@ pub fn refresh_backdrop(cx: &mut App) {
             .background = fill.into();
         return;
     }
+    let p = product.palette;
     let Some(glass) = product.glass.as_mut() else {
+        // An ordinary theme, or a glass one on Plain, which stays opaque.
+        product.window = (product.system_effects
+            && !product.preset.is_glass()
+            && product.window_material.works_on(backdrop::desktop()))
+        .then(|| product.window_material.tint(&p, product.preset.is_dark()))
+        .flatten()
+        .map(|tint| Window {
+            tint,
+            reach: product.see_through,
+            selected: selected_over_material(&p),
+        });
+        product.ticks = super::Ticks::resolve(p, None);
+        let mut fill = ink(p.background);
+        if let Some(window) = &product.window {
+            fill = ink(window.tint.colour).opacity(window.tint.opacity);
+            if window.shows(Area::Lists) {
+                product.ticks.sidebar = product.ticks.sidebar.on(p, window.tint.ground);
+                product.ticks.list_active = product.ticks.list_active.on(p, window.selected);
+            }
+        }
+        cx.global_mut::<gpui_component::theme::Theme>()
+            .tokens
+            .background
+            .background = fill.into();
         return;
     };
-    let p = product.palette;
-    glass.native = safe_backing(p) && imp::allowed();
+    glass.native = SYSTEM_EFFECTS && safe_backing(p) && product.system_effects;
     let native = glass.native;
     if native {
         let reflection = product.wallpaper.reflection(&p);
@@ -210,11 +236,104 @@ pub fn refresh_backdrop(cx: &mut App) {
     .into();
 }
 
+/// The surface of a list or a side panel.
 pub fn panel(cx: &App, fallback: Hsla) -> Background {
+    panel_in(Area::Lists, cx, fallback)
+}
+
+/// The surface of a panel in another part of the window.
+pub fn panel_in(area: Area, cx: &App, fallback: Hsla) -> Background {
     cx.product()
         .glass
         .as_ref()
-        .map_or_else(|| fallback.into(), Glass::panel)
+        .map_or_else(|| ground(area, cx, fallback).into(), Glass::panel)
+}
+
+/// The material behind an ordinary theme, once it is known to be possible.
+pub struct Window {
+    tint: Tint,
+    reach: SeeThrough,
+    selected: Rgb,
+}
+
+/// The selected row's own colour, a step stronger. The theme picks it against
+/// its sidebar, and a material can bring the sidebar almost up to it.
+fn selected_over_material(p: &Palette) -> Rgb {
+    (1..=8)
+        .map(|step| p.list_active.mix(p.foreground, step as f32 / 100.0))
+        .take_while(|&row| {
+            [p.muted_foreground, p.subtle_foreground, p.primary]
+                .into_iter()
+                .all(|ink| readable(ink, row))
+        })
+        .last()
+        .unwrap_or(p.list_active)
+}
+
+/// The ground of the selected row in a list, which is solid in any window.
+pub fn selected_row(cx: &App) -> Hsla {
+    match &cx.product().window {
+        Some(window) if window.shows(Area::Lists) => ink(window.selected),
+        _ => ink(cx.product().palette.list_active),
+    }
+}
+
+impl Window {
+    fn shows(&self, area: Area) -> bool {
+        match area {
+            Area::Frame => true,
+            Area::Lists => self.reach != SeeThrough::Frame,
+            Area::Conversation | Area::Page => self.reach == SeeThrough::Everything,
+        }
+    }
+}
+
+/// The parts of the window that can let its material show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Area {
+    /// The title strip and the side rail.
+    Frame,
+    /// Lists and side panels.
+    Lists,
+    /// The column a conversation is in, which draws surfaces of its own.
+    Conversation,
+    /// Anything that is read: the chat's wallpaper, its header, Settings.
+    Page,
+}
+
+/// How solid a page is over the tint every see-through part already has.
+const PAGE: f32 = 0.45;
+
+/// `solid`, or what is left of it where the window's material shows.
+///
+/// The tint itself is painted once, behind everything, so a frame or a list
+/// has nothing to add to it.
+pub fn ground(area: Area, cx: &App, solid: Hsla) -> Hsla {
+    match &cx.product().window {
+        Some(window) if window.shows(area) => match area {
+            Area::Page => solid.opacity(PAGE),
+            _ => gpui::transparent_black(),
+        },
+        _ => solid,
+    }
+}
+
+/// Whether the window's material shows in `area`.
+pub fn shows(area: Area, cx: &App) -> bool {
+    cx.product()
+        .window
+        .as_ref()
+        .is_some_and(|window| window.shows(area))
+}
+
+/// How opaque the chat's wallpaper is painted. Pictures are left whole: seen
+/// through one another, a photograph and a desktop are neither.
+pub fn wallpaper_opacity(cx: &App) -> f32 {
+    let product = cx.product();
+    match &product.window {
+        Some(window) if window.shows(Area::Page) && product.wallpaper.image().is_none() => PAGE,
+        _ => 1.0,
+    }
 }
 
 #[cfg(test)]
@@ -226,6 +345,65 @@ mod tests {
         use gpui::WindowBackgroundAppearance as A;
         assert_eq!(appearance_for(true), A::Blurred);
         assert_eq!(appearance_for(false), A::Opaque);
+    }
+
+    #[test]
+    fn a_material_reaches_only_the_parts_that_were_chosen() {
+        let palette = Preset::ClassicDark.palette();
+        let shown = |reach| {
+            let window = Window {
+                tint: super::super::window_material::WindowMaterial::Mica
+                    .tint(&palette, true)
+                    .unwrap(),
+                reach,
+                selected: selected_over_material(&palette),
+            };
+            [Area::Frame, Area::Lists, Area::Conversation, Area::Page]
+                .map(|area| window.shows(area))
+        };
+        assert_eq!(shown(SeeThrough::Frame), [true, false, false, false]);
+        assert_eq!(shown(SeeThrough::Lists), [true, true, false, false]);
+        assert_eq!(shown(SeeThrough::Everything), [true; 4]);
+    }
+
+    #[gpui::test]
+    fn a_solid_window_and_reduced_transparency_draw_the_theme_itself(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use super::super::{ThemeSettings, window_material::WindowMaterial};
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            super::super::init(cx);
+            for (preset, window_material, reduce_transparency) in [
+                (Preset::ClassicLight, WindowMaterial::Off, false),
+                (Preset::ClassicLight, WindowMaterial::Glass, true),
+                (Preset::LiquidGlassDark, WindowMaterial::Glass, false),
+            ] {
+                super::super::install(
+                    ThemeSettings {
+                        preset,
+                        palette: preset.palette(),
+                        window_material,
+                        see_through: SeeThrough::Everything,
+                        reduce_transparency,
+                        ..Default::default()
+                    },
+                    cx,
+                );
+                refresh_backdrop(cx);
+                let solid = ink(preset.palette().background);
+                assert_eq!(window_backdrop(cx), Backdrop::default());
+                assert_eq!(ground(Area::Page, cx, solid), solid);
+                assert_eq!(wallpaper_opacity(cx), 1.0);
+                assert_eq!(
+                    gpui_component::theme::Theme::global(cx)
+                        .tokens
+                        .background
+                        .background,
+                    solid.into()
+                );
+            }
+        });
     }
 
     #[test]
