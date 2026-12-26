@@ -197,7 +197,7 @@ impl WhatsAppClient {
             let Some(live) = session.lock().await.clone() else {
                 return Err("no session yet".to_string());
             };
-            let selectable = if multiple { 0 } else { 1 };
+            let selectable = selectable_answers(options.len(), multiple);
             let created = live
                 .client
                 .polls()
@@ -674,6 +674,16 @@ mod announcement_tests {
     }
 }
 
+/// How many answers a new poll takes. The library refuses zero, which on the
+/// wire means "any number", so a poll that takes several allows them all.
+fn selectable_answers(options: usize, multiple: bool) -> u32 {
+    if multiple {
+        u32::try_from(options).unwrap_or(u32::MAX)
+    } else {
+        1
+    }
+}
+
 /// The card WhatsApp's own apps write: the `waid` parameter is what makes
 /// "Message" and "Add contact" work on the recipient's side.
 fn contact_vcard(name: &str, digits: &str) -> String {
@@ -701,5 +711,15 @@ mod contact_card_tests {
         assert!(card.contains("FN:Test\\; Person"));
         assert!(card.contains("waid=15550001111:+15550001111"));
         assert!(card.starts_with("BEGIN:VCARD") && card.ends_with("END:VCARD"));
+    }
+}
+
+#[cfg(test)]
+mod poll_tests {
+    #[test]
+    fn a_new_poll_never_asks_for_zero_answers() {
+        assert_eq!(super::selectable_answers(4, false), 1);
+        assert_eq!(super::selectable_answers(4, true), 4);
+        assert_eq!(super::selectable_answers(12, true), 12);
     }
 }
