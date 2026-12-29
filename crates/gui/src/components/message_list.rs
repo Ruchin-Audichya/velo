@@ -350,6 +350,7 @@ pub fn render_message_list(
         .when(!cx.reduce_motion() && cache.items.len() > 8, |el| {
             let list = state.clone();
             let items = Arc::clone(&cache.items);
+            let unread = cache.unread_divider_row();
             // Decided after the rows are placed, because only then is it known
             // whether the day's own heading is on screen. Asking where the list
             // is before that also has it draw every row again as it scrolls.
@@ -368,26 +369,35 @@ pub fn render_message_list(
                         let (divider, label) = sticky_date(&items, top)?;
                         // The heading hands over where its pill meets the
                         // floating one, so the two are never seen at once.
-                        let heading_shows = list
-                            .placed_items()
-                            .into_iter()
+                        let placed = list.placed_items();
+                        let heading_shows = placed
+                            .iter()
                             .find(|(ix, _)| *ix == divider)
                             .is_some_and(|(_, row)| {
                                 row.top() + metrics.space_lg() >= bounds.top()
                                     && row.top() < list.viewport_bounds().bottom()
                             });
-                        (!heading_shows).then(|| {
-                            let width = bounds.size.width;
-                            let mut pill =
-                                render_floating_date(label, width, metrics, cx).into_any_element();
-                            pill.prepaint_as_root(
-                                bounds.origin,
-                                size(AvailableSpace::Definite(width), AvailableSpace::MinContent),
-                                window,
-                                cx,
-                            );
-                            pill
-                        })
+                        if heading_shows {
+                            return None;
+                        }
+                        let width = bounds.size.width;
+                        let mut pill =
+                            render_floating_date(label, width, metrics, cx).into_any_element();
+                        let room =
+                            size(AvailableSpace::Definite(width), AvailableSpace::MinContent);
+                        let height = pill.layout_as_root(room, window, cx).height;
+                        // A chat with unread messages opens with their label at
+                        // the top, right where the date would float.
+                        let over_unread = placed.iter().any(|(ix, row)| {
+                            Some(*ix) == unread
+                                && row.bottom() > bounds.top()
+                                && row.top() < bounds.top() + height
+                        });
+                        if over_unread {
+                            return None;
+                        }
+                        pill.prepaint_at(bounds.origin, window, cx);
+                        Some(pill)
                     },
                     |_, pill, window, cx| {
                         if let Some(mut pill) = pill {

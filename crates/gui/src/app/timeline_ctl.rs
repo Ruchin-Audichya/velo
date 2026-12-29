@@ -652,6 +652,24 @@ mod jump_button_tests {
         assert!(!cx.read(|cx| app.read(cx).away_from_latest));
     }
 
+    /// The label stands where the date floats when a chat opens at it.
+    #[gpui::test]
+    fn the_floating_date_never_covers_the_unread_label(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = open_chat(cx, 60, 40);
+        let label = cx.read(|cx| {
+            let app = app.read(cx);
+            let cache = app.message_list_cache.borrow();
+            cache[JID].unread_divider_row().expect("unread messages")
+        });
+        assert!(cx.debug_bounds("floating-date").is_none());
+        scroll_to_row(&mut cx, &app, label + 3);
+        assert!(cx.debug_bounds("floating-date").is_some());
+        scroll_to_row(&mut cx, &app, label);
+        assert!(cx.debug_bounds("floating-date").is_none());
+        scroll_to_row(&mut cx, &app, label - 3);
+        assert!(cx.debug_bounds("floating-date").is_some());
+    }
+
     #[gpui::test]
     fn opening_at_the_unread_mark_counts_what_is_below(cx: &mut gpui::TestAppContext) {
         let (mut cx, app) = open_chat(cx, 60, 40);
