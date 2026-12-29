@@ -36,7 +36,7 @@ optdepends=(
 )
 options=('!lto')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('4b6d895554e3eb19da2a933dcee403984bc0e63b6ac92db97f2726803aefdb50')
+sha256sums=('21ef4cfa430dbbc45f9a0ba83d88a3ef56c42651910c4bce9745d0c3df710c58')
 
 # Note: if building with rustup (instead of Arch's rust package), cargo reads
 # rust-toolchain.toml and requires that pinned toolchain to be installed.
