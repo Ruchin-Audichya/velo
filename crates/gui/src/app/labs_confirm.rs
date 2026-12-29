@@ -4,7 +4,7 @@ use super::*;
 use crate::components::parts;
 use crate::labs::Labs;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, FocusTrapElement as _, Icon, IconName, Sizable as _};
+use gpui_component::{ActiveTheme as _, FocusTrapElement as _, Icon, IconName};
 
 #[derive(Clone, Copy)]
 pub(crate) enum LabsAction {
