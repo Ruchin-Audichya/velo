@@ -288,7 +288,17 @@ mod tests {
                 assert!(pending.cancel.is_focused(window));
             });
             match action {
-                "escape" | "enter" => cx.simulate_keystrokes(action),
+                "escape" => cx.simulate_keystrokes(action),
+                "enter" => {
+                    // Button activation needs the release as well as the press.
+                    let keystroke = gpui::Keystroke::parse("enter").unwrap();
+                    cx.simulate_event(gpui::KeyDownEvent {
+                        keystroke: keystroke.clone(),
+                        is_held: false,
+                        prefer_character_input: false,
+                    });
+                    cx.simulate_event(gpui::KeyUpEvent { keystroke });
+                }
                 "outside" => {
                     let corner = gpui::point(gpui::px(4.), gpui::px(4.));
                     cx.simulate_click(corner, gpui::Modifiers::default());
