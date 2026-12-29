@@ -40,6 +40,7 @@ pub(crate) mod group_actions;
 #[cfg(test)]
 mod hover_icon_tests;
 pub(crate) mod invite_prompt;
+pub(crate) mod labs_confirm;
 pub(crate) mod link_pictures;
 mod media;
 pub(crate) mod media_ctl;
@@ -1415,6 +1416,7 @@ pub struct WhatsAppApp {
     )>,
     /// A chat clear or delete waiting on the user's word.
     chat_confirmation: Option<chat_actions::ChatConfirmation>,
+    labs_confirmation: Option<labs_confirm::Confirmation>,
     /// A WhatsApp invite preview waiting on the user's word.
     invite_prompt: Option<invite_prompt::InvitePrompt>,
     /// A WhatsApp invite link that arrived before this window could show
@@ -2263,6 +2265,7 @@ impl WhatsAppApp {
             update: crate::updates::UpdateState::default(),
             update_download: None,
             chat_confirmation: None,
+            labs_confirmation: None,
             invite_prompt: None,
             pending_invite_link: None,
             pending_invite_chat: None,
@@ -3592,6 +3595,7 @@ impl WhatsAppApp {
         self.channels_listed = false;
         self.member_writes.clear();
         self.chat_confirmation = None;
+        self.labs_confirmation = None;
         self.rosters_in_flight.clear();
         self.stale_rosters.clear();
         self.watched_status.clear();
@@ -3639,6 +3643,7 @@ impl WhatsAppApp {
         }
         self.delete_confirmation = None;
         self.chat_confirmation = None;
+        self.labs_confirmation = None;
         self.group_panel = None;
         for (jid, _) in self.member_writes.drain() {
             if let Some(roster) = self.group_rosters.get_mut(&jid) {
@@ -6565,6 +6570,7 @@ impl Render for WhatsAppApp {
                     .into_any_element()
                 })
             })
+            .or_else(|| self.render_labs_confirmation(cx))
             .or_else(|| self.render_account_confirmation(cx))
             .or_else(|| {
                 // Same modal surface and focus rules as the confirmations

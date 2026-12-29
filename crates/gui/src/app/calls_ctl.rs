@@ -1583,9 +1583,13 @@ impl WhatsAppApp {
             // The forward picker shares the confirmation's surface but is
             // typed into: its search box takes the caret, inside the trap.
             KeyboardOwner::MessageDelete => {
-                // The dialogs that are typed into give their first field the
-                // caret, inside the trap; the rest take the trap itself.
-                let typed = self
+                // Labs starts on Cancel. Other dialogs focus their first
+                // input if present, or the trap itself.
+                let cancel = self
+                    .labs_confirmation
+                    .as_ref()
+                    .map(|prompt| prompt.cancel.clone());
+                let input = self
                     .command_palette_input()
                     .or_else(|| self.forward_picker.as_ref().map(|p| p.input.clone()))
                     .or_else(|| self.poll_question_input())
@@ -1594,7 +1598,7 @@ impl WhatsAppApp {
                         let input = self.thread_reply_input()?;
                         Some(input.read(cx).focus_handle(cx))
                     });
-                match typed {
+                match cancel.or(input) {
                     Some(focus) => window.focus(&focus, cx),
                     None => window.focus(&self.message_delete_focus, cx),
                 }

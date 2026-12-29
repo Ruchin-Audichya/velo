@@ -1,5 +1,7 @@
 // Named placeholders may be reordered by a translator. Rust checks both formats.
 formatted_catalog! {
+    labs_plugin_title(name) => ("Allow access to {name}?", "Permitir acesso a {name}?");
+    labs_plugin_body(permissions) => ("This plugin can {permissions}. Only allow plugins you trust.", "Este plugin pode {permissions}. Permita apenas plugins em que você confia.");
     switch_account_title(name) => ("Switch to {name}", "Trocar para {name}");
     remove_account_title(name) => ("Remove {name} from Velo?", "Remover {name} do Velo?");
     removing_account(name) => ("Removing {name} from this computer.", "Removendo {name} deste computador.");

@@ -694,6 +694,35 @@ impl WhatsAppApp {
 
     /// Allow, or stop allowing, what a plugin asked to be able to do.
     pub fn approve_plugin(&mut self, plugin: &str, approved: bool, cx: &mut Context<Self>) {
+        if !approved {
+            self.set_plugin_approval(plugin, false, cx);
+            return;
+        }
+        let Some(surface) = self.plugins(cx).iter().find(|p| p.id == plugin) else {
+            return;
+        };
+        let id = surface.id.clone();
+        let name = surface.name.clone();
+        let gated = surface.gated.clone();
+        let prompt = super::labs_confirm::Prompt::Plugin {
+            name: name.clone(),
+            permissions: gated.join(", "),
+        };
+        self.ask_labs(
+            prompt,
+            move |app, _, cx| {
+                let Some(current) = app.plugins(cx).iter().find(|p| p.id == id) else {
+                    return;
+                };
+                if current.name == name && current.gated == gated && !current.approved {
+                    app.set_plugin_approval(&id, true, cx);
+                }
+            },
+            cx,
+        );
+    }
+
+    fn set_plugin_approval(&self, plugin: &str, approved: bool, cx: &mut Context<Self>) {
         if let Some(client) = self.client.as_ref() {
             client.plugin_approval(plugin, approved);
         }

@@ -121,21 +121,50 @@ impl WhatsAppApp {
         }
     }
 
-    fn schedule_at(
+    fn schedule_at(&mut self, at: chrono::DateTime<Local>, cx: &mut Context<Self>) {
+        let Some(picker) = self.schedule_picker.as_ref() else {
+            return;
+        };
+        if at <= velo_core::clock::now_utc().with_timezone(&Local) {
+            self.notify_user(crate::tr!(ChooseFutureTime), notices::Tone::Problem, cx);
+            return;
+        }
+        let date = picker.date.clone();
+        let repeat = picker.repeat;
+        let prompt = super::labs_confirm::Prompt::Schedule {
+            when: when_label(at.timestamp_millis()),
+            repeating: repeat.is_some(),
+        };
+        self.ask_labs(
+            prompt,
+            move |app, window, cx| {
+                // Only submit the picker the user reviewed.
+                if app.schedule_picker.as_ref().is_some_and(|picker| {
+                    picker.date == date
+                        && picker.repeat == repeat
+                        && app.selected_chat.as_ref() == Some(&picker.jid)
+                }) {
+                    app.submit_schedule(at, window, cx);
+                }
+            },
+            cx,
+        );
+    }
+
+    fn submit_schedule(
         &mut self,
         at: chrono::DateTime<Local>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(picker) = self.schedule_picker.take() else {
-            return;
-        };
         if at <= velo_core::clock::now_utc().with_timezone(&Local) {
             self.notify_user(crate::tr!(ChooseFutureTime), notices::Tone::Problem, cx);
-            self.schedule_picker = Some(picker);
             return;
         }
         let Some(client) = self.client.as_ref() else {
+            return;
+        };
+        let Some(picker) = self.schedule_picker.take() else {
             return;
         };
         let at_ms = at.timestamp_millis();
@@ -168,14 +197,14 @@ impl WhatsAppApp {
         cx.notify();
     }
 
-    fn schedule_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn schedule_custom(&mut self, cx: &mut Context<Self>) {
         let Some(picker) = self.schedule_picker.as_ref() else {
             return;
         };
         let date = picker.date.read(cx).value().to_string();
         let time = picker.time.read(cx).value().to_string();
         match parse_custom(&date, &time) {
-            Some(at) => self.schedule_at(at, window, cx),
+            Some(at) => self.schedule_at(at, cx),
             None => self.notify_user(crate::tr!(DateTimeFormatHint), notices::Tone::Problem, cx),
         }
     }
@@ -316,8 +345,8 @@ pub(super) fn render_schedule_picker(
                                         .text_color(muted)
                                         .child(when_label(at.timestamp_millis())),
                                 )
-                                .on_click(move |_, window, cx| {
-                                    app.update(cx, |app, cx| app.schedule_at(at, window, cx));
+                                .on_click(move |_, _, cx| {
+                                    app.update(cx, |app, cx| app.schedule_at(at, cx));
                                 })
                         }),
                 )
@@ -406,8 +435,8 @@ pub(super) fn render_schedule_picker(
                                 .label(crate::tr!(ScheduleWord))
                                 .primary()
                                 .cursor_pointer()
-                                .on_click(move |_, window, cx| {
-                                    custom.update(cx, |app, cx| app.schedule_custom(window, cx));
+                                .on_click(move |_, _, cx| {
+                                    custom.update(cx, |app, cx| app.schedule_custom(cx));
                                 }),
                         ),
                 ),
@@ -545,6 +574,27 @@ pub(crate) fn render_scheduled_strip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn cancelling_a_schedule_keeps_the_picker_and_draft(clock: &mut gpui::TestAppContext) {
+        let (mut cx, app) = super::super::body::tests::connected_app_fixture(clock);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.open_schedule_picker("draft".into(), window, cx);
+                for repeat in [None, Some(velo_ipc::Repeat::Weekly)] {
+                    app.schedule_picker.as_mut().unwrap().repeat = repeat;
+                    let now = velo_core::clock::now_utc().with_timezone(&Local);
+                    app.schedule_at(now + chrono::Duration::hours(1), cx);
+                    assert!(app.labs_confirmation.is_some());
+                    app.close_overlay(window, cx);
+                    assert!(app.labs_confirmation.is_none());
+                    let picker = app.schedule_picker.as_ref().unwrap();
+                    assert_eq!(picker.text, "draft");
+                    assert_eq!(picker.repeat, repeat);
+                }
+            });
+        });
+    }
 
     #[test]
     fn a_typed_time_is_read_in_either_clock() {

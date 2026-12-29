@@ -473,6 +473,9 @@ impl WhatsAppApp {
     /// the conversation itself is the last layer: one more press leaves the
     /// chat rather than the application.
     pub fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.cancel_labs_confirmation(cx) {
+            return;
+        }
         // The waiting strip is the topmost thing on screen when it is up, so
         // Escape refuses that caller and leaves the call underneath alone.
         if self.call_state(cx).waiting().is_some() {
