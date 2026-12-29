@@ -446,6 +446,11 @@ fn render_tile(
         .on_click(act(app, move |app, cx| app.open_picture(id, cx)))
         .child(match file.image.clone() {
             Some(image) => img(crate::video::video_image(image))
+                .debug_selector(move || format!("waiting-picture-{id}"))
+                // Out of the flow: in it, a picture's own shape decides its
+                // height, and a tall one runs out of the tile.
+                .absolute()
+                .inset_0()
                 .size_full()
                 .object_fit(ObjectFit::Cover)
                 .rounded(radius)

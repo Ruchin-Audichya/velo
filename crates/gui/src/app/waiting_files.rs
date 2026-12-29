@@ -794,6 +794,40 @@ mod tests {
         assert_eq!(typed(&mut cx, &app), "");
     }
 
+    #[gpui::test]
+    fn a_picture_of_any_shape_stays_in_its_tile(cx: &mut TestAppContext) {
+        let shapes = [(20, 400), (400, 20), (80, 40)].map(|(width, height)| {
+            let picture = image::RgbImage::from_pixel(width, height, image::Rgb([90, 120, 160]));
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            picture
+                .write_to(&mut bytes, image::ImageFormat::Png)
+                .unwrap();
+            Picked::automatic("photo.png".into(), "image/png".into(), bytes.into_inner())
+        });
+        let (mut cx, app) = connected_app_fixture(cx);
+        let put = |cx: &mut VisualTestContext, files: Vec<Picked>| {
+            app.update(cx, |app, cx| {
+                app.waiting_files.clear();
+                let refused = Vec::new();
+                app.add_waiting_files(PEER.into(), None, Chosen { files, refused }, cx);
+            });
+            settle(cx);
+            let ids = cx.read(|cx| {
+                let files = &app.read(cx).waiting_files[PEER].files;
+                assert!(files.iter().all(|file| file.image.is_some()), "drawn");
+                files.iter().map(|file| file.id).collect::<Vec<_>>()
+            });
+            for id in ids {
+                let mut of = |what: &str| cx.debug_bounds(format!("{what}-{id}").leak()).unwrap();
+                assert_eq!(of("waiting-picture"), of("waiting-file"));
+            }
+        };
+        for shape in shapes.clone() {
+            put(&mut cx, vec![shape]);
+        }
+        put(&mut cx, shapes.to_vec());
+    }
+
     fn typed(cx: &mut VisualTestContext, app: &Entity<WhatsAppApp>) -> String {
         cx.update(|window, cx| {
             let input = app.read(cx).input_area().unwrap();
