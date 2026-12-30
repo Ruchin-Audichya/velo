@@ -23,6 +23,15 @@ use serde_json::{Value, json};
 
 const PROTOCOL: &str = "2024-11-05";
 
+/// Global CLI options forwarded to each tool subprocess.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServeOptions {
+    pub read_only: bool,
+    pub account: Option<String>,
+    pub local_account: Option<i32>,
+    pub socket: Option<String>,
+}
+
 struct Tool {
     name: &'static str,
     description: &'static str,
@@ -219,9 +228,35 @@ fn tools() -> Vec<Tool> {
     ]
 }
 
-/// Run one tool: this binary again, with `--json`, and its envelope back.
-fn call(tool: &Tool, arguments: &Value) -> (String, bool) {
-    let args = match (tool.args)(arguments) {
+fn command_args(
+    tool: &Tool,
+    arguments: &Value,
+    options: &ServeOptions,
+) -> Result<Vec<String>, String> {
+    let mut out = vec!["--json".into()];
+    if options.read_only {
+        out.push("--read-only".into());
+    }
+    if let Some(account) = &options.account {
+        out.push("--account".into());
+        out.push(account.clone());
+    }
+    if let Some(local_account) = options.local_account {
+        out.push("--local-account".into());
+        out.push(local_account.to_string());
+    }
+    if let Some(socket) = &options.socket {
+        out.push("--socket".into());
+        out.push(socket.clone());
+    }
+    out.extend((tool.args)(arguments)?);
+    Ok(out)
+}
+
+/// Run one tool: this binary again, with `--json` and the server's global
+/// options, and its envelope back.
+fn call(tool: &Tool, arguments: &Value, options: &ServeOptions) -> (String, bool) {
+    let args = match command_args(tool, arguments, options) {
         Ok(args) => args,
         Err(problem) => return (problem, true),
     };
@@ -230,7 +265,7 @@ fn call(tool: &Tool, arguments: &Value) -> (String, bool) {
         Err(error) => return (format!("velo-cli could not find itself: {error}"), true),
     };
     let mut command = Command::new(exe);
-    command.arg("--json").args(&args);
+    command.args(&args);
     hide_console(&mut command);
     match command.output() {
         Ok(output) => {
@@ -266,7 +301,7 @@ fn failure(id: &Value, code: i64, message: &str) -> Value {
 }
 
 /// The answer to one request, or `None` for a notification.
-fn handle(request: &Value, tools: &[Tool]) -> Option<Value> {
+fn handle(request: &Value, tools: &[Tool], options: &ServeOptions) -> Option<Value> {
     let id = request.get("id")?.clone();
     let method = request.get("method").and_then(Value::as_str).unwrap_or("");
     Some(match method {
@@ -297,7 +332,7 @@ fn handle(request: &Value, tools: &[Tool]) -> Option<Value> {
             let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
             match tools.iter().find(|tool| tool.name == name) {
                 Some(tool) => {
-                    let (text, is_error) = call(tool, &arguments);
+                    let (text, is_error) = call(tool, &arguments, options);
                     answer(
                         &id,
                         json!({
@@ -314,7 +349,7 @@ fn handle(request: &Value, tools: &[Tool]) -> Option<Value> {
 }
 
 /// Serve MCP on stdin/stdout until the client closes stdin.
-pub fn serve() -> ExitCode {
+pub fn serve(options: &ServeOptions) -> ExitCode {
     let tools = tools();
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout().lock();
@@ -326,7 +361,7 @@ pub fn serve() -> ExitCode {
             continue;
         }
         let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(request) => handle(&request, &tools),
+            Ok(request) => handle(&request, &tools, options),
             Err(error) => Some(failure(
                 &Value::Null,
                 -32700,
@@ -349,15 +384,18 @@ mod tests {
     #[test]
     fn it_introduces_itself_and_lists_its_tools() {
         let tools = tools();
+        let options = ServeOptions::default();
         let init = handle(
             &json!({"jsonrpc":"2.0","id":1,"method":"initialize"}),
             &tools,
+            &options,
         )
         .unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "velo");
         let list = handle(
             &json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
             &tools,
+            &options,
         )
         .unwrap();
         let names: Vec<&str> = list["result"]["tools"]
@@ -371,9 +409,36 @@ mod tests {
         assert!(
             handle(
                 &json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
-                &tools
+                &tools,
+                &options,
             )
             .is_none()
+        );
+    }
+
+    #[test]
+    fn command_args_forwards_global_options() {
+        let tools = tools();
+        let status = tools.iter().find(|tool| tool.name == "status").unwrap();
+        let options = ServeOptions {
+            read_only: true,
+            account: Some("work".into()),
+            local_account: Some(2),
+            socket: Some("/tmp/velo.sock".into()),
+        };
+        assert_eq!(
+            command_args(status, &json!({}), &options).unwrap(),
+            [
+                "--json",
+                "--read-only",
+                "--account",
+                "work",
+                "--local-account",
+                "2",
+                "--socket",
+                "/tmp/velo.sock",
+                "status",
+            ]
         );
     }
 

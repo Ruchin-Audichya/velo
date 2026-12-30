@@ -69,13 +69,6 @@ impl Language {
     pub fn typing(self, summary: &TypingSummary, is_group: bool, compact: bool) -> String {
         // One writer, several, one recording, several recording.
         let words = match self {
-            Language::English => {
-                return if compact {
-                    summary.compact_label(is_group)
-                } else {
-                    summary.label()
-                };
-            }
             Language::Portuguese => [
                 "está digitando",
                 "estão digitando",
@@ -115,6 +108,14 @@ impl Language {
             ],
             Language::Japanese => ["入力中", "入力中", "録音中", "録音中"],
             Language::Chinese => ["正在输入", "正在输入", "正在录音", "正在录音"],
+            // English, and any language with no words of its own here yet.
+            _ => {
+                return if compact {
+                    summary.compact_label(is_group)
+                } else {
+                    summary.label()
+                };
+            }
         };
         let recording = matches!(summary.kind, ComposingKind::Audio);
         let verb = words[usize::from(recording) * 2 + usize::from(summary.total != 1)];
@@ -376,6 +377,10 @@ mod tests {
             kind: ComposingKind::Text,
         };
         assert_eq!(Language::English.typing(&summary, false, true), "typing…");
+        assert_eq!(
+            Language::Bengali.typing(&summary, false, true),
+            Language::English.typing(&summary, false, true)
+        );
         assert_eq!(Language::Hindi.typing(&summary, false, true), "लिख रहे हैं…");
         assert_eq!(
             Language::Portuguese.typing(&summary, false, true),

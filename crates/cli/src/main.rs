@@ -73,8 +73,7 @@ fn main() -> ExitCode {
             print!("{}", VeloCli::completion_script(shell));
             return ExitCode::SUCCESS;
         }
-        Commands::Mcp(ref mcp) if mcp.serve => return mcp::serve(),
-        Commands::Mcp(_mcp) => {
+        Commands::Mcp(ref mcp) if !mcp.serve => {
             if !machine_output_allowed(output_mode, "mcp", "a usage spec") {
                 return ExitCode::from(1);
             }
@@ -205,6 +204,19 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+
+    // Validate global account/read-only options above before serving MCP so
+    // an invalid profile fails immediately and tool subprocesses inherit them.
+    if let Commands::Mcp(ref mcp) = command
+        && mcp.serve
+    {
+        return mcp::serve(&mcp::ServeOptions {
+            read_only: cli.read_only,
+            account,
+            local_account,
+            socket: cli.socket,
+        });
+    }
 
     // Connect, starting the daemon beside this binary when nothing is
     // listening. An explicit socket never spawns: the caller named a daemon it

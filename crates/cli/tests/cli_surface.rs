@@ -494,3 +494,245 @@ fn an_old_daemon_cannot_silently_ignore_local_account_selection() {
     server.join().unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+fn call_mcp_status(command: &mut Command) -> serde_json::Value {
+    use std::io::Write as _;
+
+    command
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = command.spawn().expect("spawn mcp --serve");
+    {
+        let mut stdin = child.stdin.take().expect("piped stdin");
+        stdin
+            .write_all(
+                br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"status","arguments":{}}}
+"#,
+            )
+            .expect("write mcp request");
+    }
+    let out = child.wait_with_output().expect("wait for mcp --serve");
+    assert!(
+        out.status.success(),
+        "mcp --serve failed ({:?}): {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    serde_json::from_str(stdout.trim()).expect("valid json-rpc response")
+}
+
+/// Invalid `--account` / `VELO_ACCOUNT` / `--local-account` / `VELO_LOCAL_ACCOUNT`
+/// must be rejected before `mcp --serve` enters its stdio loop.
+#[test]
+fn mcp_serve_validates_account_and_local_account() {
+    use std::io::Write as _;
+
+    for (args, env_pair) in [
+        (vec!["--account", "wo/rk", "mcp", "--serve"], None),
+        (vec!["mcp", "--serve"], Some(("VELO_ACCOUNT", "wo/rk"))),
+        (vec!["--local-account", "0", "mcp", "--serve"], None),
+        (vec!["mcp", "--serve"], Some(("VELO_LOCAL_ACCOUNT", "abc"))),
+    ] {
+        let mut command = cli();
+        command
+            .args(&args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        if let Some((key, val)) = env_pair {
+            command.env(key, val);
+        }
+        let mut child = command.spawn().expect("spawn mcp --serve");
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#);
+        }
+        let out = child.wait_with_output().expect("wait for mcp --serve");
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "expected exit 2 for {args:?} / {env_pair:?}, got {:?}",
+            out.status
+        );
+        assert!(
+            out.stdout.is_empty(),
+            "invalid startup wrote to stdout for {args:?}"
+        );
+    }
+}
+
+/// `mcp --serve` forwards `--socket` to the child CLI calls instead of
+/// falling back to the default daemon endpoint.
+#[test]
+fn mcp_serve_forwards_socket_flag() {
+    let mut command = cli();
+    command.args([
+        "--socket",
+        "/tmp/velo-cli-mcp-nonexistent.sock",
+        "mcp",
+        "--serve",
+    ]);
+    let reply = call_mcp_status(&mut command);
+    assert_eq!(reply["result"]["isError"], serde_json::json!(true));
+    let text = reply["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    let err: serde_json::Value =
+        serde_json::from_str(text).expect("child json error inside mcp result");
+    assert_eq!(
+        err["error"]["code"],
+        serde_json::json!("socket_connect_failed"),
+        "expected socket_connect_failed, got {text}"
+    );
+}
+
+/// `mcp --serve` forwards `--account` to child CLI calls so it overrides an
+/// inherited `VELO_ACCOUNT`.
+#[test]
+fn mcp_serve_forwards_account_flag_over_environment() {
+    let dir = std::env::temp_dir().join(format!("velo-cli-mcp-account-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    let binary = dir.join(if cfg!(windows) {
+        "velo-cli.exe"
+    } else {
+        "velo-cli"
+    });
+    std::fs::copy(env!("CARGO_BIN_EXE_velo-cli"), &binary).expect("a copy of the cli");
+
+    let chosen = "mcpflagprobe";
+    let inherited = "mcpenvprobe";
+    let mut command = Command::new(&binary);
+    command
+        .env_remove("VELO_SOCKET")
+        .env_remove("VELO_READONLY")
+        .env_remove("VELO_LOCAL_ACCOUNT")
+        .env("VELO_ACCOUNT", inherited)
+        .env("XDG_RUNTIME_DIR", &dir)
+        .env("TMPDIR", &dir)
+        .args(["--account", chosen, "mcp", "--serve"]);
+    let reply = call_mcp_status(&mut command);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(reply["result"]["isError"], serde_json::json!(true));
+    let text = reply["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    let err: serde_json::Value =
+        serde_json::from_str(text).expect("child json error inside mcp result");
+    assert_eq!(
+        err["error"]["code"],
+        serde_json::json!("daemon_not_running")
+    );
+    let message = err["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains(chosen),
+        "the flag did not select its profile: {message}"
+    );
+    assert!(
+        !message.contains(inherited),
+        "the environment profile was selected over the flag: {message}"
+    );
+}
+
+#[cfg(unix)]
+#[allow(clippy::disallowed_methods)]
+fn accept_with_timeout(
+    listener: &std::os::unix::net::UnixListener,
+    timeout: std::time::Duration,
+) -> Result<std::os::unix::net::UnixStream, String> {
+    listener
+        .set_nonblocking(true)
+        .map_err(|err| format!("set listener nonblocking: {err}"))?;
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                stream
+                    .set_nonblocking(false)
+                    .map_err(|err| format!("set stream blocking: {err}"))?;
+                stream
+                    .set_read_timeout(Some(timeout))
+                    .map_err(|err| format!("set stream read timeout: {err}"))?;
+                return Ok(stream);
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                if std::time::Instant::now() >= deadline {
+                    return Err(format!(
+                        "timed out after {timeout:?} waiting for child CLI to connect"
+                    ));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(err) => return Err(format!("accept failed: {err}")),
+        }
+    }
+}
+
+/// `mcp --serve` forwards `--read-only` and `--local-account` into the child
+/// CLI's daemon handshake.
+#[cfg(unix)]
+#[test]
+fn mcp_serve_forwards_read_only_and_local_account_to_daemon() {
+    use std::io::{BufRead as _, BufReader, Write as _};
+
+    let dir = std::env::temp_dir().join(format!("velo-cli-mcp-daemon-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    let socket = dir.join("endpoint.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
+
+    let seen_hello = std::sync::Arc::new(std::sync::Mutex::new(None::<serde_json::Value>));
+    let recorder = std::sync::Arc::clone(&seen_hello);
+
+    let server = std::thread::spawn(move || {
+        let stream =
+            accept_with_timeout(&listener, std::time::Duration::from_secs(5)).expect("accept");
+        let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+        let mut writer = stream;
+        let mut line = String::new();
+
+        reader.read_line(&mut line).expect("hello");
+        let hello: serde_json::Value = serde_json::from_str(&line).expect("hello json");
+        *recorder.lock().unwrap() = Some(hello);
+        writer
+            .write_all(b"{\"id\":1,\"status\":\"ok\",\"type\":\"account_selected\",\"data\":{\"local_account\":2}}\n")
+            .expect("answer hello");
+
+        line.clear();
+        if reader.read_line(&mut line).expect("request") > 0 {
+            let request: serde_json::Value = serde_json::from_str(&line).expect("request json");
+            let id = request["id"].as_u64().unwrap_or(0);
+            let answer = format!(
+                "{{\"id\":{id},\"status\":\"ok\",\"type\":\"status\",\"data\":{{\"state\":\"connected\",\"name\":null,\"phone\":null,\"jid\":null}}}}\n"
+            );
+            writer.write_all(answer.as_bytes()).expect("answer status");
+        }
+    });
+
+    let mut command = cli();
+    command.args([
+        "--read-only",
+        "--local-account",
+        "2",
+        "--socket",
+        socket.to_str().unwrap(),
+        "mcp",
+        "--serve",
+    ]);
+    let reply = call_mcp_status(&mut command);
+
+    let server_res = server.join();
+    let _ = std::fs::remove_dir_all(&dir);
+    server_res.expect("server thread");
+
+    assert_eq!(reply["result"]["isError"], serde_json::json!(false));
+    let hello = seen_hello
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("daemon saw hello");
+    assert_eq!(hello["params"]["read_only"], serde_json::json!(true));
+    assert_eq!(hello["params"]["local_account"], serde_json::json!(2));
+}
