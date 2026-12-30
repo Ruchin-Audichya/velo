@@ -318,19 +318,23 @@ pub(super) fn repair_known(
 /// File what the phone's history says each member did with one of our
 /// messages, so that the receipts still to come can complete it.
 ///
-/// The status beside it is already the group's own. Once that says read there
-/// is nothing left to wait for, and a big group's rows are not worth keeping.
+/// The status beside it is already the group's own. Once that says `last`,
+/// the furthest this kind of message gets, there is nothing left to wait for,
+/// and a big group's rows are not worth keeping.
 pub(super) fn file_history(
     conn: &mut SqliteConnection,
     device: i32,
     chat: &str,
-    msg_id: &str,
     message: &wa::WebMessageInfo,
+    last: Status,
     changes: &mut ChangeSet,
 ) -> QueryResult<()> {
-    if message.status.map_or(0, |status| status as i32) >= Status::READ as i32 {
+    if message.status.map_or(0, |status| status as i32) >= last as i32 {
         return Ok(());
     }
+    let Some(msg_id) = message.key.as_option().and_then(|key| key.id.as_deref()) else {
+        return Ok(());
+    };
     for person in &message.user_receipt {
         let Ok(user) = person.user_jid.parse::<Jid>() else {
             continue;

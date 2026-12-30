@@ -219,9 +219,10 @@ pub(super) fn apply(
         key.from_me = Some(own.contains(&author));
         key.participant = Some(author.clone());
         message.participant = Some(author);
-        if key.from_me == Some(true) && message.status.is_none() {
-            message.status = Some(wa::web_message_info::Status::SERVER_ACK);
-        }
+        // The status is what the message was to whoever shares it. They may
+        // have played a voice note this account has not.
+        message.status =
+            (key.from_me == Some(true)).then_some(wa::web_message_info::Status::SERVER_ACK);
         let Some(ts) = message
             .message_timestamp
             .and_then(|t| i64::try_from(t).ok())
