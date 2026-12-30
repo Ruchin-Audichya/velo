@@ -72,9 +72,10 @@ tokio = { workspace = true, features = ["macros", "sync", "time"] }
 # Native store paths validate account ids; the browser store has no paths.
 velo-wire = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread"] }
-# The workspace names no defaults, so the host half lists the full set it
-# used to get implicitly: the six upstream defaults plus `voip`.
+# With defaults disabled, the native WebSocket and HTTP clients need an
+# explicit rustls provider. Use the one enabled by whatsapp-rust by default.
 whatsapp-rust = { workspace = true, features = [
+    "ring",
     "voip",
     "sqlite-storage",
     "tokio-transport",
