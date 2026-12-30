@@ -11,8 +11,9 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use super::written_text::WrittenText;
 use gpui::{
-    App, BorderStyle, Bounds, Corners, CursorStyle, Edges, Element, ElementId, Global,
+    AnyTooltip, App, BorderStyle, Bounds, Corners, CursorStyle, Edges, Element, ElementId, Global,
     GlobalElementId, Half, Hitbox, HitboxBehavior, InspectorElementId, LayoutId, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, SharedString, Style,
     StyledText, Window, transparent_black,
@@ -73,11 +74,14 @@ struct RetainedSelection {
     text: SharedString,
     pressed_link: Rc<Cell<Option<LinkPress>>>,
     projection: Rc<RefCell<TextSelectionProjection>>,
+    tip: Rc<RefCell<LinkTip>>,
 }
 
 struct RetainedParticipant {
     handle: TextSelectionHandle,
     text: SharedString,
+    /// The same before its addresses were made short.
+    written: SharedString,
     document_order: u64,
     last_bounds: Option<Bounds<Pixels>>,
     _selection_subscription: gpui::Subscription,
@@ -87,7 +91,65 @@ pub(super) struct RichTextState {
     handle: TextSelectionHandle,
     pressed_link: Rc<Cell<Option<LinkPress>>>,
     projection: Rc<RefCell<TextSelectionProjection>>,
+    tip: Rc<RefCell<LinkTip>>,
 }
+
+/// The whole address of the link under the pointer.
+#[derive(Default)]
+struct LinkTip {
+    link_ix: Option<usize>,
+    shown: Option<AnyTooltip>,
+    /// The wait before it is shown. Dropped to cancel it.
+    _wait: Option<gpui::Task<()>>,
+}
+
+impl LinkTip {
+    /// The pointer is over this link now, or over none.
+    fn follow(
+        tip: &Rc<RefCell<Self>>,
+        link_ix: Option<usize>,
+        targets: &Arc<[SharedString]>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if tip.borrow().link_ix == link_ix {
+            return;
+        }
+        let was_shown = tip.borrow().shown.is_some();
+        *tip.borrow_mut() = Self::default();
+        if was_shown {
+            window.refresh();
+        }
+        let Some(target) = link_ix.and_then(|ix| targets.get(ix)).cloned() else {
+            return;
+        };
+        let weak = Rc::downgrade(tip);
+        let wait = window.spawn(cx, async move |cx| {
+            cx.background_executor().timer(TIP_DELAY).await;
+            let _ = cx.update(|window, cx| {
+                let Some(tip) = weak.upgrade() else { return };
+                let view = super::parts::address_tip(target, window, cx);
+                let alive = weak.clone();
+                tip.borrow_mut().shown = Some(AnyTooltip {
+                    view,
+                    mouse_position: window.mouse_position(),
+                    check_visible_and_update: Rc::new(move |_, _, _| {
+                        alive
+                            .upgrade()
+                            .is_some_and(|tip| tip.borrow().shown.is_some())
+                    }),
+                });
+                window.refresh();
+            });
+        });
+        let mut tip = tip.borrow_mut();
+        tip.link_ix = link_ix;
+        tip._wait = Some(wait);
+    }
+}
+
+/// As long as every other tooltip waits.
+const TIP_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
 
 #[derive(Clone, Copy)]
 struct LinkPress {
@@ -124,6 +186,7 @@ fn retained_selection(
         text: text.clone(),
         pressed_link: Rc::new(Cell::new(None)),
         projection: Rc::new(RefCell::new(TextSelectionProjection::default())),
+        tip: Rc::default(),
     }
 }
 
@@ -144,7 +207,7 @@ pub(crate) fn active_selection_message_snapshots(
         .map(|((_, message_id), participant)| {
             (
                 message_id.clone(),
-                participant.text.clone(),
+                participant.written.clone(),
                 participant.document_order,
             )
         })
@@ -171,7 +234,7 @@ fn track_selection_handle(
     window_id: gpui::WindowId,
     message_id: &MessageSelection,
     handle: &TextSelectionHandle,
-    text: &SharedString,
+    (text, written): (&SharedString, &SharedString),
     document_order: u64,
     cx: &mut App,
 ) {
@@ -191,6 +254,7 @@ fn track_selection_handle(
             if let Some(participant) = cx.global_mut::<RichTextSelectionRegistry>().0.get_mut(&key)
             {
                 participant.document_order = document_order;
+                participant.written = written.clone();
             }
         } else {
             let registry_key = key.clone();
@@ -226,6 +290,7 @@ fn track_selection_handle(
                 RetainedParticipant {
                     handle: handle.clone(),
                     text: text.clone(),
+                    written: written.clone(),
                     document_order,
                     last_bounds: None,
                     _selection_subscription: subscription,
@@ -349,6 +414,7 @@ impl Element for RetainedSelectionKeepalive {
 pub(super) struct SelectableRichText {
     id: ElementId,
     text: SharedString,
+    written: WrittenText,
     styled_text: StyledText,
     links: Vec<Range<usize>>,
     link_targets: Arc<[SharedString]>,
@@ -369,6 +435,7 @@ impl SelectableRichText {
     ) -> Self {
         Self {
             id: id.into(),
+            written: WrittenText::whole(text.clone()),
             text,
             styled_text,
             links,
@@ -377,6 +444,12 @@ impl SelectableRichText {
             document_order,
             drawn_elsewhere: false,
         }
+    }
+
+    /// What a copy takes, where the text is shown with shorter addresses.
+    pub(super) fn written(mut self, written: &WrittenText) -> Self {
+        self.written = written.clone();
+        self
     }
 
     /// For text that lies over a picture of itself: it can be selected and
@@ -788,6 +861,7 @@ impl Element for SelectableRichText {
                     handle: retained.handle.clone(),
                     pressed_link: Rc::clone(&retained.pressed_link),
                     projection: Rc::clone(&retained.projection),
+                    tip: Rc::clone(&retained.tip),
                 };
                 (state, retained)
             },
@@ -796,7 +870,7 @@ impl Element for SelectableRichText {
             window_id,
             &self.selection_key,
             &handle.handle,
-            &self.text,
+            (&self.text, self.written.text()),
             self.document_order,
             cx,
         );
@@ -817,6 +891,9 @@ impl Element for SelectableRichText {
     ) -> Self::PrepaintState {
         self.styled_text
             .prepaint(global_id, inspector_id, bounds, &mut (), window, cx);
+        if let Some(tip) = &handle.tip.borrow().shown {
+            window.set_tooltip(tip.clone());
+        }
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         handle.handle.register(
             TextSelectionRegistration::new(hitbox.clone(), bounds)
@@ -860,6 +937,26 @@ impl Element for SelectableRichText {
                 window.refresh();
             }
         }
+        if !self.written.is_whole() {
+            let written = self.written.clone();
+            let shown = self.text.len();
+            let projection = Rc::clone(&handle.projection);
+            handle.handle.copy_with(
+                move |_| {
+                    let selected = projection
+                        .borrow()
+                        .ranges()
+                        .iter()
+                        .flatten()
+                        .next()
+                        .cloned();
+                    selected.map_or_else(String::new, |range| {
+                        written.behind(&range, shown).to_owned()
+                    })
+                },
+                cx,
+            );
+        }
         let selection_color = cx.theme().selection;
         for range in projection.ranges().iter().flatten().cloned() {
             Self::paint_selection(&layout, &self.text, range, selection_color, window);
@@ -881,10 +978,14 @@ impl Element for SelectableRichText {
         }
         let links = self.links.clone();
         let mouse_position = window.mouse_position();
-        if link_at_position(&layout, &self.text, &links, mouse_position).is_some() {
+        let targets = self.link_targets.clone();
+        let hovered = link_at_position(&layout, &self.text, &links, mouse_position);
+        if hovered.is_some() {
             window.set_cursor_style(CursorStyle::PointingHand, hitbox);
         }
-        let targets = self.link_targets.clone();
+        // Here as well as where the pointer moves: the text can move instead.
+        let hovered = hovered.filter(|_| hitbox.is_hovered(window));
+        LinkTip::follow(&handle.tip, hovered, &targets, window, cx);
         let link_text = self.text.clone();
         let down_state = Rc::clone(&handle.pressed_link);
         let mouse_down_state = Rc::clone(&down_state);
@@ -913,7 +1014,17 @@ impl Element for SelectableRichText {
         });
         let move_state = Rc::clone(&down_state);
         let drag_slop = window.rem_size() * 0.2;
-        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _window, _cx| {
+        let tip = Rc::clone(&handle.tip);
+        let tip_targets = targets.clone();
+        let (tip_layout, tip_text, tip_links) = (layout.clone(), link_text.clone(), links.clone());
+        let tip_hitbox = hitbox.clone();
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+            if phase.bubble() {
+                let hovered = (event.pressed_button.is_none() && tip_hitbox.is_hovered(window))
+                    .then(|| link_at_position(&tip_layout, &tip_text, &tip_links, event.position))
+                    .flatten();
+                LinkTip::follow(&tip, hovered, &tip_targets, window, cx);
+            }
             if !phase.bubble() || event.pressed_button != Some(MouseButton::Left) {
                 return;
             }

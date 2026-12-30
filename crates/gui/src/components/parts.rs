@@ -80,6 +80,27 @@ pub fn picture_backing(cx: &App) -> Hsla {
     scrim(cx).opacity(crate::theme::PICTURE_BACKING)
 }
 
+/// The whole address of a link, on as many lines as it takes. The site alone
+/// is what a lookalike relies on.
+pub(crate) fn address_tip(
+    address: gpui::SharedString,
+    window: &mut gpui::Window,
+    cx: &mut App,
+) -> gpui::AnyView {
+    gpui_component::tooltip::Tooltip::element(move |_, cx| {
+        let metrics = cx.product().metrics;
+        div()
+            .max_w(metrics.scaled(300.))
+            .py(metrics.space_xs())
+            .px(metrics.space_xxs())
+            .whitespace_normal()
+            .text_size(metrics.text_small())
+            .line_height(metrics.scaled(17.))
+            .child(address.clone())
+    })
+    .build(window, cx)
+}
+
 // ---- element openers ----------------------------------------------------
 
 /// The column beside a picture: a name over a line about it.

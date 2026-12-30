@@ -217,8 +217,12 @@ pub(super) const DELIVERED_TICK_CONTRAST: f32 = 4.0;
 /// them hard to pick out.
 pub(super) const READ_TICK_CONTRAST: f32 = 4.5;
 
-/// Contrast a link must clear against the sent bubble: WCAG AA for text.
-const LINK_CONTRAST: f32 = 4.5;
+/// Contrast a link must clear against its bubble: more than WCAG AA for text, because
+/// the site it leads to is what a reader has to check.
+const LINK_CONTRAST: f32 = 6.;
+/// What it keeps in a theme whose own text does not reach that: WCAG AA.
+#[cfg(test)]
+const LINK_CONTRAST_FLOOR: f32 = 4.5;
 
 /// How far, in sRGB channel distance, a read tick has to sit from the
 /// delivered tick. Both are double ticks, so at icon size the colour is the
@@ -333,9 +337,9 @@ impl Palette {
         )
     }
 
-    /// The ink for links and mentions on a sent bubble whose fill is `ground`:
+    /// The ink for links and mentions on a bubble whose fill is `ground`:
     /// the accent, lifted toward the body ink only as far as reading needs.
-    pub fn sent_link(&self, ground: Rgb) -> Rgb {
+    pub fn bubble_link(&self, ground: Rgb) -> Rgb {
         lift_to_contrast(self.primary, self.on(ground), ground, LINK_CONTRAST)
     }
 
@@ -1298,16 +1302,20 @@ mod tests {
     }
 
     #[test]
-    fn every_link_is_legible_on_the_sent_bubble() {
+    fn every_link_is_legible_on_its_bubble() {
         for preset in Preset::ALL {
             let p = preset.palette();
-            let glass = Glass::resolve(preset, p, Wallpaper::Classic).map(|g| g.sent_ground);
-            for ground in std::iter::once(p.message_sent).chain(glass) {
-                let ink = p.sent_link(ground);
+            let glass = Glass::resolve(preset, p, Wallpaper::Classic)
+                .map(|g| [g.sent_ground, g.received_ground]);
+            for ground in [p.message_sent, p.message_received]
+                .into_iter()
+                .chain(glass.into_iter().flatten())
+            {
+                let ink = p.bubble_link(ground);
                 let ratio = contrast(ink, ground);
                 assert!(
-                    ratio >= LINK_CONTRAST,
-                    "{}: link {ink} on {ground} is {ratio:.2}:1, below {LINK_CONTRAST}:1",
+                    ratio >= LINK_CONTRAST_FLOOR,
+                    "{}: link {ink} on {ground} is {ratio:.2}:1, below {LINK_CONTRAST_FLOOR}:1",
                     preset.id(),
                 );
             }

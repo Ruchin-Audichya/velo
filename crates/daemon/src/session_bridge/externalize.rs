@@ -73,7 +73,7 @@ fn forget_lost_picture(account_media: &AccountMedia, message: &mut ChatMessage) 
         && let Some(picture) = &preview.picture
         && account_media.is_gone(picture.content_hash())
     {
-        preview.picture = None;
+        preview.picture_is_gone();
     }
 }
 
@@ -292,7 +292,7 @@ mod tests {
         let mut message =
             ChatMessage::new_incoming("LINK".into(), "a@lid".into(), "https://example.com".into());
         message.link_preview = velo_core::LinkPreview::new("https://example.com", "Example", "")
-            .map(|preview| preview.with_picture(Some(picture)));
+            .map(|preview| preview.with_picture(Some(picture), Some((1200, 628))));
         let mut page = [message];
         externalize_messages(&cache, cache.epoch(), &mut page);
         assert!(page[0].link_preview.as_ref().unwrap().picture.is_some());
@@ -300,7 +300,7 @@ mod tests {
         cache.remember_gone(cache.epoch(), &hash);
         externalize_messages(&cache, cache.epoch(), &mut page);
         let preview = page[0].link_preview.as_ref().unwrap();
-        assert_eq!(preview.picture, None);
+        assert_eq!((&preview.picture, preview.picture_size), (&None, None));
         assert_eq!(preview.title, "Example", "the words stay");
 
         // A copy that did arrive counts for more than the answer.

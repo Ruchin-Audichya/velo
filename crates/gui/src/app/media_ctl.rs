@@ -2684,6 +2684,9 @@ impl WhatsAppApp {
         cx: &App,
     ) -> Option<QuotePicture> {
         let quoted = message.quoted.as_ref()?;
+        if quoted.kind.is_none() {
+            return self.quoted_link_picture(message, quoted, earlier);
+        }
         let kind = quoted.kind.filter(|kind| kind.has_picture())?;
         // From the end: people answer what was just said.
         let original = earlier.iter().rev().find(|m| m.id == quoted.message_id);
@@ -2707,6 +2710,34 @@ impl WhatsAppApp {
         } else {
             small_picture(&self.quote_images, &message.id, thumbnail)
         };
+        Some(QuotePicture { image, size })
+    }
+
+    /// The picture of the link in the text that `message` answers, the larger
+    /// one where the original has it on screen or had it before.
+    fn quoted_link_picture(
+        &self,
+        message: &ChatMessage,
+        quoted: &velo_core::QuotedMessage,
+        earlier: &[Arc<ChatMessage>],
+    ) -> Option<QuotePicture> {
+        quoted.media.link_title.as_ref()?;
+        let original = earlier.iter().rev().find(|m| m.id == quoted.message_id);
+        if original.is_some_and(|original| original.revoked) {
+            return None;
+        }
+        let preview = original.and_then(|original| original.link_preview.as_ref());
+        let large = preview
+            .and_then(|preview| self.link_picture(preview))
+            .and_then(|picture| match picture {
+                link_pictures::LinkPicture::Here(image) => Some(image),
+                _ => None,
+            });
+        let thumbnail = &quoted.media.thumbnail;
+        let image = large.or_else(|| {
+            has_a_size(thumbnail).then(|| small_picture(&self.quote_images, &message.id, thumbnail))
+        })?;
+        let size = quoted.media.width.zip(quoted.media.height);
         Some(QuotePicture { image, size })
     }
 

@@ -6,7 +6,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::{Icon, h_flex, v_flex};
-use velo_core::{QuotedKind, QuotedMessage, plain_message_text};
+use velo_core::{QuotedKind, QuotedMessage, plain_message_text, with_short_addresses};
 
 use super::rounded_corners;
 use crate::app::{PreviewGlyph, QuotePicture, WhatsAppApp, single_line};
@@ -62,7 +62,7 @@ pub(super) fn render_quote(
         if quoted.kind == Some(QuotedKind::Document) {
             single_line(text).into()
         } else {
-            single_line(&plain_message_text(text)).into()
+            single_line(&with_short_addresses(&plain_message_text(text))).into()
         }
     };
     // Nobody needs to be told that a photo they see is one.
@@ -136,7 +136,12 @@ pub(super) fn render_quote(
                 el.child(
                     div()
                         .min_w_0()
-                        .line_clamp(2)
+                        // A title is known by its start.
+                        .line_clamp(if quoted.media.link_title.is_some() {
+                            1
+                        } else {
+                            2
+                        })
                         .text_ellipsis()
                         .child(summary.clone()),
                 )
@@ -178,8 +183,8 @@ pub(super) fn render_quote(
                         .child(author)
                         .child(line),
                 )
-                .children(picture.zip(quoted.kind).map(|(picture, kind)| {
-                    render_picture(picture, kind, words, metrics)
+                .children(picture.map(|picture| {
+                    render_picture(picture, quoted.kind, words, metrics)
                         .debug_selector(|| format!("quote-picture-{answer_id}"))
                 })),
         )
@@ -211,15 +216,24 @@ pub(super) fn render_quote(
 ///
 /// The box has its size before the picture is decoded, and shows the kind's
 /// icon if that fails.
-fn render_picture(picture: &QuotePicture, kind: QuotedKind, colour: Hsla, metrics: Metrics) -> Div {
-    let is_sticker = kind == QuotedKind::Sticker;
+/// Without a kind it is that of a link.
+fn render_picture(
+    picture: &QuotePicture,
+    kind: Option<QuotedKind>,
+    colour: Hsla,
+    metrics: Metrics,
+) -> Div {
+    let is_sticker = kind == Some(QuotedKind::Sticker);
     let (width, height) = if is_sticker {
         (metrics.quote_sticker(), metrics.quote_sticker())
     } else {
         let height = metrics.quote_picture();
         (picture_width(picture.size, height), height)
     };
-    let icon = icon_for(PreviewGlyph::quoted(kind));
+    let icon = kind.map_or_else(
+        || Icon::from(ProductIcon::Link),
+        |kind| Icon::new(icon_for(PreviewGlyph::quoted(kind))),
+    );
     let icon_size = metrics.icon_inline();
     div().relative().flex_shrink_0().w(width).h(height).child(
         img(picture.image.quote_source())
@@ -238,7 +252,7 @@ fn render_picture(picture: &QuotePicture, kind: QuotedKind, colour: Hsla, metric
                     .size_full()
                     .justify_center()
                     .text_color(colour)
-                    .child(Icon::new(icon).size(icon_size))
+                    .child(icon.clone().size(icon_size))
                     .into_any_element()
             }),
     )

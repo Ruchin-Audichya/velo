@@ -12,6 +12,7 @@ pub(crate) mod business;
 pub(crate) mod cards;
 pub(crate) mod files;
 mod hover_icons;
+mod keyboard_menu;
 #[cfg(test)]
 mod look_tests;
 mod media;
@@ -292,7 +293,27 @@ pub fn render_message_bubble(
             None => media::picture_size(media, &layout, words_over_picture || words_under_picture),
         })
         .or_else(|| is_file.then(|| (f32::from(files::single_width(&layout)), 0.)));
+    // What a link leads to is framed like a picture, with or without one.
+    let link = cards::LinkCard::of(
+        &message,
+        props.link_picture.clone(),
+        props.card_image.clone(),
+        layout,
+    )
+    .filter(|_| message.media.is_none());
+    let has_link = link.is_some();
+    // Without own words the card is the message, and has the time in it.
+    let link_alone = has_link && !words_under_picture;
+    // It needs air above it where it has a picture or a ground of its own.
+    let link_apart = link
+        .as_ref()
+        .is_some_and(|link| !link_alone || link.picture_on_top());
+    let link_pointed: SharedString = format!("link-bubble-{message_id}").into();
     let has_picture = picture_size.is_some();
+    let framed = has_picture || has_link;
+    let frame_width = picture_size
+        .map(|(width, _)| px(width))
+        .or_else(|| link.as_ref().map(|link| link.width));
     let time_on_picture = has_picture && !is_file && !words_under_picture;
     // On a file without a caption it stands beside the size.
     let time_on_file = is_file && !words_under_picture;
@@ -303,7 +324,7 @@ pub fn render_message_bubble(
         && message.business.is_none()
         && message.poll.is_none()
         && message.location.is_none()
-        && message.link_preview.is_none();
+        && !has_link;
     let can_double_click_reply = !props.selecting
         && !is_block
         && !crate::labs::hidden_by_delete(&message)
@@ -325,7 +346,7 @@ pub fn render_message_bubble(
     let link_ink = if is_from_me {
         product.hsla(product.sent_link)
     } else {
-        cx.theme().link
+        product.hsla(product.received_link)
     };
 
     let retry_entity = entity.clone();
@@ -372,6 +393,7 @@ pub fn render_message_bubble(
     let gutter = || div().flex_shrink_0().w(gutter_width(metrics));
     let bubble_bounds = Rc::new(Cell::new(None));
     let measured = Rc::clone(&bubble_bounds);
+    let menu_bounds = Rc::clone(&bubble_bounds);
     let hover_icons = (!on_phone && !selecting && !is_block).then(|| HoverIcons {
         ids: ids.clone(),
         bubble: bubble_bounds,
@@ -719,8 +741,8 @@ pub fn render_message_bubble(
                         (None, text_el)
                     };
 
-                    // The row's gap is the air after the last word. A pin or
-                    // the link button stands nearer to the time.
+                    // The row's gap is the air after the last word. A pin
+                    // stands nearer to the time.
                     let beside_time = metrics.space_md() - metrics.bubble_padding_x();
                     let meta_row = div()
                         .flex()
@@ -733,6 +755,16 @@ pub fn render_message_bubble(
                         .when(has_picture && words_under_picture, |el| {
                             el.px(words_x).pb(words_y)
                         })
+                        .when(has_link && !link_alone, |el| {
+                            el.px(words_x)
+                                .pt(metrics.space_md())
+                                .pb(metrics.bubble_padding_bottom() - metrics.media_inset())
+                        })
+                        .children(
+                            link.as_ref()
+                                .filter(|_| link_alone)
+                                .map(|link| link.site(link_ink, metrics)),
+                        )
                         .when(time_on_picture, |el| {
                             el.px(metrics.space_sm())
                                 .py(metrics.space_xxs())
@@ -755,51 +787,16 @@ pub fn render_message_bubble(
                                     }),
                             )
                         })
-                        // Inline links handle pointer input. One keyboard route to
-                        // Open and Copy keeps long posts free of duplicate URL rows.
-                        .when(!menu_links.is_empty() && !selecting, |el| {
-                            let builder = menu_builder.clone();
-                            let id = menu_id.clone();
-                            let target = menu_entity.clone();
-                            el.child(
-                                parts::icon_button(
-                                    SharedString::from(format!("link-actions-{message_id}")),
-                                    Icon::new(IconName::EllipsisVertical)
-                                        .size(metrics.icon_small()),
-                                    crate::tr!(More),
-                                    metrics.icon_small() + metrics.space_sm(),
-                                )
-                                .tab_stop(true)
-                                .mr(beside_time)
-                                .when(!bare && !time_on_picture && !time_on_file, |el| {
-                                    el.mb(-metrics.space_sm())
-                                })
-                                .cursor_pointer()
-                                .on_click(
-                                    move |event, window, cx| {
-                                        cx.stop_propagation();
-                                        target.update(cx, |app, cx| {
-                                            app.open_message_menu(
-                                                &id,
-                                                event.position(),
-                                                builder.clone(),
-                                                window,
-                                                cx,
-                                            )
-                                        });
-                                    },
-                                ),
-                            )
-                        })
                         .child(
                             div()
                                 .debug_selector(|| format!("time-{message_id}"))
                                 .flex_shrink_0()
                                 // A little lower than the words, which do not
-                                // move for it.
-                                .when(!bare && !time_on_picture && !time_on_file, |el| {
-                                    el.mb(-metrics.space_xs())
-                                })
+                                // move for it. A site is no taller than it.
+                                .when(
+                                    !bare && !time_on_picture && !time_on_file && !link_alone,
+                                    |el| el.mb(-metrics.space_xs()),
+                                )
                                 .child(render_meta(
                                     &message_id,
                                     props.sender_device,
@@ -837,6 +834,33 @@ pub fn render_message_bubble(
                     } else {
                         (None, Some(meta_row))
                     };
+                    let (link_el, meta_row) = match link {
+                        Some(link) => {
+                            let (foot, meta_row) = if link_alone {
+                                (meta_row.map(IntoElement::into_any_element), None)
+                            } else {
+                                let site = h_flex().child(link.site(link_ink, metrics));
+                                (Some(site.into_any_element()), meta_row)
+                            };
+                            let place = cards::LinkPlace {
+                                outgoing: is_from_me,
+                                corners,
+                                words_over: words_over_picture,
+                                words_under: !link_alone,
+                            };
+                            let link = cards::render_link(
+                                link,
+                                &message,
+                                place,
+                                foot.unwrap_or_else(|| gpui::Empty.into_any_element()),
+                                entity.clone(),
+                                metrics,
+                                cx,
+                            );
+                            (Some(link), meta_row)
+                        }
+                        None => (None, meta_row),
+                    };
 
                     div()
                         .id(bubble_id)
@@ -862,7 +886,7 @@ pub fn render_message_bubble(
                             // is painted inside the bubble or not at all.
                             el.overflow_hidden()
                                 .map(|el| {
-                                    if has_picture {
+                                    if framed {
                                         el.p(inset)
                                     } else {
                                         el.px(metrics.bubble_padding_x())
@@ -882,10 +906,52 @@ pub fn render_message_bubble(
                                 })
                                 .when(failed, |el| el.border_1().border_color(cx.theme().danger))
                         })
+                        // The whole bubble answers the pointer over its link.
+                        .when(link_alone, |el| {
+                            let strength = 0.07;
+                            el.relative().group(link_pointed.clone()).child(
+                                rounded_corners(div(), corners)
+                                    .absolute()
+                                    .inset_0()
+                                    .group_hover(link_pointed.clone(), |style| {
+                                        style.bg(cx.theme().foreground.opacity(strength))
+                                    }),
+                            )
+                        })
+                        .children((!menu_links.is_empty() && !selecting).then(|| {
+                            let builder = Rc::clone(&menu_builder);
+                            let id = menu_id.clone();
+                            let target = menu_entity.clone();
+                            let bubble = Rc::clone(&menu_bounds);
+                            let inset = metrics.bubble_padding_x();
+                            keyboard_menu::KeyboardMenu {
+                                message_id: message_id.clone(),
+                                corners,
+                                open: Box::new(move |window, cx| {
+                                    let at = bubble.get().map_or_else(
+                                        Default::default,
+                                        |b: gpui::Bounds<Pixels>| {
+                                            b.origin + gpui::point(inset, inset)
+                                        },
+                                    );
+                                    target.update(cx, |app, cx| {
+                                        app.open_message_menu(
+                                            &id,
+                                            at,
+                                            Rc::clone(&builder),
+                                            window,
+                                            cx,
+                                        )
+                                    });
+                                }),
+                            }
+                        }))
                         .child(
                             v_flex()
-                                .when_some(picture_size, |el, (width, _)| el.w(px(width)))
-                                .gap(if bare {
+                                .when_some(frame_width, |el, width| el.w(width))
+                                .gap(if has_link {
+                                    Pixels::ZERO
+                                } else if bare {
                                     metrics.space_xs()
                                 } else {
                                     metrics.space_md()
@@ -937,13 +1003,23 @@ pub fn render_message_bubble(
                                                     .children(quote_el),
                                             ),
                                         )
-                                    } else if has_picture {
+                                    } else if framed {
+                                        // The link's own card is close under a
+                                        // name, its picture is not.
+                                        let quoting = quote_el.is_some();
                                         el.when(words_over_picture, |el| {
                                             el.child(
                                                 v_flex()
                                                     .gap(metrics.space_md())
                                                     .px(words_x)
                                                     .pt(words_y)
+                                                    .when(has_link && quoting, |el| {
+                                                        el.pb(metrics.space_md())
+                                                    })
+                                                    .when(
+                                                        has_link && !quoting && link_apart,
+                                                        |el| el.pb(metrics.space_sm()),
+                                                    )
                                                     .children(sender_el)
                                                     .children(quote_el)
                                                     .children(header_el),
@@ -976,17 +1052,7 @@ pub fn render_message_bubble(
                                         cx,
                                     )
                                 }))
-                                .children(message.link_preview.as_ref().and_then(|preview| {
-                                    cards::render_link(
-                                        preview,
-                                        &message,
-                                        props.card_image.clone(),
-                                        props.link_picture.clone(),
-                                        entity.clone(),
-                                        layout,
-                                        cx,
-                                    )
-                                }))
+                                .children(link_el)
                                 .when_some(visible_media.cloned(), |el, media_content| {
                                     if is_file {
                                         let file = props
@@ -1366,6 +1432,32 @@ fn message_commands(
     // placeholder, not a system line, not ours still on its way out.
     let forwardable = !message.revoked && message.system.is_none() && sent;
     let mut entries = Vec::new();
+    // Each address in full over what can be done with it: the text shows it
+    // short, and a link answers only the pointer there.
+    for (ix, target) in links.iter().enumerate() {
+        if links[..ix].contains(target) {
+            continue;
+        }
+        entries.push(
+            MenuEntry::new(
+                Command::OpenLink,
+                crate::tr!(OpenLink),
+                IconName::ExternalLink,
+                OpenMessageLink {
+                    url: target.clone(),
+                },
+            )
+            .under(target.clone()),
+        );
+        entries.push(MenuEntry::new(
+            Command::CopyLink,
+            crate::tr!(CopyLink),
+            IconName::Copy,
+            crate::app::CopyLiteral {
+                text: target.clone(),
+            },
+        ));
+    }
     if can_reply {
         entries.push(MenuEntry::new(
             Command::Reply,
@@ -1595,30 +1687,6 @@ fn message_commands(
             SelectMessage {
                 jid: jid.clone(),
                 id: id.clone(),
-            },
-        ));
-    }
-    // One command per address, naming what it opens: the links in the text
-    // answer only the pointer, and an entry here can be reached by keyboard.
-    for target in links {
-        entries.push(MenuEntry::new(
-            Command::OpenLink,
-            crate::tr!(open_target, target),
-            IconName::ExternalLink,
-            OpenMessageLink {
-                url: target.clone(),
-            },
-        ));
-        entries.push(MenuEntry::new(
-            Command::CopyLink,
-            if links.len() == 1 {
-                crate::tr!(CopyLink).to_owned()
-            } else {
-                format!("{} · {target}", crate::tr!(CopyLink))
-            },
-            IconName::Copy,
-            crate::app::CopyLiteral {
-                text: target.clone(),
             },
         ));
     }

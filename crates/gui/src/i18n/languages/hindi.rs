@@ -278,6 +278,7 @@ translation! {
     CopyImage => "इमेज कॉपी करें";
     CopySelection => "चुना हुआ टेक्स्ट कॉपी करें";
     CopyCaption => "कैप्शन कॉपी करें";
+    OpenLink => "लिंक खोलें";
     CopyLink => "लिंक कॉपी करें";
     ThisFileCannotBeShownHere => "यह फ़ाइल यहाँ नहीं दिखाई जा सकती।";
     NoMessagesYet => "अभी कोई संदेश नहीं";

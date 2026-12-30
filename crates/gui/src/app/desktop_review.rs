@@ -8,6 +8,9 @@
 //! VELO_REVIEW_LINK_PICTURES gives the links of "link" their larger pictures.
 //! VELO_REVIEW_CHAT=replies has replies to every kind of message, and
 //! `replies-group` the same in a group.
+//! VELO_REVIEW_CHAT=links has messages with links, links-states their pictures
+//! on the way or lost and long or right-to-left words, and links-group the
+//! same with names. VELO_REVIEW_MENU opens the menu of one in `links`.
 //! VELO_REVIEW_DEVICES marks what messages were sent from: `group`, `direct`,
 //! `info` for Message info, or with VELO_REVIEW_LABS the switch itself.
 //! VELO_REVIEW_CHAT=mentions shows tags of long names, sent and received.
@@ -949,6 +952,11 @@ fn review_chat_polish(
         "files" | "files-types" | "files-busy" | "files-group" => {
             let jid = seed_files_review_chat(app, mode, cx);
             app.select_chat(jid, ChatOpen::ToCompose, window, cx);
+        }
+        "links" | "links-states" | "links-group" => {
+            let jid = link_review::seed(app, mode);
+            app.select_chat(jid.into(), ChatOpen::ToCompose, window, cx);
+            link_review::lose(app, mode);
         }
         "replies" | "replies-group" => {
             let jid = seed_replies_review_chat(app, mode == "replies-group");

@@ -41,6 +41,8 @@ pub(crate) mod group_actions;
 mod hover_icon_tests;
 pub(crate) mod invite_prompt;
 pub(crate) mod link_pictures;
+#[cfg(all(test, any(target_os = "windows", target_os = "linux")))]
+mod link_review;
 mod media;
 pub(crate) mod media_ctl;
 mod media_materialization;

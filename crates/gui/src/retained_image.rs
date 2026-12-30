@@ -349,6 +349,11 @@ impl RetainedImage {
         self.render_source(DecodeKind::Gallery)
     }
 
+    /// A link's picture over the width of its bubble, reduced like a photo.
+    pub(crate) fn link_source(&self) -> ImageSource {
+        self.render_source(DecodeKind::Timeline)
+    }
+
     /// The picture beside a quoted message: one still, reduced, and refused
     /// where it asks for too much memory.
     pub(crate) fn quote_source(&self) -> ImageSource {

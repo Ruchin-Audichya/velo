@@ -69,6 +69,9 @@ pub struct QuotedMedia {
     pub duration_secs: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_name: Option<String>,
+    /// The title of the link in a text, which says more than its address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_title: Option<String>,
 }
 
 impl QuotedMedia {
@@ -83,11 +86,28 @@ impl QuotedMedia {
             height: media.height,
             duration_secs: media.duration_secs,
             file_name: media.file_name.clone(),
+            link_title: None,
         };
         if media.view_once {
             return facts;
         }
         facts.with_thumbnail(Some(&media.data))
+    }
+
+    /// What a quote of `message` says about the link in it, or nothing where
+    /// the preview is not of an address in the text.
+    pub fn of_link(preview: &crate::LinkPreview, text: &str) -> Self {
+        if preview.title.is_empty() || preview.target_in(text).is_none() {
+            return Self::default();
+        }
+        let (width, height) = preview.known_size().unzip();
+        Self {
+            width,
+            height,
+            link_title: Some(preview.title.clone()),
+            ..Self::default()
+        }
+        .with_thumbnail(Some(&preview.thumbnail))
     }
 
     /// Keep `bytes` if they are a small picture, and nothing otherwise.
@@ -111,6 +131,7 @@ impl QuotedMedia {
         }
         self.duration_secs = self.duration_secs.or(other.duration_secs);
         self.file_name = self.file_name.take().or(other.file_name);
+        self.link_title = self.link_title.take().or(other.link_title);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -195,7 +216,7 @@ impl QuotedKind {
 }
 
 impl QuotedMessage {
-    /// What the original itself has to say: its text, a caption, a poll's
+    /// What the original itself has to say: its text, the title of its link, a caption, a poll's
     /// question, a file's name or a voice note's length. Empty where only
     /// [`Self::kind`] is known.
     pub fn words(&self) -> Cow<'_, str> {
@@ -212,6 +233,9 @@ impl QuotedMessage {
                 .or_else(|| Some(&*self.preview).filter(|words| !words.trim().is_empty()))
                 .unwrap_or_default()
                 .into(),
+            None if media.link_title.is_some() => {
+                media.link_title.as_deref().unwrap_or_default().into()
+            }
             _ if self.preview.trim().is_empty() => "".into(),
             _ => self.preview.as_str().into(),
         }

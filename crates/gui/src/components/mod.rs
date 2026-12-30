@@ -30,7 +30,7 @@ pub mod photo_edit;
 mod picture_view;
 pub mod plugin_ui;
 mod quoted_line;
-mod rich_text;
+pub(crate) mod rich_text;
 pub(crate) mod rich_text_selection;
 pub(crate) mod run_pictures;
 mod status;
@@ -41,6 +41,7 @@ pub mod voice_effects;
 mod waiting_files;
 #[cfg(not(target_family = "wasm"))]
 mod window_bar;
+mod written_text;
 
 /// A field to type into. Its text starts where the window's does.
 pub fn text_field(

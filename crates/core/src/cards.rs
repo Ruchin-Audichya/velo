@@ -92,6 +92,13 @@ pub struct LinkPreview {
     /// is known to be gone from them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture: Option<Box<DownloadableMedia>>,
+    /// Its width and height as the sender gave them, so that its place can be
+    /// kept free before it is here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture_size: Option<(u32, u32)>,
+    /// The sender's client says that the link plays a video.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub video: bool,
 }
 
 impl LinkPreview {
@@ -108,6 +115,8 @@ impl LinkPreview {
             description,
             thumbnail: Arc::default(),
             picture: None,
+            picture_size: None,
+            video: false,
         })
     }
 
@@ -117,11 +126,23 @@ impl LinkPreview {
         self
     }
 
-    /// The larger picture, as WhatsApp's media servers know it.
+    /// The larger picture and the size its sender gave for it, which is kept
+    /// only where a picture could have it.
     #[must_use]
-    pub fn with_picture(mut self, picture: Option<DownloadableMedia>) -> Self {
+    pub fn with_picture(
+        mut self,
+        picture: Option<DownloadableMedia>,
+        size: Option<(u32, u32)>,
+    ) -> Self {
+        self.picture_size = size.filter(|_| picture.is_some()).filter(believable);
         self.picture = picture.map(Box::new);
         self
+    }
+
+    /// The larger picture is not on the servers any more.
+    pub fn picture_is_gone(&mut self) {
+        self.picture = None;
+        self.picture_size = None;
     }
 
     /// The address the card opens, which is the one the message shows.
@@ -141,7 +162,8 @@ impl LinkPreview {
 /// The site an address belongs to, without its `www.`.
 pub fn link_host(url: &str) -> Option<&str> {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    let authority = rest.split(['/', '?', '#']).next()?;
+    // A browser takes a `\` for a `/`.
+    let authority = rest.split(['/', '\\', '?', '#']).next()?;
     // What stands before an `@` is a user name, and a favourite disguise.
     let host = authority
         .rsplit_once('@')
@@ -158,6 +180,14 @@ pub enum AlbumPart {
     Header { expected: u32 },
     /// One picture, naming the header it belongs to.
     Item { album_id: String },
+}
+
+/// A size a preview's picture may have. Anything else would be a place nobody
+/// can fill, or one that fills the window.
+fn believable(&(width, height): &(u32, u32)) -> bool {
+    const SIDES: std::ops::RangeInclusive<u32> = 16..=10_000;
+    let (long, short) = (width.max(height), width.min(height));
+    SIDES.contains(&width) && SIDES.contains(&height) && long <= short * 4
 }
 
 fn card_thumbnail(jpeg: Option<&[u8]>) -> Arc<Vec<u8>> {
@@ -277,13 +307,40 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_keeps_a_size_only_if_it_could_have_it() {
+        let size = |size| {
+            LinkPreview::new("https://example.com", "t", "")
+                .unwrap()
+                .with_picture(Some(stored_picture()), Some(size))
+                .picture_size
+        };
+        assert_eq!(size((1200, 628)), Some((1200, 628)));
+        assert_eq!(size((720, 1280)), Some((720, 1280)));
+        for absurd in [
+            (0, 0),
+            (0, 600),
+            (1, 1),
+            (100_000, 100_000),
+            (4000, 20),
+            (u32::MAX, u32::MAX),
+        ] {
+            assert_eq!(size(absurd), None, "{absurd:?}");
+        }
+    }
+
+    #[test]
     fn a_larger_picture_crosses_the_wire_and_costs_nothing_unused() {
         let plain = LinkPreview::new("https://example.com", "t", "").unwrap();
         let wire = serde_json::to_value(&plain).unwrap();
-        assert!(wire.get("picture").is_none());
-        let rich = plain.with_picture(Some(stored_picture()));
+        for field in ["picture", "picture_size", "video"] {
+            assert!(wire.get(field).is_none(), "{field}");
+        }
+        let mut rich = plain.with_picture(Some(stored_picture()), Some((1200, 628)));
+        rich.video = true;
         let wire = serde_json::to_string(&rich).unwrap();
         assert_eq!(serde_json::from_str::<LinkPreview>(&wire).unwrap(), rich);
+        rich.picture_is_gone();
+        assert_eq!((rich.picture, rich.picture_size), (None, None));
     }
 
     #[test]

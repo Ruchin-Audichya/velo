@@ -202,6 +202,8 @@ fn quoted_media(message: &wa::Message) -> QuotedMedia {
                 .filter(|name| !name.is_empty()),
             ..Default::default()
         }
+    } else if let Some(preview) = velo_chat_store::link_preview(message) {
+        QuotedMedia::of_link(&preview, message.text_content().unwrap_or_default())
     } else {
         QuotedMedia::default()
     }

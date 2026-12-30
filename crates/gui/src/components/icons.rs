@@ -109,11 +109,17 @@ pub enum ProductIcon {
     LinkOut,
     Translate,
     Question,
+    /// On the picture of a video somewhere else.
+    PlayFilled,
+    /// The site a link leads to.
+    Link,
+    /// A picture that could not be had.
+    ImageOff,
 }
 
 impl ProductIcon {
     /// Every icon, so a test can prove each one actually loads.
-    pub const ALL: [Self; 80] = [
+    pub const ALL: [Self; 83] = [
         Self::Phone,
         Self::PhoneOff,
         Self::Video,
@@ -194,6 +200,9 @@ impl ProductIcon {
         Self::LinkOut,
         Self::Translate,
         Self::Question,
+        Self::PlayFilled,
+        Self::Link,
+        Self::ImageOff,
     ];
 
     /// Path inside the embedded asset bundle.
@@ -279,6 +288,9 @@ impl ProductIcon {
             Self::LinkOut => "icons/link-out.svg",
             Self::Translate => "icons/translate.svg",
             Self::Question => "icons/question.svg",
+            Self::PlayFilled => "icons/play-filled.svg",
+            Self::Link => "icons/link.svg",
+            Self::ImageOff => "icons/image-off.svg",
         }
     }
 }

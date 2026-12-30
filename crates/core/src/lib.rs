@@ -30,6 +30,7 @@ pub mod clock;
 mod events;
 mod group;
 mod group_membership;
+mod link_display;
 mod links;
 mod log_level;
 mod media_budget;
@@ -83,6 +84,7 @@ pub use group::{
     GroupApplication, GroupCommand, GroupMember, GroupReply, GroupRoster, GroupSummary,
     ParticipantChange, PostingBlock,
 };
+pub use link_display::{LinkShape, is_video_link, short_address, shown_site, with_short_addresses};
 pub use links::{LinkSpan, find_links as find_message_links, find_links_in};
 pub use log_level::{LogLevel, UnknownLogLevel};
 pub use media_budget::{

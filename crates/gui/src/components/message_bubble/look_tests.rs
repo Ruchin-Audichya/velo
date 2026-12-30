@@ -8,6 +8,8 @@ use gpui::{
 use velo_core::{ChatMessage, MessageStatus, QuotedKind, QuotedMessage, fixtures};
 
 use super::{BubbleProps, render_message_bubble};
+use crate::app::link_pictures::LinkPicture;
+use crate::app::link_pictures::tests::{jpeg, stored};
 use crate::app::{BubbleIds, QuotePicture, WhatsAppApp};
 use crate::components::BubbleText;
 use crate::responsive::{MobilePanel, ResponsiveLayout};
@@ -21,6 +23,8 @@ struct Row {
     starts_run: bool,
     ends_run: bool,
     quote_image: Option<QuotePicture>,
+    link_picture: Option<LinkPicture>,
+    card_image: Option<RetainedImage>,
 }
 
 struct Rows {
@@ -71,8 +75,8 @@ impl gpui::Render for Rows {
                     reaction_stickers: Default::default(),
                     video_poster: None,
                     decoded_image: None,
-                    card_image: None,
-                    link_picture: None,
+                    card_image: row.card_image,
+                    link_picture: row.link_picture,
                     quote_image: row.quote_image,
                     album: None,
                     files: Vec::new(),
@@ -103,6 +107,8 @@ fn row(message: ChatMessage, run: (bool, bool)) -> Row {
         starts_run: run.0,
         ends_run: run.1,
         quote_image: None,
+        link_picture: None,
+        card_image: None,
     }
 }
 
@@ -330,4 +336,122 @@ fn a_quoted_picture_stands_at_the_end_of_its_tile(cx: &mut gpui::TestAppContext)
         assert!(picture.left() - line.right() >= m.quote_picture_gap() - px(1.));
     }
     assert!(cx.debug_bounds("quote-picture-NONE").is_none());
+}
+
+const PAGE: &str = "https://harbourwalk.example/routes/2026/round?from=chat";
+
+/// A message with a link whose larger picture is `size`.
+fn linking(id: &str, text: &str, size: Option<(u32, u32)>) -> Row {
+    let mut message = own(id, text);
+    message.link_preview = velo_core::LinkPreview::new(PAGE, "The harbour walk", "Nine kilometres")
+        .map(|preview| preview.with_picture(size.map(|_| stored(1)), size));
+    let mut row = row(message, (true, true));
+    row.link_picture = size.map(|_| LinkPicture::Loading);
+    row
+}
+
+fn picture(width: u32, height: u32) -> RetainedImage {
+    RetainedImage::new(gpui::Image::from_bytes(
+        gpui::ImageFormat::Jpeg,
+        jpeg(width, height),
+    ))
+}
+
+#[gpui::test]
+fn a_link_has_its_picture_on_top_in_its_own_shape(cx: &mut gpui::TestAppContext) {
+    let cases = [
+        ("WIDE", (1200, 628), 340., 332. / 1.91),
+        ("VIDEO", (1280, 720), 340., 332. * 9. / 16.),
+        ("TALL", (720, 1280), 248., 300.),
+    ];
+    let mut rows: Vec<Row> = cases
+        .iter()
+        .map(|(id, size, ..)| {
+            let mut row = linking(id, PAGE, Some(*size));
+            row.message.link_preview.as_mut().unwrap().video = *id == "VIDEO";
+            row
+        })
+        .collect();
+    rows.push(linking("NONE", PAGE, None));
+    let (mut cx, m) = draw(rows, cx);
+    for (id, _, width, height) in cases {
+        let bubble = bounds(&mut cx, "msg", id);
+        let picture = bounds(&mut cx, "link-picture", id);
+        let title = bounds(&mut cx, "link-title", id);
+        let time = bounds(&mut cx, "time", id);
+        near(bubble.size.width, m.scaled(width));
+        near(picture.size.height, m.scaled(height));
+        near(picture.left() - bubble.left(), m.media_inset());
+        near(picture.top() - bubble.top(), m.media_inset());
+        near(bubble.right() - picture.right(), m.media_inset());
+        near(title.left() - bubble.left(), m.bubble_padding_x());
+        near(title.top() - picture.bottom(), m.bubble_padding_y());
+        near(bubble.right() - time.right(), m.bubble_padding_x());
+    }
+    let bubble = bounds(&mut cx, "msg", "NONE");
+    let title = bounds(&mut cx, "link-title", "NONE");
+    near(bubble.size.width, m.scaled(340.));
+    near(title.top() - bubble.top(), m.bubble_padding_y());
+    assert!(cx.debug_bounds("link-picture-NONE").is_none());
+}
+
+/// Nothing below a link moves when its picture comes, fails, or is known to
+/// be on the way with only the tiny one here.
+#[gpui::test]
+fn a_link_is_as_large_before_its_picture_as_after(cx: &mut gpui::TestAppContext) {
+    let states = [
+        ("HERE", Some(LinkPicture::Here(picture(1200, 628))), None),
+        ("LOADING", Some(LinkPicture::Loading), None),
+        ("BLURRED", Some(LinkPicture::Loading), Some(picture(96, 50))),
+        ("FAILED", Some(LinkPicture::Failed), None),
+    ];
+    let mut rows = Vec::new();
+    for (id, state, tiny) in states.clone() {
+        let mut row = linking(id, &format!("On Sunday? {PAGE}"), Some((1200, 628)));
+        row.link_picture = state;
+        row.card_image = tiny;
+        rows.push(row);
+    }
+    // Known to be gone when the chat was opened: no place is kept for it.
+    let mut gone = linking("GONE", PAGE, Some((1200, 628)));
+    gone.link_picture = None;
+    rows.push(gone);
+    let (mut cx, _) = draw(rows, cx);
+    let size = bounds(&mut cx, "msg", "HERE").size;
+    for (id, ..) in states {
+        assert_eq!(bounds(&mut cx, "msg", id).size, size, "{id}");
+        assert!(bounds(&mut cx, "message-text-wrap", id).size.width > px(0.));
+    }
+    assert!(cx.debug_bounds("link-picture-GONE").is_none());
+}
+
+/// Enter on a message with a link opens its menu, which has the link's
+/// actions.
+#[gpui::test]
+fn the_menu_of_a_link_opens_from_the_keyboard(cx: &mut gpui::TestAppContext) {
+    let (mut cx, _) = draw(
+        vec![
+            row(own("PLAIN", "Ok"), (true, true)),
+            linking("LINK", PAGE, None),
+        ],
+        cx,
+    );
+    let app = cx.update(|window, cx| {
+        let root = window.root::<gpui_component::Root>().unwrap().unwrap();
+        let rows = root.read(cx).view().clone().downcast::<Rows>().unwrap();
+        rows.read(cx).app.clone()
+    });
+    // The window itself comes first.
+    for stop in 0..3 {
+        cx.update(|window, cx| {
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+        cx.simulate_keystrokes("enter");
+        let open = app.read_with(&cx, |app, _| app.message_menu_for().map(str::to_owned));
+        match open.as_deref() {
+            Some(id) => return assert_eq!(id, "LINK"),
+            None => assert!(stop < 2, "no stop opens the menu"),
+        }
+    }
 }

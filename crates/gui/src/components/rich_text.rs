@@ -16,15 +16,21 @@ use std::sync::Arc;
 
 use gpui::{
     App, FontStyle, FontWeight, HighlightStyle, IntoElement, SharedString, StrikethroughStyle,
-    StyledText, UnderlineStyle,
+    StyledText,
 };
 use gpui_component::ActiveTheme as _;
 
 use crate::components::emoji_only::{self, EmojiPicture};
 use crate::components::rich_text_selection::{MessageSelection, SelectableRichText};
+use crate::components::written_text::WrittenText;
 use crate::theme::ActiveProductTheme as _;
 
-use velo_core::{Emphasis, LinkSpan, find_links_in, guess_mentions, parse_rich_text};
+use velo_core::{
+    Emphasis, LinkSpan, find_links_in, guess_mentions, parse_rich_text, short_address,
+};
+
+/// What marks a link beside its colour, here and under a preview.
+pub(crate) const LINK_WEIGHT: FontWeight = FontWeight(550.);
 
 /// One message's text, parsed once.
 ///
@@ -42,8 +48,11 @@ use velo_core::{Emphasis, LinkSpan, find_links_in, guess_mentions, parse_rich_te
 /// frame that asks.
 #[derive(Clone, Default)]
 pub struct BubbleText {
-    /// What the reader sees: the source with the markup characters removed.
+    /// What the reader sees: the source with the markup characters removed and
+    /// its addresses short.
     text: SharedString,
+    /// The same with every address as it was written.
+    written: WrittenText,
     pub(super) leading: f32,
     /// The partition, empty for ordinary text — which is the common case, and
     /// the case that then costs one refcount per frame and nothing else.
@@ -76,43 +85,58 @@ impl BubbleText {
     /// [`Self::of`], given where `source` tags somebody. `None` is a text that
     /// does not say, where anything that looks like a tag is taken for one.
     fn with_mentions(source: &str, mentions: Option<&[Range<usize>]>) -> Self {
+        Self::parsed(source, mentions, None)
+    }
+
+    /// `previewed` is the address that a preview over the text stands for.
+    fn parsed(source: &str, mentions: Option<&[Range<usize>]>, previewed: Option<&str>) -> Self {
         let rich = parse_rich_text(source);
         // Against the parsed text, not the source: the ranges describe what
         // the reader sees, and the span edges count as boundaries where a
         // removed delimiter stood — see `find_links_in` — so an address
         // starting where formatting ends is still found.
-        let links: Arc<[LinkSpan]> = find_links_in(&rich).into();
+        let mut links = find_links_in(&rich);
         let link_targets: Arc<[SharedString]> = links
             .iter()
             .map(|link| SharedString::from(link.target.as_str()))
             .collect();
-        let leading = crate::theme::metrics::message_leading(&rich.text);
-        let mentions = mentions
-            .map_or_else(
-                || guess_mentions(&rich.text),
-                |known| rich.locate_mentions(source, known),
-            )
-            .into();
-        if rich.is_plain() {
-            return Self {
-                text: rich.text.into(),
-                leading,
-                runs: Arc::from([]),
-                links,
-                link_targets,
-                mentions,
-                emoji: None,
-                business: None,
-            };
-        }
-        let runs = rich.runs();
+        let mut mentions = mentions.map_or_else(
+            || guess_mentions(&rich.text),
+            |known| rich.locate_mentions(source, known),
+        );
+        let mut runs = if rich.is_plain() {
+            Vec::new()
+        } else {
+            rich.runs()
+        };
+        let places = shown_differently(&rich.text, &links, &runs, previewed);
+        let (written, text) = if places.is_empty() {
+            let text = SharedString::from(rich.text);
+            (WrittenText::whole(text.clone()), text)
+        } else {
+            let (written, shown) = WrittenText::with(rich.text.into(), &places);
+            for link in &mut links {
+                link.range = written.shown(&link.range);
+            }
+            links.retain(|link| !link.range.is_empty());
+            for (range, _) in &mut runs {
+                *range = written.shown(range);
+            }
+            runs.retain(|(range, _)| !range.is_empty());
+            for range in &mut mentions {
+                *range = written.shown(range);
+            }
+            mentions.retain(|range| !range.is_empty());
+            (written, shown.into())
+        };
         Self {
-            text: rich.text.into(),
-            leading,
+            leading: crate::theme::metrics::message_leading(&text),
+            text,
+            written,
             runs: runs.into(),
-            links,
+            links: links.into(),
             link_targets,
-            mentions,
+            mentions: mentions.into(),
             emoji: None,
             business: None,
         }
@@ -143,7 +167,15 @@ impl BubbleText {
                 crate::tr!(MessageDeleted)
             });
         }
-        let mut parsed = Self::with_mentions(&message.content, message.mentions.as_deref());
+        let previewed = message
+            .link_preview
+            .as_ref()
+            .and_then(|preview| preview.target_in(&message.content));
+        let mut parsed = Self::parsed(
+            &message.content,
+            message.mentions.as_deref(),
+            previewed.as_deref(),
+        );
         parsed.emoji = emoji_only::of_message(message).map(Into::into);
         parsed.business = message.business.as_ref().map(|business| {
             Arc::new(super::message_bubble::business::BusinessText::new(
@@ -177,9 +209,10 @@ impl BubbleText {
         self.emoji.is_some()
     }
 
-    /// The parsed text shown in the bubble, with formatting markers removed.
+    /// The text as it was written, with formatting markers removed. The
+    /// bubble shows its addresses shorter.
     pub fn text(&self) -> &str {
-        &self.text
+        self.written.text()
     }
 
     /// What each link opens, in link order. The message menu lists these, so
@@ -188,6 +221,44 @@ impl BubbleText {
     pub fn link_targets(&self) -> &Arc<[SharedString]> {
         &self.link_targets
     }
+}
+
+/// Where `text` is shown with other words: an address is short, and left out
+/// where a preview stands for it and it is not part of a sentence. One that
+/// was marked as code stays as it is, and so does one that touches a word:
+/// without its `https://` the two would read as one site.
+fn shown_differently(
+    text: &str,
+    links: &[LinkSpan],
+    runs: &[(Range<usize>, Emphasis)],
+    previewed: Option<&str>,
+) -> Vec<(Range<usize>, String)> {
+    let is_code = |link: &LinkSpan| {
+        runs.iter().any(|(range, emphasis)| {
+            emphasis.code && range.start < link.range.end && link.range.start < range.end
+        })
+    };
+    let joined = |link: &LinkSpan| {
+        let before = text[..link.range.start].chars().next_back();
+        let after = text[link.range.end..].chars().next();
+        before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | '@' | '/'))
+            || after.is_some_and(char::is_alphanumeric)
+    };
+    if let [link] = links
+        && previewed == Some(link.target.as_str())
+    {
+        let before = text[..link.range.start].trim_end();
+        let after = text[link.range.end..].trim_start();
+        if before.is_empty() || after.is_empty() {
+            return vec![(before.len()..text.len() - after.len(), String::new())];
+        }
+    }
+    links
+        .iter()
+        .filter(|link| !is_code(link) && !joined(link))
+        .map(|link| (link.range.clone(), short_address(&link.target)))
+        .filter(|(range, short)| text[range.clone()] != **short)
+        .collect()
 }
 
 /// Message text with its markup applied.
@@ -256,7 +327,8 @@ fn message_segment(
             Arc::default(),
             selection_key,
             document_order,
-        );
+        )
+        .written(&parsed.written);
         if let Some((emoji, size)) = pictures {
             use gpui::{ParentElement as _, Styled as _, div};
             // Keep the real text and selection hit target over the artwork.
@@ -309,6 +381,7 @@ fn message_segment(
         selection_key,
         document_order,
     )
+    .written(&parsed.written)
     .into_any_element()
 }
 
@@ -436,23 +509,21 @@ fn render_with_links(
         selection_key,
         document_order,
     )
+    .written(&parsed.written)
 }
 
-/// One run's appearance inside a link: its own emphasis, inked and underlined
-/// as a link.
+/// One run's appearance inside a link: its own emphasis in the link's ink, and
+/// a little heavier than the words around it.
 fn link_style(
     emphasis: Emphasis,
     metrics: crate::theme::Metrics,
     ink: gpui::Hsla,
 ) -> HighlightStyle {
+    let style = style_for(emphasis, metrics);
     HighlightStyle {
         color: Some(ink),
-        underline: Some(UnderlineStyle {
-            thickness: metrics.hairline(),
-            color: None,
-            wavy: false,
-        }),
-        ..style_for(emphasis, metrics)
+        font_weight: style.font_weight.or(Some(LINK_WEIGHT)),
+        ..style
     }
 }
 
@@ -520,10 +591,7 @@ mod tests {
 
         let linked = BubbleText::of("see https://example.com/x now");
         assert_eq!(linked.links.len(), 1);
-        assert_eq!(
-            &linked.text[linked.links[0].range.clone()],
-            "https://example.com/x"
-        );
+        assert_eq!(&linked.text[linked.links[0].range.clone()], "example.com/x");
         assert_eq!(linked.links[0].target, "https://example.com/x");
 
         let bare = BubbleText::of("try www.example.com/a");
@@ -536,12 +604,10 @@ mod tests {
     #[test]
     fn links_line_up_with_the_parsed_text() {
         let parsed = BubbleText::of("*look* at https://example.com/x!");
-        assert_eq!(parsed.text, "look at https://example.com/x!");
+        assert_eq!(parsed.text, "look at example.com/x!");
+        assert_eq!(parsed.text(), "look at https://example.com/x!");
         assert_eq!(parsed.links.len(), 1);
-        assert_eq!(
-            &parsed.text[parsed.links[0].range.clone()],
-            "https://example.com/x"
-        );
+        assert_eq!(&parsed.text[parsed.links[0].range.clone()], "example.com/x");
     }
 
     /// Markup characters inside an address are address characters, not
@@ -553,7 +619,7 @@ mod tests {
         assert_eq!(parsed.links.len(), 1);
         assert_eq!(
             &parsed.text[parsed.links[0].range.clone()],
-            "https://example.com/foo_bar_baz"
+            "example.com/foo_bar_baz"
         );
         assert_eq!(parsed.links[0].target, "https://example.com/foo_bar_baz");
     }
@@ -569,11 +635,17 @@ mod tests {
             ("`https://example.com`", "code"),
         ] {
             let parsed = BubbleText::of(source);
-            assert_eq!(parsed.text, "https://example.com", "for {source:?}");
+            // Code is shown as it was written.
+            let shown = if flag == "code" {
+                "https://example.com"
+            } else {
+                "example.com"
+            };
+            assert_eq!(parsed.text, shown, "for {source:?}");
             assert_eq!(parsed.links.len(), 1, "for {source:?}");
             assert_eq!(
                 &parsed.text[parsed.links[0].range.clone()],
-                "https://example.com",
+                shown,
                 "for {source:?}"
             );
             assert_eq!(
@@ -599,7 +671,7 @@ mod tests {
     #[test]
     fn a_wrapped_link_keeps_markers_inside_the_address() {
         let parsed = BubbleText::of("*https://example.com/foo_bar_baz*");
-        assert_eq!(parsed.text, "https://example.com/foo_bar_baz");
+        assert_eq!(parsed.text, "example.com/foo_bar_baz");
         assert_eq!(parsed.links.len(), 1);
         assert_eq!(parsed.links[0].target, "https://example.com/foo_bar_baz");
         assert_eq!(parsed.runs.len(), 1);
@@ -612,10 +684,7 @@ mod tests {
     fn a_link_after_a_newline_is_still_one_link() {
         let parsed = BubbleText::of("before\nhttps://example.com");
         assert_eq!(parsed.links.len(), 1);
-        assert_eq!(
-            &parsed.text[parsed.links[0].range.clone()],
-            "https://example.com"
-        );
+        assert_eq!(&parsed.text[parsed.links[0].range.clone()], "example.com");
         assert_eq!(parsed.links[0].target, "https://example.com");
     }
 
@@ -671,6 +740,77 @@ mod tests {
         assert_eq!(targets[1], "http://two.example/y");
         assert_eq!(targets[0].as_str(), parsed.links[0].target.as_str());
         assert_eq!(targets[1].as_str(), parsed.links[1].target.as_str());
+    }
+
+    fn with_preview(content: &str, url: &str) -> BubbleText {
+        let mut message = velo_core::ChatMessage::new_incoming(
+            "m".into(),
+            "peer@example.invalid".into(),
+            content.into(),
+        );
+        message.link_preview = velo_core::LinkPreview::new(url, "The harbour walk", "");
+        BubbleText::of_message(&message)
+    }
+
+    /// The preview stands for an address at the start or the end. In a
+    /// sentence, beside another one or without its preview it stays.
+    #[test]
+    fn an_address_is_left_out_where_its_preview_stands_for_it() {
+        const URL: &str = "https://harbourwalk.example/routes/2026/round?from=chat";
+        const SHORT: &str = "harbourwalk.example/routes/…";
+        for (content, shown) in [
+            ("{}", ""),
+            ("  {}\n", ""),
+            ("Shall we take this one? {}", "Shall we take this one?"),
+            ("Shall we?\n\n{}", "Shall we?"),
+            ("{} on Sunday *maybe*", "on Sunday maybe"),
+            ("Is {} open?", "Is harbourwalk.example/routes/… open?"),
+            // The sentence goes on behind it.
+            ("See {}.", "See harbourwalk.example/routes/…."),
+            (
+                "{} or https://lakeside.example/map",
+                "harbourwalk.example/routes/… or lakeside.example/map",
+            ),
+            // Code is shown as it was written.
+            (
+                "`{}`",
+                "https://harbourwalk.example/routes/2026/round?from=chat",
+            ),
+        ] {
+            let content = content.replace("{}", URL);
+            let parsed = with_preview(&content, URL);
+            assert_eq!(parsed.text, shown, "{content}");
+            assert_eq!(parsed.is_empty(), shown.is_empty());
+            // What is copied, searched and offered in the menu is all of it.
+            assert_eq!(parsed.text(), content.replace(['*', '`'], ""));
+            assert_eq!(parsed.link_targets()[0], URL);
+            for (link, target) in parsed.links.iter().zip(parsed.link_targets().iter()) {
+                assert_eq!(link.target, target.as_str());
+            }
+        }
+        // A preview of an address that is not in the text stands for nothing.
+        let text = format!("Look {URL}");
+        for preview in ["https://bank.example", "https://harbourwalk.example"] {
+            assert_eq!(with_preview(&text, preview).text, format!("Look {SHORT}"));
+        }
+    }
+
+    /// Without its `https://` an address could join the word before it into
+    /// the name of another site.
+    #[test]
+    fn an_address_that_touches_a_word_keeps_its_scheme() {
+        let parsed = BubbleText::of("*my-bank*https://s.example/in");
+        assert_eq!(parsed.text, "my-bankhttps://s.example/in");
+    }
+
+    #[gpui::test]
+    fn a_short_address_is_copied_as_it_was_written(cx: &mut TestAppContext) {
+        const TEXT: &str = "Is https://a.example/one/two?from=chat ok";
+        let (selected, clipboard, _) = drag_text(TEXT, 1., 390., cx);
+        assert_eq!(selected, TEXT);
+        assert_eq!(clipboard_text(clipboard).as_deref(), Some(TEXT));
+        let (selected, ..) = drag_text(TEXT, 1., 60., cx);
+        assert_eq!(selected, "Is https://a.example/one/two?from=chat");
     }
 
     struct TextSelectionTestView {
