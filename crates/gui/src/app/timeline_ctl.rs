@@ -190,10 +190,10 @@ impl WhatsAppApp {
             return;
         }
         self.cancel_message_edit(window, cx);
-        let Some(draft) = self.reply_draft(message_id) else {
+        let Some(reply) = self.reply_draft(message_id, cx) else {
             return;
         };
-        self.set_reply(draft, window, cx);
+        self.set_reply(reply, window, cx);
     }
 
     /// Answer a group's message in the chat with whoever wrote it.
@@ -206,7 +206,7 @@ impl WhatsAppApp {
         if self.edit_is_pending() {
             return;
         }
-        let Some(mut draft) = self.reply_draft(message_id) else {
+        let Some((mut draft, target)) = self.reply_draft(message_id, cx) else {
             return;
         };
         if draft.sender_is_self || draft.sender.is_empty() {
@@ -215,11 +215,11 @@ impl WhatsAppApp {
         draft.from_chat = self.selected_chat.clone();
         let person = draft.sender.clone();
         let name = Some(draft.sender_name.clone());
-        self.message_person_about(person, name, Some(draft), window, cx);
+        self.message_person_about(person, name, Some((draft, target)), window, cx);
     }
 
     /// The reply bar for a message of the open chat.
-    fn reply_draft(&self, message_id: &str) -> Option<ReplyDraft> {
+    fn reply_draft(&self, message_id: &str, cx: &gpui::App) -> Option<(ReplyDraft, ReplyTarget)> {
         let chat = self.selected_chat_data()?;
         let message = chat.messages.iter().find(|m| m.id == message_id)?;
 
@@ -246,7 +246,7 @@ impl WhatsAppApp {
             message.sender.clone()
         };
 
-        Some(ReplyDraft {
+        let draft = ReplyDraft {
             message_id: message_id.to_string(),
             sender,
             sender_name,
@@ -254,18 +254,20 @@ impl WhatsAppApp {
             preview,
             kind,
             from_chat: None,
-        })
+        };
+        let target = self.reply_target(chat, message, cx);
+        Some((draft, target))
     }
 
     pub(super) fn set_reply(
         &mut self,
-        draft: ReplyDraft,
+        (draft, target): (ReplyDraft, ReplyTarget),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.reply_to = Some(draft.clone());
         if let Some(input) = &self.input_area {
-            input.update(cx, |view, cx| view.set_reply(Some(draft), cx));
+            input.update(cx, |view, cx| view.set_reply(Some((draft, target)), cx));
         }
         // Replying is a composing gesture: put the caret where the user is
         // about to type rather than making them click into the field.
@@ -697,6 +699,40 @@ mod jump_button_tests {
         let message = cx.debug_bounds("message-bar").expect("the message box");
         assert_eq!(name.size, message.size);
         assert_eq!(name.left(), message.left());
+    }
+
+    /// The clip under the face, the words under the name, and the last tool
+    /// under the last button.
+    #[gpui::test]
+    fn the_message_box_lines_up_with_the_name(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = open_chat(cx, 60, 0);
+        #[track_caller]
+        fn near(one: gpui::Pixels, other: gpui::Pixels) {
+            let apart = (f32::from(one) - f32::from(other)).abs();
+            assert!(apart <= 1., "{one:?} is not {other:?}");
+        }
+        let metrics = cx.update(|_, cx| {
+            cx.set_reduce_motion(true);
+            cx.product().metrics
+        });
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| app.begin_reply("message-59", window, cx));
+        });
+        settle(&mut cx);
+        let bounds = |cx: &mut gpui::VisualTestContext, name| {
+            cx.debug_bounds(name)
+                .unwrap_or_else(|| panic!("{name} is not drawn"))
+        };
+        let face = bounds(&mut cx, "header-identity").left() + metrics.avatar_header() * 0.5;
+        near(bounds(&mut cx, "attach-trigger").center().x, face);
+        near(bounds(&mut cx, "reply-part-front").center().x, face);
+        let name = bounds(&mut cx, "header-name").left();
+        let words = bounds(&mut cx, "composer-words").left();
+        near(words + metrics.composer_words_start(), name);
+        near(bounds(&mut cx, "reply-part-words").left(), name);
+        let menu = bounds(&mut cx, "header-menu").center().x;
+        near(bounds(&mut cx, "composer-main").center().x, menu);
+        near(bounds(&mut cx, "reply-part-close").center().x, menu);
     }
 
     #[gpui::test]

@@ -419,6 +419,8 @@ catalog! {
     SelectOne => ("Select one", "Selecione uma opção");
     LiveLocation => ("Live location", "Localização em tempo real");
     OpenInMaps => ("Open in maps", "Abrir no mapa");
+    Link => ("Link", "Link");
+    Location => ("Location", "Localização");
     RemoveLinkPreview => ("Send without this preview", "Enviar sem esta prévia");
     LinkPreviews => ("Link previews", "Prévias de links");
     LinkPreviewsWhileTyping => ("Preview links I send", "Mostrar prévia dos links que envio");

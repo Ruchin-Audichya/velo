@@ -29,6 +29,13 @@
 //! announcement-replies the replies under one of them.
 //! VELO_REVIEW_CHAT=private-reply answers a group's message in private.
 //! VELO_REVIEW_CHAT=status shows a status being watched.
+//! VELO_REVIEW_CHAT=box shows the message box, in the state VELO_REVIEW_BOX
+//! names: `empty`, `words`, `lines`, `focus`, `recording`, `scheduled`,
+//! `looking` and `preview` (a link being written), `emoji`, `mention`, `edit`, `saving`, or
+//! what is answered: `text`, `long`, `photo`, `album`, `video`, `voice`,
+//! `sticker`, `poll`, `document`, `sound`, `link`, `contact`, `location`,
+//! `own`, `missing` (a photo that is not here). VELO_REVIEW_DRAFT is what is
+//! written meanwhile, VELO_REVIEW_DICTATION and VELO_REVIEW_WIDTH as elsewhere.
 //! VELO_REVIEW_TYPING ends the first chat with people typing, or recording
 //! with "recording": VELO_REVIEW_TYPISTS of them, in a group unless it is 0.
 //! VELO_REVIEW_MENU opens the menu of the message VELO_REVIEW_MENU_ID, at
@@ -739,6 +746,20 @@ fn review_message_info(app: &mut WhatsAppApp, mode: &str, cx: &mut Context<Whats
     });
 }
 
+/// A plain disc: a sticker has to be a WebP to be drawn.
+fn review_disc() -> Arc<Vec<u8>> {
+    let disc = image::RgbaImage::from_fn(128, 128, |x, y| {
+        let (x, y) = (x as i32 - 64, y as i32 - 64);
+        let inside = x * x + y * y < 60 * 60;
+        image::Rgba([240, 180, 60, if inside { 255 } else { 0 }])
+    });
+    let mut bytes = Vec::new();
+    image::codecs::webp::WebPEncoder::new_lossless(&mut bytes)
+        .encode(disc.as_raw(), 128, 128, image::ExtendedColorType::Rgba8)
+        .expect("fixture WebP");
+    Arc::new(bytes)
+}
+
 /// One message of every kind that can carry a device mark, or go without.
 /// The ids only have the shapes of real ones.
 fn review_sender_devices(
@@ -758,19 +779,6 @@ fn review_sender_devices(
     chat.name = if group { "Studio collective" } else { "Mira" }.into();
     let picture =
         || Arc::new(include_bytes!("../../assets/wallpapers/previews/sunset-coast.jpg").to_vec());
-    // A plain disc: a sticker has to be a WebP to be drawn.
-    let sticker = || {
-        let disc = image::RgbaImage::from_fn(128, 128, |x, y| {
-            let (x, y) = (x as i32 - 64, y as i32 - 64);
-            let inside = x * x + y * y < 60 * 60;
-            image::Rgba([240, 180, 60, if inside { 255 } else { 0 }])
-        });
-        let mut bytes = Vec::new();
-        image::codecs::webp::WebPEncoder::new_lossless(&mut bytes)
-            .encode(disc.as_raw(), 128, 128, image::ExtendedColorType::Rgba8)
-            .expect("fixture WebP");
-        Arc::new(bytes)
-    };
     let now = velo_core::clock::now_utc();
     let long = "Around four would be perfect. The sun comes through the west windows just before five, so we can try the lamps in the dark as well.";
     let rows = [
@@ -815,7 +823,7 @@ fn review_sender_devices(
                 Some(photo)
             }
             "[sticker]" => Some(velo_core::MediaContent::sticker(
-                sticker(),
+                review_disc(),
                 "image/webp".into(),
                 false,
                 false,
@@ -946,6 +954,10 @@ fn review_chat_polish(
             let jid = seed_files_review_chat(app, mode, cx);
             app.select_chat(jid, ChatOpen::ToCompose, window, cx);
         }
+        "box" => {
+            let state = std::env::var("VELO_REVIEW_BOX").unwrap_or_else(|_| "empty".into());
+            review_message_box(app, window, cx, &state);
+        }
         "runs" | "runs-media" | "emoji" | "emoji-marks" => {
             seed_runs_review_chat(app, mode);
             app.select_chat("review-runs@g.us".into(), ChatOpen::ToCompose, window, cx);
@@ -965,6 +977,24 @@ fn review_chat_polish(
             app.add_message_to_chat(&person, answer, cx);
         }
         _ => {}
+    }
+    // Nobody answers for a made-up group, and its message box waits for that.
+    let groups: Vec<_> = app
+        .chats
+        .iter()
+        .filter(|chat| chat.is_group)
+        .map(|chat| chat.jid.clone())
+        .collect();
+    for jid in groups {
+        app.group_rosters
+            .entry(jid.clone())
+            .or_insert_with(|| velo_core::GroupRoster {
+                jid,
+                members: Vec::new(),
+                posting_blocked: None,
+                details: None,
+                posting_known: true,
+            });
     }
 }
 
@@ -1224,6 +1254,203 @@ fn seed_mentions_review_chat(app: &mut WhatsAppApp) {
     }
     app.chats.push(Arc::new(group));
     app.invalidate_chat_cache();
+}
+
+const BOX_CHAT: &str = "review-box@g.us";
+
+/// One message of every kind there is to answer, under the id `box-<kind>`.
+fn seed_box_review_chat(app: &mut WhatsAppApp) {
+    use velo_core::MediaContent;
+    const MIRA: &str = "sample1@example.invalid";
+    const KAI: &str = "sample2@example.invalid";
+    let mut group = Chat::new(BOX_CHAT.into());
+    group.is_group = true;
+    group.name = "Studio collective".into();
+    let photos = |count: &str| card_messages(count, MIRA);
+    let pictures = review_images();
+    let bars = Arc::new((0..64u8).map(|i| 12 + i % 12 * 7).collect::<Vec<_>>());
+    let text = |body: &str| ChatMessage::new_incoming(String::new(), MIRA.into(), body.into());
+    let with = |body: &str, media: MediaContent| {
+        let mut message = text(body);
+        message.is_text = false;
+        message.media = Some(media);
+        message
+    };
+    let mut contact = text("Omar Sample\n+999 555 0100");
+    contact.is_text = false;
+    let mut location = card_messages("place", MIRA).swap_remove(1);
+    location.content = "Harbour steps\n1 Example Street".into();
+    if let Some(place) = &mut location.location {
+        place.live = false;
+    }
+    let mut poll = text("");
+    poll.is_text = false;
+    let vote = |voter: &str, option: u32| velo_core::PollVote {
+        voter: voter.into(),
+        name: None,
+        from_me: false,
+        options: vec![option],
+        at: None,
+    };
+    poll.poll = Some(velo_core::PollContent {
+        question: "Where to in May?".into(),
+        options: ["The sea", "The hills", "The city"]
+            .map(String::from)
+            .to_vec(),
+        selectable_count: 1,
+        votes: vec![vote("a", 0), vote("b", 0), vote("c", 0), vote("d", 2)],
+    });
+    let mut own = ChatMessage::new_outgoing(String::new(), "Around four".into());
+    own.is_text = true;
+    own.status = velo_core::MessageStatus::Read;
+    let mut two = photos("2").into_iter();
+    let mut photo = photos("1").swap_remove(0);
+    photo.content.clear();
+    photo.album = None;
+    let rows = [
+        ("own", own),
+        ("poll", poll),
+        ("photo", photo),
+        ("album", two.next().unwrap()),
+        ("album-other", two.next().unwrap()),
+        (
+            "video",
+            with("", MediaContent::video(pictures[4].clone(), Some(24))),
+        ),
+        (
+            "voice",
+            with(
+                "",
+                MediaContent::audio(
+                    Arc::new(vec![0; 64]),
+                    "audio/ogg".into(),
+                    Some(14),
+                    Some(bars),
+                ),
+            ),
+        ),
+        (
+            "sticker",
+            with(
+                "",
+                MediaContent::sticker(review_disc(), "image/webp".into(), false, false),
+            ),
+        ),
+        (
+            "document",
+            with(
+                "",
+                MediaContent::document("application/pdf".into(), Some("Guest list.pdf".into())),
+            ),
+        ),
+        (
+            "sound",
+            with(
+                "",
+                MediaContent::document("audio/mpeg".into(), Some("Demo take 3.mp3".into())),
+            ),
+        ),
+        (
+            "missing",
+            with(
+                "From the bridge",
+                MediaContent::image(Arc::default(), "image/x-none".into(), false),
+            ),
+        ),
+        ("link", card_messages("link", MIRA).swap_remove(1)),
+        ("contact", contact),
+        ("location", location),
+        (
+            "long",
+            text(
+                "If we hang the big prints first we still have good light for the small ones, and Lea can bring the ladder.",
+            ),
+        ),
+        ("text", text("@Lea who has the ladder?")),
+    ];
+    let now = velo_core::clock::now_utc();
+    for (at, (kind, mut message)) in rows.into_iter().enumerate() {
+        message.id = format!("box-{kind}");
+        if kind != "own" {
+            let kai = matches!(kind, "text" | "link");
+            message.is_from_me = false;
+            message.sender = if kai { KAI } else { MIRA }.into();
+            message.sender_name = Some(if kai { "Kai" } else { "Mira" }.into());
+        }
+        message.is_read = true;
+        message.timestamp = now - chrono::TimeDelta::minutes(14 - at.min(14) as i64);
+        group.messages.push(message);
+    }
+    app.chats.push(Arc::new(group));
+    app.invalidate_chat_cache();
+}
+
+fn review_message_box(
+    app: &mut WhatsAppApp,
+    window: &mut Window,
+    cx: &mut Context<WhatsAppApp>,
+    state: &str,
+) {
+    const PAGE: &str = "https://www.example.com/walk";
+    seed_box_review_chat(app);
+    app.select_chat(BOX_CHAT.into(), ChatOpen::ToCompose, window, cx);
+    app.ensure_input_area(window, cx);
+    let Some(input) = app.input_area() else {
+        return;
+    };
+    let written = std::env::var("VELO_REVIEW_DRAFT").ok().or_else(|| {
+        let text = match state {
+            "words" | "scheduled" => "Around four",
+            "lines" => "Lovely, is that from the roof?\nI would like to hang it beside the door,\nnext to the boat",
+            "preview" | "looking" => "Have a look at https://www.example.com/walk",
+            _ => return None,
+        };
+        Some(text.to_owned())
+    });
+    if let Some(written) = written {
+        input.update(cx, |view, cx| view.swap_text(&written, window, cx));
+    }
+    match state {
+        "empty" | "words" | "lines" => {}
+        "focus" | "emoji" => input.update(cx, |view, cx| view.review_state(state, cx)),
+        "mention" => input.update(cx, |view, cx| view.review_open_mentions(window, cx)),
+        "recording" => input.update(cx, |view, cx| {
+            view.set_recording(true, cx);
+            for i in 0..32 {
+                view.set_level(((i as f32 * 0.62).sin() * 0.8).abs(), cx);
+            }
+        }),
+        "scheduled" => {
+            let at_ms = wacore::time::now_millis() + 3 * 60 * 60 * 1_000;
+            app.scheduled = vec![velo_ipc::ScheduledMessage {
+                id: "review-scheduled".into(),
+                jid: BOX_CHAT.into(),
+                text: "The frames are at the door".into(),
+                at_ms,
+                repeat: None,
+            }];
+        }
+        "looking" => input.update(cx, |view, cx| view.review_looking_up(cx)),
+        "preview" => {
+            let preview = velo_core::LinkPreview::new(PAGE, "Harbour walk, the short way", "");
+            let picture = card_messages("link", BOX_CHAT)
+                .swap_remove(1)
+                .link_preview
+                .map(|link| link.thumbnail);
+            if let (Some(mut preview), Some(picture)) = (preview, picture) {
+                preview.thumbnail = picture;
+                input.update(cx, |view, cx| view.set_link_preview(PAGE, preview, cx));
+            }
+        }
+        "edit" | "saving" => {
+            input.update(cx, |view, cx| {
+                view.begin_edit("Around four", cx);
+                view.set_edit_state(true, state == "saving", cx);
+                view.swap_text("Around five", window, cx);
+            });
+        }
+        kind => app.begin_reply(&format!("box-{kind}"), window, cx),
+    }
 }
 
 /// Three polls: one choice with our vote in it, several choices with enough

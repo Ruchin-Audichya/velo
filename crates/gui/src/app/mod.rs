@@ -65,6 +65,7 @@ pub(crate) mod reactors;
 mod recording;
 mod recovery;
 pub(crate) mod reminders;
+mod reply_target;
 #[cfg(test)]
 mod run_picture_tests;
 mod saved_drafts;
@@ -527,6 +528,7 @@ pub struct DeleteSentMessage {
     pub for_everyone: bool,
 }
 
+use crate::components::input_area_view::ReplyTarget;
 use crate::components::{
     AccountSummary, InputAreaEvent, InputAreaView, ReplyDraft, new_timeline_state,
 };
@@ -3570,6 +3572,7 @@ impl WhatsAppApp {
             input.update(cx, |view, cx| {
                 view.set_reply(None, cx);
                 view.set_edit_state(false, false, cx);
+                view.finish_motion(cx);
                 view.forget_recent_media(cx);
                 view.swap_text("", window, cx);
             });
@@ -4510,6 +4513,9 @@ impl WhatsAppApp {
             self.cancel_reply(cx);
         }
         if self.selected_chat.as_deref() != Some(jid.as_str()) {
+            if let Some(input) = &self.input_area {
+                input.update(cx, |view, cx| view.finish_motion(cx));
+            }
             self.open_unread = None;
             self.for_me_waiting.clear();
             self.pending_unread_scroll = false;
@@ -4984,16 +4990,20 @@ impl WhatsAppApp {
     /// Ask what the site behind a link being written says about itself.
     fn preview_link(&mut self, target: String, cx: &mut Context<Self>) {
         let Some(client) = self.client.as_ref().filter(|_| self.is_connected()) else {
+            if let Some(input) = self.input_area.clone() {
+                input.update(cx, |view, cx| view.no_link_preview(&target, cx));
+            }
             return;
         };
         let answer = client.preview_link(target.clone());
         cx.spawn(async move |app, cx| {
-            let Ok(Some(preview)) = answer.await else {
-                return;
-            };
+            let preview = answer.await.ok().flatten();
             let _ = app.update(cx, |app, cx| {
                 if let Some(input) = app.input_area.clone() {
-                    input.update(cx, |view, cx| view.set_link_preview(&target, *preview, cx));
+                    input.update(cx, |view, cx| match preview {
+                        Some(preview) => view.set_link_preview(&target, *preview, cx),
+                        None => view.no_link_preview(&target, cx),
+                    });
                 }
             });
         })

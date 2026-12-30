@@ -909,6 +909,8 @@ translation! {
     MenuQuitVelo => "Velo beenden";
     MenuWindow => "Fenster";
     MenuMinimize => "Im Dock ablegen";
+    Link => "Link";
+    Location => "Standort";
 }
 
 sentences! {

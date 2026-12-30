@@ -960,7 +960,8 @@ fn render_chat_area(
                             ComposerAccess::Checking => Some(
                                 floating_bar(cx).child(render_posting_checking_row(layout, cx)),
                             ),
-                            // The message box draws its own bar.
+                            // The message box draws its own bar, which is two
+                            // while something is answered or edited.
                             ComposerAccess::Open => input_area.map(|input| {
                                 div().relative().flex_shrink_0().child(input).child(
                                     crate::winter::cap("snow-box", metrics.composer_radius(), cx),

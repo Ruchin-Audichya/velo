@@ -401,6 +401,23 @@ impl Palette {
             });
         self.speakers[(hash % self.speakers.len() as u64) as usize]
     }
+
+    /// The ground of the part above the message box: a step from the box
+    /// towards the ink, and on a light theme a little towards the accent.
+    pub fn reply_part(&self) -> Rgb {
+        let ground = self.elevated.mix(self.foreground, 0.09);
+        if self.foreground.luminance() > self.elevated.luminance() {
+            ground
+        } else {
+            ground.mix(self.primary, 0.06)
+        }
+    }
+
+    /// `ink`, moved only as far as it takes to be read as text on `ground`.
+    pub fn legible(&self, ink: Rgb, ground: Rgb) -> Rgb {
+        const TEXT_CONTRAST: f32 = 4.5;
+        lift_to_contrast(ink, self.on(ground), ground, TEXT_CONTRAST)
+    }
 }
 
 /// A named starting point a `theme.json` can `extends`.

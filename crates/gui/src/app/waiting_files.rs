@@ -162,9 +162,20 @@ impl WhatsAppApp {
             && let Some(reply) = waiting.reply.take()
             && self.reply_to.is_none()
         {
+            // A message no longer loaded is still shown by its own words.
+            let target = self
+                .find_chat(jid)
+                .and_then(|chat| {
+                    let message = chat.messages.iter().find(|m| m.id == reply.message_id)?;
+                    Some(self.reply_target(chat, message, cx))
+                })
+                .unwrap_or_else(|| crate::components::input_area_view::ReplyTarget {
+                    line: reply.preview.clone().into(),
+                    ..Default::default()
+                });
             self.reply_to = Some(reply.clone());
             if let Some(input) = &self.input_area {
-                input.update(cx, |view, cx| view.set_reply(Some(reply), cx));
+                input.update(cx, |view, cx| view.set_reply(Some((reply, target)), cx));
             }
         }
         self.waiting_files_changed(cx);

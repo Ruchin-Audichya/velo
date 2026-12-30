@@ -405,6 +405,8 @@ translation! {
     SelectOne => "एक चुनें";
     LiveLocation => "लाइव लोकेशन";
     OpenInMaps => "मैप में खोलें";
+    Link => "लिंक";
+    Location => "स्थान";
     RemoveLinkPreview => "इस प्रीव्यू के बिना भेजें";
     LinkPreviews => "लिंक प्रीव्यू";
     LinkPreviewsWhileTyping => "मेरे भेजे लिंक का प्रीव्यू दिखाएँ";

@@ -67,7 +67,10 @@ pub fn document_tint(label: Option<&str>, cx: &App) -> gpui::Hsla {
 /// The colour a document's tile is filled with: red for PDF, blue for text
 /// documents, green for spreadsheets, amber for slides and archives, grey
 /// otherwise. From the theme's semantic tokens, so every preset agrees with itself.
-fn document_colour(label: Option<&str>, theme: &crate::theme::Palette) -> crate::theme::Rgb {
+pub(crate) fn document_colour(
+    label: Option<&str>,
+    theme: &crate::theme::Palette,
+) -> crate::theme::Rgb {
     match label {
         Some("PDF") => theme.danger,
         Some("DOC" | "DOCX" | "ODT" | "RTF" | "TXT") => theme.info,

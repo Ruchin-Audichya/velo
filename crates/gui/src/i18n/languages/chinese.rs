@@ -909,6 +909,8 @@ translation! {
     MenuQuitVelo => "退出 Velo";
     MenuWindow => "窗口";
     MenuMinimize => "最小化";
+    Link => "链接";
+    Location => "位置";
 }
 
 sentences! {

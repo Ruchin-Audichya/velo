@@ -205,6 +205,80 @@ impl LayoutSpring {
     }
 }
 
+/// How long the part above the message box takes to come out or go back.
+pub const REVEAL: Duration = Duration::from_millis(280);
+
+/// Something that comes out from behind what it belongs to and goes back the
+/// way it came, taking its room from the layout as it does.
+///
+/// Like [`LayoutSpring`] it is asked before the elements are built. Turned
+/// around on the way, it goes back from where it is.
+#[derive(Default)]
+pub(crate) struct Reveal {
+    out: bool,
+    /// Where it was when it last turned, and when that was. No time once it
+    /// has arrived.
+    from: f32,
+    turned: Option<wacore::time::Instant>,
+}
+
+impl Reveal {
+    pub fn set(&mut self, out: bool) {
+        if self.out == out {
+            return;
+        }
+        let now = wacore::time::Instant::now();
+        self.from = self.position(now, duration(REVEAL));
+        self.out = out;
+        self.turned = Some(now);
+    }
+
+    /// Arrive at once: what it belonged to has left the screen.
+    pub fn finish(&mut self) {
+        self.turned = None;
+    }
+
+    /// Whether it is out or coming out.
+    pub fn is_out(&self) -> bool {
+        self.out
+    }
+
+    fn position(&self, now: wacore::time::Instant, span: Duration) -> f32 {
+        let target = if self.out { 1. } else { 0. };
+        let Some(turned) = self.turned else {
+            return target;
+        };
+        let moved = now.saturating_duration_since(turned).as_secs_f32()
+            / span.as_secs_f32().max(f32::EPSILON);
+        if self.out {
+            (self.from + moved).min(1.)
+        } else {
+            (self.from - moved).max(0.)
+        }
+    }
+
+    /// How much of the way out it is, in time: 0 behind, 1 out.
+    pub fn sample(&mut self, window: &gpui::Window, cx: &gpui::App) -> f32 {
+        let target = if self.out { 1. } else { 0. };
+        if !continuous(level()) || cx.reduce_motion() {
+            self.finish();
+        }
+        let position = self.position(wacore::time::Instant::now(), duration(REVEAL));
+        if position == target {
+            self.finish();
+        } else {
+            window.request_animation_frame();
+        }
+        position
+    }
+
+    /// How far it has slid, and how visible it is, that much of the way out.
+    pub fn frame(position: f32) -> (f32, f32) {
+        let slide = gpui_component::animation::cubic_bezier(0.4, 0., 0.15, 1.)(position);
+        (slide, (position / 0.35).min(1.))
+    }
+}
+
 /// Drive a stable element between two states with GPUI's frame clock.
 /// No timer, no queued transitions and no initial animation on mount.
 pub fn transition<E: IntoElement + 'static>(
@@ -569,6 +643,39 @@ mod tests {
             assert!(delay_seconds(usize::MAX, mode) < 0.1);
             assert_eq!(delay_seconds(usize::MAX, mode), delay_seconds(4, mode));
         }
+    }
+
+    #[test]
+    fn a_reveal_turns_around_where_it_is() {
+        let start = wacore::time::Instant::now();
+        let span = Duration::from_millis(280);
+        let mut part = Reveal {
+            out: true,
+            from: 0.,
+            turned: Some(start),
+        };
+        assert_eq!(part.position(start, span), 0.);
+        let half = start + span / 2;
+        assert!((part.position(half, span) - 0.5).abs() < 0.01);
+        assert_eq!(part.position(start + span * 2, span), 1.);
+        part.from = part.position(half, span);
+        part.out = false;
+        part.turned = Some(half);
+        assert!((part.position(half, span) - 0.5).abs() < 0.01);
+        assert_eq!(part.position(half + span, span), 0.);
+        part.out = true;
+        part.finish();
+        assert_eq!(part.position(half, span), 1.);
+    }
+
+    #[test]
+    fn a_reveal_is_seen_before_it_has_arrived() {
+        let (slide, seen) = Reveal::frame(0.);
+        assert!(slide < 0.001 && seen == 0.);
+        let (slide, seen) = Reveal::frame(1.);
+        assert!(slide > 0.999 && seen == 1.);
+        let (slide, seen) = Reveal::frame(0.35);
+        assert!(slide < 1. && seen == 1.);
     }
 
     #[test]

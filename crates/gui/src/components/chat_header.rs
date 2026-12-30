@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use gpui::{
-    App, Entity, IntoElement, ParentElement, SharedString, Styled, div, prelude::FluentBuilder as _,
+    App, Entity, InteractiveElement as _, IntoElement, ParentElement, SharedString, Styled, div,
+    prelude::FluentBuilder as _,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -311,6 +312,7 @@ fn render_identity(
                 .ghost()
                 .tooltip(label)
                 .accessibility_label(accessible)
+                .debug_selector(|| "header-identity".into())
                 .tab_stop(true)
                 .p_0()
                 .h(metrics.avatar_header() + metrics.space_xs())
@@ -343,6 +345,7 @@ fn render_identity(
                                 .gap(metrics.space_xxs())
                                 .child(
                                     parts::one_line()
+                                        .debug_selector(|| "header-name".into())
                                         .text_size(metrics.text_strong())
                                         .text_color(cx.theme().foreground)
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -507,6 +510,7 @@ fn render_overflow_menu(
         layout.icon_button_size(),
     )
     .cursor_pointer()
+    .debug_selector(|| "header-menu".into())
     .dropdown_menu(move |menu, _window, _cx| {
         let search_entity = search_entity.clone();
         let call_entity = call_entity.clone();
