@@ -39,7 +39,8 @@ fn eligible(message: &StoredMessage) -> bool {
 }
 
 impl WhatsAppClient {
-    /// Offline plays are durable local observations, with no deferred network job.
+    /// Plays that may not be sent, offline or with receipts switched off, are
+    /// durable local observations, with no deferred network job.
     /// A later real play can retry a failed transport send. Success here means
     /// transport submission, not server acknowledgement or another device updating.
     pub fn mark_audio_played(
