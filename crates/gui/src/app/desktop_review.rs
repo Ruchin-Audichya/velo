@@ -1954,7 +1954,6 @@ fn review_calls(kind: &str) -> Vec<crate::own_notification::Call> {
         account: std::env::var("VELO_REVIEW_ACCOUNT").ok(),
         video,
         shown: false,
-        answerable: true,
         replies: true,
     }]
 }
@@ -1988,6 +1987,14 @@ fn review_notification(
             (GROUP, 3, "The one at nine"),
         ],
         "voice" | "video" | "video-letter" => Vec::new(),
+        // The call Velo is on, in the corner, alone or under a message.
+        live if live.starts_with("live-") => {
+            if live.contains("message") {
+                vec![("", 0, "Are you there?")]
+            } else {
+                Vec::new()
+            }
+        }
         "voice-one" => vec![("", 0, "Are you there?")],
         "pile" => vec![
             ("", 0, "One"),
@@ -2070,6 +2077,16 @@ fn review_notification(
         }
         for call in calls.clone() {
             assert!(crate::own_notification::ring(call, cx), "Windows says no");
+        }
+        if let Some(mode) = kind.strip_prefix("live-") {
+            app.update(cx, |app, cx| {
+                app.calls.update(cx, |calls, _| {
+                    calls.review_microphone_menu(mode.contains("video"));
+                    calls.review_audio(mode);
+                });
+                app.follow_corner(cx);
+                assert!(app.call_is_in_the_corner(cx), "Windows says no");
+            });
         }
     }
     let cards = crate::own_notification::review(&app, messages, calls.clone(), window, cx);

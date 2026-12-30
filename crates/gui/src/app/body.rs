@@ -4,7 +4,6 @@ use super::*;
 
 pub(super) struct Body {
     app: WeakEntity<WhatsAppApp>,
-    calls: CallState,
 }
 
 impl Body {
@@ -23,19 +22,8 @@ impl Body {
         cx.observe(&state.recovery, |_, _, cx| cx.notify()).detach();
         cx.observe(&state.plugins, |_, _, cx| cx.notify()).detach();
         cx.observe(&state.settings, |_, _, cx| cx.notify()).detach();
-        // Picture-only updates do not change the body's return-to-call banner.
-        // Its elapsed label still follows the call timer's root notification.
-        cx.observe(&state.calls, |body, calls, cx| {
-            let state = calls.read(cx).state();
-            if body.calls != *state {
-                body.calls = state.clone();
-                cx.notify();
-            }
-        })
-        .detach();
         Self {
             app: app.downgrade(),
-            calls: state.calls.read(cx).state().clone(),
         }
     }
 }
@@ -162,12 +150,9 @@ impl Render for Body {
                             // and switching chats inside one does not.
                             let key = format!("view-{:?}", app.destination);
                             crate::motion::fade_in(
-                                div().size_full().child(render_connected_view(
-                                    app,
-                                    &self.calls,
-                                    window,
-                                    cx,
-                                )),
+                                div()
+                                    .size_full()
+                                    .child(render_connected_view(app, window, cx)),
                                 gpui::SharedString::from(key),
                             )
                             .into_any_element()
@@ -850,25 +835,23 @@ pub(super) mod tests {
                 window.refresh();
                 window.draw(cx).clear(cx);
             });
-            let hover = |visual: &mut gpui::VisualTestContext, point| {
-                visual.simulate_mouse_move(point, None, gpui::Modifiers::default());
+            let press = |visual: &mut gpui::VisualTestContext| {
+                let speaker = visual.debug_bounds("call-speaker").expect("the sound");
+                visual.simulate_click(speaker.center(), gpui::Modifiers::none());
                 visual.run_until_parked();
-                visual.update(|window, cx| {
-                    window.draw(cx).clear(cx);
-                });
+                visual.update(|window, cx| window.draw(cx).clear(cx));
             };
-            let mic = visual.debug_bounds("call-mic-group").expect("mute target");
-            hover(&mut visual, mic.center());
-            let menu = visual
-                .debug_bounds("live-input-menu")
-                .expect("input picker");
-            assert!(menu.bottom() <= mic.top());
-            hover(&mut visual, menu.center());
-            assert!(
-                visual.debug_bounds("live-input-menu").is_some(),
-                "picker closed on entry"
+            let dock = visual.debug_bounds("call-dock").expect("the buttons");
+            assert!(visual.debug_bounds("live-input-menu").is_none());
+            press(&mut visual);
+            let menu = visual.debug_bounds("live-input-menu").expect("the list");
+            assert!(menu.top() >= dock.bottom());
+            assert_eq!(
+                visual.debug_bounds("call-dock"),
+                Some(dock),
+                "nothing moves when the list opens"
             );
-            hover(&mut visual, gpui::point(gpui::px(4.), gpui::px(4.)));
+            press(&mut visual);
             assert!(visual.debug_bounds("live-input-menu").is_none());
         }
     }
@@ -1458,7 +1441,7 @@ pub(super) mod tests {
     }
 
     fn outgoing_call_cancel_point(cx: &mut gpui::VisualTestContext) -> gpui::Point<gpui::Pixels> {
-        cx.debug_bounds("call-cancel")
+        cx.debug_bounds("call-end")
             .expect("the outgoing call must render its Cancel control")
             .center()
     }
@@ -1472,6 +1455,16 @@ pub(super) mod tests {
         cx.run_until_parked();
 
         start_outgoing_call(&mut cx, &app, "test-call-before-viewer");
+        // Away from the corner, where the viewer has buttons of its own.
+        app.update(&mut cx, |app, cx| {
+            app.begin_call_drag(gpui::point(gpui::px(400.), gpui::px(0.)), cx);
+            let to = gpui::point(gpui::px(0.), gpui::px(200.));
+            app.drag_call_card(to, gpui::px(0.), gpui::px(0.), cx);
+            app.end_call_drag(cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
         let baseline_point = outgoing_call_cancel_point(&mut cx);
         cx.simulate_click(baseline_point, gpui::Modifiers::default());
         cx.run_until_parked();

@@ -5,7 +5,7 @@ use gpui::{AppContext as _, Context, Window};
 use velo_core::{ChatMessage, ForMe, MediaType, MessageStatus};
 use velo_ipc::ChatAction;
 
-use super::{WhatsAppApp, newest_shown_message, notification_tag};
+use super::{WhatsAppApp, notification_tag};
 use crate::own_notification::{FACE_PIXELS, PHOTO_SHAPE, POSTER_PIXELS, Person, Photo, Words};
 use crate::retained_image::RetainedImage;
 
@@ -167,9 +167,14 @@ impl WhatsAppApp {
             return;
         }
         self.return_to_call(cx);
-        let ringing = self.call_state(cx).incoming();
-        if accept && ringing.is_some_and(|call| call.call_id == id) {
+        if !accept {
+            return;
+        }
+        let calls = self.call_state(cx);
+        if calls.incoming().is_some_and(|call| call.call_id == id) {
             self.accept_call(cx);
+        } else if calls.waiting().is_some_and(|call| call.call_id() == id) {
+            self.answer_waiting_call(cx);
         }
     }
 }
@@ -236,44 +241,7 @@ impl WhatsAppApp {
         if self.elsewhere(chat).is_some() {
             return self.reply_elsewhere(chat, text);
         }
-        if !self.can_send() {
-            return false;
-        }
-        let Some(through) = self.find_chat(chat).map(|chat| newest_shown_message(chat)) else {
-            return false;
-        };
-        let Some(client) = &self.client else {
-            return false;
-        };
-        let local_id = Self::next_local_id("local");
-        client.send_message(
-            chat,
-            text,
-            local_id.clone(),
-            None,
-            velo_core::OutgoingMentions::default(),
-            None,
-        );
-        if crate::labs::current().receipts_after_reply() {
-            client.mark_chat_read_aloud(chat, through);
-        } else {
-            client.mark_chat_read(chat, through);
-        }
-        self.add_message_to_chat(
-            chat,
-            ChatMessage::new_outgoing(local_id, text.to_owned()),
-            cx,
-        );
-        if let Some(chat) = self.find_chat_mut(chat) {
-            chat.mark_as_read();
-        }
-        self.invalidate_chat_cache();
-        self.invalidate_message_cache(chat, cx);
-        if self.selected_chat.as_deref() == Some(chat) {
-            self.scroll_to_last_message();
-        }
-        cx.notify();
-        true
+        self.send_words(chat, text, cx)
     }
 
     /// React to `message`, or take the reaction back if it is there already.

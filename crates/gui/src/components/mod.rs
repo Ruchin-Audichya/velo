@@ -3,7 +3,7 @@
 mod account_face;
 mod artwork;
 mod avatar;
-mod call_card;
+pub(crate) mod call_card;
 pub(crate) mod call_history;
 mod chat_header;
 mod chat_item;

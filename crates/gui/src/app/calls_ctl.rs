@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use gpui::{Pixels, Point, RenderImage};
+use gpui_component::input::{InputEvent, InputState};
 use velo_core::{IncomingCall, VideoStream};
 
 use super::*;
@@ -181,6 +182,18 @@ pub(super) struct Calls {
     listening: Option<Task<()>>,
     alerts: CallAlerts,
     alert_work: Option<AlertWork>,
+    /// The call before, for as long as the card says what became of it.
+    over: Option<CallOver>,
+    over_until: Option<Task<()>>,
+    /// The call whose sound or picture could not be brought up. It ends right
+    /// after, and not because anybody hung up.
+    broken: Option<String>,
+    /// The ringing call whose card was closed. The caller hears it go on.
+    put_away: Option<String>,
+    /// The words for the caller did not go out.
+    unanswered: bool,
+    /// The corner of the screen has the card, because Velo is not in front.
+    in_the_corner: bool,
 }
 
 impl Calls {
@@ -196,6 +209,12 @@ impl Calls {
             listening: None,
             alerts: CallAlerts::default(),
             alert_work: None,
+            over: None,
+            over_until: None,
+            broken: None,
+            put_away: None,
+            unanswered: false,
+            in_the_corner: false,
         }
     }
 
@@ -251,7 +270,7 @@ impl Calls {
                 call_id: "review-call".into(),
                 caller_name: "Mira".into(),
                 caller_jid: "peer@example.invalid".into(),
-                is_video: false,
+                is_video: mode.contains("video"),
                 is_offline: false,
                 received_at: velo_core::clock::now_utc(),
             });
@@ -263,7 +282,45 @@ impl Calls {
                 "Mira".into(),
                 false,
             ));
+            if mode.contains("rings")
+                && let Some(call) = self.state.outgoing_mut()
+            {
+                call.state = velo_core::OutgoingCallState::Ringing;
+            }
         }
+        if mode.contains("muted") {
+            self.state.toggle_muted();
+        }
+        if mode.contains("asked") {
+            self.state.set_video_requested(&"review-call".into(), true);
+        }
+        if mode.contains("waiting") {
+            let _ = self.state.set_incoming(velo_core::IncomingCall {
+                call_id: "review-waiting".into(),
+                caller_name: "Noor".into(),
+                caller_jid: "other@example.invalid".into(),
+                is_video: false,
+                is_offline: false,
+                received_at: velo_core::clock::now_utc(),
+            });
+        }
+        let how = [
+            ("ended", HowOver::Talked(272)),
+            ("unanswered", HowOver::NoAnswer),
+            ("declined", HowOver::Declined),
+            ("failed", HowOver::Failed),
+        ];
+        if let Some((_, how)) = how.into_iter().find(|(name, _)| mode.contains(name)) {
+            self.state = CallState::new();
+            self.over = Some(CallOver {
+                call_id: "review-call".into(),
+                peer_jid: "peer@example.invalid".into(),
+                peer_name: "Mira".into(),
+                is_video: false,
+                how,
+            });
+        }
+        self.card.hint = mode.contains("hint");
         if mode.contains("maximized") {
             self.card.toggle_maximized();
         }
@@ -339,6 +396,7 @@ impl Calls {
 
     /// The call this window placed, drawn before the daemon has confirmed it.
     pub(super) fn place_outgoing(&mut self, call: OutgoingCall, cx: &mut Context<Self>) {
+        self.forget_over();
         self.state.set_outgoing(call);
         cx.notify();
     }
@@ -506,12 +564,6 @@ impl Calls {
         self.state.is_busy()
     }
 
-    pub(super) fn set_minimized(&mut self, minimized: bool, cx: &mut Context<Self>) {
-        self.card.device_menu = false;
-        self.card.set_minimized(minimized);
-        cx.notify();
-    }
-
     pub(super) fn toggle_maximized(&mut self, cx: &mut Context<Self>) {
         if self.state.active().is_some() {
             self.card.toggle_maximized();
@@ -519,12 +571,9 @@ impl Calls {
         }
     }
 
-    /// Bring a minimised call back, or leave an open card alone.
-    pub(super) fn unminimize(&mut self, cx: &mut Context<Self>) {
-        if self.state.is_busy() {
-            self.card.set_minimized(false);
-            cx.notify();
-        }
+    fn forget_over(&mut self) {
+        self.over = None;
+        self.over_until = None;
     }
 
     pub(super) fn begin_drag(&mut self, at: Point<Pixels>) {
@@ -539,12 +588,12 @@ impl Calls {
     pub(super) fn drag_to(
         &mut self,
         at: Point<Pixels>,
-        viewport: gpui::Size<Pixels>,
+        top: Pixels,
         inset: Pixels,
         cx: &mut Context<Self>,
     ) {
         if self.card.drag_to(at) {
-            self.card.clamp_to(viewport, inset);
+            self.card.clamp_to(top, inset);
             cx.notify();
         }
     }
@@ -601,10 +650,20 @@ impl Calls {
             if let Some(outcome) = Self::ending(&calls, stage.call_id()) {
                 ended.push(Ended { stage, outcome });
             }
-            // A card minimised for that call must not swallow the next ring.
             self.card.call_ended();
         }
         let live = calls.active().is_some();
+        if calls.is_busy() {
+            self.forget_over();
+        }
+        if self
+            .put_away
+            .as_ref()
+            .is_some_and(|call_id| !calls.holds(call_id))
+        {
+            self.put_away = None;
+        }
+        self.unanswered &= calls.incoming().is_some();
         // A mute this window asked for and the daemon has not answered yet
         // survives the frame. Every other call frame carries the mute the
         // daemon still holds, and letting one of those land put the button
@@ -677,6 +736,10 @@ impl Calls {
         self.pictures = CallPictures::default();
         self.video_asked = None;
         self.muted_asked = None;
+        self.forget_over();
+        self.broken = None;
+        self.put_away = None;
+        self.unanswered = false;
         cx.notify();
     }
 
@@ -873,7 +936,15 @@ impl Calls {
         self.tick = Some(cx.spawn(async move |me: WeakEntity<Self>, cx| {
             loop {
                 crate::platform::sleep(std::time::Duration::from_secs(1)).await;
-                let Ok(live) = me.update(cx, |calls, _| calls.state.active().is_some()) else {
+                let Ok(live) = me.update(cx, |calls, cx| {
+                    let live = calls.state.active().is_some();
+                    if live {
+                        // For the corner of the screen, which only follows
+                        // this.
+                        cx.notify();
+                    }
+                    live
+                }) else {
                     break;
                 };
                 let keep_going = app.update(cx, |app, cx| {
@@ -903,25 +974,24 @@ impl Calls {
     /// Ask what the call's audio is doing for as long as there is a call.
     ///
     /// Asked for rather than announced: only a window showing the call has a
-    /// use for eight readings a second, and it stops wanting them the moment
-    /// the card is put away.
+    /// use for eight readings a second.
     fn listen(&mut self, app: WeakEntity<WhatsAppApp>, cx: &mut Context<Self>) {
         if self.listening.is_some() {
             return;
         }
         self.listening = Some(cx.spawn(async move |me: WeakEntity<Self>, cx| {
             loop {
-                let Ok(Some(showing)) = me.update(cx, |calls, _| {
-                    let live = calls.state.active().is_some();
-                    live.then(|| !calls.card.is_minimized())
-                }) else {
+                if !me
+                    .update(cx, |calls, _| calls.state.active().is_some())
+                    .unwrap_or(false)
+                {
                     break;
-                };
+                }
                 let client = app
                     .update(cx, |app, _| app.client.as_ref().map(|c| c.handle()))
                     .ok()
                     .flatten();
-                let status = match client.filter(|_| showing) {
+                let status = match client {
                     Some(client) => {
                         let asked = client.call_devices(velo_ipc::CallDeviceAction::Audio);
                         let answer =
@@ -964,21 +1034,6 @@ impl WhatsAppApp {
     /// What the live call's audio is doing, when something here can say.
     pub fn call_audio<'a>(&self, cx: &'a App) -> Option<&'a velo_core::CallAudioStatus> {
         self.calls.read(cx).audio.as_ref()
-    }
-
-    /// The microphone in use, or the one a call would use.
-    pub fn call_microphone_name(&self, cx: &App) -> String {
-        if let Some(status) = self.call_audio(cx).filter(|s| !s.microphone.is_empty()) {
-            return status.microphone.clone();
-        }
-        let chosen = self.call_device_preferences(cx).microphone;
-        let inventory = self.call_device_inventory(cx);
-        chosen
-            .and_then(|id| {
-                let found = inventory?.microphones.iter().find(|d| d.id == id)?;
-                Some(found.label.clone())
-            })
-            .unwrap_or_else(|| crate::tr!(Microphone).to_string())
     }
 
     pub fn call_state<'a>(&self, cx: &'a App) -> &'a CallState {
@@ -1253,6 +1308,10 @@ impl WhatsAppApp {
         let Some((stage, ended)) = self.calls.update(cx, |calls, cx| calls.end(cx)) else {
             return;
         };
+        // Giving up on a call nobody answered says all there is to say.
+        if matches!(stage, Stage::Active(_)) {
+            self.tell_call_over(&ended, cx);
+        }
         let call_id = stage.call_id().to_string();
         info!("Ending call {call_id}");
         self.record_call(ended, cx);
@@ -1274,6 +1333,7 @@ impl WhatsAppApp {
         }
         self.calls.update(cx, |calls, cx| {
             calls.card.device_menu = show;
+            calls.card.hint = false;
             cx.notify();
         });
         if show && !self.call_device_busy(cx) {
@@ -1282,11 +1342,7 @@ impl WhatsAppApp {
         cx.notify();
     }
 
-    pub fn set_call_minimized(&mut self, minimized: bool, cx: &mut Context<Self>) {
-        self.calls
-            .update(cx, |calls, cx| calls.set_minimized(minimized, cx));
-    }
-
+    #[cfg(test)]
     pub fn call_maximized(&self, cx: &App) -> bool {
         self.calls.read(cx).card().is_maximized()
     }
@@ -1304,12 +1360,12 @@ impl WhatsAppApp {
     pub fn drag_call_card(
         &mut self,
         at: Point<Pixels>,
-        viewport: gpui::Size<Pixels>,
+        top: Pixels,
         inset: Pixels,
         cx: &mut Context<Self>,
     ) {
         self.calls
-            .update(cx, |calls, cx| calls.drag_to(at, viewport, inset, cx));
+            .update(cx, |calls, cx| calls.drag_to(at, top, inset, cx));
     }
 
     pub fn end_call_drag(&mut self, cx: &mut Context<Self>) {
@@ -1436,6 +1492,7 @@ impl WhatsAppApp {
             return;
         };
         client.start_call(&recipient_jid, is_video, placeholder_call_id);
+        self.follow_corner(cx);
     }
 
     /// Keep the one-second clock alive for something that is not a call.
@@ -1449,9 +1506,13 @@ impl WhatsAppApp {
             .update(cx, |calls, cx| calls.ensure_tick(app, cx));
     }
 
-    /// Bring a minimised call back, or focus the card if it is already open.
+    /// Bring back the card of a ringing call that was closed.
     pub fn return_to_call(&mut self, cx: &mut Context<Self>) {
-        self.calls.update(cx, |calls, cx| calls.unminimize(cx));
+        self.calls.update(cx, |calls, cx| {
+            if calls.put_away.take().is_some() {
+                cx.notify();
+            }
+        });
     }
 
     /// Take the daemon's call state as authoritative, and write down whatever
@@ -1471,6 +1532,7 @@ impl WhatsAppApp {
             .calls
             .update(cx, |state, cx| state.adopt(calls, app, cx));
         for call in ended {
+            self.tell_call_over(&call, cx);
             self.record_call(call, cx);
         }
         self.sync_call_alerts(cx);
@@ -1485,11 +1547,11 @@ impl WhatsAppApp {
         let app = cx.entity().downgrade();
         self.calls
             .update(cx, |calls, cx| calls.sync_alert(account, app, cx));
+        self.follow_corner(cx);
     }
 
     /// Stop the ringing of one call here. It goes on for the caller, and on
     /// the card in the window.
-    #[cfg(windows)]
     pub(super) fn silence_call(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(account) = self.client.as_ref().map(Session::account) else {
             return;
@@ -1502,7 +1564,6 @@ impl WhatsAppApp {
     /// Show a call to the shown account on Velo's own card, if it may.
     #[cfg(windows)]
     fn show_call(&mut self, call: &IncomingCall, cx: &mut Context<Self>) -> bool {
-        let ringing = self.call_state(cx).incoming();
         let shown = crate::own_notification::ring(
             crate::own_notification::Call {
                 id: call.call_id.to_string(),
@@ -1511,8 +1572,6 @@ impl WhatsAppApp {
                 account: self.notification_account(),
                 video: call.is_video,
                 shown: true,
-                // Not a second one while a call is on.
-                answerable: ringing.is_some_and(|ringing| ringing.call_id == call.call_id),
                 replies: self.find_chat(&call.caller_jid).is_some(),
             },
             cx,
@@ -1717,6 +1776,363 @@ impl WhatsAppApp {
             self.invalidate_message_cache(&peer_jid, cx);
             self.invalidate_chat_cache();
             cx.notify();
+        }
+    }
+}
+
+/// The card after a call, what it says to a caller in words, and where it is
+/// drawn.
+impl WhatsAppApp {
+    /// What became of the call before, while the card still says so.
+    pub(crate) fn call_over<'a>(&self, cx: &'a App) -> Option<&'a CallOver> {
+        self.calls.read(cx).over.as_ref()
+    }
+
+    fn tell_call_over(&mut self, ended: &Ended, cx: &mut Context<Self>) {
+        let broken = self.calls.update(cx, |calls, _| {
+            calls
+                .broken
+                .take_if(|call_id| call_id == ended.stage.call_id())
+                .is_some()
+        });
+        let (peer_jid, peer_name, is_video, how) = match &ended.stage {
+            Stage::Active(call) => (
+                &call.peer_jid,
+                &call.peer_name,
+                call.shows_video(),
+                HowOver::Talked(call.elapsed().num_seconds().max(0) as u32),
+            ),
+            Stage::Outgoing(call) => (
+                &call.recipient_jid,
+                &call.recipient_name,
+                call.is_video,
+                match ended.outcome {
+                    Some(CallOutcome::Declined) => HowOver::Declined,
+                    _ => HowOver::NoAnswer,
+                },
+            ),
+            // Somebody who stopped ringing is a missed call, and the list
+            // says so.
+            Stage::Incoming(_) => return,
+        };
+        let over = CallOver {
+            call_id: ended.stage.call_id().to_string(),
+            peer_jid: peer_jid.clone(),
+            peer_name: peer_name.clone(),
+            is_video,
+            how: if broken { HowOver::Failed } else { how },
+        };
+        self.say_call_over(over, cx);
+    }
+
+    fn say_call_over(&mut self, over: CallOver, cx: &mut Context<Self>) {
+        let (stays, call_id) = (over.stays(), over.call_id.clone());
+        let app = cx.entity().downgrade();
+        self.calls.update(cx, |calls, cx| {
+            // The next call has the card already.
+            if calls.is_busy() {
+                return;
+            }
+            calls.over = Some(over);
+            calls.over_until = Some(cx.spawn(async move |_, cx| {
+                crate::platform::sleep(stays).await;
+                let _ = app.update(cx, |app, cx| {
+                    app.calls.update(cx, |calls, cx| {
+                        if calls.over.as_ref().is_some_and(|it| it.call_id == call_id) {
+                            calls.over = None;
+                            cx.notify();
+                        }
+                    });
+                    app.follow_corner(cx);
+                });
+            }));
+            cx.notify();
+        });
+        self.follow_corner(cx);
+    }
+
+    /// The call could not bring up its sound or picture, and ends for that.
+    pub(super) fn call_broke(&mut self, call_id: &str, cx: &mut Context<Self>) {
+        let over = self.calls.update(cx, |calls, _| {
+            calls.broken = Some(call_id.to_owned());
+            calls.over.take_if(|over| over.call_id == call_id)
+        });
+        // The state is on another way than this news, and may have been first.
+        if let Some(mut over) = over {
+            over.how = HowOver::Failed;
+            self.say_call_over(over, cx);
+        }
+    }
+
+    /// The call to `jid` was never placed.
+    pub(super) fn call_not_placed(&mut self, jid: &str, cx: &mut Context<Self>) {
+        let known = self.find_chat(jid).map(|chat| chat.name.clone());
+        let is_video = self
+            .call_state(cx)
+            .outgoing()
+            .is_some_and(|call| call.is_video);
+        let over = CallOver {
+            call_id: Self::next_local_id("not-placed"),
+            peer_jid: jid.to_owned(),
+            peer_name: known.unwrap_or_else(|| crate::tr!(UnknownContact).to_string()),
+            is_video,
+            how: HowOver::Failed,
+        };
+        self.calls.update(cx, |calls, _| {
+            calls.state.fail_outgoing_to(jid);
+        });
+        self.say_call_over(over, cx);
+    }
+
+    /// Call the one who was just called again.
+    pub fn call_again(&mut self, cx: &mut Context<Self>) {
+        if let Some(over) = self.call_over(cx).cloned() {
+            self.start_call(over.peer_jid, over.is_video, cx);
+        }
+    }
+
+    /// Write to the one who did not answer.
+    pub fn write_after_call(
+        &mut self,
+        jid: &str,
+        desktop: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.calls.update(cx, |calls, cx| {
+            calls.forget_over();
+            cx.notify();
+        });
+        self.follow_corner(cx);
+        #[cfg(windows)]
+        if desktop {
+            // `window` is the corner's, and the conversation is in Velo's.
+            let jid = jid.to_owned();
+            cx.defer(move |cx| {
+                crate::own_notification::forward(cx, move |app, window, cx| {
+                    app.message_person(jid, None, window, cx);
+                });
+            });
+            return;
+        }
+        let _ = desktop;
+        self.message_person(jid.to_owned(), None, window, cx);
+    }
+
+    /// End this call and answer the caller who waits.
+    pub fn answer_waiting_call(&mut self, cx: &mut Context<Self>) {
+        let state = self.call_state(cx);
+        let Some(call_id) = state.waiting().map(|call| call.call_id().clone()) else {
+            return;
+        };
+        if self.client.is_none() || state.incoming().is_some() {
+            return;
+        }
+        // Ending the one lets the other forward, here and in the daemon.
+        self.hang_up(cx);
+        let ringing = self.call_state(cx).incoming();
+        if ringing.is_some_and(|call| call.call_id == call_id) {
+            self.accept_call(cx);
+        }
+    }
+
+    pub(crate) fn call_put_away(&self, call_id: &str, cx: &App) -> bool {
+        self.calls.read(cx).put_away.as_deref() == Some(call_id)
+    }
+
+    /// Close the card of a ringing call and stop the noise. The caller hears
+    /// it go on, and the shortcut brings the card back.
+    pub fn put_call_away(&mut self, cx: &mut Context<Self>) {
+        let Some(call_id) = self
+            .call_state(cx)
+            .incoming()
+            .map(|call| call.call_id.to_string())
+        else {
+            return;
+        };
+        self.calls.update(cx, |calls, cx| {
+            calls.put_away = Some(call_id.clone());
+            cx.notify();
+        });
+        self.silence_call(&call_id, cx);
+    }
+
+    pub fn show_call_hint(&mut self, show: bool, cx: &mut Context<Self>) {
+        self.calls.update(cx, |calls, cx| {
+            if calls.card.hint != show {
+                calls.card.hint = show;
+                cx.notify();
+            }
+        });
+    }
+
+    /// The field to answer the ringing caller in.
+    pub(crate) fn caller_reply(&self, cx: &App) -> Option<&Entity<InputState>> {
+        let caller = &self.call_state(cx).incoming()?.caller_jid;
+        self.find_chat(caller)?;
+        self.caller_reply.as_ref().map(|(_, input)| input)
+    }
+
+    /// Have an empty field ready for every new caller. Called from the frame
+    /// that shows them, the one place with a window.
+    pub(crate) fn follow_caller(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ringing = self
+            .call_state(cx)
+            .incoming()
+            .map(|call| call.call_id.to_string());
+        if self.caller_reply.as_ref().map(|(call_id, _)| call_id) == ringing.as_ref() {
+            return;
+        }
+        self.caller_reply = ringing.map(|call_id| {
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(crate::tr!(Reply)));
+            cx.subscribe_in(&input, window, |app, _, event, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    app.answer_caller_in_words(window, cx);
+                }
+            })
+            .detach();
+            (call_id, input)
+        });
+    }
+
+    pub(crate) fn writing_to_caller(&self, window: &Window, cx: &App) -> bool {
+        self.caller_reply(cx)
+            .is_some_and(|input| input.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    pub(crate) fn stop_writing_to_caller(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.call_focus, cx);
+    }
+
+    pub(crate) fn caller_not_answered(&self, cx: &App) -> bool {
+        self.calls.read(cx).unanswered
+    }
+
+    /// Send the words, and turn the call down once they are on their way.
+    fn answer_caller_in_words(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(input), Some(call)) = (
+            self.caller_reply(cx).cloned(),
+            self.call_state(cx).incoming().cloned(),
+        ) else {
+            return;
+        };
+        let text = input.read(cx).value().trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        let sent = self.send_words(&call.caller_jid, &text, cx);
+        self.calls.update(cx, |calls, cx| {
+            calls.unanswered = !sent;
+            cx.notify();
+        });
+        if sent {
+            self.stop_writing_to_caller(window, cx);
+            self.decline_call(cx);
+        }
+    }
+
+    /// Answer `chat` from outside of its conversation, which also reads it.
+    /// `false` when Velo is not connected, and then nothing was sent.
+    pub(super) fn send_words(&mut self, chat: &str, text: &str, cx: &mut Context<Self>) -> bool {
+        if !self.can_send() {
+            return false;
+        }
+        let Some(through) = self.find_chat(chat).map(|chat| newest_shared_message(chat)) else {
+            return false;
+        };
+        let Some(client) = &self.client else {
+            return false;
+        };
+        let local_id = Self::next_local_id("local");
+        client.send_message(
+            chat,
+            text,
+            local_id.clone(),
+            None,
+            velo_core::OutgoingMentions::default(),
+            None,
+        );
+        if crate::labs::current().receipts_after_reply() {
+            client.mark_chat_read_aloud(chat, through);
+        } else {
+            client.mark_chat_read(chat, through);
+        }
+        self.add_message_to_chat(
+            chat,
+            ChatMessage::new_outgoing(local_id, text.to_owned()),
+            cx,
+        );
+        if let Some(chat) = self.find_chat_mut(chat) {
+            chat.mark_as_read();
+        }
+        self.invalidate_chat_cache();
+        self.invalidate_message_cache(chat, cx);
+        if self.selected_chat.as_deref() == Some(chat) {
+            self.scroll_to_last_message();
+        }
+        cx.notify();
+        true
+    }
+
+    /// Whether the corner of the screen has the card of the call.
+    pub(crate) fn call_is_in_the_corner(&self, cx: &App) -> bool {
+        self.calls.read(cx).in_the_corner
+    }
+
+    /// Put the card where it can be seen: in Velo's window while that is in
+    /// front, and in the corner of the screen over any other program.
+    pub(super) fn follow_corner(&mut self, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        {
+            let calls = self.calls.read(cx);
+            let there = match calls.state.stage() {
+                // That one rings among the other cards already.
+                Some(Stage::Incoming(_)) => false,
+                Some(_) => !calls.card.is_maximized(),
+                None => calls.over.is_some(),
+            };
+            let wanted = there && !self.window_focused;
+            if wanted == calls.in_the_corner {
+                return;
+            }
+            let corner = wanted && crate::own_notification::host_call(cx);
+            self.calls.update(cx, |calls, cx| {
+                calls.in_the_corner = corner;
+                calls.card.hint = false;
+                cx.notify();
+            });
+            cx.notify();
+        }
+        #[cfg(not(windows))]
+        let _ = cx;
+    }
+
+    /// Draw `T` again with every change of the call.
+    #[cfg(windows)]
+    pub(crate) fn watch_call<T: 'static>(
+        app: &Entity<Self>,
+        cx: &mut Context<T>,
+    ) -> gpui::Subscription {
+        let calls = app.read(cx).calls.clone();
+        cx.observe(&calls, |_, _, cx| cx.notify())
+    }
+
+    /// Bring Velo forward with the call it is on.
+    pub fn come_back_to_call(&mut self, enlarge: bool, cx: &mut Context<Self>) {
+        if enlarge && !self.call_card(cx).is_maximized() {
+            self.toggle_call_maximized(cx);
+        }
+        self.follow_corner(cx);
+        #[cfg(windows)]
+        cx.defer(|cx| crate::own_notification::forward(cx, |_, _, _| {}));
+    }
+
+    /// Make a call with pictures fill Velo's window, or small again.
+    pub fn enlarge_call(&mut self, desktop: bool, cx: &mut Context<Self>) {
+        if desktop {
+            self.come_back_to_call(true, cx);
+        } else {
+            self.toggle_call_maximized(cx);
         }
     }
 }
@@ -2089,7 +2505,7 @@ mod call_control_tests {
                     owner: None,
                     displayed: false,
                 });
-                calls.card.set_minimized(true);
+                calls.put_away = Some(key.call_id.clone());
             });
             app.leave_connected_view(None, cx);
             assert!(cancelled.load(Ordering::Acquire));
@@ -2098,7 +2514,7 @@ mod call_control_tests {
                 "a healthy frontend may take over after this one disconnects"
             );
             assert!(app.open_call_notification(&key.tag(), cx));
-            assert!(app.calls.read(cx).card().is_minimized());
+            assert!(app.call_put_away(&key.call_id, cx));
         });
     }
 
@@ -2129,11 +2545,7 @@ mod call_control_tests {
             cx.simulate_resize(size);
             cx.run_until_parked();
             cx.update(|window, cx| window.draw(cx).clear(cx));
-            for selector in [
-                "call-live-header",
-                "call-video-panes",
-                "call-video-controls",
-            ] {
+            for selector in ["call-video-panes", "call-dock", "call-maximize"] {
                 let bounds = cx
                     .debug_bounds(selector)
                     .unwrap_or_else(|| panic!("missing {selector}"));

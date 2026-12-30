@@ -322,14 +322,8 @@ mod tests {
     #[test]
     fn formatted_messages_preserve_values_and_do_not_interpret_them() {
         let name = "Foto {name} <Olá>";
-        assert_eq!(
-            Language::English.on_call_with(name),
-            format!("On call with {name}")
-        );
-        assert_eq!(
-            Language::Portuguese.on_call_with(name),
-            format!("Em chamada com {name}")
-        );
+        assert_eq!(Language::English.to_chat(name), format!("To {name}"));
+        assert_eq!(Language::Portuguese.to_chat(name), format!("Para {name}"));
         assert_eq!(Language::English.match_count(2, 5), "2 of 5");
         assert_eq!(Language::Portuguese.match_count(2, 5), "2 de 5");
         assert_eq!(Language::Portuguese.to_chat("Ana"), "Para Ana");
