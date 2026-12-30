@@ -46,10 +46,11 @@ pub(super) fn words(message: &ChatMessage) -> Words {
     }
 }
 
-/// The small picture that came with a photo or a video.
+/// The small picture that came with a photo or a video. Never of one to be
+/// seen once.
 fn photo(message: &ChatMessage) -> Option<Photo> {
     let media = message.media.as_ref()?;
-    if !matches!(media.media_type, MediaType::Image | MediaType::Video) {
+    if media.view_once || !matches!(media.media_type, MediaType::Image | MediaType::Video) {
         return None;
     }
     // What arrives with the message is small. A whole photo is not for here.
@@ -341,6 +342,15 @@ mod tests {
         assert_eq!(shown.text, "The lake");
         assert!(shown.line.ends_with("The lake") && shown.line != "The lake");
         assert_eq!(words(&photo_message("")).text, "");
+    }
+
+    #[test]
+    fn a_photo_to_be_seen_once_is_only_named() {
+        let mut message = photo_message("");
+        message.media.as_mut().unwrap().view_once = true;
+        let shown = words(&message);
+        assert!(shown.picture.is_none());
+        assert_eq!(shown.text, shown.line);
     }
 
     #[test]

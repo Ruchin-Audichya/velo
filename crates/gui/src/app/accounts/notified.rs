@@ -92,7 +92,7 @@ impl WhatsAppApp {
                 .preview_cache_key
                 .as_ref()
                 .or(media.cache_key.as_ref());
-            key.filter(|_| drawn).cloned()
+            key.filter(|_| drawn && !media.view_once).cloned()
         });
         let cache = self.media_cache();
         cx.spawn(async move |_, cx| {
