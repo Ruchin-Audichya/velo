@@ -13,7 +13,7 @@ mod typed_at;
 
 pub(crate) use dictation::{language_choices, megabytes, save_language, voice};
 
-use crate::theme::liquid_glass::{self, Surface};
+use crate::theme::liquid_glass;
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use wacore::time::Instant;
@@ -29,7 +29,8 @@ use gpui_component::{
 };
 
 use crate::components::{
-    ProductIcon, command_button::CommandButton, parts, quoted_line::quoted_line,
+    ProductIcon, command_button::CommandButton, floating_bar::floating_bar, parts,
+    quoted_line::quoted_line,
 };
 use crate::platform::picker::AttachmentCategory;
 use crate::theme::{ActiveProductTheme as _, Metrics};
@@ -93,6 +94,8 @@ pub enum InputAreaEvent {
     /// User dropped the reply they were composing.
     CancelReply,
     CancelEdit,
+    /// Show the messages waiting to be sent to this chat.
+    OpenScheduled,
     /// The emoji panel opened: the app hands it the stickers and GIFs it has.
     PickerOpened,
     /// The `@` list shows other people: the app hands it their pictures.
@@ -271,14 +274,16 @@ pub struct InputAreaView {
     levels: [f32; 32],
     /// The message being replied to, if any.
     reply: Option<ReplyDraft>,
+    /// Messages waiting to be sent to this chat, and when the next one goes.
+    scheduled: Option<(usize, i64)>,
     link: link_preview::Draft,
     /// The slot height the layout allotted. `None` before the first layout
     /// pass, where the metrics' default is the right answer.
     height: Option<gpui::Pixels>,
     /// Pointer target size for this breakpoint — bigger on touch.
     touch_target: Option<gpui::Pixels>,
-    /// What the box measured when it was last drawn.
-    drawn_height: Rc<Cell<gpui::Pixels>>,
+    /// What [`Self::reaches`] tells.
+    reaches: Rc<Cell<gpui::Pixels>>,
     /// Typing indicator state
     typing_state: TypingState,
     /// Task that monitors typing state
@@ -366,10 +371,11 @@ impl InputAreaView {
             recording_started_at: None,
             levels: [0.; 32],
             reply: None,
+            scheduled: None,
             link: Default::default(),
             height: None,
             touch_target: None,
-            drawn_height: Rc::default(),
+            reaches: Rc::default(),
             typing_state: TypingState::default(),
             typing_monitor_task: None,
             // Whether the browser has an Opus encoder, which is the one
@@ -685,10 +691,10 @@ impl InputAreaView {
         }
     }
 
-    /// How tall the box was last drawn: a reply, more lines or the emoji tray
-    /// make it taller than its slot.
-    pub fn drawn_height(&self) -> gpui::Pixels {
-        self.drawn_height.get()
+    /// How far up from the bottom of the window the box was last drawn, with
+    /// what is under it. A reply or more lines make it taller than its slot.
+    pub fn reaches(&self) -> gpui::Pixels {
+        self.reaches.get()
     }
 
     pub fn set_recording(&mut self, is_recording: bool, cx: &mut Context<Self>) {
@@ -740,6 +746,13 @@ impl InputAreaView {
         cx.notify();
     }
 
+    pub fn set_scheduled(&mut self, scheduled: Option<(usize, i64)>, cx: &mut Context<Self>) {
+        if self.scheduled != scheduled {
+            self.scheduled = scheduled;
+            cx.notify();
+        }
+    }
+
     fn clear_reply(&mut self, cx: &mut Context<Self>) {
         self.reply = None;
         cx.emit(InputAreaEvent::CancelReply);
@@ -782,61 +795,48 @@ impl Render for InputAreaView {
         let height = self.height.unwrap_or_else(|| metrics.composer_height());
         let control = self.touch_target.unwrap_or_else(|| metrics.icon_button());
 
+        // What one line leaves around it, the outline being part of the height.
+        let pad = ((height - control) * 0.5 - metrics.hairline())
+            .min(metrics.space_sm())
+            .max(metrics.space_xxs());
+        let bar = floating_bar(cx)
+            // A floor, not a ceiling: the layout's slot is what an empty
+            // composer occupies, and the field grows the strip from there.
+            .min_h(height)
+            .justify_center()
+            .py(pad)
+            .px(metrics.space_md())
+            .children(
+                self.scheduled
+                    .filter(|_| !self.caption_only)
+                    .map(|(count, next)| {
+                        crate::app::scheduling::render_scheduled_strip(
+                            count,
+                            next,
+                            cx.listener(|_, _, _, cx| cx.emit(InputAreaEvent::OpenScheduled)),
+                            cx,
+                        )
+                    }),
+            );
+
         if is_recording {
-            return div()
-                .min_h(height)
-                .flex_shrink_0()
-                .flex()
-                .flex_col()
-                .justify_center()
-                .py(metrics.space_sm())
-                .px(metrics.space_md())
-                .occlude()
-                .rounded(metrics.composer_radius())
-                .bg(cx.theme().popover)
-                .when(!liquid_glass::active(cx), |el| el.shadow_md())
-                .when(liquid_glass::active(cx), |el| {
-                    liquid_glass::glass_panel(
-                        liquid_glass::composer_glints(el, cx),
-                        Surface::Composer,
-                        cx,
-                    )
-                })
+            return bar
                 .child(self.render_recording(control, metrics, cx))
                 .into_any_element();
         }
-        let drawn_height = self.drawn_height.clone();
-        div()
-            .relative()
+        let reaches = self.reaches.clone();
+        bar.relative()
             .child(
                 gpui::canvas(
-                    move |bounds, _, _| drawn_height.set(bounds.size.height),
+                    move |bounds, window, _| {
+                        reaches.set(window.viewport_size().height - bounds.top());
+                    },
                     |_, _, _, _| {},
                 )
                 .absolute()
                 .inset_0(),
             )
             .child(self.place.measure())
-            // A floor, not a ceiling: the layout's slot is what an empty
-            // composer occupies, and the field grows the strip from there.
-            .min_h(height)
-            .flex_shrink_0()
-            .flex()
-            .flex_col()
-            .justify_center()
-            .py(metrics.space_sm())
-            .px(metrics.space_md())
-            .occlude()
-            .rounded(metrics.composer_radius())
-            .bg(cx.theme().popover)
-            .when(!liquid_glass::active(cx), |el| el.shadow_md())
-            .when(liquid_glass::active(cx), |el| {
-                liquid_glass::glass_panel(
-                    liquid_glass::composer_glints(el, cx),
-                    Surface::Composer,
-                    cx,
-                )
-            })
             .children(self.editing.then(|| {
                 let entity = entity.clone();
                 above_field(control, metrics)

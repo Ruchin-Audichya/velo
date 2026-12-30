@@ -318,14 +318,6 @@ pub fn ground(area: Area, cx: &App, solid: Hsla) -> Hsla {
     }
 }
 
-/// Whether the window's material shows in `area`.
-pub fn shows(area: Area, cx: &App) -> bool {
-    cx.product()
-        .window
-        .as_ref()
-        .is_some_and(|window| window.shows(area))
-}
-
 /// How opaque the chat's wallpaper is painted. Pictures are left whole: seen
 /// through one another, a photograph and a desktop are neither.
 pub fn wallpaper_opacity(cx: &App) -> f32 {

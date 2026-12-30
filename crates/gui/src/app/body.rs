@@ -834,6 +834,22 @@ pub(super) mod tests {
     }
 
     #[gpui::test]
+    fn the_offline_bar_is_the_same_bar_without_a_conversation(cx: &mut gpui::TestAppContext) {
+        let (mut visual, app) = connected_app_fixture(cx);
+        visual.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.app_state = AppState::Offline;
+                app.open_settings(window, cx);
+            });
+        });
+        visual.run_until_parked();
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        let bar = visual.debug_bounds("offline-bar").expect("offline bar");
+        assert!(bar.bottom() < gpui::px(800.));
+        assert!(bar.left() > gpui::px(0.) && bar.right() < gpui::px(1000.));
+    }
+
+    #[gpui::test]
     fn microphone_hover_reaches_the_picker_and_leaving_the_card_closes_it(
         cx: &mut gpui::TestAppContext,
     ) {
