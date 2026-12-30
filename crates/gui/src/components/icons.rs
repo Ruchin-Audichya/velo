@@ -109,11 +109,19 @@ pub enum ProductIcon {
     LinkOut,
     Translate,
     Question,
+    /// Voice notes, in the bubble and while recording: one weight and one
+    /// size, with Lucide's own arrows for downloading and sending.
+    NotePlay,
+    NotePause,
+    NoteMic,
+    NoteTrash,
+    /// Lucide's wand, for the voice changer.
+    NoteEffect,
 }
 
 impl ProductIcon {
     /// Every icon, so a test can prove each one actually loads.
-    pub const ALL: [Self; 80] = [
+    pub const ALL: [Self; 85] = [
         Self::Phone,
         Self::PhoneOff,
         Self::Video,
@@ -194,6 +202,11 @@ impl ProductIcon {
         Self::LinkOut,
         Self::Translate,
         Self::Question,
+        Self::NotePlay,
+        Self::NotePause,
+        Self::NoteMic,
+        Self::NoteTrash,
+        Self::NoteEffect,
     ];
 
     /// Path inside the embedded asset bundle.
@@ -279,6 +292,11 @@ impl ProductIcon {
             Self::LinkOut => "icons/link-out.svg",
             Self::Translate => "icons/translate.svg",
             Self::Question => "icons/question.svg",
+            Self::NotePlay => "icons/note-play.svg",
+            Self::NotePause => "icons/note-pause.svg",
+            Self::NoteMic => "icons/note-mic.svg",
+            Self::NoteTrash => "icons/note-trash.svg",
+            Self::NoteEffect => "icons/note-effect.svg",
         }
     }
 }

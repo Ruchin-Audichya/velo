@@ -72,7 +72,9 @@ pub(crate) use emoji_art::wrapped_bitmap;
 pub(crate) use emoji_grid::every_emoji;
 pub use empty_state::EmptyState;
 pub use icons::ProductIcon;
-pub use input_area_view::{InputAreaEvent, InputAreaView, PickerMedia, ReplyDraft};
+pub use input_area_view::{
+    InputAreaEvent, InputAreaView, PickerMedia, RecordingView, Rehearsal, ReplyDraft,
+};
 pub use media_viewer::{ViewerProps, ViewerThumbnail, render_media_viewer};
 pub(crate) use mentions::{candidates_from_members, jid_user, member_label, rewrite_from_roster};
 pub use message_bubble::render_message_bubble;

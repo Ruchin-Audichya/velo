@@ -909,6 +909,11 @@ translation! {
     MenuQuitVelo => "退出 Velo";
     MenuWindow => "窗口";
     MenuMinimize => "最小化";
+    PauseRecording => "暂停录音";
+    ContinueRecording => "继续录音";
+    ListenBeforeSending => "发送前试听";
+    DeleteThisRecording => "删除这段录音？";
+    KeepRecording => "保留";
 }
 
 sentences! {

@@ -25,8 +25,8 @@ use crate::app::BubbleIds;
 use crate::app::people::ask_for_people;
 use crate::app::{MessageListCache, TimelineItem, WhatsAppApp};
 use crate::components::message_bubble::{
-    Album, AlbumTile, AudioProgress, BubbleProps, FileTile, bubble_corners, files,
-    render_encryption_notice, rounded_corners, style_bubble_surface,
+    Album, AlbumTile, BubbleProps, FileTile, bubble_corners, files, render_encryption_notice,
+    rounded_corners, style_bubble_surface,
 };
 use crate::components::parts;
 use crate::components::run_pictures::{self, PicturePlace};
@@ -567,11 +567,7 @@ fn render_row(
             });
             // Progress belongs to the one clip that is loaded; a second voice
             // note in the same conversation must not borrow its position.
-            let audio = (app.audio_owner() == Some(message_id.as_str())).then(|| AudioProgress {
-                fraction: app.audio_progress(),
-                elapsed_secs: app.audio_elapsed_secs(),
-                total_secs: app.audio_total_secs(),
-            });
+            let audio = app.audio_progress_of(message_id);
             let is_pinned = |id: &str| {
                 app.selected_chat_data().is_some_and(|chat| {
                     chat.pinned_messages.iter().any(|(pinned, _, expires)| {

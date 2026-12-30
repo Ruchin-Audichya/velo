@@ -204,6 +204,11 @@ translation! {
     Send => "भेजें";
     RecordAVoiceMessage => "वॉइस मैसेज रिकॉर्ड करें";
     DiscardRecording => "रिकॉर्डिंग हटाएँ";
+    PauseRecording => "रिकॉर्डिंग रोकें";
+    ContinueRecording => "रिकॉर्डिंग जारी रखें";
+    ListenBeforeSending => "भेजने से पहले सुनें";
+    DeleteThisRecording => "यह रिकॉर्डिंग हटाएँ?";
+    KeepRecording => "रखें";
     Recording => "रिकॉर्ड हो रहा है";
     SendVoiceMessage => "वॉइस मैसेज भेजें";
     CancelReply => "जवाब रद्द करें";

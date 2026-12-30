@@ -83,7 +83,7 @@
 | "Microphone could not be opened" / "Could not prepare that audio" | 🟡 | Fixed at the cause: a default device Windows won't activate. Velo now tries your chosen device, then the default, then every other one. Needs the failing setup to confirm |
 | Choose microphone and speakers | ✅ | Settings → Audio & video also applies to voice notes. During a call, hover over the microphone or click either arrow to switch microphone or speaker. Live hardware verification pending. |
 | Waveform, duration, 1× / 1.5× / 2× | ✅ | |
-| Pause and resume while recording | ⬜ | |
+| Pause and resume while recording | ✅ | |
 | Voice typing in the message box, offline | 🟡 | One download, about 560 MB, the first time. 19 languages by name, others by detection. Needs a processor with AVX2 on Intel and AMD. Not in the browser. Tried with recorded speech; real microphones on Windows and macOS pending |
 | Voice-note transcription (Whisper, offline) | ⬜ | Needs an optional model download and a speech engine; not in 1.5 |
 
