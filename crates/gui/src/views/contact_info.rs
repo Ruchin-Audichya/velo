@@ -18,6 +18,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable
 use velo_core::{Chat, GroupMember, GroupRoster, MediaType, ParticipantChange};
 
 use crate::app::WhatsAppApp;
+use crate::components::controls::search_field_on_page;
 use crate::components::{Avatar, ProductIcon};
 use crate::theme::Metrics;
 
@@ -298,7 +299,7 @@ fn directory(
         .child(
             div()
                 .px(metrics.space_lg())
-                .child(crate::components::text_field(input).cleanable(true)),
+                .child(search_field_on_page(input, cx)),
         )
         .child(
             div()

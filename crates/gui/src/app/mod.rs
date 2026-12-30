@@ -2522,6 +2522,24 @@ impl WhatsAppApp {
             + self.unread_elsewhere(destination)
     }
 
+    /// The same for the rail, where it is quiet once all of them are muted.
+    pub fn waiting_in(&self, destination: Destination) -> crate::components::count_badge::Waiting {
+        let now = velo_core::clock::now_utc();
+        let mut waiting = crate::components::count_badge::Waiting {
+            count: 0,
+            muted: true,
+        };
+        for chat in self
+            .conversations()
+            .filter(|chat| destination.matches(chat) && ChatFilter::Unread.matches(chat))
+        {
+            waiting.count += 1;
+            waiting.muted &= chat.muted_until.is_some_and(|until| until > now);
+        }
+        waiting.muted &= waiting.count > 0;
+        waiting
+    }
+
     /// How many conversations the taskbar button counts: the unread ones that
     /// are not muted, by the rule of `ChatSummary::counts_toward_attention`.
     pub(crate) fn unread_on_taskbar(&self) -> usize {
@@ -6778,10 +6796,13 @@ impl Render for WhatsAppApp {
             && self.selected_destination_jid().is_some();
         // The message box keeps its corner: its buttons are there, and a
         // notice over them blocks sending for as long as it is up.
+        let frame_gap = self.responsive_layout(window, cx).frame_gap();
         let notice_lift = self
             .input_area()
             .filter(|_| conversation_strip)
-            .map_or(gpui::Pixels::ZERO, |input| input.read(cx).drawn_height());
+            .map_or(gpui::Pixels::ZERO, |input| {
+                input.read(cx).drawn_height() + frame_gap
+            });
         // Below the bar of the conversation, whose buttons stay in reach.
         let cards_top = if conversation_strip {
             self.responsive_layout(window, cx).header_height() + cx.product().metrics.space_xxl()
@@ -6801,9 +6822,9 @@ impl Render for WhatsAppApp {
                 });
         #[cfg(not(target_family = "wasm"))]
         let window_bar = Some(crate::components::render_window_bar(
+            self.responsive_layout(window, cx),
             connected,
             cx.entity(),
-            cx,
         ));
         #[cfg(target_family = "wasm")]
         let window_bar: Option<gpui::Empty> = None;
@@ -6819,7 +6840,9 @@ impl Render for WhatsAppApp {
                 .absolute()
                 .inset_0()
         });
-        let root = root.children(scene);
+        let root = root
+            .children(scene)
+            .child(crate::components::window_frame::window_ground(cx));
         root.child(
             div()
                 .size_full()

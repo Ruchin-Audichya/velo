@@ -82,17 +82,9 @@ pub fn render_settings_view(
         )
     });
 
-    div()
+    crate::components::window_frame::back_lists(div(), layout, cx)
         .size_full()
         .flex()
-        .when(!crate::theme::liquid_glass::active(cx), |el| {
-            // What shows between the two columns belongs to the window.
-            el.bg(crate::theme::material::ground(
-                crate::theme::material::Area::Lists,
-                cx,
-                cx.theme().background,
-            ))
-        })
         .children(nav)
         .child(
             parts::detail_stack()
@@ -143,7 +135,8 @@ pub fn render_settings_view(
                             SharedString::from(format!("settings-pane-{section:?}")),
                         ))
                         .into_any_element(),
-                }),
+                })
+                .map(|page| crate::components::window_frame::page_window(layout, cx).child(page)),
         )
         .into_any_element()
 }
@@ -296,7 +289,6 @@ fn render_nav(
         .flex_shrink_0()
         .flex()
         .flex_col()
-        .bg(crate::theme::material::panel(cx, cx.theme().sidebar))
         .child(
             div()
                 .h(metrics.sidebar_header_height())
@@ -442,6 +434,9 @@ fn render_nav_item(
                 .pl(metrics.space_xl())
                 .pr(metrics.space_lg())
                 .rounded(metrics.radius_md())
+                .when(is_selected, |el| {
+                    el.bg(crate::theme::material::selected_row(cx))
+                })
                 .text_size(metrics.text_secondary())
                 .child(
                     div()

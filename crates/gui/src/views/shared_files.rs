@@ -13,6 +13,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _}
 use velo_core::{Chat, ChatMessage, MediaContent, MediaType};
 
 use crate::app::WhatsAppApp;
+use crate::components::controls::{filter_tab, search_field_on_page, tab_count, tab_row};
 use crate::components::file_badge::{FileKind, extension_label, file_badge};
 use crate::i18n::TextKey;
 use crate::theme::Metrics;
@@ -235,49 +236,19 @@ pub fn render(
                 return None;
             }
             let entity = entity.clone();
-            let tab = div()
-                .id(SharedString::from(format!("files-tab-{label}")))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .gap(metrics.space_xs())
-                .px(metrics.space_md())
-                .py(metrics.space_sm())
-                .border_b_2()
-                .border_color(if active {
-                    cx.theme().primary
-                } else {
-                    gpui::transparent_black()
+            let tab = filter_tab(
+                SharedString::from(format!("files-tab-{label}")),
+                label,
+                active,
+                cx,
+            )
+            .children((count > 0).then(|| tab_count(count, metrics, cx)))
+            .on_click(move |_, _, cx| {
+                entity.update(cx, |app, cx| {
+                    app.shared_files_filter = choice;
+                    cx.notify();
                 })
-                .text_size(metrics.text_small())
-                .font_weight(if active {
-                    gpui::FontWeight::SEMIBOLD
-                } else {
-                    gpui::FontWeight::NORMAL
-                })
-                .text_color(if active {
-                    cx.theme().primary
-                } else {
-                    cx.theme().muted_foreground
-                })
-                .cursor_pointer()
-                .hover(|style| style.text_color(cx.theme().foreground))
-                .child(label)
-                .when(count > 0, |tab| {
-                    tab.child(
-                        div()
-                            .text_size(metrics.text_micro())
-                            .font_features(crate::components::parts::tabular())
-                            .opacity(0.8)
-                            .child(count.to_string()),
-                    )
-                })
-                .on_click(move |_, _, cx| {
-                    entity.update(cx, |app, cx| {
-                        app.shared_files_filter = choice;
-                        cx.notify();
-                    })
-                });
+            });
             Some(tab)
         })
         .collect::<Vec<_>>();
@@ -379,17 +350,9 @@ pub fn render(
         .children(
             app.shared_files_search
                 .as_ref()
-                .map(|input| crate::components::text_field(input).cleanable(true)),
+                .map(|input| search_field_on_page(input, cx)),
         )
-        .child(
-            div()
-                .id("files-tabs")
-                .flex()
-                .overflow_x_scroll()
-                .border_b_1()
-                .border_color(cx.theme().border)
-                .children(tabs),
-        )
+        .child(tab_row(metrics).children(tabs))
         .child(
             div()
                 .flex()

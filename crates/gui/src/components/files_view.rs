@@ -7,6 +7,7 @@ use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _};
 
 use crate::app::WhatsAppApp;
+use crate::components::controls::{filter_tab, search_field_on_page, tab_row};
 use crate::platform::files::{self, Category, Entry};
 use crate::theme::ActiveProductTheme as _;
 use chrono::TimeZone as _;
@@ -543,24 +544,23 @@ impl Render for FilesView {
                             ),
                     ),
             )
-            .child(crate::components::text_field(&self.search))
-            .child(div().flex().flex_wrap().gap(metrics.space_sm()).children(
-                Category::ALL.into_iter().map(|category| {
-                    let selected = self.category == category;
-                    Button::new(category.label())
-                        .label(category.label())
-                        .small()
-                        .rounded(metrics.radius_xl())
-                        .when(selected, |b| b.primary())
-                        .when(!selected, |b| b.ghost())
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.category = category;
-                            view.visible = 100;
-                            view.page = 0;
-                            cx.notify();
-                        }))
-                }),
-            ))
+            .child(search_field_on_page(&self.search, cx))
+            .child(
+                tab_row(metrics).children(Category::ALL.into_iter().map(|category| {
+                    filter_tab(
+                        category.label(),
+                        category.label(),
+                        self.category == category,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.category = category;
+                        view.visible = 100;
+                        view.page = 0;
+                        cx.notify();
+                    }))
+                })),
+            )
             .child(
                 div()
                     .flex()
@@ -644,18 +644,14 @@ impl FilesView {
                 [(true, crate::tr!(Gallery)), (false, crate::tr!(Downloads))]
                     .into_iter()
                     .map(|(media, label)| {
-                        Button::new(label)
-                            .label(label)
-                            .rounded(metrics.radius_xl())
-                            .tab_stop(true)
-                            .when(self.media == media, |b| b.primary())
-                            .when(self.media != media, |b| b.ghost())
-                            .on_click(cx.listener(move |view, _, _, cx| {
+                        filter_tab(label, label, self.media == media, cx).on_click(cx.listener(
+                            move |view, _, _, cx| {
                                 view.media = media;
                                 view.visible = 100;
                                 view.page = 0;
                                 cx.notify();
-                            }))
+                            },
+                        ))
                     }),
             )
     }
@@ -739,13 +735,12 @@ impl FilesView {
                     .items_center()
                     .justify_between().child(self.mode_tabs(cx)).child(paging),
             )
-            .child(crate::components::text_field(&self.search))
+            .child(search_field_on_page(&self.search, cx))
             .child({
                 let current = self.media_kind.clone();
                 let size = self.tile_size;
-                let chip = |id: String, label: &'static str, on: bool| {
-                    Button::new(SharedString::from(id)).label(label).small().rounded(metrics.radius_xl()).tab_stop(true)
-                        .when(on,|b|b.primary()).when(!on,|b|b.ghost())
+                let chip = |id: String, label: &'static str, on: bool, cx: &App| {
+                    filter_tab(SharedString::from(id), label, on, cx)
                 };
                 div()
                     .flex()
@@ -753,7 +748,7 @@ impl FilesView {
                     .items_center()
                     .justify_between()
                     .gap(metrics.space_md())
-                    .child(div().flex().gap(metrics.space_sm()).children(
+                    .child(tab_row(metrics).children(
                         [
                             (None, crate::tr!(AllMedia)),
                             (Some(velo_core::MediaType::Image), crate::tr!(Photos)),
@@ -763,7 +758,7 @@ impl FilesView {
                         .into_iter()
                         .map(|(kind, label)| {
                             let on = current == kind;
-                            chip(format!("hub-kind-{label}"), label, on).on_click(cx.listener(
+                            chip(format!("hub-kind-{label}"), label, on, cx).on_click(cx.listener(
                                 move |view, _, _, cx| {
                                     view.media_kind = kind.clone(); view.page=0;
                                     cx.notify();
@@ -771,9 +766,9 @@ impl FilesView {
                             ))
                         }),
                     ))
-                    .child(div().flex().gap(metrics.space_sm()).children(
+                    .child(tab_row(metrics).children(
                         [(0u8, "S"), (1, "M"), (2, "L")].into_iter().map(|(value, label)| {
-                            chip(format!("hub-size-{value}"), label, size == value).on_click(
+                            chip(format!("hub-size-{value}"), label, size == value, cx).on_click(
                                 cx.listener(move |view, _, _, cx| {
                                     view.tile_size = value;
                                     cx.notify();

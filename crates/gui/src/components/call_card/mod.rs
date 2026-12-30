@@ -113,14 +113,16 @@ pub fn render_call_card(
     // Filling the window means filling it, up to the strip with the window's
     // own buttons: a wide margin leaves slices of the chats around the call.
     let (top, side) = if card.is_maximized() {
-        (maximized_top(metrics), metrics.space_sm())
+        (maximized_top(layout), metrics.space_sm())
     } else {
-        (inset, inset)
+        (layout.card_top(), inset)
     };
     let offset = if card.is_maximized() {
         gpui::Point::default()
     } else {
-        card.drawn_offset(layout.viewport(), inset)
+        let mut room = layout.viewport();
+        room.height -= layout.card_top() - inset;
+        card.drawn_offset(room, inset)
     };
     // Filled in as the card is painted, and read on the next drag. One frame
     // behind only on the very first paint, when nothing is being dragged yet.
@@ -203,11 +205,12 @@ pub fn render_call_card(
 
 /// Where a call that fills the window starts, below the window's own strip.
 /// A page has no strip of ours.
-fn maximized_top(metrics: Metrics) -> gpui::Pixels {
+fn maximized_top(layout: ResponsiveLayout) -> gpui::Pixels {
+    let metrics = layout.metrics();
     if cfg!(target_family = "wasm") {
         metrics.space_sm()
     } else {
-        gpui_component::TITLE_BAR_HEIGHT + metrics.space_xs()
+        layout.title_row_height() + metrics.space_xs()
     }
 }
 
@@ -272,9 +275,12 @@ fn expanded_card(
         .map_or_else(|| stage.is_video(), ActiveCall::shows_video);
     let (across, down) = if card.is_maximized() {
         let side = metrics.space_sm();
-        (side * 2.0, maximized_top(metrics) + side)
+        (side * 2.0, maximized_top(layout) + side)
     } else {
-        (metrics.space_xxl() * 2.0, metrics.space_xxl() * 2.0)
+        (
+            metrics.space_xxl() * 2.0,
+            layout.card_top() + metrics.space_xxl(),
+        )
     };
     let available = gpui::Size {
         width: (layout.viewport().width - across).max(gpui::px(0.0)),

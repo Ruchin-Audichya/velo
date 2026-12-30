@@ -20,10 +20,11 @@ use crate::app::{
     ChatFilter, ChatListCache, Destination, SelectDown, SelectUp, ToggleSelectedCommunity,
     WhatsAppApp,
 };
+use crate::components::controls::search_field;
 use crate::components::{EmptyState, render_chat_item};
 use crate::components::{command_button::CommandButton, parts};
 use crate::responsive::ResponsiveLayout;
-use crate::theme::Metrics;
+use crate::theme::{Metrics, material};
 
 use filters::render_filters;
 
@@ -134,7 +135,6 @@ pub fn render_chat_list(
         .flex()
         .flex_col()
         .h_full()
-        .bg(crate::theme::material::panel(cx, cx.theme().sidebar))
         // The invisible trailing resize handle remains in views/chat.
         .child(render_title_bar(
             props.destination,
@@ -300,26 +300,22 @@ fn render_search(
             // The field keeps its own surface. `appearance(false)` used to
             // strip it, which left a search box that looked like a label until
             // the caret appeared in it.
-            crate::components::text_field(&input)
-                .rounded_full()
-                .prefix(Icon::new(IconName::Search).text_color(cx.theme().muted_foreground))
-                .suffix(
-                    div()
-                        .mr(metrics.space_md())
-                        .px(metrics.space_xs())
-                        .rounded(metrics.radius_md())
-                        .bg(cx.theme().muted_foreground.opacity(0.09))
-                        .font_features(crate::components::parts::tabular())
-                        .text_size(metrics.text_meta())
-                        .text_color(parts::faint(cx))
-                        // Naming the shortcut is how anyone finds out it exists.
-                        .child(if cfg!(target_os = "macos") {
-                            "⌘K"
-                        } else {
-                            "Ctrl K"
-                        }),
-                )
-                .cleanable(true),
+            search_field(&input, cx).suffix(
+                div()
+                    .mr(metrics.space_md())
+                    .px(metrics.space_xs())
+                    .rounded(metrics.radius_md())
+                    .bg(cx.theme().muted_foreground.opacity(0.09))
+                    .font_features(crate::components::parts::tabular())
+                    .text_size(metrics.text_meta())
+                    .text_color(parts::faint(cx))
+                    // Naming the shortcut is how anyone finds out it exists.
+                    .child(if cfg!(target_os = "macos") {
+                        "⌘K"
+                    } else {
+                        "Ctrl K"
+                    }),
+            ),
         )
 }
 
@@ -510,7 +506,7 @@ fn render_message_hits(
             .py(metrics.space_sm())
             .rounded(metrics.radius_md())
             .cursor_pointer()
-            .hover(|row| row.bg(cx.theme().list_hover))
+            .hover(|row| row.bg(material::hovered_row(cx)))
             .on_click(move |_, window, cx| {
                 let (jid, id) = (jid.clone(), id.clone());
                 entity.update(cx, |app, cx| app.open_search_hit(jid, id, window, cx));
