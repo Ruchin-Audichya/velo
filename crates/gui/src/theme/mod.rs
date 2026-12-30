@@ -52,6 +52,8 @@ pub struct TickInks {
 #[derive(Debug, Clone, Copy)]
 pub struct Ticks {
     pub sent: TickInks,
+    /// For the microphone of a voice note somebody sent us.
+    pub received: TickInks,
     pub background: TickInks,
     pub sidebar: TickInks,
     pub list_active: TickInks,
@@ -91,6 +93,7 @@ impl Ticks {
                 delivered: sent_delivered,
                 read: sent_read,
             },
+            received: off(palette.message_received),
             background: off(palette.background),
             sidebar: off(palette.sidebar),
             list_active: off(palette.list_active),

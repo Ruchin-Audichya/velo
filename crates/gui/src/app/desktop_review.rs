@@ -27,6 +27,9 @@
 //! VELO_REVIEW_QUICK_ROW gives the row other emoji, with spaces between.
 //! VELO_REVIEW_CHAT=sticker-reactions, with -hover, -list or -picker after it,
 //! shows reactions with stickers.
+//! VELO_REVIEW_CHAT=voice or voice-group shows voice notes in every state, and
+//! VELO_REVIEW_HEIGHT makes the window tall enough for all of them;
+//! VELO_REVIEW_VOICE_RIGHT=1 puts your own picture on the right.
 //! VELO_REVIEW_RECORDING=live, paused, listening or asking shows the message
 //! box while a voice note is recorded.
 //! VELO_REVIEW_CHAT=announcements shows a community's posts, and
@@ -954,6 +957,10 @@ fn review_chat_polish(
             seed_runs_review_chat(app, mode);
             app.select_chat("review-runs@g.us".into(), ChatOpen::ToCompose, window, cx);
         }
+        "voice" | "voice-group" => {
+            let jid = seed_voice_review_chat(app, mode == "voice-group");
+            app.select_chat(jid.into(), ChatOpen::ToCompose, window, cx);
+        }
         "private-reply" => {
             seed_runs_review_chat(app, "runs");
             let group = "review-runs@g.us";
@@ -1533,6 +1540,155 @@ fn seed_runs_review_chat(app: &mut WhatsAppApp, mode: &str) {
     }
     app.chats.push(Arc::new(group));
     app.invalidate_chat_cache();
+}
+
+/// A row of the voice scenes.
+#[derive(Clone, Copy)]
+enum VoiceRow {
+    Text(&'static str),
+    /// Seconds, and how far it got.
+    Note(u32, velo_core::MessageStatus),
+    /// The one that is playing.
+    Playing(u32),
+    /// Not on this computer yet.
+    Remote(u32, velo_core::MessageStatus),
+}
+
+/// Voice notes in every state, alone and in runs mixed with text. One of the
+/// two people in the group has no picture. Answers the chat to open.
+fn seed_voice_review_chat(app: &mut WhatsAppApp, group: bool) -> &'static str {
+    use VoiceRow::{Note, Playing, Remote, Text};
+    use velo_core::MessageStatus::{Delivered, Failed, Pending, Played, Read, Sent};
+    const OWN: &str = "1@lid";
+    const ME: &str = "Me";
+    const MIRA: &str = "sample1@example.invalid";
+    const KAI: &str = "sample2@example.invalid";
+    let jid = if group {
+        "review-voice@g.us"
+    } else {
+        "sample1@example.invalid"
+    };
+    app.account_lid = Some(OWN.into());
+    review_member_picture(app, OWN);
+    // Incoming notes are Pending until this account plays them, as from the
+    // store.
+    let rows: Vec<(&str, VoiceRow)> = if group {
+        vec![
+            (MIRA, Note(14, Played)),
+            (MIRA, Note(9, Pending)),
+            (MIRA, Text("That is all")),
+            (KAI, Note(21, Pending)),
+            // Everybody has it, everybody saw it, everybody listened to it.
+            (ME, Note(14, Delivered)),
+            (ME, Note(5, Read)),
+            (ME, Note(8, Played)),
+            (KAI, Text("Got it")),
+            (KAI, Playing(33)),
+            (KAI, Remote(75, Pending)),
+            (MIRA, Remote(4, Played)),
+        ]
+    } else {
+        vec![
+            (ME, Note(5, Failed)),
+            (MIRA, Note(9, Pending)),
+            (ME, Note(5, Pending)),
+            (MIRA, Note(9, Played)),
+            (ME, Note(5, Sent)),
+            (MIRA, Remote(9, Pending)),
+            (ME, Note(5, Delivered)),
+            (MIRA, Remote(180, Played)),
+            (ME, Note(5, Read)),
+            (MIRA, Text("Can you talk?")),
+            (ME, Note(14, Played)),
+            (MIRA, Playing(14)),
+            (MIRA, Note(3, Pending)),
+            (MIRA, Text("And bring the keys")),
+            (ME, Text("On my way")),
+            (ME, Note(3, Read)),
+            (ME, Note(60, Read)),
+            (ME, Note(5, Delivered)),
+        ]
+    };
+    let mut chat = Chat::new(jid.into());
+    chat.is_group = group;
+    chat.name = if group { "Studio collective" } else { "Mira" }.into();
+    let now = velo_core::clock::now_utc();
+    let count = rows.len() as i64;
+    for (i, (sender, row)) in rows.into_iter().enumerate() {
+        let id = format!("review-voice-{i}");
+        let body = match row {
+            Text(body) => body,
+            _ => "",
+        };
+        let mut msg = if sender == ME {
+            ChatMessage::new_outgoing(id.clone(), body.into())
+        } else {
+            ChatMessage::new_incoming(id.clone(), sender.into(), body.into())
+        };
+        if group && sender != ME {
+            msg.sender_name = Some(if sender == KAI { "Kai" } else { "Mira" }.into());
+        }
+        msg.is_read = true;
+        msg.timestamp = now - chrono::TimeDelta::minutes(count - i as i64);
+        let (secs, status, here) = match row {
+            Text(_) => (None, if sender == ME { Read } else { Pending }, true),
+            Note(secs, status) => (Some(secs), status, true),
+            Playing(secs) => (Some(secs), Played, true),
+            Remote(secs, status) => (Some(secs), status, false),
+        };
+        msg.status = status;
+        if let Some(secs) = secs {
+            // Speech has loud and quiet stretches, and no two notes the same.
+            let wave = (0..64)
+                .map(|n| {
+                    let at = n as f32 * 0.55 + i as f32;
+                    (18. + 75. * (at.sin() * (at * 0.37).cos()).abs()) as u8
+                })
+                .collect();
+            let bytes = if here { vec![0; 64] } else { Vec::new() };
+            msg.is_text = false;
+            msg.media = Some(
+                velo_core::MediaContent::audio(
+                    Arc::new(bytes),
+                    "audio/ogg".into(),
+                    Some(secs),
+                    Some(Arc::new(wave)),
+                )
+                .with_voice_note(true)
+                .with_download((!here).then(|| velo_core::DownloadableMedia {
+                    direct_path: "/synthetic-only".into(),
+                    media_key: vec![],
+                    file_enc_sha256: vec![],
+                    file_sha256: vec![],
+                    static_url: None,
+                    is_thumbnail: false,
+                    file_length: u64::from(secs) * 2_300,
+                    mime_type: "audio/ogg".into(),
+                    duration_secs: Some(secs),
+                    download_type: wacore::download::MediaType::Audio,
+                })),
+            );
+        }
+        if let Playing(secs) = row {
+            app.review_playing = Some((
+                id,
+                crate::components::message_bubble::AudioProgress {
+                    fraction: 0.4,
+                    total_secs: secs as f32,
+                },
+            ));
+        }
+        chat.messages.push(msg);
+    }
+    app.chats.push(Arc::new(chat));
+    // After the chat: a direct one carries its own picture.
+    let key = "review-member-sample1@example.invalid";
+    review_member_picture(app, MIRA);
+    if let Some(chat) = app.find_chat_mut(MIRA) {
+        chat.avatar_cache_key = Some(key.into());
+    }
+    app.invalidate_chat_cache();
+    jid
 }
 
 fn seed_unread_review_chat(app: &mut WhatsAppApp) {
@@ -2115,6 +2271,7 @@ fn synthetic_desktop() {
             theme::material::native_enabled(cx)
         );
         let width = std::env::var("VELO_REVIEW_WIDTH").map_or(1140., |v| v.parse().unwrap());
+        let height = std::env::var("VELO_REVIEW_HEIGHT").map_or(704., |v| v.parse().unwrap());
         let passive = std::env::var_os("VELO_REVIEW_PASSIVE").is_some();
         let options = WindowOptions {
             window_background: theme::material::appearance(cx),
@@ -2129,7 +2286,7 @@ fn synthetic_desktop() {
             show: !passive,
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(width), px(704.)),
+                size(px(width), px(height)),
                 cx,
             ))),
             titlebar: Some(gpui::TitlebarOptions {
@@ -2553,7 +2710,6 @@ fn synthetic_desktop() {
                             super::recording::REHEARSAL.into(),
                             crate::components::message_bubble::AudioProgress {
                                 fraction: 0.42,
-                                elapsed_secs: 5.0,
                                 total_secs: 12.0,
                             },
                         ));
@@ -3251,6 +3407,7 @@ impl Render for PhotoSheet {
                             starts_run: ix == 0 || from(ix - 1) != from(ix),
                             picture_place: None,
                             in_sight: Default::default(),
+                            voice_sender: None,
                             meets_above: ix > 0 && from(ix - 1) == from(ix),
                             meets_below: from(ix + 1) == from(ix),
                             video_poster: None,

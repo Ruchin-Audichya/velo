@@ -816,7 +816,8 @@ impl WhatsAppApp {
                 "audio/ogg; codecs=opus".to_string(),
                 Some(duration_secs),
                 Some(envelope),
-            ),
+            )
+            .with_voice_note(true),
         );
 
         // The bubble shows the quote too, or the sender sees a bare note

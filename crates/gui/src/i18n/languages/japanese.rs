@@ -320,8 +320,6 @@ translation! {
     OneMoreMessage => "ほか 1 件のメッセージ";
     TestNotificationWorks => "通知は正常に動作しています。";
     Download => "ダウンロード";
-    Preparing => "準備中…";
-    Unavailable => "利用できません";
     Pause => "一時停止";
     Play => "再生";
     DownloadAudio => "音声をダウンロード";
@@ -918,6 +916,10 @@ translation! {
     ListenBeforeSending => "送信前に聞く";
     DeleteThisRecording => "この録音を削除しますか？";
     KeepRecording => "残す";
+    VoiceNotListened => "まだ聞かれていません";
+    VoiceListened => "聞かれました";
+    VoiceNew => "まだ聞いていません";
+    VoicePlayedByYou => "聞きました";
 }
 
 sentences! {

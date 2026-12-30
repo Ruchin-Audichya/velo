@@ -367,7 +367,10 @@ use std::path::PathBuf;
 ///
 /// 72 adds `MarkAudioPlayed.silent`. An older daemon would ignore it and send
 /// a played receipt that the user switched off.
-pub const PROTOCOL_VERSION: u32 = 72;
+///
+/// 73 adds `MediaContent.is_voice_note`. An older daemon would never set it,
+/// and every voice note would be drawn as a sound file.
+pub const PROTOCOL_VERSION: u32 = 73;
 
 /// Where the daemon's web bridge listens when nobody says otherwise.
 ///

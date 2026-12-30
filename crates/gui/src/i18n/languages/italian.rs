@@ -320,8 +320,6 @@ translation! {
     OneMoreMessage => "1 altro messaggio";
     TestNotificationWorks => "Le notifiche funzionano.";
     Download => "Scarica";
-    Preparing => "Preparazione…";
-    Unavailable => "Non disponibile";
     Pause => "Pausa";
     Play => "Riproduci";
     DownloadAudio => "Scarica audio";
@@ -918,6 +916,10 @@ translation! {
     ListenBeforeSending => "Ascolta prima di inviare";
     DeleteThisRecording => "Eliminare questa registrazione?";
     KeepRecording => "Mantieni";
+    VoiceNotListened => "Non ancora ascoltato";
+    VoiceListened => "Ascoltato";
+    VoiceNew => "Non l’hai ancora ascoltato";
+    VoicePlayedByYou => "L’hai ascoltato";
 }
 
 sentences! {

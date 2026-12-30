@@ -452,8 +452,6 @@ translation! {
     OneMoreMessage => "رسالة أخرى";
     TestNotificationWorks => "إشعاراتك تعمل.";
     Download => "تنزيل";
-    Preparing => "جارٍ التجهيز…";
-    Unavailable => "غير متاح";
     Pause => "إيقاف مؤقت";
     Play => "تشغيل";
     DownloadAudio => "تنزيل الملف الصوتي";
@@ -1226,8 +1224,6 @@ translation! {
     ShowControls => "إظهار أزرار التحكم · F";
     FullScreenWord => "ملء الشاشة";
     HideControls => "إخفاء أزرار التحكم · F";
-    PlayedByRecipient => "تم التشغيل من المستلم";
-    Listened => "تم الاستماع";
     PlaySound => "تشغيل الصوت";
     DeletedMark => "⊘ محذوفة";
     StatusPostingLater => "نشر تحديث الحالة غير متاح بعد";
@@ -1333,6 +1329,10 @@ translation! {
     ListenBeforeSending => "الاستماع قبل الإرسال";
     DeleteThisRecording => "حذف هذا التسجيل؟";
     KeepRecording => "احتفاظ";
+    VoiceNotListened => "لم يُستمع إليها بعد";
+    VoiceListened => "تم الاستماع إليها";
+    VoiceNew => "لم تستمع إلى هذه بعد";
+    VoicePlayedByYou => "لقد استمعت إلى هذه";
 }
 
 sentences! {

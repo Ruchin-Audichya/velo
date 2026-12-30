@@ -587,6 +587,10 @@ tokens! {
     waveform_knob = scaled(9.0);
     /// Every icon of a voice note, in its bubble and while recording.
     voice_icon = scaled(22.0);
+    /// Who recorded it, and the microphone on that picture's corner.
+    voice_picture = dense(38.0);
+    voice_mic = scaled(18.0);
+    voice_mic_icon = scaled(12.0);
 
     // ---- layout -------------------------------------------------------
     //

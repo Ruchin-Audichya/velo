@@ -11,7 +11,7 @@ const ANA: &str = "111@example.invalid";
 const BEN: &str = "222@example.invalid";
 const ME: &str = "";
 
-/// A message: who wrote it, and how many lines it has.
+/// A message: who wrote it, and how many lines it has. None is a voice note.
 type Line = (&'static str, usize);
 
 struct Chatting {
@@ -22,12 +22,18 @@ struct Chatting {
 
 fn message(ix: usize, (who, lines): Line) -> ChatMessage {
     let id = format!("m{ix}");
-    let text = vec!["words"; lines].join("\n");
+    let text = vec!["words"; lines.max(1)].join("\n");
     let mut message = if who == ME {
         fixtures::outgoing(&id, &text)
     } else {
         fixtures::message(&id, who, &text)
     };
+    if lines == 0 {
+        let mut voice = fixtures::media(velo_core::MediaType::Audio);
+        voice.is_voice_note = true;
+        message.content.clear();
+        message.media = Some(voice);
+    }
     message.timestamp = fixtures::at(ix as i64);
     message
 }
@@ -148,22 +154,29 @@ impl Chatting {
             let to = (from..self.lines.len())
                 .find(|ix| self.lines[*ix].0 != who)
                 .unwrap_or(self.lines.len());
+            let beside: Vec<usize> = (from..to).filter(|ix| self.lines[*ix].1 > 0).collect();
             let run = from..to;
-            let (first, last) = (from, to - 1);
             from = to;
+            let (Some(first), Some(last)) = (beside.first(), beside.last()) else {
+                continue;
+            };
             let on_screen: Vec<usize> = shown
                 .iter()
                 .copied()
                 .filter(|ix| run.contains(ix))
                 .collect();
-            if who == ME || on_screen.is_empty() {
+            if who == ME
+                || on_screen.is_empty()
+                || on_screen.last().unwrap() < first
+                || on_screen.first().unwrap() > last
+            {
                 continue;
             }
             let mut top = line - size;
-            if on_screen.contains(&first) {
+            if on_screen.contains(first) {
                 top = top.max(self.bounds(format!("msg-m{first}")).unwrap().top());
             }
-            if on_screen.contains(&last) {
+            if on_screen.contains(last) {
                 top = top.min(self.bounds(format!("msg-m{last}")).unwrap().bottom() - size);
             }
             let left = self
@@ -220,8 +233,9 @@ fn same(found: &[Bounds<Pixels>], expected: &[Bounds<Pixels>], at: &str) {
 fn mixed() -> Vec<Line> {
     let mut lines = vec![(BEN, 2), (ANA, 1)];
     lines.extend([(BEN, 4); 9]);
-    lines.extend([(ME, 3), (ME, 1), (ANA, 1), (ANA, 2)]);
-    lines.extend([(BEN, 1), (BEN, 3), (BEN, 5)]);
+    lines.extend([(ME, 3), (ME, 1), (ANA, 1), (BEN, 0), (BEN, 0), (ANA, 2)]);
+    // Voice notes at the start, between and at the end.
+    lines.extend([(BEN, 0), (BEN, 3), (BEN, 0), (BEN, 0), (BEN, 5), (BEN, 0)]);
     lines.extend([(ANA, 6); 5]);
     lines
 }
@@ -287,8 +301,8 @@ fn a_direct_chat_has_no_pictures(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
-fn own_messages_have_no_picture(cx: &mut gpui::TestAppContext) {
-    let mut chat = open(cx, true, &[(ME, 1), (ME, 2)]);
+fn own_messages_and_voice_notes_have_no_picture_beside_them(cx: &mut gpui::TestAppContext) {
+    let mut chat = open(cx, true, &[(ME, 1), (ANA, 0), (ANA, 0), (ME, 2)]);
     assert!(chat.pictures().is_empty());
 }
 
@@ -324,7 +338,7 @@ fn a_row_that_grows_and_a_smaller_window_move_it_at_once(cx: &mut gpui::TestAppC
         app.update(&mut chat.cx, |app, cx| {
             let chat = app.find_chat_mut(fixtures::GROUP).unwrap();
             for message in &mut chat.messages {
-                if grown.contains(&message.id) {
+                if grown.contains(&message.id) && message.media.is_none() {
                     message.content.push_str("\none more line");
                 }
             }

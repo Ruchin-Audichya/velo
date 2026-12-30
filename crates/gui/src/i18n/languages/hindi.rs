@@ -436,13 +436,15 @@ translation! {
     NoVotesYet => "अभी तक कोई वोट नहीं";
     OnePersonVoted => "1 व्यक्ति ने वोट दिया";
     Download => "डाउनलोड";
-    Preparing => "तैयार हो रहा है…";
-    Unavailable => "उपलब्ध नहीं";
     Pause => "रोकें";
     Play => "चलाएँ";
     DownloadAudio => "ऑडियो डाउनलोड करें";
     DownloadingAudio => "ऑडियो डाउनलोड हो रहा है…";
     AudioUnavailable => "ऑडियो उपलब्ध नहीं";
+    VoiceNotListened => "अभी सुना नहीं गया";
+    VoiceListened => "सुना गया";
+    VoiceNew => "आपने इसे अभी नहीं सुना";
+    VoicePlayedByYou => "आपने इसे सुन लिया";
     PlaybackSpeed => "चलाने की गति";
     NotSent => "नहीं भेजा गया";
     NotSentRetry => "नहीं भेजा गया · फिर कोशिश करें";

@@ -4,30 +4,30 @@
 //! only summary there is: where the loud parts are, and how far in you have
 //! got. That makes the waveform a control rather than decoration — it is the
 //! scrub bar, and clicking it seeks.
+//!
+//! It is one line: who recorded it, play, the sound, how long it is. The time
+//! and the ticks are the bubble's own, placed by the code that places them
+//! beside a text.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, Entity, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    ParentElement, Pixels, SharedString, StatefulInteractiveElement as _, Styled, canvas, div,
-    prelude::FluentBuilder as _,
+    AnyElement, App, Bounds, Entity, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+    ParentElement, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled, canvas,
+    div, prelude::FluentBuilder as _,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::tooltip::Tooltip;
 use gpui_component::{Disableable as _, Icon, IconName, Sizable as _};
 
+use super::voice::VoiceNote;
 use crate::app::WhatsAppApp;
-use crate::components::ProductIcon;
 use crate::components::parts;
+use crate::components::{Avatar, ProductIcon};
 use crate::theme::{ActiveProductTheme as _, Metrics};
 use velo_core::MediaContent;
-
-/// How many bars the player draws.
-///
-/// `velo-audio` emits 64 buckets and WhatsApp ships 64 too, so this is a
-/// straight read at the common case; anything else is resampled onto it.
-const BARS: usize = 48;
 
 /// Playback speeds, in the order the chip cycles through them.
 pub const SPEEDS: [f32; 6] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5];
@@ -61,73 +61,90 @@ impl AudioLoadState {
         }
     }
 
-    fn status(self) -> Option<&'static str> {
-        match self {
-            Self::Ready => None,
-            Self::Downloadable => Some(crate::tr!(Download)),
-            Self::Downloading => Some(crate::tr!(Downloading)),
-            Self::Preparing => Some(crate::tr!(Preparing)),
-            Self::Unavailable => Some(crate::tr!(Unavailable)),
-        }
-    }
-
     fn can_activate(self) -> bool {
         matches!(self, Self::Ready | Self::Downloadable | Self::Preparing)
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn render_audio_player(
-    media_content: MediaContent,
-    message_id: String,
-    listened: Option<&'static str>,
-    is_playing: bool,
+/// What one line of audio needs, read out before the row is built.
+pub(super) struct AudioRow {
+    pub media: MediaContent,
+    pub message_id: String,
+    /// `None` for a sound file, which nobody is pictured on.
+    pub voice: Option<VoiceNote>,
+    pub is_playing: bool,
     // Progress only means anything for the clip that is actually loaded; a
     // second voice note in the same conversation must not borrow its
     // position, so the list hands this row `None` unless it is the one
     // playing. Read out there rather than here: the app is already leased to
     // build this row, and reading it again panics.
-    audio: Option<super::AudioProgress>,
-    speed: f32,
-    is_downloading: bool,
-    is_preparing: bool,
-    entity: Entity<WhatsAppApp>,
-    cx: &App,
-) -> impl IntoElement + use<> {
+    pub progress: Option<super::AudioProgress>,
+    pub speed: f32,
+    pub is_downloading: bool,
+    pub is_preparing: bool,
+    /// The widest the whole line may get, the time and the ticks included.
+    pub room: Pixels,
+}
+
+/// A line of audio, and what follows the time and the ticks: the picture,
+/// where [`super::voice::picture_at_end`] puts it there.
+pub(super) struct AudioLine {
+    pub line: AnyElement,
+    pub after_time: Option<AnyElement>,
+}
+
+pub(super) fn render_audio(row: AudioRow, entity: Entity<WhatsAppApp>, cx: &App) -> AudioLine {
     let metrics = cx.product().metrics;
-    let has_data = media_content.has_data();
-    let state = AudioLoadState::from_presence(
-        has_data,
-        media_content.can_download(),
+    let AudioRow {
+        media,
+        message_id,
+        voice,
+        is_playing,
+        progress: audio,
+        speed,
         is_downloading,
         is_preparing,
-    );
+        room,
+    } = row;
+    let has_data = media.has_data();
+    let state =
+        AudioLoadState::from_presence(has_data, media.can_download(), is_downloading, is_preparing);
 
-    let progress = audio.map_or(0.0, |audio| audio.fraction);
-    let elapsed = audio
-        .filter(|audio| audio.fraction > 0.0)
-        .map(|audio| audio.elapsed_secs as u32);
-    let duration = media_content.duration_secs.or_else(|| {
+    let progress = shown_progress(audio.map_or(0.0, |audio| audio.fraction), is_playing);
+    let duration = media.duration_secs.or_else(|| {
         audio
             .map(|audio| audio.total_secs as u32)
             .filter(|seconds| *seconds > 0)
     });
-    let bars = resample(media_content.waveform.as_ref().map(|w| w.as_slice()), BARS);
+    let bars = resample(
+        media.waveform.as_ref().map(|w| w.as_slice()),
+        super::voice::bar_count(duration).min(bars_that_fit(room, voice.is_some(), metrics)),
+    );
 
-    div()
-        .flex()
+    let at_end = voice
+        .as_ref()
+        .is_some_and(|note| super::voice::picture_at_end(note.state));
+    let picture = voice.map(|note| render_sender(note, at_end, &message_id, metrics, cx));
+    let (before, after_time) = if at_end {
+        (None, picture)
+    } else {
+        (picture, None)
+    };
+
+    let line = div()
+        .flex_1()
         .min_w_0()
-        .flex_wrap()
+        .flex()
         .items_center()
         .gap(metrics.space_lg())
+        .children(before)
         .child(render_play_button(
-            &media_content,
+            &media,
             message_id.clone(),
             is_playing,
             state,
             entity.clone(),
             metrics,
-            cx,
         ))
         .child(gpui::left_to_right(render_waveform(
             bars,
@@ -141,75 +158,136 @@ pub(super) fn render_audio_player(
         .child(
             div()
                 .flex()
-                .flex_col()
-                .items_end()
                 .flex_shrink_0()
-                .font_features(crate::components::parts::tabular())
-                .text_size(metrics.text_meta())
-                .text_color(cx.theme().muted_foreground)
-                // Counts up while playing, shows the total at rest — the same
-                // number a listener wants at each moment.
-                .child(format_clock(elapsed.or(duration)))
-                .when_some(listened, |el, label| {
-                    el.child(div().text_color(cx.theme().ring).child(label))
-                })
-                .children(state.status().map(|status| {
+                .items_center()
+                .gap(metrics.space_sm())
+                .child(
                     div()
-                        .text_size(metrics.text_micro())
+                        .font_features(parts::tabular())
+                        .text_size(metrics.text_meta())
                         .text_color(cx.theme().muted_foreground)
-                        .child(status)
-                })),
+                        .child(format_clock(duration.map(|secs| secs_left(secs, progress)))),
+                )
+                .when(is_playing, |el| {
+                    el.child(render_speed(&message_id, speed, entity, metrics, cx))
+                }),
         )
-        .child(render_speed_chip(&message_id, speed, entity, metrics, cx))
+        .into_any_element();
+    AudioLine { line, after_time }
+}
+
+/// Who recorded it, with the microphone that says how far it got.
+fn render_sender(
+    note: VoiceNote,
+    at_end: bool,
+    message_id: &str,
+    metrics: Metrics,
+    cx: &App,
+) -> AnyElement {
+    let product = cx.product();
+    let state = note.state;
+    let sender = note.sender.unwrap_or_default();
+    let label = state.mic_label();
+    let ground = product.hsla(if state.is_mine() {
+        product.palette.message_sent
+    } else {
+        product.palette.message_received
+    });
+    // As far from the bubble's side as from its top and bottom. A line of
+    // text needs more there, and that is what the bubble's padding is for.
+    let inset = metrics.bubble_padding_y() - metrics.bubble_padding_x();
+    let overhang = -metrics.space_xs();
+    let id: SharedString = format!("voice-mic-{message_id}").into();
+    let selector = id.clone();
+    div()
+        .id(id)
+        .debug_selector(move || selector.to_string())
+        .relative()
+        .flex_shrink_0()
+        .map(|el| if at_end { el.mr(inset) } else { el.ml(inset) })
+        .role(Role::Image)
+        .aria_label(label)
+        .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+        .child(
+            Avatar::new(sender.jid, &sender.name, metrics.voice_picture())
+                .picture(sender.picture, None),
+        )
+        .child(
+            div()
+                .absolute()
+                .bottom(overhang)
+                .map(|el| {
+                    if at_end {
+                        el.left(overhang)
+                    } else {
+                        el.right(overhang)
+                    }
+                })
+                .size(metrics.voice_mic())
+                .rounded_full()
+                .bg(ground)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    Icon::from(ProductIcon::NoteMic)
+                        .size(metrics.voice_mic_icon())
+                        .text_color(state.mic_colour(cx)),
+                ),
+        )
+        .into_any_element()
 }
 
 fn render_play_button(
-    media_content: &MediaContent,
+    media: &MediaContent,
     message_id: String,
     is_playing: bool,
     state: AudioLoadState,
     entity: Entity<WhatsAppApp>,
     metrics: Metrics,
-    _cx: &App,
 ) -> impl IntoElement + use<> {
-    let data = media_content.data.clone();
-    let downloadable = media_content.downloadable.clone();
+    let data = media.data.clone();
+    let downloadable = media.downloadable.clone();
     let id: SharedString = format!("play-{message_id}").into();
     let icon = match state {
-        AudioLoadState::Ready => Icon::from(if is_playing {
-            ProductIcon::Pause
-        } else {
-            ProductIcon::Play
-        }),
         AudioLoadState::Downloadable => Icon::new(IconName::ArrowDown),
         AudioLoadState::Downloading => Icon::new(IconName::LoaderCircle),
         // The preparation is still cancellable as a playback intent: a
         // second tap must be able to pause it before the stream exists.
-        AudioLoadState::Preparing => Icon::from(if is_playing {
-            ProductIcon::Pause
-        } else {
-            ProductIcon::Play
-        }),
-        AudioLoadState::Unavailable => Icon::from(ProductIcon::Play),
+        AudioLoadState::Ready | AudioLoadState::Preparing if is_playing => {
+            ProductIcon::NotePause.into()
+        }
+        _ => ProductIcon::NotePlay.into(),
     };
-    let tooltip = match state {
-        AudioLoadState::Ready if is_playing => crate::tr!(Pause),
-        AudioLoadState::Ready => crate::tr!(Play),
-        AudioLoadState::Downloadable => crate::tr!(DownloadAudio),
-        AudioLoadState::Downloading => crate::tr!(DownloadingAudio),
-        AudioLoadState::Preparing if is_playing => crate::tr!(PauseWhenAudioIsReady),
-        AudioLoadState::Preparing => crate::tr!(PlayWhenAudioIsReady),
-        AudioLoadState::Unavailable => crate::tr!(AudioUnavailable),
+    let label: SharedString = match state {
+        AudioLoadState::Ready if is_playing => crate::tr!(Pause).into(),
+        AudioLoadState::Ready => crate::tr!(Play).into(),
+        AudioLoadState::Downloadable => {
+            match super::voice::size_to_fetch(media).and_then(super::media::format_bytes) {
+                Some(size) => format!("{} · {size}", crate::tr!(DownloadAudio)).into(),
+                None => crate::tr!(DownloadAudio).into(),
+            }
+        }
+        AudioLoadState::Downloading => crate::tr!(DownloadingAudio).into(),
+        AudioLoadState::Preparing if is_playing => crate::tr!(PauseWhenAudioIsReady).into(),
+        AudioLoadState::Preparing => crate::tr!(PlayWhenAudioIsReady).into(),
+        AudioLoadState::Unavailable => crate::tr!(AudioUnavailable).into(),
     };
+    // Easier to hit than the icon is large, without pushing its neighbours.
+    let frame = metrics.icon_button();
+    let spare = (metrics.voice_icon() - frame) / 2.0;
 
     Button::new(id)
-        .icon(icon.size(metrics.icon_small()))
-        .primary()
+        // A child, because a button gives its own icon a size of its own.
+        .child(icon.size(metrics.voice_icon()))
+        .text()
+        .w(frame)
+        .h(frame)
+        .mx(spare)
         .rounded_full()
-        .w(metrics.avatar_inline())
-        .h(metrics.avatar_inline())
         .disabled(!state.can_activate())
-        .tooltip(tooltip)
+        .accessibility_label(label.clone())
+        .tooltip(label)
         .when(state.can_activate(), |button| button.cursor_pointer())
         .on_click(move |_, _window, cx| {
             cx.stop_propagation();
@@ -242,8 +320,12 @@ fn render_waveform(
     let height = metrics.waveform_height();
     let played = cx.theme().primary;
     let remaining = parts::faint(cx);
-    let playhead = cx.theme().foreground;
+    let knob = metrics.waveform_knob();
+    let tallest = metrics.waveform_bars();
     let count = bars.len().max(1);
+    // As wide as its bars: a click and the playhead are fractions of it.
+    let width = metrics.waveform_bar_width() * count as f32
+        + metrics.waveform_bar_gap() * (count - 1) as f32;
 
     // A pointer position is in window coordinates; turning it into a fraction
     // needs the strip's own resolved bounds, which only exist after layout.
@@ -254,7 +336,7 @@ fn render_waveform(
     div()
         .id(id)
         .relative()
-        .flex_1()
+        .w(width)
         .min_w_0()
         .h(height)
         .flex()
@@ -283,7 +365,7 @@ fn render_waveform(
                 .w(metrics.waveform_bar_width())
                 // A floor so silence still reads as part of the clip rather
                 // than a gap in it.
-                .h((height * (level as f32 / 100.0)).max(metrics.bar_thin()))
+                .h((tallest * (level as f32 / 100.0)).max(metrics.bar_thin()))
                 .rounded_full()
                 .bg(if position <= progress {
                     played
@@ -297,30 +379,28 @@ fn render_waveform(
             el.child(
                 div()
                     .absolute()
-                    .top_0()
-                    .bottom_0()
+                    .top((height - knob) / 2.0)
                     .left(gpui::relative(progress))
-                    .w(metrics.bar_thin())
+                    .ml(-knob / 2.0)
+                    .size(knob)
                     .rounded_full()
-                    .bg(playhead),
+                    .bg(played),
             )
         })
 }
 
-/// 1× / 1.5× / 2×, cycled by clicking.
+/// 1× / 1.5× / 2×, cycled by clicking. Only there while the note plays.
 ///
 /// A `Button`, because changing playback speed is a command: a styled `div`
 /// carries no focus handle and no keyboard activation, so the control was
 /// reachable with a pointer and by nothing else.
-fn render_speed_chip(
+fn render_speed(
     message_id: &str,
     speed: f32,
     entity: Entity<WhatsAppApp>,
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    let is_default = (speed - 1.0).abs() < f32::EPSILON;
-
     Button::new(
         // Per message: a GPUI id is scoped to its first identified ancestor,
         // and every voice note in a conversation is a sibling of the rest, so
@@ -328,28 +408,28 @@ fn render_speed_chip(
         SharedString::from(format!("playback-speed-{message_id}")),
     )
     .label(format_speed(speed))
-    .outline()
+    .text()
     .xsmall()
-    .rounded_full()
-    // The button's own fill and border are the received bubble's colours, so
-    // the pill showed only on sent ones.
-    .border_color(cx.theme().muted_foreground.opacity(0.35))
     .flex_shrink_0()
-    .font_features(crate::components::parts::tabular())
-    .text_size(metrics.text_micro())
-    // Quiet at 1×, lit once it departs from it: the chip only needs to draw
-    // attention when it is doing something.
-    .text_color(if is_default {
-        cx.theme().muted_foreground
-    } else {
-        cx.theme().primary
-    })
+    .font_features(parts::tabular())
+    .font_weight(gpui::FontWeight::SEMIBOLD)
+    .text_size(metrics.text_meta())
+    .text_color(cx.theme().foreground)
     .tooltip(crate::tr!(PlaybackSpeed))
     .cursor_pointer()
     .on_click(move |_, _window, cx| {
         cx.stop_propagation();
         entity.update(cx, |app, cx| app.cycle_playback_speed(cx));
     })
+}
+
+/// How far to draw it. A note that has played to its end is a note at rest.
+fn shown_progress(fraction: f32, is_playing: bool) -> f32 {
+    if !is_playing && fraction >= 0.999 {
+        0.0
+    } else {
+        fraction.clamp(0.0, 1.0)
+    }
 }
 
 /// Where a click at `x` falls along `bounds`, as `0.0..=1.0`.
@@ -406,6 +486,20 @@ fn format_speed(speed: f32) -> String {
         format!("{speed:.2}×")
     }
 }
+/// The length of a note at rest, and what is left of one that is playing.
+fn secs_left(duration: u32, progress: f32) -> u32 {
+    (duration as f32 * (1.0 - progress)).ceil() as u32
+}
+
+/// How many bars leave space for everything else on the line, so a note in a
+/// narrow window is a shorter one and not a second line.
+fn bars_that_fit(room: Pixels, pictured: bool, metrics: Metrics) -> usize {
+    const FEWEST: usize = 10;
+    // The picture, the icon, the length, the speed, the time and the ticks.
+    let rest = metrics.scaled(if pictured { 260.0 } else { 210.0 });
+    let step = metrics.waveform_bar_width() + metrics.waveform_bar_gap();
+    (((room - rest) / step).max(0.0) as usize).max(FEWEST)
+}
 
 #[cfg(test)]
 mod tests {
@@ -433,9 +527,6 @@ mod tests {
             State::from_presence(false, false, false, false),
             State::Unavailable
         );
-        assert_eq!(State::Downloading.status(), Some("Downloading…"));
-        assert_eq!(State::Preparing.status(), Some("Preparing…"));
-        assert_eq!(State::Ready.status(), None);
         assert!(State::Downloadable.can_activate());
         assert!(State::Ready.can_activate());
         assert!(!State::Downloading.can_activate());
@@ -448,7 +539,7 @@ mod tests {
         // A retained chat may release bytes after its reader leaves; the
         // daemon can still have them, but this row does not promise that.
         let state = AudioLoadState::from_presence(false, true, false, false);
-        assert_eq!(state.status(), Some("Download"));
+        assert_eq!(state, AudioLoadState::Downloadable);
     }
 
     #[test]
@@ -495,6 +586,23 @@ mod tests {
         assert!(bars.iter().all(|&b| b <= 100));
     }
 
+    #[test]
+    fn the_length_counts_down_while_it_plays_and_comes_back() {
+        assert_eq!(secs_left(14, shown_progress(0.0, false)), 14);
+        assert_eq!(secs_left(20, shown_progress(0.25, true)), 15);
+        assert_eq!(secs_left(20, shown_progress(0.25, false)), 15, "paused");
+        assert_eq!(secs_left(20, shown_progress(1.0, true)), 0);
+        assert_eq!(secs_left(20, shown_progress(1.0, false)), 20);
+    }
+
+    #[test]
+    fn a_narrow_bubble_gets_fewer_bars() {
+        let metrics = Metrics::default();
+        assert!(bars_that_fit(px(500.0), true, metrics) >= 46);
+        assert!(bars_that_fit(px(330.0), true, metrics) < 20);
+        assert_eq!(bars_that_fit(px(100.0), true, metrics), 10);
+    }
+
     fn strip() -> Bounds<Pixels> {
         Bounds {
             origin: point(px(100.0), px(0.0)),
@@ -537,34 +645,5 @@ mod tests {
     fn an_unknown_length_shows_a_placeholder_not_zero() {
         assert_eq!(format_clock(None), "--:--");
         assert_eq!(format_clock(Some(14)), "0:14");
-    }
-}
-
-/// A read tick never means audio was heard; direction names whose play it was.
-pub(super) fn played_label(
-    from_me: bool,
-    status: velo_core::MessageStatus,
-) -> Option<&'static str> {
-    (status == velo_core::MessageStatus::Played).then_some(if from_me {
-        crate::tr!(PlayedByRecipient)
-    } else {
-        crate::tr!(Listened)
-    })
-}
-
-#[cfg(test)]
-mod played_indicator_tests {
-    use super::*;
-    use velo_core::MessageStatus;
-
-    #[test]
-    fn indicator_distinguishes_local_or_linked_play_from_recipient_receipt() {
-        assert_eq!(played_label(false, MessageStatus::Read), None);
-        assert_eq!(played_label(true, MessageStatus::Read), None);
-        assert_eq!(played_label(false, MessageStatus::Played), Some("Listened"));
-        assert_eq!(
-            played_label(true, MessageStatus::Played),
-            Some("Played by recipient")
-        );
     }
 }

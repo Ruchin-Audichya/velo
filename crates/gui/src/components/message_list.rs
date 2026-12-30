@@ -25,8 +25,8 @@ use crate::app::BubbleIds;
 use crate::app::people::ask_for_people;
 use crate::app::{MessageListCache, TimelineItem, WhatsAppApp};
 use crate::components::message_bubble::{
-    Album, AlbumTile, BubbleProps, FileTile, bubble_corners, files, render_encryption_notice,
-    rounded_corners, style_bubble_surface,
+    Album, AlbumTile, BubbleProps, FileTile, VoiceSender, bubble_corners, files,
+    render_encryption_notice, rounded_corners, style_bubble_surface,
 };
 use crate::components::parts;
 use crate::components::run_pictures::{self, PicturePlace};
@@ -541,7 +541,13 @@ fn render_row(
                 request_media(photo, chat_jid, entity, cx);
             }
 
-            if picture_place.is_some() {
+            let voice_from = entity
+                .read(cx)
+                .voice_note_from(chat_jid, is_group, msg)
+                .filter(|_| msg.system.is_none());
+            ask_for_people(entity, voice_from.as_slice(), cx);
+
+            if picture_place.is_some() && voice_from.is_none() {
                 ask_for_people(entity, [&msg.sender], cx);
             }
 
@@ -689,6 +695,11 @@ fn render_row(
                 starts_run: *starts_run,
                 picture_place,
                 in_sight: std::rc::Rc::clone(&app.timeline_in_sight),
+                voice_sender: voice_from.map(|jid| VoiceSender {
+                    picture: app.person_picture(&jid),
+                    name: msg.author_label().into_owned(),
+                    jid,
+                }),
                 meets_above: *meets_above,
                 meets_below: *meets_below,
                 video_poster: app.video_poster(message_id),

@@ -397,6 +397,7 @@ pub(super) fn media_of(msg: &wa::Message, fetched: Option<Vec<u8>>) -> Option<Me
                     .filter(|w| !w.is_empty())
                     .map(|w| Arc::new(w.to_vec())),
             )
+            .with_voice_note(audio.ptt.unwrap_or(false))
             .with_download(Some(downloadable)),
         );
     }
@@ -795,6 +796,8 @@ mod tests {
             constructed.audio_message = MessageField::some({
                 let mut constructed: wa::message::AudioMessage = Default::default();
                 constructed.seconds = Some(7);
+                constructed.ptt = Some(true);
+                constructed.file_length = Some(18_432);
                 constructed.waveform = Some(vec![0, 50, 100]);
                 constructed.direct_path = Some(DIRECT_PATH.to_string());
                 constructed.media_key = key();
@@ -809,6 +812,8 @@ mod tests {
         assert!(media.data.is_empty(), "fetched when somebody presses play");
         assert_eq!(media.mime_type, "audio/ogg; codecs=opus");
         assert_eq!(media.duration_secs, Some(7));
+        assert!(media.is_voice_note);
+        assert_eq!(media.downloadable.as_ref().unwrap().file_length, 18_432);
         assert_eq!(
             media.waveform.as_deref().map(Vec::as_slice),
             Some([0, 50, 100].as_slice())

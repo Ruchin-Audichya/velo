@@ -35,14 +35,14 @@ pub(super) struct MediaProps {
     pub decoded_image: Option<RetainedImage>,
     pub audio: Option<super::AudioProgress>,
     pub playback_speed: f32,
-    pub transcript: Option<crate::app::transcripts::Transcript>,
-    pub listened: Option<&'static str>,
     pub is_downloading: bool,
     pub is_preparing: bool,
     pub sticker_size: f32,
     /// The box of a photo or video, from [`picture_size`]. Unused by the rest.
     pub picture_size: (f32, f32),
     pub picture_corners: Corners<gpui::Pixels>,
+    /// How wide the row of a sound file can be. Unused by the rest.
+    pub sound_room: gpui::Pixels,
 }
 
 /// The box a photo or video is drawn in.
@@ -173,13 +173,12 @@ pub(super) fn render_media_content(
         decoded_image,
         audio,
         playback_speed,
-        transcript,
-        listened,
         is_downloading,
         is_preparing,
         sticker_size,
         picture_size: (picture_w, picture_h),
         picture_corners,
+        sound_room,
     } = props;
     match media_content.media_type {
         MediaType::Image => {
@@ -462,30 +461,8 @@ pub(super) fn render_media_content(
             picture_corners,
             cx,
         )),
-        MediaType::Audio => {
-            let words = transcript.map(|transcript| {
-                super::transcript::render(
-                    &transcript,
-                    chat_jid,
-                    message_id.clone(),
-                    entity.clone(),
-                    cx,
-                )
-            });
-            el.child(super::audio::render_audio_player(
-                media_content,
-                message_id,
-                listened,
-                is_playing,
-                audio,
-                playback_speed,
-                is_downloading,
-                is_preparing,
-                entity,
-                cx,
-            ))
-            .children(words)
-        }
+        // The bubble draws it in line with the time: see `render_audio`.
+        MediaType::Audio => el,
         MediaType::Document => {
             // Drawn by [`super::files`] unless it is a sound.
             let name = render_sound_name(&media_content, cx);
@@ -495,18 +472,26 @@ pub(super) fn render_media_content(
                     .flex_col()
                     .gap(cx.product().metrics.space_sm())
                     .child(name)
-                    .child(super::audio::render_audio_player(
-                        media_content,
-                        message_id,
-                        None,
-                        is_playing,
-                        audio,
-                        playback_speed,
-                        is_downloading,
-                        is_preparing,
-                        entity,
-                        cx,
-                    )),
+                    .child(
+                        div().flex().child(
+                            super::audio::render_audio(
+                                super::audio::AudioRow {
+                                    media: media_content,
+                                    message_id,
+                                    voice: None,
+                                    is_playing,
+                                    progress: audio,
+                                    speed: playback_speed,
+                                    is_downloading,
+                                    is_preparing,
+                                    room: sound_room,
+                                },
+                                entity,
+                                cx,
+                            )
+                            .line,
+                        ),
+                    ),
             )
         }
     }
@@ -1090,13 +1075,12 @@ mod tests {
                             decoded_image: self.cached.clone(),
                             audio: None,
                             playback_speed: 1.0,
-                            transcript: None,
-                            listened: None,
                             is_downloading: self.downloading,
                             is_preparing: false,
                             sticker_size: self.canvas,
                             picture_size: (0.0, 0.0),
                             picture_corners: Default::default(),
+                            sound_room: gpui::px(320.),
                         },
                         cx,
                     ))

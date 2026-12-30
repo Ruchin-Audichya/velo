@@ -553,7 +553,6 @@ impl WhatsAppApp {
         (self.audio_owner() == Some(message_id)).then(|| {
             crate::components::message_bubble::AudioProgress {
                 fraction: self.audio_progress(),
-                elapsed_secs: self.audio_elapsed_secs(),
                 total_secs: self.audio_total_secs(),
             }
         })
@@ -571,11 +570,6 @@ impl WhatsAppApp {
     /// How far through the loaded voice note playback is, in `0.0..=1.0`.
     pub fn audio_progress(&self) -> f32 {
         self.audio_player.progress()
-    }
-
-    /// Seconds played of the loaded voice note.
-    pub fn audio_elapsed_secs(&self) -> f32 {
-        self.audio_player.elapsed_secs()
     }
 
     pub fn audio_total_secs(&self) -> f32 {

@@ -629,6 +629,7 @@ mod tests {
                         starts_run: true,
                         picture_place: None,
                         in_sight: Default::default(),
+                        voice_sender: None,
                         meets_above: false,
                         meets_below: false,
                         video_poster: None,
@@ -1682,6 +1683,88 @@ mod tests {
             kind: velo_core::ComposingKind::Text,
         }
     }
+    /// The time and the ticks of a voice note are where a text has them: as
+    /// far from the bubble's right side and from its bottom.
+    #[gpui::test]
+    fn a_voice_note_has_its_time_in_the_corner_of_a_text(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::theme::init(cx);
+        });
+        let note = |mut message: ChatMessage, secs| {
+            message.content.clear();
+            message.media = Some(
+                velo_core::MediaContent::audio(
+                    Arc::new(vec![0; 4]),
+                    "audio/ogg".into(),
+                    Some(secs),
+                    None,
+                )
+                .with_voice_note(true),
+            );
+            message
+        };
+        let own = |id: &str| {
+            let mut message = fixtures::outgoing(id, "See you at four");
+            message.status = MessageStatus::Read;
+            message
+        };
+        let peer = |id: &str| fixtures::message(id, fixtures::PEER, "See you at four");
+        let rows = [
+            own("TEXT-OWN"),
+            note(own("NOTE-OWN"), 3),
+            note(own("LONG-OWN"), 90),
+            peer("TEXT-PEER"),
+            note(peer("NOTE-PEER"), 3),
+            note(peer("LONG-PEER"), 90),
+        ]
+        .map(|message| (fixtures::PEER.to_owned(), false, message))
+        .to_vec();
+        let window = cx.open_window(gpui::size(gpui::px(1000.), gpui::px(800.)), |window, cx| {
+            let app = cx.new(WhatsAppApp::new);
+            let fixture = cx.new(|_| EditedBubbleFixture {
+                app,
+                rows,
+                picture: None,
+            });
+            gpui_component::Root::new(fixture, window, cx)
+        });
+        let mut cx = gpui::VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let mut corner = |bubble, meta| {
+            let bubble = cx.debug_bounds(bubble).expect(bubble);
+            let meta = cx.debug_bounds(meta).expect(meta);
+            (
+                f32::from(bubble.right() - meta.right()),
+                f32::from(bubble.bottom() - meta.bottom()),
+            )
+        };
+        for (text, notes) in [
+            (
+                corner("msg-TEXT-OWN", "meta-TEXT-OWN"),
+                [
+                    corner("msg-NOTE-OWN", "meta-NOTE-OWN"),
+                    corner("msg-LONG-OWN", "meta-LONG-OWN"),
+                ],
+            ),
+            (
+                corner("msg-TEXT-PEER", "meta-TEXT-PEER"),
+                [
+                    corner("msg-NOTE-PEER", "meta-NOTE-PEER"),
+                    corner("msg-LONG-PEER", "meta-LONG-PEER"),
+                ],
+            ),
+        ] {
+            for note in notes {
+                assert!((text.0 - note.0).abs() < 0.6, "right: {text:?} {note:?}");
+                assert!((text.1 - note.1).abs() < 0.6, "bottom: {text:?} {note:?}");
+            }
+        }
+        assert!(cx.debug_bounds("voice-mic-NOTE-OWN").is_some());
+        assert!(cx.debug_bounds("voice-mic-NOTE-PEER").is_some());
+    }
+
     #[gpui::test]
     fn business_headers_footers_and_unavailable_choices_render_offline(
         cx: &mut gpui::TestAppContext,
