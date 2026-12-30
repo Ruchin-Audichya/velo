@@ -516,6 +516,14 @@ impl WhatsAppApp {
             .count()
     }
 
+    /// The other accounts' part of the count on the taskbar.
+    pub(super) fn unmuted_elsewhere(&self, now: chrono::DateTime<chrono::Utc>) -> usize {
+        self.chats_elsewhere(Destination::Chats)
+            .filter(|(_, chat)| ChatFilter::Unread.matches(chat))
+            .filter(|(_, chat)| chat.muted_until.is_none_or(|until| until <= now))
+            .count()
+    }
+
     /// Put the other accounts' chats among `rows`, and say whose each one is.
     pub(super) fn add_other_accounts(&self, rows: &mut Vec<ChatRow>, query: &str) {
         if !self.showing_all_accounts() {
@@ -1621,6 +1629,9 @@ mod tests {
                             [(true, Unread::Count(3)), (false, Unread::None)]
                         );
                         assert_eq!(app.unread_chat_count(), 1);
+                        assert_eq!(app.unread_on_taskbar(), 1);
+                        let now = velo_core::clock::now_utc();
+                        assert_eq!(app.unmuted_elsewhere(now), 1);
 
                         let row = app.get_chat_list_cache(cx).rows[0].clone();
                         app.open_row(&row, ChatOpen::ToCompose, window, cx);
