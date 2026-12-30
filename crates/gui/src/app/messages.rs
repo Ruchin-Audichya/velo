@@ -157,7 +157,7 @@ pub struct BubbleIds {
 }
 
 impl BubbleIds {
-    pub(super) fn of(message: &ChatMessage) -> Self {
+    pub(crate) fn of(message: &ChatMessage) -> Self {
         let id = &message.id;
         Self {
             row: format!("row-{id}").into(),
@@ -635,6 +635,7 @@ mod tests {
                         decoded_image: self.picture.clone(),
                         card_image: None,
                         link_picture: None,
+                        quote_image: None,
                         album: None,
                         files: Vec::new(),
                         audio: None,
@@ -736,6 +737,7 @@ mod tests {
                     sender_name: "a".into(),
                     preview: "which?".into(),
                     kind: None,
+                    media: Default::default(),
                     from_status: false,
                     from_chat: None,
                 })
@@ -1205,6 +1207,7 @@ mod tests {
             sender_name: "Mira".into(),
             preview: "Lunch?".into(),
             kind: None,
+            media: Default::default(),
             from_status: false,
             from_chat: None,
         });
@@ -1568,6 +1571,7 @@ mod tests {
             sender_name: "Mira".into(),
             preview: long.into(),
             kind: None,
+            media: Default::default(),
             from_status: false,
             from_chat: None,
         });

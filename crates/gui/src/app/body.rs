@@ -873,6 +873,105 @@ pub(super) mod tests {
         }
     }
 
+    /// Our own reply shows what it answers before the store has it.
+    #[gpui::test]
+    fn a_reply_quotes_the_facts_of_its_original(cx: &mut gpui::TestAppContext) {
+        use velo_core::{MediaContent, QuotedKind};
+        // Bytes that are a picture: others are not shown as one.
+        let picture = one_pixel_png();
+        let (mut visual, app) = connected_app_fixture(cx);
+        let peer = "peer@example.invalid";
+        let message = |id: &str, media| {
+            let mut message =
+                velo_core::ChatMessage::new_incoming(id.into(), peer.into(), String::new());
+            message.media = media;
+            message
+        };
+        let photo = |bytes: Vec<u8>| {
+            MediaContent::image(Arc::new(bytes), "image/jpeg".into(), false)
+                .with_size(Some(1600), Some(1000))
+        };
+        let mut large = picture.clone();
+        large.resize(velo_core::MAX_QUOTE_THUMBNAIL_BYTES + 1, 0);
+        let mut once = photo(picture.clone());
+        once.view_once = true;
+        let mut poll = message("poll", None);
+        poll.poll = Some(velo_core::PollContent {
+            question: "Which poster?".into(),
+            options: vec!["Blue".into(), "Red".into()],
+            selectable_count: 1,
+            votes: Vec::new(),
+        });
+        let mut messages = vec![
+            message("small", Some(photo(picture.clone()))),
+            message("large", Some(photo(large))),
+            message("once", Some(once)),
+            message(
+                "voice",
+                Some(MediaContent::audio(
+                    Arc::default(),
+                    "audio/ogg".into(),
+                    Some(14),
+                    None,
+                )),
+            ),
+            message(
+                "file",
+                Some(MediaContent::document(
+                    "application/pdf".into(),
+                    Some("Floor_plan_.pdf".into()),
+                )),
+            ),
+            poll,
+        ];
+        visual.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.find_chat_mut(peer).unwrap().messages = messages.clone();
+                let mut quote = |id: &str| {
+                    app.begin_reply(id, window, cx);
+                    velo_core::QuotedMessage::from(app.reply_to.clone().unwrap())
+                };
+                let small = quote("small");
+                assert_eq!(small.kind, Some(QuotedKind::Image));
+                assert_eq!(*small.media.thumbnail, picture);
+                assert_eq!(small.media.width, Some(1600));
+                let large = quote("large");
+                assert!(large.media.thumbnail.is_empty());
+                let once = quote("once");
+                assert!(once.media.thumbnail.is_empty());
+                assert_eq!(quote("voice").summary(), "0:14");
+                assert_eq!(quote("file").summary(), "Floor_plan_.pdf");
+                let poll = quote("poll");
+                assert_eq!(poll.kind, Some(QuotedKind::Poll));
+                assert_eq!(poll.summary(), "Which poster?");
+
+                // A quote with no thumbnail uses the photo in the chat, and
+                // none shows a photo that is gone or was to be seen once.
+                let answer = |quoted| {
+                    let mut answer =
+                        velo_core::ChatMessage::new_outgoing("answer".into(), "Nice".into());
+                    answer.quoted = Some(quoted);
+                    answer
+                };
+                let shown = |app: &WhatsAppApp,
+                             quoted,
+                             messages: &[velo_core::ChatMessage],
+                             cx: &gpui::App| {
+                    let earlier: Vec<_> = messages.iter().cloned().map(Arc::new).collect();
+                    app.quote_image(&answer(quoted), &earlier, cx)
+                };
+                let picture = shown(app, large.clone(), &messages, cx).expect("the chat's photo");
+                assert_eq!(picture.size, Some((1600, 1000)));
+                assert!(shown(app, large, &[], cx).is_none());
+                assert!(shown(app, small.clone(), &[], cx).is_some());
+                assert!(shown(app, once, &messages, cx).is_none());
+                assert!(shown(app, poll, &messages, cx).is_none());
+                messages[0].mark_revoked();
+                assert!(shown(app, small, &messages, cx).is_none());
+            });
+        });
+    }
+
     #[gpui::test]
     fn own_reply_retains_identity_without_storing_a_translated_role(cx: &mut gpui::TestAppContext) {
         let (mut visual, app) = connected_app_fixture(cx);
@@ -1845,6 +1944,7 @@ pub(super) mod tests {
                 sender_name: "Account owner".into(),
                 preview: "Quoted prompt".into(),
                 kind: None,
+                media: Default::default(),
                 from_status: false,
                 from_chat: None,
             });

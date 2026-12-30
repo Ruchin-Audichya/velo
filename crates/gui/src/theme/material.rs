@@ -23,6 +23,8 @@ pub struct Glass {
     /// The worst-case composite behind the sent bubble: the more transparent
     /// gradient stop over the desktop extreme for this preset's polarity.
     pub(super) sent_ground: Rgb,
+    /// The same behind a received one.
+    pub(super) received_ground: Rgb,
     pub edge: Hsla,
 }
 
@@ -81,19 +83,30 @@ impl Glass {
         };
         let (panel, _) = fill(palette.sidebar, 0.33, palette.subtle_foreground);
         let (sent, sent_ground) = fill(palette.message_sent, 0.09, palette.muted_foreground);
-        let (received, _) = fill(palette.message_received, 0.17, palette.subtle_foreground);
+        let (received, received_ground) =
+            fill(palette.message_received, 0.17, palette.subtle_foreground);
         Some(Self {
             native: false,
             panel,
             sent,
             received,
             sent_ground,
+            received_ground,
             edge: ink(palette.foreground).opacity(0.15),
         })
     }
 
     pub fn bubble(&self, outgoing: bool) -> Background {
         if outgoing { self.sent } else { self.received }
+    }
+
+    /// The colour to measure ink against on that bubble.
+    pub(super) fn ground(&self, outgoing: bool) -> Rgb {
+        if outgoing {
+            self.sent_ground
+        } else {
+            self.received_ground
+        }
     }
 
     pub fn panel(&self) -> Background {

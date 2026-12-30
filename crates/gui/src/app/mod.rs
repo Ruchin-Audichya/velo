@@ -879,6 +879,13 @@ const MAX_SENT_MENTIONS: usize = 64;
 /// A card's encoded picture, and what is drawn from it.
 type CardImage = (Arc<Vec<u8>>, RetainedImage);
 
+/// The picture in a quote, and the size of the message it is from.
+#[derive(Clone)]
+pub(crate) struct QuotePicture {
+    pub image: RetainedImage,
+    pub size: Option<(u32, u32)>,
+}
+
 /// Main application struct
 pub struct WhatsAppApp {
     pub(crate) calls_open: bool,
@@ -1320,6 +1327,8 @@ pub struct WhatsAppApp {
     /// The small pictures on location, link and file cards, by message, with the
     /// bytes each was made from.
     card_images: RefCell<IndexMap<String, CardImage>>,
+    /// The same for the pictures replies carry of what they answer.
+    quote_images: RefCell<IndexMap<String, CardImage>>,
     sticker_validation: RefCell<IndexMap<String, StickerValidation>>,
     /// Stickers whose validation is running off the UI thread, and the
     /// verdicts those runs left for the next frame to pick up. Validating
@@ -2209,6 +2218,7 @@ impl WhatsAppApp {
             video_update_task: None,
             decoded_images: RefCell::new(IndexMap::new()),
             card_images: RefCell::new(IndexMap::new()),
+            quote_images: RefCell::new(IndexMap::new()),
             sticker_validation: RefCell::new(IndexMap::new()),
             sticker_checks_running: RefCell::new(std::collections::HashSet::new()),
             sticker_checks_done: Arc::new(std::sync::Mutex::new(Vec::new())),
@@ -3550,6 +3560,7 @@ impl WhatsAppApp {
         self.status_feed_cache.borrow_mut().take();
         self.decoded_images.borrow_mut().clear();
         self.card_images.borrow_mut().clear();
+        self.quote_images.borrow_mut().clear();
         self.avatar_manager.leave_account();
         self.people_pictures = Default::default();
         self.avatar_manager.set_session(None);

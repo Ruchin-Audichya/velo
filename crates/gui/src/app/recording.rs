@@ -37,6 +37,8 @@ fn prepare_voice(
 }
 
 /// What closing the microphone produced.
+// Made once for each recording and taken apart at once, so its size is no cost.
+#[allow(clippy::large_enum_variant)]
 pub(super) enum Stopped {
     /// Nothing was bound to it, so there is nothing to send. Already
     /// cancelled: the device has to be released either way.

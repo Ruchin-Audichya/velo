@@ -270,6 +270,9 @@ pub struct MediaContent {
     /// is the picture, and the two are separate files with separate keys.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound: Option<DownloadableMedia>,
+    /// Sent to be looked at once, so a reply must not show it again.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub view_once: bool,
 }
 
 impl MediaContent {
@@ -294,6 +297,7 @@ impl MediaContent {
             data_is_preview: false,
             waveform: None,
             sound: None,
+            view_once: false,
         }
     }
 
@@ -367,6 +371,7 @@ impl MediaContent {
             data_is_preview: false,
             waveform: None,
             sound: None,
+            view_once: false,
         }
     }
 

@@ -205,6 +205,25 @@ pub(crate) fn deleted_original() -> wa::Message {
     message
 }
 
+/// The body of a deleted parent the reader keeps, without its picture: its
+/// words may still be read in a reply, but the reply does not show it again.
+pub(crate) fn without_picture(parent: &wa::Message) -> wa::Message {
+    let mut base = crate::materialize::normalized_message(parent).clone();
+    if let Some(image) = base.image_message.as_option_mut() {
+        image.jpeg_thumbnail = None;
+    }
+    if let Some(video) = base.video_message.as_option_mut() {
+        video.jpeg_thumbnail = None;
+    }
+    if let Some(note) = base.ptv_message.as_option_mut() {
+        note.jpeg_thumbnail = None;
+    }
+    if let Some(sticker) = base.sticker_message.as_option_mut() {
+        sticker.png_thumbnail = None;
+    }
+    base
+}
+
 /// Whether the top-level `MessageContextInfo` carries nothing but the
 /// message secret: every other known field unset, and an encoded length that
 /// proves nothing else rides along either.

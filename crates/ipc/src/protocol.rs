@@ -2698,6 +2698,7 @@ mod tests {
             sender_name: "quem quer que seja".into(),
             preview: "a linha citada".into(),
             kind: None,
+            media: Default::default(),
             from_status: false,
             from_chat: None,
         };

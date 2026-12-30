@@ -418,6 +418,15 @@ pub(super) fn media_of(msg: &wa::Message, fetched: Option<Vec<u8>>) -> Option<Me
     None
 }
 
+/// `media` with what the whole message, envelopes included, says of it.
+pub(super) fn marked_view_once(
+    mut media: MediaContent,
+    message: Option<&wa::Message>,
+) -> MediaContent {
+    media.view_once = message.is_some_and(crate::quoting::is_view_once);
+    media
+}
+
 /// The media on a live message, fetching the bytes when they are worth having
 /// before anybody has asked for them.
 ///

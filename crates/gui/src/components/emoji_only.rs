@@ -234,6 +234,7 @@ mod tests {
             sender_name: "Mira".into(),
             preview: "Lunch?".into(),
             kind: None,
+            media: Default::default(),
             from_status: false,
             from_chat: None,
         });

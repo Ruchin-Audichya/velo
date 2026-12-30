@@ -492,6 +492,7 @@ impl WhatsAppApp {
             sender_name: name.clone(),
             preview,
             kind,
+            media: Default::default(),
             from_status: true,
             from_chat: None,
         };
