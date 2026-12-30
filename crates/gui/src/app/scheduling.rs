@@ -121,7 +121,12 @@ impl WhatsAppApp {
         }
     }
 
-    fn schedule_at(&mut self, at: chrono::DateTime<Local>, cx: &mut Context<Self>) {
+    fn schedule_at(
+        &mut self,
+        at: chrono::DateTime<Local>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(picker) = self.schedule_picker.as_ref() else {
             return;
         };
@@ -129,11 +134,19 @@ impl WhatsAppApp {
             self.notify_user(crate::tr!(ChooseFutureTime), notices::Tone::Problem, cx);
             return;
         }
+        if self.selected_chat.as_ref() != Some(&picker.jid) {
+            return;
+        }
+        let repeating = picker.repeat.is_some();
+        if crate::labs::current().scheduling_confirmed(repeating) {
+            self.submit_schedule(at, window, cx);
+            return;
+        }
         let date = picker.date.clone();
         let repeat = picker.repeat;
         let prompt = super::labs_confirm::Prompt::Schedule {
             when: when_label(at.timestamp_millis()),
-            repeating: repeat.is_some(),
+            repeating,
         };
         self.ask_labs(
             prompt,
@@ -144,6 +157,11 @@ impl WhatsAppApp {
                         && picker.repeat == repeat
                         && app.selected_chat.as_ref() == Some(&picker.jid)
                 }) {
+                    let saved = crate::labs::update(|labs| labs.confirm_scheduling(repeating));
+                    if let Err(error) = saved {
+                        let message = crate::tr!(labs_not_saved, error);
+                        app.notify_user(message, notices::Tone::Problem, cx);
+                    }
                     app.submit_schedule(at, window, cx);
                 }
             },
@@ -197,14 +215,14 @@ impl WhatsAppApp {
         cx.notify();
     }
 
-    fn schedule_custom(&mut self, cx: &mut Context<Self>) {
+    fn schedule_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(picker) = self.schedule_picker.as_ref() else {
             return;
         };
         let date = picker.date.read(cx).value().to_string();
         let time = picker.time.read(cx).value().to_string();
         match parse_custom(&date, &time) {
-            Some(at) => self.schedule_at(at, cx),
+            Some(at) => self.schedule_at(at, window, cx),
             None => self.notify_user(crate::tr!(DateTimeFormatHint), notices::Tone::Problem, cx),
         }
     }
@@ -345,8 +363,8 @@ pub(super) fn render_schedule_picker(
                                         .text_color(muted)
                                         .child(when_label(at.timestamp_millis())),
                                 )
-                                .on_click(move |_, _, cx| {
-                                    app.update(cx, |app, cx| app.schedule_at(at, cx));
+                                .on_click(move |_, window, cx| {
+                                    app.update(cx, |app, cx| app.schedule_at(at, window, cx));
                                 })
                         }),
                 )
@@ -435,8 +453,8 @@ pub(super) fn render_schedule_picker(
                                 .label(crate::tr!(ScheduleWord))
                                 .primary()
                                 .cursor_pointer()
-                                .on_click(move |_, _, cx| {
-                                    custom.update(cx, |app, cx| app.schedule_custom(cx));
+                                .on_click(move |_, window, cx| {
+                                    custom.update(cx, |app, cx| app.schedule_custom(window, cx));
                                 }),
                         ),
                 ),
@@ -584,7 +602,7 @@ mod tests {
                 for repeat in [None, Some(velo_ipc::Repeat::Weekly)] {
                     app.schedule_picker.as_mut().unwrap().repeat = repeat;
                     let now = velo_core::clock::now_utc().with_timezone(&Local);
-                    app.schedule_at(now + chrono::Duration::hours(1), cx);
+                    app.schedule_at(now + chrono::Duration::hours(1), window, cx);
                     assert!(app.labs_confirmation.is_some());
                     app.close_overlay(window, cx);
                     assert!(app.labs_confirmation.is_none());

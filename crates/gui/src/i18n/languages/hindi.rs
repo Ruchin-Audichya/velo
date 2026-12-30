@@ -106,7 +106,9 @@ translation! {
     LabsEnableBody => "ये सुविधाएँ काम करना बंद कर सकती हैं। Labs बंद होने पर भी WhatsApp आपके खाते पर पाबंदी लगा सकता है या उसे बैन कर सकता है। अपने जोखिम पर इस्तेमाल करें। इसके लिए Velo के डेवलपर जिम्मेदार नहीं हैं।";
     LabsEnableAction => "Labs चालू करें";
     LabsDisableTitle => "Velo Labs बंद करें?";
-    LabsDisableBody => "छिपी चैट फिर से सूची और खोज में दिखेंगी।";
+    LabsDisableBody => "सभी छिपी चैट फिर से दिखेंगी। Labs दोबारा चालू करने पर आपको उन्हें खुद फिर से छिपाना होगा।";
+    LabsAccountsTitle => "एक से ज़्यादा खाते चालू करें?";
+    LabsAccountsBody => "WhatsApp आपके दोनों खातों समेत Velo में इस्तेमाल किए गए किसी भी खाते को सीमित या बैन कर सकता है। अपने जोखिम पर इस्तेमाल करें।";
     LabsDisableAction => "Labs बंद करें";
     LabsKeepTitle => "मिटाए गए मैसेज रखें?";
     LabsKeepBody => "भेजने वाले के मिटाने के बाद भी Velo मैसेज और स्टेटस रखेगा। इससे उनकी निजता पर असर पड़ सकता है।";
@@ -1110,6 +1112,8 @@ translation! {
 }
 
 sentences! {
+    labs_plugin_title => "{name} को अनुमति दें?";
+    labs_plugin_body => "इस प्लगइन की अनुमतियाँ हैं: {permissions}। केवल भरोसेमंद प्लगइन को अनुमति दें।";
     switch_account_title => "{name} पर जाएँ";
     remove_account_title => "{name} को Velo से हटाएँ?";
     removing_account => "{name} को इस कंप्यूटर से हटाया जा रहा है।";

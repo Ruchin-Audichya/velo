@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::components::parts;
-use crate::labs::Labs;
+use crate::labs::{Labs, Trial};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, FocusTrapElement as _, Icon, IconName};
 
@@ -10,6 +10,7 @@ use gpui_component::{ActiveTheme as _, FocusTrapElement as _, Icon, IconName};
 pub(crate) enum LabsAction {
     Master(bool),
     Deleted(bool),
+    Accounts(bool),
     Reset,
 }
 
@@ -19,14 +20,21 @@ impl LabsAction {
             Self::Master(true) => Some(Prompt::Enable),
             Self::Master(false) if !labs.hidden_chats.is_empty() => Some(Prompt::Disable),
             Self::Deleted(true) => Some(Prompt::Deleted),
+            Self::Accounts(true) => Some(Prompt::Accounts),
             Self::Reset => Some(Prompt::Reset),
-            Self::Master(false) | Self::Deleted(false) => None,
+            Self::Master(false) | Self::Deleted(false) | Self::Accounts(false) => None,
         }
     }
 
     fn apply(self, labs: &mut Labs) {
         match self {
-            Self::Master(on) => labs.enabled = on,
+            Self::Master(on) => {
+                labs.enabled = on;
+                if !on {
+                    labs.hidden_chats.clear();
+                }
+            }
+            Self::Accounts(on) => labs.set_trial(Trial::Accounts, on),
             Self::Deleted(on) => labs.show_deleted = on,
             Self::Reset => {
                 *labs = Labs {
@@ -53,6 +61,7 @@ pub(super) enum Prompt {
     Enable,
     Disable,
     Deleted,
+    Accounts,
     Reset,
     Schedule { when: String, repeating: bool },
     Plugin { name: String, permissions: String },
@@ -70,6 +79,11 @@ impl Prompt {
                 crate::tr!(LabsDisableTitle).into(),
                 crate::tr!(LabsDisableBody).into(),
                 crate::tr!(LabsDisableAction),
+            ),
+            Self::Accounts => (
+                crate::tr!(LabsAccountsTitle).into(),
+                crate::tr!(LabsAccountsBody).into(),
+                crate::tr!(LabsKeepAction),
             ),
             Self::Deleted => (
                 crate::tr!(LabsKeepTitle).into(),
@@ -252,6 +266,57 @@ mod tests {
         labs.hidden_chats.push("private".into());
         assert!(LabsAction::Master(false).prompt(&labs).is_some());
         assert!(LabsAction::Reset.prompt(&labs).is_some());
+    }
+
+    #[test]
+    fn disabling_forgets_the_hidden_list_but_keeps_the_pin() {
+        let mut labs = Labs {
+            enabled: true,
+            hidden_chats: vec!["private".into()],
+            hidden_pin: Some("hash".into()),
+            ..Labs::default()
+        };
+        assert!(labs.is_hidden("private"));
+        LabsAction::Master(false).apply(&mut labs);
+        assert!(labs.hidden_chats.is_empty());
+        LabsAction::Master(true).apply(&mut labs);
+        assert!(!labs.is_hidden("private"));
+        assert_eq!(labs.hidden_pin.as_deref(), Some("hash"));
+    }
+
+    #[test]
+    fn accounts_require_confirmation_each_time_the_switch_is_enabled() {
+        let mut labs = Labs {
+            enabled: true,
+            ..Labs::default()
+        };
+        for _ in 0..2 {
+            let enable = LabsAction::Accounts(true);
+            assert!(matches!(enable.prompt(&labs), Some(Prompt::Accounts)));
+            assert!(!labs.tries(Trial::Accounts));
+            enable.apply(&mut labs);
+            assert!(labs.tries(Trial::Accounts));
+            let disable = LabsAction::Accounts(false);
+            assert!(disable.prompt(&labs).is_none());
+            disable.apply(&mut labs);
+        }
+    }
+
+    #[test]
+    fn schedule_choices_survive_restart_independently_until_reset() {
+        for repeating in [false, true] {
+            let mut labs: Labs = serde_json::from_str("{}").unwrap();
+            assert!(!labs.scheduling_confirmed(repeating));
+            labs.confirm_scheduling(repeating);
+            let saved = serde_json::to_string(&labs).unwrap();
+            let mut restored: Labs = serde_json::from_str(&saved).unwrap();
+            assert!(restored.scheduling_confirmed(repeating));
+            assert!(!restored.scheduling_confirmed(!repeating));
+            restored.confirm_scheduling(!repeating);
+            LabsAction::Reset.apply(&mut restored);
+            assert!(!restored.scheduling_confirmed(false));
+            assert!(!restored.scheduling_confirmed(true));
+        }
     }
 
     #[test]

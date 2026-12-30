@@ -98,7 +98,9 @@ catalog! {
     LabsEnableBody => ("These features may break. WhatsApp may restrict or ban your account even with Labs off. Use at your own risk. Velo developers take no responsibility for bans or restrictions.", "Estes recursos podem falhar. O WhatsApp pode restringir ou banir sua conta mesmo com o Labs desativado. Use por sua conta e risco. Os desenvolvedores do Velo não se responsabilizam por banimentos ou restrições.");
     LabsEnableAction => ("Turn on Labs", "Ativar Labs");
     LabsDisableTitle => ("Turn off Velo Labs?", "Desativar o Velo Labs?");
-    LabsDisableBody => ("Your hidden chats will become visible again in your chat list and search.", "Suas conversas ocultas voltarão a aparecer na lista e na busca.");
+    LabsDisableBody => ("All hidden chats will become visible again. You will need to hide them manually if you turn Labs back on.", "Todas as conversas ocultas voltarão a aparecer. Se reativar o Labs, você terá que ocultá-las de novo.");
+    LabsAccountsTitle => ("Turn on multiple accounts?", "Ativar várias contas?");
+    LabsAccountsBody => ("WhatsApp may restrict or ban any account you use with Velo, including both accounts. Use at your own risk.", "O WhatsApp pode restringir ou banir qualquer conta que você use com o Velo, inclusive as duas contas. Use por sua conta e risco.");
     LabsDisableAction => ("Turn off Labs", "Desativar Labs");
     LabsKeepTitle => ("Keep deleted messages?", "Manter mensagens apagadas?");
     LabsKeepBody => ("Velo will keep messages and statuses even after the sender deletes them. This may affect their privacy.", "O Velo manterá mensagens e status mesmo depois que o remetente os apagar. Isso pode afetar a privacidade dele.");

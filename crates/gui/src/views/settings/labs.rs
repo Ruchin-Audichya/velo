@@ -255,7 +255,12 @@ pub fn render(
                         .on_click(move |checked, _, cx| {
                             let checked = *checked;
                             entity.update(cx, |app, cx| {
-                                app.change_labs(move |labs| labs.set_trial(trial, checked), cx)
+                                if trial == Trial::Accounts {
+                                    let action = LabsAction::Accounts(checked);
+                                    app.request_labs_action(action, cx);
+                                } else {
+                                    app.change_labs(|labs| labs.set_trial(trial, checked), cx);
+                                }
                             });
                         }),
                     metrics,
