@@ -314,7 +314,6 @@ translation! {
     WriteAReply => "Escribe una respuesta";
     PollVotesTitle => "Votos";
     NoVotesYet => "Aún no hay votos";
-    OnePersonVoted => "1 persona votó";
     NotSent => "No enviado";
     NotificationNow => "ahora";
     OneMoreMessage => "1 mensaje más";
@@ -771,7 +770,6 @@ translation! {
     ThisMonth => "Este mes";
     MessageDeletedMark => "[Mensaje eliminado]";
     AskQuestion => "Haz una pregunta";
-    PollSent => "Encuesta enviada.";
     CreatePoll => "Crear encuesta";
     QuestionWord => "Pregunta";
     OptionsWord => "Opciones";
@@ -913,6 +911,9 @@ translation! {
     MenuQuitVelo => "Salir de Velo";
     MenuWindow => "Ventana";
     MenuMinimize => "Minimizar";
+    PollNotSentRetry => "No enviada, toca para reintentar";
+    OneVoted => "1 votó";
+    NotVoted => "No han votado";
 }
 
 sentences! {
@@ -926,13 +927,11 @@ sentences! {
     retry_in => "Reintento en {secs} s";
     also_calling => "{name} también está llamando";
     react_emoji => "Reaccionar {emoji}";
-    vote_for => "Votar por {option}";
     select_up_to => "Elige hasta {count}";
     confirm_block => "¿Bloquear a {name}?";
     reply_to_name => "Responder a {name}";
     reply_sent_to => "Respuesta enviada a {name}";
     replies_count => "{count} respuestas";
-    people_voted => "{count} personas votaron";
     open_target => "Abrir {target}";
     files => "{count} archivos";
     messages_selected => "{count} seleccionados";
@@ -1011,4 +1010,9 @@ sentences! {
     range_of => "{first}–{last} de {total}";
     updates_count => "{count} estados";
     files_count => "{count} archivos";
+    option_votes => "{option}, {count} votos";
+    option_one_vote => "{option}, 1 voto";
+    voted => "{count} votaron";
+    poll_max => "máx. {count}";
+    who_voted_for => "Quién votó por {option}";
 }

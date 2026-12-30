@@ -487,7 +487,6 @@ impl WhatsAppApp {
             || self.cancel_selection(cx)
             || self.close_message_info(cx)
             || self.close_reactors(cx)
-            || self.close_poll_votes(cx)
             || self.close_thread_replies(cx)
             || self.close_command_palette(cx)
             || self.close_poll_composer(cx)
@@ -568,6 +567,10 @@ impl WhatsAppApp {
             cx.notify();
             return;
         }
+        if self.responsive_layout(window, cx).show_chat_area() && self.close_poll_votes(window, cx)
+        {
+            return;
+        }
         let composer_focused = self
             .input_area
             .as_ref()
@@ -626,6 +629,7 @@ impl WhatsAppApp {
         self.group_panel = None;
         self.contact_info_open = false;
         self.shared_files_open = false;
+        self.poll_votes = None;
         // The composer is shared by every conversation, so closing without
         // stashing its text would silently discard a half-written message that
         // reopening the chat could no longer find.

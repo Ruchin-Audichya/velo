@@ -47,8 +47,8 @@ pub(crate) use hover_icons::{answers, gutter_width};
 use media::{MediaProps, render_media_content};
 pub(crate) use media::{decode_sticker, sticker_payload_is_valid};
 pub(crate) use media::{format_bytes, is_pdf};
-use poll::render_poll;
-pub use poll::{POLL_FACES, PollFace, PollMarks};
+pub use poll::{POLL_FACES, PollMarks};
+use poll::{render_poll, render_poll_footer};
 use quote::render_quote;
 pub(crate) use reactions::reaction_symbol;
 pub use reactions::{reaction_pill_height, render_reaction_pill};
@@ -476,7 +476,8 @@ pub fn render_message_bubble(
         })
         // What hangs under a bubble needs more air than the gap inside a run.
         .when(
-            props.meets_below && (can_retry || has_reactions || replies.is_some()),
+            props.meets_below
+                && (can_retry && message.poll.is_none() || has_reactions || replies.is_some()),
             |el| el.pb(metrics.space_sm()),
         )
         .items_end()
@@ -707,6 +708,19 @@ pub fn render_message_bubble(
                                 .bg(parts::picture_backing(cx))
                         })
                         .when_some(line_text, |el, text| el.child(text.flex_1()))
+                        .when_some(message.poll.as_ref(), |el, poll| {
+                            el.items_center().child(render_poll_footer(
+                                poll,
+                                props.chat_jid.clone(),
+                                &message_id,
+                                &props.poll_marks,
+                                is_from_me,
+                                failed,
+                                entity.clone(),
+                                metrics,
+                                cx,
+                            ))
+                        })
                         .when(props.pinned, |el| {
                             el.child(
                                 gpui_component::Icon::new(crate::components::ProductIcon::Pin)
@@ -907,7 +921,7 @@ pub fn render_message_bubble(
                                         &props.poll_marks,
                                         is_from_me,
                                         entity.clone(),
-                                        metrics,
+                                        layout,
                                         cx,
                                     )
                                 }))
@@ -1049,7 +1063,8 @@ pub fn render_message_bubble(
                         )
                         .into_any_element()
                 }))
-                .when(can_retry, |el| {
+                // A poll says so in its own foot.
+                .when(can_retry && message.poll.is_none(), |el| {
                     // Sending again is a command, not a surface: a styled div
                     // has no keyboard activation, so a failed message would
                     // only be recoverable with a pointer.
@@ -1307,6 +1322,29 @@ fn message_commands(
     // placeholder, not a system line, not ours still on its way out.
     let forwardable = !message.revoked && message.system.is_none() && sent;
     let mut entries = Vec::new();
+    // Without a vote there is nobody to show, and nothing to take back.
+    if let Some(poll) = message.poll.as_ref().filter(|poll| !poll.votes.is_empty()) {
+        entries.push(MenuEntry::new(
+            Command::PollVotes,
+            crate::tr!(PollVotesTitle),
+            IconName::Eye,
+            crate::app::poll_votes::ShowPollVotes {
+                jid: jid.clone(),
+                id: id.clone(),
+            },
+        ));
+        if !poll.own_choices().is_empty() {
+            entries.push(MenuEntry::new(
+                Command::TakeBackVote,
+                crate::tr!(TakeBackVote),
+                IconName::Undo2,
+                crate::app::poll_votes::TakeBackVote {
+                    jid: jid.clone(),
+                    id: id.clone(),
+                },
+            ));
+        }
+    }
     if can_reply {
         entries.push(MenuEntry::new(
             Command::Reply,

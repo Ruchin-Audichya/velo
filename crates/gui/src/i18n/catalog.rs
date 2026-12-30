@@ -443,13 +443,15 @@ catalog! {
     ReplyNotSent => ("Your reply was not sent. It is still in the box, so you can try again.", "Sua resposta não foi enviada. Ela continua na caixa para você tentar de novo.");
     PollVotesTitle => ("Votes", "Votos");
     NoVotesYet => ("No votes yet", "Nenhum voto ainda");
-    OnePersonVoted => ("1 person voted", "1 pessoa votou");
     EarlierVotesMayBeMissing => ("Earlier votes may be missing", "Votos anteriores podem estar faltando");
     Requested => ("Requested", "Solicitado");
     NotSent => ("Not sent", "Não enviado");
     NotificationNow => ("now", "agora");
     OneMoreMessage => ("1 more message", "Mais 1 mensagem");
     TestNotificationWorks => ("Your notifications are working.", "Suas notificações estão funcionando.");
+    PollNotSentRetry => ("Not sent, tap to try again", "Não enviada, toque para tentar de novo");
+    OneVoted => ("1 voted", "1 votou");
+    NotVoted => ("Not voted", "Não votaram");
     Download => ("Download", "Baixar");
     Preparing => ("Preparing…", "Preparando…");
     Unavailable => ("Unavailable", "Indisponível");
@@ -1113,7 +1115,6 @@ catalog! {
     ClosedBeforeAnswer => ("Connection closed before WhatsApp answered.", "A conexão foi encerrada antes de o WhatsApp responder.");
     GroupMessage => ("Group message", "Mensagem de grupo");
     AskQuestion => ("Ask a question", "Faça uma pergunta");
-    PollSent => ("Poll sent.", "Enquete enviada.");
     CreatePoll => ("Create poll", "Criar enquete");
     QuestionWord => ("Question", "Pergunta");
     OptionsWord => ("Options", "Opções");

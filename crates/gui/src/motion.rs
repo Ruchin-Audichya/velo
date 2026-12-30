@@ -93,6 +93,13 @@ pub const POP: Duration = Duration::from_millis(260);
 /// One control taking another's place: send for record. Short, because it
 /// happens on every first keystroke and must never be in the way.
 pub const SWAP: Duration = Duration::from_millis(120);
+/// Something changing where it stands: a vote coming in, an answer being
+/// chosen, a row of a poll joining, leaving or moving.
+pub const CHANGE: Duration = Duration::from_millis(280);
+/// A part of the window opening beside or out of another, which makes room.
+pub const UNFOLD: Duration = Duration::from_millis(320);
+/// The way back of the same.
+pub const FOLD: Duration = Duration::from_millis(200);
 /// One in-and-out of the typing pulse.
 pub const BREATH: Duration = Duration::from_millis(1400);
 
@@ -203,6 +210,140 @@ impl LayoutSpring {
         window.request_animation_frame();
         step.position.clamp(0., 1.)
     }
+}
+
+/// Something that opens and takes its room from the layout as it does, and
+/// goes back the same way in less time.
+///
+/// Like [`LayoutSpring`] it is asked before the elements are built. Turned
+/// around on the way, it goes back from where it is.
+#[derive(Default)]
+pub(crate) struct Passage {
+    open: bool,
+    /// Where it was when it last turned, and when that was. No time once it
+    /// has arrived.
+    from: f32,
+    turned: Option<wacore::time::Instant>,
+}
+
+impl Passage {
+    /// One that starts to open now.
+    pub fn opening() -> Self {
+        let mut passage = Self::default();
+        passage.set(true);
+        passage
+    }
+
+    pub fn set(&mut self, open: bool) {
+        if self.open == open {
+            return;
+        }
+        let now = wacore::time::Instant::now();
+        self.from = self.position(now, self.span());
+        self.open = open;
+        self.turned = Some(now);
+    }
+
+    /// Arrive at once.
+    pub fn finish(&mut self) {
+        self.turned = None;
+    }
+
+    /// Whether it is open or opening.
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn target(&self) -> f32 {
+        if self.open { 1. } else { 0. }
+    }
+
+    fn span(&self) -> Duration {
+        duration(if self.open { UNFOLD } else { FOLD })
+    }
+
+    fn position(&self, now: wacore::time::Instant, span: Duration) -> f32 {
+        let target = self.target();
+        let Some(turned) = self.turned else {
+            return target;
+        };
+        let t = now.saturating_duration_since(turned).as_secs_f32()
+            / span.as_secs_f32().max(f32::EPSILON);
+        self.from + (target - self.from) * ease_out(t)
+    }
+
+    /// How far it is open, from 0 to 1.
+    pub fn sample(&mut self, window: &gpui::Window, cx: &gpui::App) -> f32 {
+        if !continuous(level()) || cx.reduce_motion() {
+            self.finish();
+        }
+        let now = wacore::time::Instant::now();
+        let span = self.span();
+        if self
+            .turned
+            .is_some_and(|turned| now.saturating_duration_since(turned) >= span)
+        {
+            self.finish();
+        }
+        if self.turned.is_some() {
+            window.request_animation_frame();
+        }
+        self.position(now, span)
+    }
+}
+
+/// Quick at first and slow at the end.
+pub(crate) fn ease_out(t: f32) -> f32 {
+    1. - (1. - t.clamp(0., 1.)).powi(3)
+}
+
+/// The spring that has come to rest after `span`, without going past.
+fn settling(span: Duration) -> gpui::SpringConfig {
+    // A critically damped spring is within two percent after 5.8 / omega.
+    let omega = 5.8 / span.as_secs_f32().max(0.001);
+    gpui::SpringConfig::new(omega * omega, 2. * omega, 1.)
+}
+
+/// [`glide`] that takes `span`. A target that moves on the way carries the
+/// speed along.
+pub(crate) fn glide_over<E: IntoElement + 'static>(
+    span: Duration,
+    element: E,
+    id: impl Into<ElementId>,
+    target: f32,
+    paint: impl FnOnce(E, f32) -> E + 'static,
+) -> gpui::AnyElement {
+    if !continuous(level()) {
+        return paint(element, target).into_any_element();
+    }
+    element
+        .with_spring(
+            id,
+            gpui::SpringAnimation::new(settling(duration(span)))
+                .to(target)
+                .with_epsilon(0.002),
+            paint,
+        )
+        .into_any_element()
+}
+
+/// Play `paint` from 0 to 1 once for each new `id`, slow at the end.
+pub(crate) fn play<E: IntoElement + 'static>(
+    span: Duration,
+    element: E,
+    id: impl Into<ElementId>,
+    paint: impl Fn(E, f32) -> E + 'static,
+) -> gpui::AnyElement {
+    if !continuous(level()) {
+        return paint(element, 1.).into_any_element();
+    }
+    element
+        .with_animation(
+            id,
+            Animation::new(duration(span)).with_easing(ease_out),
+            paint,
+        )
+        .into_any_element()
 }
 
 /// Drive a stable element between two states with GPUI's frame clock.
@@ -645,5 +786,43 @@ mod tests {
         assert!(!is_fresh(now - chrono::TimeDelta::seconds(30)));
         // A clock skewed into the future does not animate forever.
         assert!(!is_fresh(now + chrono::TimeDelta::seconds(30)));
+    }
+
+    #[test]
+    fn a_passage_turns_around_where_it_is_and_goes_back_sooner() {
+        let start = wacore::time::Instant::now();
+        let mut passage = Passage {
+            open: true,
+            from: 0.,
+            turned: Some(start),
+        };
+        assert_eq!(passage.position(start, UNFOLD), 0.);
+        let half = start + UNFOLD / 2;
+        let reached = passage.position(half, UNFOLD);
+        assert!(reached > 0.5 && reached < 1.);
+        assert_eq!(passage.position(start + UNFOLD, UNFOLD), 1.);
+        passage.from = reached;
+        passage.open = false;
+        passage.turned = Some(half);
+        assert_eq!(passage.position(half, FOLD), reached);
+        assert_eq!(passage.position(half + FOLD, FOLD), 0.);
+        passage.finish();
+        assert_eq!(passage.position(half, FOLD), 0.);
+        assert!(FOLD < UNFOLD);
+    }
+
+    #[test]
+    fn a_settling_spring_rests_on_time_and_never_goes_past() {
+        let spring = settling(CHANGE);
+        let mut state = gpui::SpringState {
+            position: 0.,
+            velocity: 0.,
+        };
+        let step = CHANGE.as_secs_f32() / 40.;
+        for _ in 0..40 {
+            state = spring.step(state, 1., step);
+            assert!(state.position <= 1.001);
+        }
+        assert!(state.position > 0.97, "{}", state.position);
     }
 }

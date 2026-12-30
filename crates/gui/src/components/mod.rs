@@ -29,6 +29,7 @@ pub mod parts;
 pub mod photo_edit;
 mod picture_view;
 pub mod plugin_ui;
+pub(crate) mod poll_row;
 mod quoted_line;
 mod rich_text;
 pub(crate) mod rich_text_selection;

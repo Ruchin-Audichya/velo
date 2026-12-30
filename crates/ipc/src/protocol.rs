@@ -1180,6 +1180,11 @@ pub struct SendPoll {
     /// Whether a voter may pick more than one option.
     #[serde(default)]
     pub multiple: bool,
+    /// The id the window drew the poll under, as in [`SendText::local_id`]:
+    /// what a [`UiEvent::MessageIdAssigned`] renames once the poll is sent,
+    /// and what a [`UiEvent::SendFailed`] names when it is not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_id: Option<String>,
 }
 
 /// A vote on a poll. See [`ClientRequest::VotePoll`].
@@ -1616,7 +1621,7 @@ pub enum ClientRequest {
     /// them. What it sends arrives as the usual event.
     CompletePollVotes(PollRef),
     /// Ask a question with options in a chat.
-    SendPoll(SendPoll),
+    SendPoll(Box<SendPoll>),
     /// Share someone's contact card in a chat.
     SendContact(SendContact),
     /// The phone number behind a person's address, where this account knows

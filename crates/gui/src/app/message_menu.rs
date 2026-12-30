@@ -71,6 +71,8 @@ pub enum Command {
     RemindMe,
     OpenLink,
     CopyLink,
+    PollVotes,
+    TakeBackVote,
     Delete,
 }
 

@@ -132,6 +132,7 @@ fn is_zero(count: &u32) -> bool {
 pub enum Resend<'a> {
     Text(&'a str),
     VoiceNote(&'a MediaContent),
+    Poll(&'a PollContent),
 }
 
 /// A poll a message opens: its question and its votable options.
@@ -495,11 +496,14 @@ impl ChatMessage {
     /// offer a retry and by the retry to decide what to send. They were two
     /// separate conditions — "did it fail" and "is there text or opus here" —
     /// so a failed message with neither drew a control that answered a click
-    /// with nothing. Text and voice notes are what this client composes, and
-    /// therefore what it can compose a second time.
+    /// with nothing. Text, voice notes and polls are what this client composes,
+    /// and therefore what it can compose a second time.
     pub fn resend(&self) -> Option<Resend<'_>> {
         if !self.is_failed() {
             return None;
+        }
+        if let Some(poll) = &self.poll {
+            return Some(Resend::Poll(poll));
         }
         // Text only where there is nothing else: a captioned photo carries
         // its caption as its content, and retrying that as a plain-text
@@ -739,5 +743,23 @@ mod tests {
         let mut text = ChatMessage::new_outgoing("m".into(), "hi".into());
         text.status = MessageStatus::Failed;
         assert!(matches!(text.resend(), Some(Resend::Text("hi"))));
+    }
+
+    /// A poll that was not sent still has its question and its answers.
+    #[test]
+    fn a_failed_poll_can_be_sent_again() {
+        let mut message = ChatMessage::new_outgoing("m".into(), String::new());
+        message.poll = Some(PollContent {
+            question: "Which day?".into(),
+            options: vec!["Friday".into(), "Saturday".into()],
+            selectable_count: 1,
+            votes: Vec::new(),
+        });
+        assert!(message.resend().is_none(), "still on its way");
+        message.status = MessageStatus::Failed;
+        assert!(matches!(
+            message.resend(),
+            Some(Resend::Poll(poll)) if poll.question == "Which day?"
+        ));
     }
 }

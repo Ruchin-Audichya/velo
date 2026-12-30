@@ -314,7 +314,6 @@ translation! {
     WriteAReply => "写回复";
     PollVotesTitle => "投票";
     NoVotesYet => "还没有人投票";
-    OnePersonVoted => "1 人已投票";
     NotSent => "未发送";
     NotificationNow => "刚刚";
     OneMoreMessage => "还有 1 条消息";
@@ -771,7 +770,6 @@ translation! {
     ThisMonth => "本月";
     MessageDeletedMark => "[消息已删除]";
     AskQuestion => "提一个问题";
-    PollSent => "投票已发送。";
     CreatePoll => "创建投票";
     QuestionWord => "问题";
     OptionsWord => "选项";
@@ -913,6 +911,9 @@ translation! {
     MenuQuitVelo => "退出 Velo";
     MenuWindow => "窗口";
     MenuMinimize => "最小化";
+    PollNotSentRetry => "未发送，点按重试";
+    OneVoted => "1 人已投票";
+    NotVoted => "未投票";
 }
 
 sentences! {
@@ -926,13 +927,11 @@ sentences! {
     retry_in => "{secs} 秒后重试";
     also_calling => "{name} 也在呼叫";
     react_emoji => "用 {emoji} 回应";
-    vote_for => "投给 {option}";
     select_up_to => "最多选择 {count} 项";
     confirm_block => "屏蔽 {name}？";
     reply_to_name => "回复 {name}";
     reply_sent_to => "已回复 {name}";
     replies_count => "{count} 条回复";
-    people_voted => "{count} 人已投票";
     open_target => "打开 {target}";
     files => "{count} 个文件";
     messages_selected => "已选 {count} 项";
@@ -1011,4 +1010,9 @@ sentences! {
     range_of => "{first}–{last} / {total}";
     updates_count => "{count} 条动态";
     files_count => "{count} 个文件";
+    option_votes => "{option}，{count} 票";
+    option_one_vote => "{option}，1 票";
+    voted => "{count} 人已投票";
+    poll_max => "最多 {count} 项";
+    who_voted_for => "谁投了 {option}";
 }

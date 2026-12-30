@@ -2359,6 +2359,13 @@ impl WhatsAppApp {
                 && self.destination.has_conversations()
                 && self.selected_destination_jid().is_some(),
         )
+        .with_votes_panel(
+            self.poll_votes_shown()
+                && !self.contact_info_open
+                && !self.shared_files_open
+                && self.destination.has_conversations()
+                && self.selected_destination_jid().is_some(),
+        )
         .with_rail(self.rail_expanded)
     }
 
@@ -6444,6 +6451,14 @@ impl Render for WhatsAppApp {
             // raised them: a popup menu dispatches from its own focus, which
             // is inside the menu and not inside the row, and the root is the
             // one ancestor both paths share.
+            .on_action(
+                cx.listener(|app, show: &poll_votes::ShowPollVotes, window, cx| {
+                    app.open_poll_votes(&show.jid, &show.id, None, false, window, cx);
+                }),
+            )
+            .on_action(cx.listener(|app, vote: &poll_votes::TakeBackVote, _, cx| {
+                app.take_back_vote(&vote.jid, &vote.id, cx);
+            }))
             .on_action(cx.listener(|app, action: &message_pins::SetPin, _, cx| {
                 app.set_message_pin(action, cx);
             }))
@@ -6640,18 +6655,6 @@ impl Render for WhatsAppApp {
             .or_else(|| {
                 self.thread_replies.as_ref().map(|panel| {
                     thread_replies::render_thread_replies(
-                        panel,
-                        self,
-                        cx.entity().clone(),
-                        &self.message_delete_focus,
-                        cx,
-                    )
-                    .into_any_element()
-                })
-            })
-            .or_else(|| {
-                self.poll_votes.as_ref().map(|panel| {
-                    poll_votes::render_poll_votes(
                         panel,
                         self,
                         cx.entity().clone(),

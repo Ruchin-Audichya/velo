@@ -134,13 +134,65 @@ impl WhatsAppApp {
         let options = composer.filled_options(cx);
         let multiple = composer.multiple;
         let jid = composer.jid.clone();
-        let Some(client) = self.client.as_ref() else {
-            return;
-        };
-        client.send_poll(&jid, question, options, multiple);
         self.poll_composer = None;
-        self.notify_user(crate::tr!(PollSent), notices::Tone::Info, cx);
+        self.send_new_poll(&jid, new_poll(question, options, multiple), cx);
+    }
+
+    /// Send a poll, drawn in the chat at once like any message. One that
+    /// cannot leave is drawn too, and says that it was not sent.
+    pub(super) fn send_new_poll(
+        &mut self,
+        jid: &str,
+        poll: velo_core::PollContent,
+        cx: &mut Context<Self>,
+    ) {
+        let local_id = Self::next_local_id("local");
+        let mut message = ChatMessage::new_outgoing(local_id.clone(), String::new());
+        message.is_text = false;
+        message.poll = Some(poll.clone());
+        let multiple = poll.selectable_count != 1;
+        match self.client.as_ref().filter(|_| self.is_connected()) {
+            Some(client) => {
+                client.send_poll(jid, poll.question, poll.options, multiple, local_id);
+            }
+            None => {
+                warn!("Cannot send a poll: not connected");
+                message.status = MessageStatus::Failed;
+            }
+        }
+        if self.add_message_to_chat(jid, message, cx) && self.selected_chat.as_deref() == Some(jid)
+        {
+            self.scroll_to_last_message();
+        }
         cx.notify();
+    }
+
+    /// Send a poll that failed once more, in place of the one that says so:
+    /// it was never anywhere but here, and beside a sent one it would ask to
+    /// be sent a second time.
+    pub(super) fn resend_poll(
+        &mut self,
+        jid: &str,
+        message_id: &str,
+        poll: velo_core::PollContent,
+        cx: &mut Context<Self>,
+    ) {
+        if is_local_id(message_id)
+            && let Some(chat) = self.find_chat_mut(jid)
+        {
+            chat.remove_message_for_me(message_id);
+        }
+        self.send_new_poll(jid, poll, cx);
+    }
+}
+
+/// A poll as it is before anybody has voted.
+fn new_poll(question: String, options: Vec<String>, multiple: bool) -> velo_core::PollContent {
+    velo_core::PollContent {
+        question,
+        selectable_count: if multiple { options.len() as u32 } else { 1 },
+        options,
+        votes: Vec::new(),
     }
 }
 
@@ -248,4 +300,93 @@ pub(super) fn render_poll_composer(
             metrics.scaled(12.),
         ))
         .focus_trap("poll-composer-trap", focus)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PEER: &str = "peer@example.invalid";
+
+    fn drawn_polls(app: &WhatsAppApp) -> Vec<(String, MessageStatus)> {
+        app.chats
+            .iter()
+            .filter(|chat| chat.jid == PEER)
+            .flat_map(|chat| &chat.messages)
+            .filter(|message| message.poll.is_some())
+            .map(|message| (message.id.clone(), message.status))
+            .collect()
+    }
+
+    fn a_poll() -> velo_core::PollContent {
+        new_poll(
+            "Which day?".into(),
+            vec!["Friday".into(), "Saturday".into()],
+            false,
+        )
+    }
+
+    /// The fault this replaces: the poll was gone and the window said that it
+    /// had been sent.
+    #[gpui::test]
+    fn a_poll_that_cannot_leave_stays_and_can_be_sent_again(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = crate::app::body::tests::connected_app_fixture(cx);
+        // The fixture has no session, so nothing can leave.
+        app.update(&mut cx, |app, cx| app.send_new_poll(PEER, a_poll(), cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let polls = app.update(&mut cx, |app, _| drawn_polls(app));
+        assert_eq!(polls.len(), 1);
+        assert_eq!(polls[0].1, MessageStatus::Failed);
+
+        let selector: &'static str = format!("poll-unsent-{}", polls[0].0).leak();
+        let foot = cx.debug_bounds(selector).expect("the way to try again");
+        cx.simulate_click(foot.center(), gpui::Modifiers::default());
+        cx.run_until_parked();
+
+        // Tried once more, and still a single poll.
+        let again = app.update(&mut cx, |app, _| drawn_polls(app));
+        assert_eq!(again.len(), 1);
+        assert_ne!(again[0].0, polls[0].0);
+    }
+
+    #[gpui::test]
+    fn a_poll_on_its_way_takes_the_answer_to_its_send(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = crate::app::body::tests::connected_app_fixture(cx);
+        app.update(&mut cx, |app, cx| {
+            for id in ["local_1", "local_2"] {
+                let mut message = ChatMessage::new_outgoing(id.into(), String::new());
+                message.is_text = false;
+                message.poll = Some(a_poll());
+                assert!(app.add_message_to_chat(PEER, message, cx));
+            }
+            app.handle_event(
+                UiEvent::SendFailed {
+                    chat_jid: PEER.into(),
+                    message_id: "local_1".into(),
+                    reason: "no route".into(),
+                },
+                cx,
+            );
+            app.handle_event(
+                UiEvent::MessageIdAssigned {
+                    chat_jid: PEER.into(),
+                    local_id: "local_2".into(),
+                    message_id: "3EB0A".into(),
+                },
+                cx,
+            );
+            let polls = drawn_polls(app);
+            assert!(polls.contains(&("local_1".into(), MessageStatus::Failed)));
+            assert!(polls.contains(&("3EB0A".into(), MessageStatus::Pending)));
+
+            // Nobody can vote in the one that was not sent.
+            app.vote_poll(PEER, "local_1", 0, cx);
+            assert!(
+                app.poll_shown(PEER, "local_1")
+                    .is_some_and(|poll| poll.own_choices().is_empty())
+            );
+        });
+    }
 }

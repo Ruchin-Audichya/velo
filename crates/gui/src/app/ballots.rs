@@ -12,7 +12,8 @@
 //! poll whose question had no answer.
 
 use super::*;
-use crate::components::message_bubble::{POLL_FACES, PollFace, PollMarks};
+use crate::components::message_bubble::{POLL_FACES, PollMarks};
+use crate::components::poll_row::{PollFace, letter_of};
 
 /// A poll by chat and message.
 type PollKey = (String, String);
@@ -36,6 +37,23 @@ fn toggled(shown: &[u32], option: u32, limit: usize) -> Option<Vec<u32>> {
     Some(ballot)
 }
 
+/// The answers a tap was about, from the ballot before it and the one it asked
+/// for: what it added, or what it took off if it added nothing.
+fn tapped(before: &[u32], wanted: &[u32]) -> Vec<u32> {
+    let missing = |from: &[u32], other: &[u32]| -> Vec<u32> {
+        from.iter()
+            .copied()
+            .filter(|option| !other.contains(option))
+            .collect()
+    };
+    let added = missing(wanted, before);
+    if added.is_empty() {
+        missing(before, wanted)
+    } else {
+        added
+    }
+}
+
 struct Ballot {
     /// What the taps add up to, and what is drawn.
     wanted: Vec<u32>,
@@ -50,24 +68,32 @@ struct Answered {
     cast: Option<Vec<u32>>,
     /// The ballot to send next, tapped together while this one was out.
     next: Option<Vec<u32>>,
+    /// The ballot that was asked for last and is lost.
+    lost: Option<Vec<u32>>,
 }
 
-/// The ballots asked for in this window that have no answer yet.
+/// The ballots asked for in this window that have no answer yet, and the
+/// answers whose tap was lost.
 #[derive(Default)]
-pub(super) struct Ballots(HashMap<PollKey, Ballot>);
+pub(super) struct Ballots {
+    out: HashMap<PollKey, Ballot>,
+    failed: HashMap<PollKey, Vec<u32>>,
+}
 
 impl Ballots {
     pub(super) fn clear(&mut self) {
-        self.0.clear();
+        self.out.clear();
+        self.failed.clear();
     }
 
     fn shown(&self, key: &PollKey) -> Option<&[u32]> {
-        self.0.get(key).map(|ballot| ballot.wanted.as_slice())
+        self.out.get(key).map(|ballot| ballot.wanted.as_slice())
     }
 
     /// Show this ballot, and say whether it can leave now.
     fn want(&mut self, key: PollKey, wanted: Vec<u32>) -> bool {
-        match self.0.entry(key) {
+        self.failed.remove(&key);
+        match self.out.entry(key) {
             std::collections::hash_map::Entry::Occupied(mut held) => {
                 held.get_mut().wanted = wanted;
                 false
@@ -85,18 +111,20 @@ impl Ballots {
     /// The ballot on its way was cast, or was not. With nothing newer to send
     /// it is let go of, and the poll's own votes are what is drawn again.
     fn answered(&mut self, key: &PollKey, cast: bool) -> Option<Answered> {
-        let ballot = self.0.get_mut(key)?;
+        let ballot = self.out.get_mut(key)?;
         let sent = ballot.sent.clone();
+        let lost = (!cast && ballot.wanted == sent).then(|| sent.clone());
         let next = (ballot.wanted != sent).then(|| ballot.wanted.clone());
         match &next {
             Some(next) => ballot.sent.clone_from(next),
             None => {
-                self.0.remove(key);
+                self.out.remove(key);
             }
         }
         Some(Answered {
             cast: cast.then_some(sent),
             next,
+            lost,
         })
     }
 }
@@ -192,6 +220,10 @@ impl WhatsAppApp {
         option_index: u32,
         cx: &mut Context<Self>,
     ) {
+        // Nobody can vote in a poll that has not been sent.
+        if is_local_id(message_id) {
+            return;
+        }
         if !self.can_send() {
             self.notify_user(crate::tr!(VoteNotSent), notices::Tone::Problem, cx);
             return;
@@ -213,6 +245,31 @@ impl WhatsAppApp {
         cx.notify();
     }
 
+    /// Take our whole vote back: a ballot with nothing on it.
+    pub(super) fn take_back_vote(
+        &mut self,
+        chat_jid: &str,
+        message_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if !self
+            .poll_shown(chat_jid, message_id)
+            .is_some_and(|poll| !poll.own_choices().is_empty())
+        {
+            return;
+        }
+        if !self.can_send() {
+            self.notify_user(crate::tr!(VoteNotSent), notices::Tone::Problem, cx);
+            return;
+        }
+        let key = (chat_jid.to_string(), message_id.to_string());
+        if self.ballots.want(key.clone(), Vec::new()) {
+            self.send_ballot(key, Vec::new(), cx);
+        }
+        self.invalidate_message_cache(chat_jid, cx);
+        cx.notify();
+    }
+
     fn send_ballot(&mut self, key: PollKey, ballot: Vec<u32>, cx: &mut Context<Self>) {
         let Some(client) = self.client.as_ref() else {
             self.ballot_answered(&key, false, cx);
@@ -227,7 +284,8 @@ impl WhatsAppApp {
     }
 
     /// A ballot was cast, or it was not and the poll shows the vote before it
-    /// again. Only the last of several taps says that it failed.
+    /// again, with a mark on the answer that was tapped. Only the last of
+    /// several taps says that it failed.
     fn ballot_answered(&mut self, key: &PollKey, cast: bool, cx: &mut Context<Self>) {
         let Some(answered) = self.ballots.answered(key, cast) else {
             return;
@@ -240,15 +298,43 @@ impl WhatsAppApp {
             // must not blink out.
             poll.set_own_vote(ballot, velo_core::clock::now_utc());
         }
-        match answered.next {
-            Some(next) => self.send_ballot(key.clone(), next, cx),
-            None if !cast => {
+        if let Some(next) = answered.next {
+            self.send_ballot(key.clone(), next, cx);
+        }
+        if let Some(lost) = answered.lost {
+            let answers = self
+                .poll_of(&key.0, &key.1)
+                .map(|poll| tapped(poll.own_choices(), &lost))
+                .unwrap_or_default();
+            if !answers.is_empty() {
+                self.ballots.failed.insert(key.clone(), answers);
+            }
+            // The poll says so itself, to somebody who still has it open.
+            if self.selected_chat.as_deref() != Some(key.0.as_str()) {
                 self.notify_user(crate::tr!(VoteNotSent), notices::Tone::Problem, cx);
             }
-            None => {}
         }
         self.invalidate_message_cache(&key.0, cx);
         cx.notify();
+    }
+
+    /// The poll as it is drawn: with the ballot tapped here in it, while that
+    /// has no answer.
+    pub(super) fn poll_shown(
+        &self,
+        chat_jid: &str,
+        message_id: &str,
+    ) -> Option<std::borrow::Cow<'_, velo_core::PollContent>> {
+        let poll = self.poll_of(chat_jid, message_id)?;
+        let key = (chat_jid.to_string(), message_id.to_string());
+        Some(match self.ballots.shown(&key) {
+            Some(ballot) => {
+                let mut poll = poll.clone();
+                poll.set_own_vote(ballot.to_vec(), velo_core::clock::now_utc());
+                std::borrow::Cow::Owned(poll)
+            }
+            None => std::borrow::Cow::Borrowed(poll),
+        })
     }
 
     /// What a poll's bubble draws beyond the poll itself: the poll as it will
@@ -257,14 +343,23 @@ impl WhatsAppApp {
         let Some(poll) = &message.poll else {
             return PollMarks::default();
         };
-        let drawn = self
-            .ballots
-            .shown(&(chat_jid.to_string(), message.id.clone()))
+        let key = (chat_jid.to_string(), message.id.clone());
+        let ballot = self.ballots.shown(&key);
+        let sending = ballot
             .map(|ballot| {
-                let mut poll = poll.clone();
-                poll.set_own_vote(ballot.to_vec(), velo_core::clock::now_utc());
-                poll
-            });
+                let own = poll.own_choices();
+                ballot
+                    .iter()
+                    .copied()
+                    .filter(|option| !own.contains(option))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let drawn = ballot.map(|ballot| {
+            let mut poll = poll.clone();
+            poll.set_own_vote(ballot.to_vec(), velo_core::clock::now_utc());
+            poll
+        });
         let poll = drawn.as_ref().unwrap_or(poll);
         PollMarks {
             faces: (0..poll.options.len() as u32)
@@ -276,6 +371,9 @@ impl WhatsAppApp {
                 })
                 .collect(),
             drawn,
+            sending,
+            failed: self.ballots.failed.get(&key).cloned().unwrap_or_default(),
+            more_voters: self.earlier_votes_missing(chat_jid, &message.id),
         }
     }
 
@@ -292,7 +390,15 @@ impl WhatsAppApp {
         } else {
             vote.voter.clone()
         };
+        let name = if vote.from_me {
+            self.account_name.clone()
+        } else {
+            vote.name
+                .clone()
+                .or_else(|| self.reaction_sender_label(&jid))
+        };
         PollFace {
+            letter: name.as_deref().and_then(letter_of),
             picture: self.person_picture(&jid),
             jid: jid.into(),
         }
@@ -318,7 +424,7 @@ impl WhatsAppApp {
         message_id: &str,
         cx: &mut Context<Self>,
     ) {
-        if self.client.is_none() {
+        if self.client.is_none() || is_local_id(message_id) {
             return;
         }
         self.earlier_votes
@@ -355,9 +461,8 @@ impl WhatsAppApp {
             let _ = entity.update(cx, |app, cx| {
                 app.earlier_votes.answered(&key, complete);
                 app.ask_next_poll(cx);
-                if app.poll_votes.is_some() {
-                    cx.notify();
-                }
+                // The poll itself says whether votes may be missing.
+                cx.notify();
             });
         })
         .detach();
@@ -369,6 +474,25 @@ impl WhatsAppApp {
             .polls
             .get(&(chat_jid.to_string(), message_id.to_string()))
             == Some(&Earlier::Missing)
+    }
+
+    /// Whether the phone is still to say which votes there were. Who has not
+    /// voted is not known before that.
+    pub(super) fn earlier_votes_awaited(&self, chat_jid: &str, message_id: &str) -> bool {
+        matches!(
+            self.earlier_votes
+                .polls
+                .get(&(chat_jid.to_string(), message_id.to_string())),
+            Some(Earlier::Waiting | Earlier::Asking)
+        )
+    }
+
+    /// Stand in for a vote that is on its way, and for one that was lost.
+    #[cfg(test)]
+    pub(super) fn review_ballots(&mut self, chat_jid: &str, sending: &str, failed: &str) {
+        let key = |id: &str| (chat_jid.to_string(), id.to_string());
+        self.ballots.want(key(sending), vec![0]);
+        self.ballots.failed.insert(key(failed), vec![0]);
     }
 
     /// Stand in for a phone that did not answer.
@@ -436,7 +560,16 @@ mod tests {
         assert_eq!((first.cast, first.next), (None, Some(vec![1])));
         let last = ballots.answered(&key("m"), false).unwrap();
         assert_eq!((last.cast, last.next), (None, None));
+        assert_eq!((first.lost, last.lost), (None, Some(vec![1])));
         assert_eq!(ballots.shown(&key("m")), None);
+    }
+
+    #[test]
+    fn a_lost_tap_is_told_by_what_it_would_have_changed() {
+        assert_eq!(tapped(&[], &[1]), [1]);
+        assert_eq!(tapped(&[0], &[1]), [1], "a moved vote is about where to");
+        assert_eq!(tapped(&[0, 2], &[2]), [0]);
+        assert!(tapped(&[1], &[1]).is_empty());
     }
 
     #[test]
@@ -526,6 +659,90 @@ mod tests {
             assert_eq!(drawn(app), (Some(vec![]), 0));
             app.ballot_answered(&key("m"), false, cx);
             assert_eq!(drawn(app), (None, 1), "the vote before it stands");
+
+            let marks = |app: &WhatsAppApp| {
+                let chat = app.find_chat("1@g.us").unwrap();
+                let marks = app.poll_marks("1@g.us", &chat.messages[0]);
+                (marks.sending, marks.failed)
+            };
+            assert_eq!(marks(app), (vec![], vec![1]), "taking it off was lost");
+            app.ballots.want(key("m"), vec![0, 1]);
+            assert_eq!(marks(app), (vec![0], vec![]), "a new tap clears it");
+            app.ballot_answered(&key("m"), false, cx);
+            assert_eq!(marks(app), (vec![], vec![0]));
+        });
+    }
+
+    /// The whole vote comes off at once, however many answers it had.
+    #[gpui::test]
+    fn a_vote_taken_back_is_an_empty_ballot(cx: &mut gpui::TestAppContext) {
+        let app = app_with_poll(cx);
+        app.update(cx, |app, cx| {
+            app.app_state = AppState::Connected;
+            app.take_back_vote("1@g.us", "m", cx);
+            assert!(app.ballots.failed.is_empty(), "no vote, nothing to take");
+            app.poll_of_mut("1@g.us", "m")
+                .unwrap()
+                .set_own_vote(vec![0, 1], velo_core::clock::now_utc());
+            app.take_back_vote("1@g.us", "m", cx);
+            // There is no session to take it, and the vote stands.
+            assert_eq!(app.ballots.failed[&key("m")], [0, 1]);
+            assert_eq!(app.poll_of("1@g.us", "m").unwrap().own_choices(), [0, 1]);
+
+            app.ballots.want(key("m"), vec![0]);
+            app.take_back_vote("1@g.us", "m", cx);
+            assert_eq!(app.ballots.shown(&key("m")), Some(&[][..]));
+            assert_eq!(app.ballots.out[&key("m")].sent, [0], "one at a time");
+        });
+    }
+
+    /// Drawn in a window: the answers stand under each other in one width, and
+    /// a tap that cannot leave is said on the poll itself.
+    #[gpui::test]
+    fn a_lost_tap_is_shown_on_the_poll(cx: &mut gpui::TestAppContext) {
+        let (mut visual, app) = body::tests::connected_app_fixture(cx);
+        let draw = |visual: &mut gpui::VisualTestContext| {
+            visual.run_until_parked();
+            visual.update(|window, cx| window.draw(cx).clear(cx));
+        };
+        visual.update(|_, cx| {
+            app.update(cx, |app, cx| {
+                let mut message =
+                    ChatMessage::new_incoming("m".into(), "a@lid".into(), String::new());
+                message.poll = Some(velo_core::PollContent {
+                    question: "Where?".into(),
+                    options: vec!["Beach".into(), "A much longer answer than that".into()],
+                    selectable_count: 1,
+                    votes: Vec::new(),
+                });
+                app.find_chat_mut("peer@example.invalid")
+                    .unwrap()
+                    .messages
+                    .push(message);
+                app.invalidate_message_cache("peer@example.invalid", cx);
+                cx.notify();
+            });
+        });
+        draw(&mut visual);
+        let first = visual.debug_bounds("poll-vote-m-0").unwrap();
+        let second = visual.debug_bounds("poll-vote-m-1").unwrap();
+        assert_eq!(first.left(), second.left());
+        assert_eq!(first.size.width, second.size.width);
+        assert!(first.bottom() < second.top());
+        assert!(visual.debug_bounds("poll-view-votes-m").is_none());
+        assert!(visual.debug_bounds("poll-not-sent-m").is_none());
+
+        // There is no session behind this window, so the vote is lost at once.
+        visual.simulate_click(first.center(), gpui::Modifiers::none());
+        draw(&mut visual);
+        assert!(visual.debug_bounds("poll-not-sent-m").is_some());
+        app.read_with(&visual, |app, _| {
+            assert!(
+                app.poll_of("peer@example.invalid", "m")
+                    .unwrap()
+                    .votes
+                    .is_empty()
+            );
         });
     }
 

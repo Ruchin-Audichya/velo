@@ -23,6 +23,7 @@ enum Retry {
     /// Boxed: a `MediaContent` is ten times the size of a `String`, and this
     /// value exists for one statement.
     VoiceNote(Box<MediaContent>),
+    Poll(velo_core::PollContent),
 }
 
 /// The people whose pictures these messages' polls draw, each once. We are
@@ -283,6 +284,7 @@ impl WhatsAppApp {
         let again = match again {
             Resend::Text(text) => Retry::Text(text.to_owned()),
             Resend::VoiceNote(media) => Retry::VoiceNote(Box::new(media.clone())),
+            Resend::Poll(poll) => Retry::Poll(poll.clone()),
         };
         let jid = chat.jid.clone();
         let _ = window;
@@ -307,6 +309,7 @@ impl WhatsAppApp {
                 );
                 cx.notify();
             }
+            Retry::Poll(poll) => self.resend_poll(&jid, message_id, poll, cx),
         }
     }
 

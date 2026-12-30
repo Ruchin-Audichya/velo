@@ -203,7 +203,7 @@ pub(super) async fn handle_request(
             .await
         }
         ClientRequest::SendPoll(request) => {
-            acted(dispatch(hub, commands, Action::SendPoll(request)).await)
+            acted(dispatch(hub, commands, Action::SendPoll(*request)).await)
         }
         ClientRequest::SendContact(request) => {
             acted(dispatch(hub, commands, Action::SendContact(request)).await)
