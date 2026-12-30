@@ -233,7 +233,13 @@ impl ChatMessage {
             edited: false,
             starred: false,
             system: self.system.clone(),
-            poll: None,
+            // Its question is its words, wherever they are kept.
+            poll: self.poll.as_ref().map(|poll| PollContent {
+                question: poll.question.chars().take(WORDS).collect(),
+                options: Vec::new(),
+                selectable_count: poll.selectable_count,
+                votes: Vec::new(),
+            }),
             business: None,
             location: None,
             link_preview: None,

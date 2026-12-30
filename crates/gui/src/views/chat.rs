@@ -14,9 +14,9 @@ use gpui_component::{Icon, IconName};
 use crate::app::{Destination, MessageListCache, OfflineRecovery, WhatsAppApp};
 use crate::components::window_frame::{back_lists, page_window};
 use crate::components::{
-    ChatListProps, EmptyState, InputAreaView, PluginContext, ProductIcon, StatusListProps,
-    StatusSelection, StatusViewProps, ViewerProps, ViewerThumbnail, WaitingFiles, parts, plugin_ui,
-    render_call_card, render_chat_backdrop, render_chat_header, render_chat_list,
+    ChatListProps, ChatSearch, EmptyState, InputAreaView, PluginContext, ProductIcon,
+    StatusListProps, StatusSelection, StatusViewProps, ViewerProps, ViewerThumbnail, WaitingFiles,
+    parts, plugin_ui, render_call_card, render_chat_backdrop, render_chat_header, render_chat_list,
     render_conversation_search, render_media_viewer, render_message_list, render_nav_rail,
     render_picture_view, render_status_list, render_status_view, render_waiting_files,
     waiting_height,
@@ -167,7 +167,17 @@ pub fn render_connected_view(
         } else {
             app.global_search.visible_hits(&crate::labs::current())
         },
-        message_hits_loading: app.global_search.loading,
+        message_hits_loading: if app.destination() == Destination::Chats {
+            app.message_hits_pending(cx)
+        } else {
+            app.global_search.loading
+        },
+        search: ChatSearch {
+            open: app.chat_search_open(),
+            query: app.chat_search_query(cx),
+            magnifier: app.chat_search_magnifier().clone(),
+            hit: app.chat_list_hit(),
+        },
     };
     // A filter that matches none of the chats this window holds is not the
     // same as one that matches nothing: the rest of the list has not been

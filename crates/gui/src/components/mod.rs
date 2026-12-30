@@ -39,6 +39,7 @@ mod status;
 mod status_ticks;
 pub mod sticker_import;
 pub(crate) mod sticker_packs;
+pub(crate) mod under_pointer;
 pub mod voice_effects;
 mod waiting_files;
 #[cfg(not(target_family = "wasm"))]
@@ -64,7 +65,8 @@ pub use avatar::Avatar;
 pub use call_card::render_call_card;
 pub use chat_header::{render_chat_header, typing_for_header};
 pub use chat_item::render_chat_item;
-pub use chat_list::{AccountSummary, ChatListProps, ChatListRows, render_chat_list};
+pub(crate) use chat_list::ListModel;
+pub use chat_list::{AccountSummary, ChatListProps, ChatListRows, ChatSearch, render_chat_list};
 pub use conversation_search::render_conversation_search;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) use emoji_art::FONT as EMOJI_FONT;

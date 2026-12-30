@@ -648,6 +648,10 @@ catalog! {
     Compact => ("Compact", "Compacta");
     Comfortable => ("Comfortable", "Confortável");
     Yesterday => ("Yesterday", "Ontem");
+    YesterdayShort => ("Yest.", "Ont.");
+    Messages => ("Messages", "Mensagens");
+    ArchiveThisChat => ("Archive chat", "Arquivar conversa");
+    UnarchiveThisChat => ("Unarchive chat", "Desarquivar conversa");
     Today => ("Today", "Hoje");
     YesterdayText => ("Yesterday", "Ontem");
     TodayAtHM => ("Today at %H:%M", "Hoje às %H:%M");

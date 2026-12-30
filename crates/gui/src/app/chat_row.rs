@@ -6,6 +6,7 @@
 
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
+use std::sync::Arc;
 use velo_core::{
     Chat, ChatMessage, GroupHierarchy, MediaType, MessageStatus, QuotedKind, SubgroupKind,
     SystemNotice, TypingSummary, format_duration, plain_message_text,
@@ -52,6 +53,8 @@ pub enum PreviewGlyph {
     Sticker,
     VoiceCall,
     VideoCall,
+    /// One that rang here and nobody answered.
+    MissedCall,
     Poll,
 }
 
@@ -84,7 +87,7 @@ impl PreviewGlyph {
             Self::Audio => crate::tr!(VoiceMessage),
             Self::Document => crate::tr!(Document),
             Self::Sticker => crate::tr!(StickerText),
-            Self::VoiceCall => crate::tr!(VoiceCall),
+            Self::VoiceCall | Self::MissedCall => crate::tr!(VoiceCall),
             Self::VideoCall => crate::tr!(VideoCall),
             Self::Poll => crate::tr!(AttachPoll),
         }
@@ -112,6 +115,24 @@ pub enum Preview {
     },
 }
 
+/// What the list of Chats shows of the last message besides its words. Only
+/// where the preview is that message, not a draft or somebody typing.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PreviewDetail {
+    None,
+    /// A photo, a video or a sticker. See [`super::row_pictures`].
+    Picture {
+        key: String,
+        /// Shown whole rather than filling its frame.
+        whole: bool,
+    },
+    /// A voice note: how long it is and what it looks like.
+    Voice {
+        secs: u32,
+        waveform: Arc<Vec<u8>>,
+    },
+}
+
 /// One row of the conversation list, ready to draw.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChatRow {
@@ -134,6 +155,7 @@ pub struct ChatRow {
     /// One of the unread messages tags this account or answers it.
     pub for_me: bool,
     pub preview: Preview,
+    pub detail: PreviewDetail,
     pub pinned: bool,
     pub pinned_at: Option<DateTime<Utc>>,
     pub muted_until: Option<DateTime<Utc>>,
@@ -216,6 +238,11 @@ impl ChatRow {
         draft: Option<&str>,
         is_own_number: bool,
     ) -> Self {
+        let preview = preview_for(chat, typing, draft, is_own_number);
+        let detail = match &preview {
+            Preview::Message { .. } => chat.row_message().map_or(PreviewDetail::None, detail_for),
+            _ => PreviewDetail::None,
+        };
         Self {
             jid: chat.jid.clone(),
             name: display_name(&chat.name, is_own_number),
@@ -238,7 +265,8 @@ impl ChatRow {
                 Unread::None
             },
             for_me: chat.unread_for_me && chat.unread_count > 0,
-            preview: preview_for(chat, typing, draft, is_own_number),
+            preview,
+            detail,
             pinned: chat.pinned_at.is_some(),
             pinned_at: chat.pinned_at,
             muted_until: chat.muted_until,
@@ -252,6 +280,22 @@ impl ChatRow {
     /// account's connection must never be asked about it.
     pub fn is_elsewhere(&self) -> bool {
         self.account.as_ref().is_some_and(|account| !account.shown)
+    }
+
+    /// What tells this row from every other one drawn: two accounts can have
+    /// a chat with the same person.
+    pub fn element_key(&self) -> String {
+        match self.account.as_ref().filter(|account| !account.shown) {
+            Some(account) => format!("{}-{}", account.id.get(), self.jid),
+            None => self.jid.clone(),
+        }
+    }
+
+    /// Whether both rows stand for one chat of one account, whichever of the
+    /// accounts is shown.
+    pub fn is_same_chat(&self, other: &Self) -> bool {
+        let account = |row: &Self| row.account.as_ref().map(|account| account.id);
+        self.jid == other.jid && account(self) == account(other)
     }
 
     /// Whether the row's time and badge should read as "there is something
@@ -345,13 +389,35 @@ fn preview_for(
 /// What kind of thing the last message is, when it is not words.
 fn glyph_for(last: &ChatMessage) -> Option<PreviewGlyph> {
     if let Some(SystemNotice::Call(record)) = &last.system {
-        return Some(if record.is_video {
+        return Some(if record.is_missed_inbound() {
+            PreviewGlyph::MissedCall
+        } else if record.is_video {
             PreviewGlyph::VideoCall
         } else {
             PreviewGlyph::VoiceCall
         });
     }
+    if last.poll.is_some() {
+        return Some(PreviewGlyph::Poll);
+    }
     last.media.as_ref().map(|m| PreviewGlyph::of(&m.media_type))
+}
+
+fn detail_for(last: &ChatMessage) -> PreviewDetail {
+    if last.revoked || last.system.is_some() {
+        return PreviewDetail::None;
+    }
+    if let Some(media) = &last.media
+        && matches!(media.media_type, MediaType::Audio)
+        && let Some(secs) = media.duration_secs
+        && let Some(waveform) = media.waveform.as_ref().filter(|wave| !wave.is_empty())
+    {
+        return PreviewDetail::Voice {
+            secs,
+            waveform: Arc::clone(waveform),
+        };
+    }
+    super::row_pictures::picture_of(last).unwrap_or(PreviewDetail::None)
 }
 
 /// Who wrote the last message, when that is not obvious from the row itself.
@@ -390,12 +456,20 @@ fn body_for(last: &ChatMessage) -> String {
             }
         };
     }
+    // The glyph before it already says that it is a poll.
+    if let Some(poll) = &last.poll {
+        return single_line(&poll.question);
+    }
     if !last.content.is_empty() {
         // The markers come out here too. A preview is one unstyled line with
         // nowhere to put emphasis, and the bubble beside it already renders
         // the effect — a row still showing `*bold*` is the only place the
         // markup leaks.
         return single_line(&plain_message_text(&last.content));
+    }
+    // One of our own keeps its question beside the content.
+    if let Some(poll) = &last.poll {
+        return single_line(&plain_message_text(&poll.question));
     }
     match last.media.as_ref() {
         Some(media) => {
@@ -445,7 +519,6 @@ pub(crate) fn single_line(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
     use velo_core::{ComposingKind, MediaContent, Typist, fixtures};
 
     /// The shared chat, under a name of its own: every assertion below is
@@ -488,6 +561,99 @@ mod tests {
             total: 1,
             kind: ComposingKind::Text,
         }
+    }
+
+    #[test]
+    fn a_voice_note_and_a_photo_bring_more_than_their_word() {
+        let mut chat = chat(false);
+        let mut note = message(false, "");
+        let mut voice = audio(Some(14));
+        voice.waveform = Some(Arc::new(vec![1, 2, 3]));
+        note.media = Some(voice);
+        chat.messages.push(note);
+        let detail = |chat: &Chat| ChatRow::new(chat, None, None, false).detail;
+        assert_eq!(
+            detail(&chat),
+            PreviewDetail::Voice {
+                secs: 14,
+                waveform: Arc::new(vec![1, 2, 3])
+            }
+        );
+        // Not while a draft or somebody typing has the line.
+        let row = ChatRow::new(&chat, None, Some("draft"), false);
+        assert_eq!(row.detail, PreviewDetail::None);
+        let row = ChatRow::new(&chat, Some(typing("Ana")), None, false);
+        assert_eq!(row.detail, PreviewDetail::None);
+
+        let mut photo = message(false, "This morning");
+        let mut media = MediaContent::image(Arc::new(vec![1]), "image/jpeg".into(), false);
+        media.cache_key = Some("large".into());
+        media.preview_cache_key = Some("small".into());
+        photo.media = Some(media);
+        chat.messages.push(photo);
+        assert_eq!(
+            detail(&chat),
+            PreviewDetail::Picture {
+                key: "small".into(),
+                whole: false
+            }
+        );
+        chat.messages.last_mut().unwrap().revoked = true;
+        assert_eq!(detail(&chat), PreviewDetail::None);
+
+        chat.messages.push(message(false, "words"));
+        assert_eq!(detail(&chat), PreviewDetail::None);
+    }
+
+    #[test]
+    fn a_poll_and_a_missed_call_say_what_they_are() {
+        use velo_core::{CallOutcome, CallRecord, PollContent};
+        let mut chat = chat(false);
+        let mut poll = message(false, "");
+        poll.poll = Some(PollContent {
+            question: "Which trail\non Sunday?".into(),
+            options: vec!["The sea".into(), "The hills".into()],
+            selectable_count: 1,
+            votes: Vec::new(),
+        });
+        chat.messages.push(poll);
+        let shown = |chat: &Chat| match ChatRow::new(chat, None, None, false).preview {
+            Preview::Message { glyph, text, .. } => (glyph, text),
+            other => panic!("not a message: {other:?}"),
+        };
+        let question = (
+            Some(PreviewGlyph::Poll),
+            "Which trail on Sunday?".to_owned(),
+        );
+        assert_eq!(shown(&chat), question);
+        // The same from another account, which knows only a summary.
+        let mut summary = Chat::new(chat.jid.clone());
+        summary.newest = chat.preview_message();
+        assert_eq!(shown(&summary), question);
+
+        for (is_outgoing, glyph) in [
+            (false, PreviewGlyph::MissedCall),
+            (true, PreviewGlyph::VoiceCall),
+        ] {
+            let mut call = message(is_outgoing, "");
+            call.system = Some(SystemNotice::Call(CallRecord {
+                is_video: false,
+                is_outgoing,
+                outcome: CallOutcome::Missed,
+            }));
+            chat.messages.push(call);
+            assert_eq!(shown(&chat).0, Some(glyph));
+        }
+    }
+
+    #[test]
+    fn unread_messages_for_you_mark_the_row_until_they_are_read() {
+        let mut chat = chat(true);
+        chat.unread_for_me = true;
+        chat.unread_count = 2;
+        assert!(ChatRow::new(&chat, None, None, false).for_me);
+        chat.unread_count = 0;
+        assert!(!ChatRow::new(&chat, None, None, false).for_me);
     }
 
     /// The one row where the name alone is ambiguous: a second number of
@@ -625,6 +791,29 @@ mod tests {
         };
         assert_eq!(text, "olha isso");
         assert_eq!(glyph, Some(PreviewGlyph::Audio), "the glyph still applies");
+    }
+
+    /// A poll is its question behind the bars, whoever asked it.
+    #[test]
+    fn a_poll_is_its_question_behind_its_glyph() {
+        for from_me in [true, false] {
+            let mut chat = chat(false);
+            let mut msg = message(from_me, "");
+            msg.poll = Some(velo_core::PollContent {
+                question: "Which\nday?".into(),
+                options: vec!["Friday".into(), "Saturday".into()],
+                selectable_count: 1,
+                votes: Vec::new(),
+            });
+            chat.messages.push(msg);
+            let Preview::Message { glyph, text, .. } =
+                ChatRow::new(&chat, None, None, false).preview
+            else {
+                panic!("expected a message preview");
+            };
+            assert_eq!(glyph, Some(PreviewGlyph::Poll));
+            assert_eq!(text, "Which day?");
+        }
     }
 
     #[test]

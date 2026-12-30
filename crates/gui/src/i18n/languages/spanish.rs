@@ -909,6 +909,10 @@ translation! {
     MenuQuitVelo => "Salir de Velo";
     MenuWindow => "Ventana";
     MenuMinimize => "Minimizar";
+    YesterdayShort => "Ayer";
+    Messages => "Mensajes";
+    ArchiveThisChat => "Archivar chat";
+    UnarchiveThisChat => "Desarchivar chat";
 }
 
 sentences! {

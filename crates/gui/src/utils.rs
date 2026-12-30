@@ -163,6 +163,28 @@ pub fn format_list_time(timestamp: &DateTime<Utc>) -> String {
     }
 }
 
+/// The same in the list of Chats, whose column is about five figures wide.
+pub fn format_short_time(timestamp: &DateTime<Utc>) -> String {
+    let now = velo_core::clock::now_utc().with_timezone(&Local);
+    short_time(timestamp.with_timezone(&Local), now)
+}
+
+fn short_time(at: DateTime<Local>, now: DateTime<Local>) -> String {
+    match (now.date_naive() - at.date_naive()).num_days() {
+        0 => at.format("%H:%M").to_string(),
+        1 => crate::tr!(YesterdayShort).to_string(),
+        2..=6 => weekday(at.weekday(), true).to_owned(),
+        _ if at.year() == now.year() => at.format("%d/%m").to_string(),
+        _ => at.format("%Y").to_string(),
+    }
+}
+
+/// All of it, for a screen reader.
+pub fn format_full_time(timestamp: &DateTime<Utc>) -> String {
+    let local = timestamp.with_timezone(&Local);
+    local.format("%d/%m/%Y %H:%M").to_string()
+}
+
 /// When a status update was posted.
 ///
 /// Always with a clock time, unlike a chat row: a status lives 24 hours, so
@@ -319,6 +341,32 @@ pub fn contains_ignore_case(haystack: &str, needle: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use chrono::TimeZone as _;
+
+    #[test]
+    fn the_short_time_is_a_clock_a_day_a_date_or_a_year() {
+        let at = |year, month, day| {
+            Local
+                .with_ymd_and_hms(year, month, day, 11, 55, 0)
+                .single()
+                .unwrap()
+        };
+        let now = at(2026, 1, 3);
+        assert_eq!(short_time(now, now), "11:55");
+        assert_eq!(short_time(at(2026, 1, 2), now), crate::tr!(YesterdayShort));
+        // The days of the last week, over New Year too.
+        assert_eq!(
+            short_time(at(2025, 12, 28), now),
+            weekday(chrono::Weekday::Sun, true)
+        );
+        assert_eq!(short_time(at(2025, 12, 27), now), "2025");
+        assert_eq!(short_time(at(2026, 1, 3), at(2026, 11, 26)), "03/01");
+        assert_eq!(
+            short_time(at(2025, 12, 31), at(2026, 1, 1)),
+            crate::tr!(YesterdayShort)
+        );
+    }
     /// A push name is whatever the peer typed and the wire carries it whole:
     /// three hundred characters turned the sidebar row into nothing but the
     /// name, with the preview squeezed to zero and the message gone from the

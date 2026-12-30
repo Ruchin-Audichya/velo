@@ -15,6 +15,7 @@ mod calls;
 mod calls_ctl;
 mod channels;
 pub(crate) mod chat_actions;
+mod chat_list_ctl;
 pub mod chat_row;
 mod chats;
 mod commands;
@@ -65,6 +66,7 @@ pub(crate) mod reactors;
 mod recording;
 mod recovery;
 pub(crate) mod reminders;
+mod row_pictures;
 #[cfg(test)]
 mod run_picture_tests;
 mod saved_drafts;
@@ -89,7 +91,7 @@ pub(crate) use calls_ctl::UNHEARD_AFTER_MS;
 #[cfg(all(test, unix))]
 pub(crate) use calls_ctl::exercise_call_frame_adoption;
 pub(crate) use chat_row::single_line;
-pub use chat_row::{ChatRow, Preview, PreviewGlyph, Unread};
+pub use chat_row::{ChatRow, Preview, PreviewDetail, PreviewGlyph, Unread};
 pub use chats::{
     ChatFilter, ChatListCache, Survival, survives_archived_scan, survives_complete_load,
 };
@@ -981,6 +983,7 @@ pub struct WhatsAppApp {
     attachment_edits: Vec<(String, crate::components::photo_edit::PhotoEdit)>,
     /// Scroll handle for chat list
     chat_list_scroll: VirtualListScrollHandle,
+    chat_list: chat_list_ctl::ChatListState,
     /// What that list has its rows built through.
     chat_list_rows: Entity<crate::components::ChatListRows>,
     /// The Status sidebar's scroll position, so that list can have a
@@ -1320,6 +1323,7 @@ pub struct WhatsAppApp {
     /// The small pictures on location, link and file cards, by message, with the
     /// bytes each was made from.
     card_images: RefCell<IndexMap<String, CardImage>>,
+    row_pictures: row_pictures::RowPictures,
     sticker_validation: RefCell<IndexMap<String, StickerValidation>>,
     /// Stickers whose validation is running off the UI thread, and the
     /// verdicts those runs left for the next frame to pick up. Validating
@@ -2096,6 +2100,7 @@ impl WhatsAppApp {
             #[cfg(test)]
             attachment_edits: Vec::new(),
             chat_list_scroll: VirtualListScrollHandle::new(),
+            chat_list: chat_list_ctl::ChatListState::new(cx),
             chat_list_rows: cx.new(|_| crate::components::ChatListRows),
             status_list_scroll: gpui::ScrollHandle::new(),
             chat_list_focus: cx.focus_handle(),
@@ -2209,6 +2214,7 @@ impl WhatsAppApp {
             video_update_task: None,
             decoded_images: RefCell::new(IndexMap::new()),
             card_images: RefCell::new(IndexMap::new()),
+            row_pictures: Default::default(),
             sticker_validation: RefCell::new(IndexMap::new()),
             sticker_checks_running: RefCell::new(std::collections::HashSet::new()),
             sticker_checks_done: Arc::new(std::sync::Mutex::new(Vec::new())),
@@ -2587,6 +2593,7 @@ impl WhatsAppApp {
             return;
         }
         self.chat_filter = filter;
+        self.chat_filter_changed();
         self.invalidate_chat_cache();
         cx.notify();
     }
@@ -3562,11 +3569,19 @@ impl WhatsAppApp {
         self.status_pane.close();
         self.destination = Destination::default();
         self.destination_selections.clear();
+        // The search ends here, and the list is where it was before that.
+        if let Some(place) = self.chat_list.leave() {
+            self.chat_list_scroll = place;
+        }
         self.message_list_cache.borrow_mut().clear();
         self.chat_list_cache.borrow_mut().take();
         self.status_feed_cache.borrow_mut().take();
         self.decoded_images.borrow_mut().clear();
         self.card_images.borrow_mut().clear();
+        // With every account listed its rows stay, and so do their pictures.
+        if !self.showing_all_accounts() {
+            self.row_pictures = Default::default();
+        }
         self.avatar_manager.leave_account();
         self.people_pictures = Default::default();
         self.avatar_manager.set_session(None);
@@ -4286,10 +4301,6 @@ impl WhatsAppApp {
     /// Select the next chat in the list (keyboard navigation)
     pub fn select_next_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cache = self.get_chat_list_cache(cx);
-        if cache.rows.is_empty() {
-            return;
-        }
-
         let selected_row = self.chat_list_selection_jid(&cache);
         let current_index = selected_row.as_deref().and_then(|jid| {
             cache
@@ -4297,6 +4308,9 @@ impl WhatsAppApp {
                 .iter()
                 .position(|row| row.jid == jid && !row.is_elsewhere())
         });
+        if self.step_through_hits(true, &cache, current_index, cx) || cache.rows.is_empty() {
+            return;
+        }
 
         let next_index = match current_index {
             Some(idx) if idx + 1 < cache.rows.len() => idx + 1,
@@ -4304,10 +4318,14 @@ impl WhatsAppApp {
             _ => return, // Already at the end
         };
 
-        let next = cache.rows[next_index].clone();
-        self.open_row(&next, ChatOpen::ToPreview, window, cx);
-        self.chat_list_scroll
-            .scroll_to_item(next_index, ScrollStrategy::Top);
+        self.go_to_row(
+            &cache,
+            next_index,
+            ChatOpen::ToPreview,
+            ScrollStrategy::Top,
+            window,
+            cx,
+        );
     }
 
     /// Select the previous chat in the list (keyboard navigation)
@@ -4328,18 +4346,18 @@ impl WhatsAppApp {
         }) else {
             return;
         };
-        let next = cache.rows[index].clone();
-        self.open_row(&next, ChatOpen::ToCompose, window, cx);
-        self.chat_list_scroll
-            .scroll_to_item(index, ScrollStrategy::Center);
+        self.go_to_row(
+            &cache,
+            index,
+            ChatOpen::ToCompose,
+            ScrollStrategy::Center,
+            window,
+            cx,
+        );
     }
 
     pub fn select_previous_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cache = self.get_chat_list_cache(cx);
-        if cache.rows.is_empty() {
-            return;
-        }
-
         let selected_row = self.chat_list_selection_jid(&cache);
         let current_index = selected_row.as_deref().and_then(|jid| {
             cache
@@ -4347,6 +4365,9 @@ impl WhatsAppApp {
                 .iter()
                 .position(|row| row.jid == jid && !row.is_elsewhere())
         });
+        if self.step_through_hits(false, &cache, current_index, cx) || cache.rows.is_empty() {
+            return;
+        }
 
         let prev_index = match current_index {
             Some(idx) if idx > 0 => idx - 1,
@@ -4354,10 +4375,14 @@ impl WhatsAppApp {
             _ => return, // Already at the beginning
         };
 
-        let prev = cache.rows[prev_index].clone();
-        self.open_row(&prev, ChatOpen::ToPreview, window, cx);
-        self.chat_list_scroll
-            .scroll_to_item(prev_index, ScrollStrategy::Top);
+        self.go_to_row(
+            &cache,
+            prev_index,
+            ChatOpen::ToPreview,
+            ScrollStrategy::Top,
+            window,
+            cx,
+        );
     }
 
     // ========== Chat Search ==========
@@ -4375,6 +4400,7 @@ impl WhatsAppApp {
         if now {
             self.invalidate_chat_cache();
             self.global_search.reset_results();
+            self.chat_search_changed(cx);
             cx.notify();
         }
     }
@@ -4534,6 +4560,7 @@ impl WhatsAppApp {
             self.away_from_latest = false;
         }
         self.selected_chat = Some(jid.clone());
+        self.leave_chat_list_hit();
         if switched {
             self.restore_waiting_files(cx);
         }

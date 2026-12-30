@@ -16,6 +16,8 @@ use gpui_component::Icon;
 pub enum ProductIcon {
     Phone,
     PhoneOff,
+    /// A call nobody here picked up.
+    CallMissed,
     Video,
     VideoOff,
     Mic,
@@ -51,7 +53,6 @@ pub enum ProductIcon {
     Messages,
     MessageDot,
     Person,
-    Archive,
     WifiOff,
     MinimizeCard,
     /// The status ring: a circle drawn as segments, one per update.
@@ -61,6 +62,12 @@ pub enum ProductIcon {
     At,
     /// A pinned chat, at the end of its row.
     Pin,
+    /// The same in the list of Chats, which has only a small one.
+    PinFilled,
+    Archive,
+    ArchiveRestore,
+    /// Starting a new chat.
+    SquarePen,
     /// A muted chat, at the end of its row.
     BellOff,
     /// Velo's own mark in one colour, for the window's title strip.
@@ -118,9 +125,10 @@ pub enum ProductIcon {
 
 impl ProductIcon {
     /// Every icon, so a test can prove each one actually loads.
-    pub const ALL: [Self; 84] = [
+    pub const ALL: [Self; 88] = [
         Self::Phone,
         Self::PhoneOff,
+        Self::CallMissed,
         Self::Video,
         Self::VideoOff,
         Self::Mic,
@@ -154,13 +162,16 @@ impl ProductIcon {
         Self::Messages,
         Self::MessageDot,
         Self::Person,
-        Self::Archive,
         Self::WifiOff,
         Self::MinimizeCard,
         Self::CircleDashed,
         Self::Channels,
         Self::At,
         Self::Pin,
+        Self::PinFilled,
+        Self::Archive,
+        Self::ArchiveRestore,
+        Self::SquarePen,
         Self::BellOff,
         Self::VeloMark,
         Self::AvatarPerson,
@@ -210,6 +221,7 @@ impl ProductIcon {
         match self {
             Self::Phone => "icons/phone.svg",
             Self::PhoneOff => "icons/phone-off.svg",
+            Self::CallMissed => "icons/call-missed.svg",
             Self::Video => "icons/video.svg",
             Self::VideoOff => "icons/video-off.svg",
             Self::Mic => "icons/mic.svg",
@@ -240,13 +252,16 @@ impl ProductIcon {
             Self::Lock => "icons/lock.svg",
             Self::At => "icons/at.svg",
             Self::Pin => "icons/pin.svg",
+            Self::PinFilled => "icons/pin-filled.svg",
+            Self::Archive => "icons/archive.svg",
+            Self::ArchiveRestore => "icons/archive-restore.svg",
+            Self::SquarePen => "icons/square-pen.svg",
             Self::BellOff => "icons/bell-off.svg",
             Self::Grid => "icons/grid.svg",
             Self::MessageSquare => "icons/message-square.svg",
             Self::Messages => "icons/messages.svg",
             Self::MessageDot => "icons/message-dot.svg",
             Self::Person => "icons/person.svg",
-            Self::Archive => "icons/archive.svg",
             Self::WifiOff => "icons/wifi-off.svg",
             Self::MinimizeCard => "icons/minimize-card.svg",
             Self::CircleDashed => "icons/circle-dashed.svg",

@@ -13,7 +13,7 @@ use gpui::{
     Styled, div,
 };
 use gpui_component::ActiveTheme as _;
-use gpui_component::menu::ContextMenuExt as _;
+use gpui_component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_component::{Icon, IconName};
 
 use crate::app::chat_actions::{
@@ -48,13 +48,7 @@ pub fn render_chat_item(
     let has_unread = row.has_unread();
     let toggle_jid = row.jid.clone();
     let toggle_entity = entity.clone();
-    let menu_jid: SharedString = row.jid.clone().into();
-    let menu_pinned = row.pinned;
-    let menu_archived = row.archived;
-    let menu_unread = has_unread;
-    let menu_muted = row
-        .muted_until
-        .is_some_and(|until| until > velo_core::clock::now_utc());
+    let about = MenuAbout::of(&row, is_selected);
 
     // The row's own ground, which the avatar's badge rings itself in.
     let ground = if is_selected {
@@ -174,121 +168,160 @@ pub fn render_chat_item(
         )
         // WhatsApp's chat menu, in its order. Every item is reachable without
         // opening the chat, which is the point of having it on the row.
-        .context_menu(move |menu, _window, _cx| {
-            // Every item acts through the shown account, which is not this
-            // chat's. Opening it makes it so.
-            if elsewhere {
-                return menu;
-            }
-            let jid = menu_jid.clone();
-            let menu = menu
-                .menu(
-                    if menu_archived {
-                        crate::tr!(UnarchiveChat)
-                    } else {
-                        crate::tr!(ArchiveChat)
-                    },
-                    Box::new(ArchiveChat {
-                        jid: jid.clone(),
-                        archive: !menu_archived,
-                    }),
-                )
-                .separator();
-            let menu = if menu_muted {
-                menu.menu(
-                    crate::tr!(ResumeNotifications),
-                    Box::new(MuteChat {
-                        jid: jid.clone(),
-                        seconds: Some(0),
-                    }),
-                )
+        .context_menu(move |menu, _window, _cx| chat_menu(menu, &about))
+}
+
+/// What the menu of a chat needs to know about it.
+#[derive(Clone)]
+pub(super) struct MenuAbout {
+    jid: SharedString,
+    pinned: bool,
+    archived: bool,
+    unread: bool,
+    muted: bool,
+    open: bool,
+    elsewhere: bool,
+}
+
+impl MenuAbout {
+    pub fn of(row: &ChatRow, open: bool) -> Self {
+        Self {
+            jid: row.jid.clone().into(),
+            pinned: row.pinned,
+            archived: row.archived,
+            unread: row.has_unread(),
+            muted: row
+                .muted_until
+                .is_some_and(|until| until > velo_core::clock::now_utc()),
+            open,
+            elsewhere: row.is_elsewhere(),
+        }
+    }
+}
+
+/// WhatsApp's chat menu, in its order.
+pub(super) fn chat_menu(menu: PopupMenu, about: &MenuAbout) -> PopupMenu {
+    let MenuAbout {
+        jid,
+        pinned,
+        archived,
+        unread,
+        muted,
+        open,
+        elsewhere,
+    } = about.clone();
+    // Every item acts through the shown account, which is not this chat's.
+    // Opening it makes it so.
+    if elsewhere {
+        return menu;
+    }
+    let menu = menu
+        .menu(
+            if archived {
+                crate::tr!(UnarchiveChat)
             } else {
-                menu.menu(
-                    crate::tr!(MuteForEightHours),
-                    Box::new(MuteChat {
-                        jid: jid.clone(),
-                        seconds: Some(MUTE_EIGHT_HOURS),
-                    }),
-                )
-                .menu(
-                    crate::tr!(MuteOneWeek),
-                    Box::new(MuteChat {
-                        jid: jid.clone(),
-                        seconds: Some(MUTE_ONE_WEEK),
-                    }),
-                )
-                .menu(
-                    crate::tr!(MuteAlways),
-                    Box::new(MuteChat {
-                        jid: jid.clone(),
-                        seconds: None,
-                    }),
-                )
-            };
+                crate::tr!(ArchiveChat)
+            },
+            Box::new(ArchiveChat {
+                jid: jid.clone(),
+                archive: !archived,
+            }),
+        )
+        .separator();
+    let menu = if muted {
+        menu.menu(
+            crate::tr!(ResumeNotifications),
+            Box::new(MuteChat {
+                jid: jid.clone(),
+                seconds: Some(0),
+            }),
+        )
+    } else {
+        menu.menu(
+            crate::tr!(MuteForEightHours),
+            Box::new(MuteChat {
+                jid: jid.clone(),
+                seconds: Some(MUTE_EIGHT_HOURS),
+            }),
+        )
+        .menu(
+            crate::tr!(MuteOneWeek),
+            Box::new(MuteChat {
+                jid: jid.clone(),
+                seconds: Some(MUTE_ONE_WEEK),
+            }),
+        )
+        .menu(
+            crate::tr!(MuteAlways),
+            Box::new(MuteChat {
+                jid: jid.clone(),
+                seconds: None,
+            }),
+        )
+    };
+    menu.separator()
+        .menu(
+            if pinned {
+                crate::tr!(UnpinChat)
+            } else {
+                crate::tr!(PinChat)
+            },
+            Box::new(PinChat {
+                jid: jid.clone(),
+                pin: !pinned,
+            }),
+        )
+        .menu(
+            if unread {
+                crate::tr!(MarkAsRead)
+            } else {
+                crate::tr!(MarkAsUnread)
+            },
+            Box::new(MarkChatUnread {
+                jid: jid.clone(),
+                unread: !unread,
+            }),
+        )
+        .when(crate::labs::current().enabled, |menu| {
+            let local = crate::labs::current().is_local_pin(&jid);
             menu.separator()
                 .menu(
-                    if menu_pinned {
-                        crate::tr!(UnpinChat)
+                    if local {
+                        crate::tr!(UnpinInVelo)
                     } else {
-                        crate::tr!(PinChat)
+                        crate::tr!(PinInVelo)
                     },
-                    Box::new(PinChat {
-                        jid: jid.clone(),
-                        pin: !menu_pinned,
-                    }),
+                    Box::new(crate::app::chat_actions::LocalPinChat { jid: jid.clone() }),
                 )
                 .menu(
-                    if menu_unread {
-                        crate::tr!(MarkAsRead)
-                    } else {
-                        crate::tr!(MarkAsUnread)
-                    },
-                    Box::new(MarkChatUnread {
-                        jid: jid.clone(),
-                        unread: !menu_unread,
-                    }),
+                    crate::tr!(HideChat),
+                    Box::new(crate::app::chat_actions::HideChat { jid: jid.clone() }),
                 )
-                .when(crate::labs::current().enabled, |menu| {
-                    let local = crate::labs::current().is_local_pin(&jid);
-                    menu.separator()
-                        .menu(
-                            if local {
-                                crate::tr!(UnpinInVelo)
-                            } else {
-                                crate::tr!(PinInVelo)
-                            },
-                            Box::new(crate::app::chat_actions::LocalPinChat { jid: jid.clone() }),
-                        )
-                        .menu(
-                            crate::tr!(HideChat),
-                            Box::new(crate::app::chat_actions::HideChat { jid: jid.clone() }),
-                        )
-                        .menu(
-                            if crate::labs::current()
-                                .focus_exceptions
-                                .iter()
-                                .any(|j| *j == *jid)
-                            {
-                                crate::tr!(SilenceDuringFocus)
-                            } else {
-                                crate::tr!(AllowDuringFocus)
-                            },
-                            Box::new(crate::app::chat_actions::FocusException { jid: jid.clone() }),
-                        )
-                })
-                .separator()
-                .when(is_selected, |menu| {
-                    menu.menu(
-                        crate::tr!(CloseChat),
-                        Box::new(CloseChat { jid: jid.clone() }),
-                    )
-                })
                 .menu(
-                    crate::tr!(ClearChat),
-                    Box::new(ClearChat { jid: jid.clone() }),
+                    if crate::labs::current()
+                        .focus_exceptions
+                        .iter()
+                        .any(|j| *j == *jid)
+                    {
+                        crate::tr!(SilenceDuringFocus)
+                    } else {
+                        crate::tr!(AllowDuringFocus)
+                    },
+                    Box::new(crate::app::chat_actions::FocusException { jid: jid.clone() }),
                 )
-                .menu(crate::tr!(DeleteChat), Box::new(DeleteChat { jid }))
         })
+        .separator()
+        .when(open, |menu| {
+            menu.menu(
+                crate::tr!(CloseChat),
+                Box::new(CloseChat { jid: jid.clone() }),
+            )
+        })
+        .menu(
+            crate::tr!(ClearChat),
+            Box::new(ClearChat { jid: jid.clone() }),
+        )
+        .menu(crate::tr!(DeleteChat), Box::new(DeleteChat { jid }))
 }
 
 fn render_name_row(
@@ -298,6 +331,17 @@ fn render_name_row(
     metrics: crate::theme::Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
+    let muted = row
+        .muted_until
+        .is_some_and(|until| until > velo_core::clock::now_utc());
+    let ink = parts::subtle(cx);
+    let mark = move |icon: ProductIcon, what: &str, jid: &str| {
+        let selector = format!("{what}-{jid}");
+        div()
+            .debug_selector(move || selector)
+            .size(metrics.icon_small())
+            .child(Icon::new(icon).size(metrics.icon_small()).text_color(ink))
+    };
     div()
         .flex()
         .items_baseline()
@@ -347,28 +391,6 @@ fn render_name_row(
                         .child(label)
                 })),
         )
-        .children(
-            row.muted_until
-                .filter(|until| *until > velo_core::clock::now_utc())
-                .map(|_| {
-                    Icon::new(crate::components::ProductIcon::BellOff)
-                        .flex_shrink_0()
-                        // A picture sits on the baseline by its box, which
-                        // leaves it lower than the figures beside it.
-                        .relative()
-                        .bottom(metrics.scaled(1.5))
-                        .size(metrics.icon_small())
-                        .text_color(parts::subtle(cx))
-                }),
-        )
-        .children(row.pinned.then(|| {
-            Icon::new(crate::components::ProductIcon::Pin)
-                .flex_shrink_0()
-                .relative()
-                .bottom(metrics.scaled(1.5))
-                .size(metrics.icon_small())
-                .text_color(parts::subtle(cx))
-        }))
         .children(row.timestamp.map(|timestamp| {
             parts::meta()
                 .flex_shrink_0()
@@ -382,6 +404,25 @@ fn render_name_row(
                 })
                 .child(format_list_time(&timestamp))
         }))
+        // After the time, whose width changes with what it says. The pin ends the
+        // line in every row, so it is always in the one place to look for it.
+        .when(muted || row.pinned, |el| {
+            el.child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .gap(metrics.space_sm())
+                    // A picture sits on the baseline by its box, which leaves
+                    // it lower than the figures beside it.
+                    .relative()
+                    .bottom(metrics.scaled(1.5))
+                    .children(muted.then(|| mark(ProductIcon::BellOff, "chat-muted", &row.jid)))
+                    .children(
+                        row.pinned
+                            .then(|| mark(ProductIcon::Pin, "chat-pinned", &row.jid)),
+                    ),
+            )
+        })
 }
 
 fn render_preview_row(
@@ -573,7 +614,7 @@ fn render_unread(
 }
 
 /// Cap the badge so a long-neglected group cannot widen the row.
-fn format_count(count: u32) -> String {
+pub(super) fn format_count(count: u32) -> String {
     if count > 999 {
         "999+".to_string()
     } else {
@@ -590,13 +631,69 @@ pub(super) fn icon_for(glyph: PreviewGlyph) -> ProductIcon {
         PreviewGlyph::Sticker => ProductIcon::Sticker,
         PreviewGlyph::VoiceCall => ProductIcon::Phone,
         PreviewGlyph::VideoCall => ProductIcon::Video,
+        PreviewGlyph::MissedCall => ProductIcon::CallMissed,
         PreviewGlyph::Poll => ProductIcon::AttachPoll,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::format_count;
+    use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
+    use velo_core::fixtures;
+
+    use super::{format_count, render_name_row};
+    use crate::app::ChatRow;
+    use crate::theme::ActiveProductTheme as _;
+
+    struct Rows(Vec<ChatRow>);
+
+    impl Render for Rows {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let metrics = cx.product().metrics;
+            div()
+                .flex()
+                .flex_col()
+                .w(px(300.))
+                .children(self.0.iter().map(|row| {
+                    render_name_row(row, row.name.clone().into(), false, metrics, cx)
+                        .into_any_element()
+                }))
+        }
+    }
+
+    #[gpui::test]
+    fn the_pin_keeps_its_place_whatever_the_time_says(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::theme::init(cx);
+        });
+        let now = velo_core::clock::now_utc();
+        let rows = [
+            ("TODAY", 0, false),
+            ("OLD", 400, false),
+            ("MUTED", 40, true),
+        ]
+        .into_iter()
+        .map(|(jid, days, muted)| {
+            let mut row = ChatRow::new(&fixtures::chat(fixtures::PEER, 0), None, None, false);
+            row.jid = jid.into();
+            row.pinned = true;
+            row.timestamp = Some(now - chrono::Duration::days(days));
+            row.muted_until = muted.then(|| now + chrono::Duration::days(1));
+            row
+        })
+        .collect();
+        let (_, cx) = cx.add_window_view(|_, _| Rows(rows));
+        cx.run_until_parked();
+        let pin = |cx: &mut gpui::VisualTestContext, jid: &'static str| {
+            cx.debug_bounds(jid).expect("the row is drawn")
+        };
+        let today = pin(cx, "chat-pinned-TODAY");
+        assert_eq!(today.left(), pin(cx, "chat-pinned-OLD").left());
+        assert_eq!(today.left(), pin(cx, "chat-pinned-MUTED").left());
+        assert_eq!(today.right(), px(300.));
+        assert!(pin(cx, "chat-muted-MUTED").right() < today.left());
+    }
 
     #[test]
     fn a_neglected_group_cannot_widen_the_row() {
