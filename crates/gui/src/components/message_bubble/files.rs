@@ -73,6 +73,7 @@ pub(super) struct Sheet<'a> {
     pub is_from_me: bool,
     pub bubble_bg: Hsla,
     pub selecting: bool,
+    pub posting_blocked: Option<velo_core::PostingBlock>,
 }
 
 /// Where a tile stands and how it is cut.
@@ -212,8 +213,14 @@ pub(super) fn render_block(
                 ))
             })
             .when(!sheet.selecting, |el| {
-                let menu =
-                    super::message_menu(&message, sheet.chat_jid, Arc::default(), saved, pinned);
+                let menu = super::message_menu(
+                    &message,
+                    sheet.chat_jid,
+                    Arc::default(),
+                    saved,
+                    pinned,
+                    super::answers(&message, sheet.chat_jid, sheet.posting_blocked).reply,
+                );
                 let entity = sheet.entity.clone();
                 // Before the row hears it, which would offer the first file's
                 // commands for this one.
