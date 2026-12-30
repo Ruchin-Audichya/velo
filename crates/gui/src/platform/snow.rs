@@ -305,7 +305,7 @@ mod imp {
         } else {
             [240., 247., 255.]
         };
-        let start = std::time::Instant::now();
+        let start = wacore::time::Instant::now();
         let mut frame = 0u32;
         while WANTED.load(Ordering::Acquire) == number {
             let t = start.elapsed().as_secs_f32();
