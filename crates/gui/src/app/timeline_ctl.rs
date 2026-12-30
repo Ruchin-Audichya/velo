@@ -454,8 +454,8 @@ impl WhatsAppApp {
         };
         // Lifted before sending, which needs `self` mutably.
         let chat_jid = chat.jid.clone();
-        let already_ours = self.own_reaction(message) == emoji;
-        let send = if already_ours { "" } else { emoji };
+        let send = super::own_reactions::after_tap(&self.own_reaction(message), emoji);
+        let already_ours = send.is_empty();
         let by_emoji = sticker.is_none();
         self.send_own_reaction(
             chat_jid,

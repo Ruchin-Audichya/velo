@@ -201,19 +201,15 @@ impl WhatsAppApp {
         self.person_picture(chat)
     }
 
-    /// Your reaction to `message`, if there is one.
+    /// Your reaction to `message`, unless it is a sticker or there is none.
     pub(crate) fn notified_reaction(&self, chat: &str, message: &str) -> Option<String> {
         if self.elsewhere(chat).is_some() {
             return self.reaction_elsewhere(chat, message);
         }
         let chat = self.find_chat(chat)?;
         let message = chat.messages.iter().rev().find(|m| m.id == message)?;
-        let own = self.own_addresses();
-        message
-            .reactions
-            .iter()
-            .find(|(_, senders)| senders.iter().any(|sender| own.contains(sender)))
-            .map(|(emoji, _)| emoji.clone())
+        Some(self.own_reaction(message))
+            .filter(|emoji| !emoji.is_empty() && !velo_core::is_sticker_reaction(emoji))
     }
 
     /// How many messages saying `text` did not get out to `chat`.
@@ -292,34 +288,15 @@ impl WhatsAppApp {
             self.react_elsewhere(chat, message, emoji, cx);
             return;
         }
-        let own = self.own_addresses();
-        let Some(me) = own.first().filter(|_| self.can_send()) else {
+        if !self.can_send() || self.own_addresses().is_empty() {
             return;
-        };
-        let given = self.notified_reaction(&chat, &message);
-        let send = if given.as_deref() == Some(emoji) {
-            ""
-        } else {
-            emoji
-        };
-        let Some(client) = &self.client else {
-            return;
-        };
-        client.send_reaction(&chat, &message, send);
+        }
+        let given = self.notified_reaction(&chat, &message).unwrap_or_default();
+        let send = super::own_reactions::after_tap(&given, emoji).to_owned();
         if !send.is_empty() {
-            crate::components::emoji_grid::record(send);
+            crate::components::emoji_grid::record(&send);
         }
-        if let Some(open) = self.find_chat_mut(&chat) {
-            // One given on the phone can stand under the other address.
-            for person in &own {
-                open.add_reaction(&message, String::new(), person.clone());
-            }
-            if !send.is_empty() {
-                open.add_reaction(&message, send.to_owned(), me.clone());
-            }
-        }
-        self.invalidate_message_cache(&chat, cx);
-        cx.notify();
+        self.send_own_reaction(chat, message, send, None, cx);
     }
 
     /// The bell on a busy group's card.

@@ -48,6 +48,12 @@ fn put_reaction(
     }
 }
 
+/// What to send for a tap on `tapped`: nothing, which takes it back, when it
+/// is the reaction already given.
+pub(super) fn after_tap<'a>(given: &str, tapped: &'a str) -> &'a str {
+    if given == tapped { "" } else { tapped }
+}
+
 impl WhatsAppApp {
     /// What this account reacted with, as drawn. Empty for nothing.
     pub(crate) fn own_reaction(&self, message: &ChatMessage) -> String {
@@ -284,6 +290,13 @@ mod tests {
 
     fn key() -> (String, String) {
         (PEER.into(), "m".into())
+    }
+
+    #[test]
+    fn a_tap_gives_changes_or_takes_back() {
+        assert_eq!(after_tap("", "👍"), "👍");
+        assert_eq!(after_tap("🎉", "👍"), "👍");
+        assert_eq!(after_tap("👍", "👍"), "");
     }
 
     fn refused() -> Result<(), Failure> {
