@@ -198,6 +198,11 @@ catalog! {
     RecordAVoiceMessage => ("Record a voice message", "Gravar mensagem de voz");
     VoiceMessagesCannotBeRecordedInThisBrowser => ("Voice messages cannot be recorded in this browser", "Este navegador não permite gravar mensagens de voz");
     DiscardRecording => ("Discard recording", "Descartar gravação");
+    PauseRecording => ("Pause recording", "Pausar gravação");
+    ContinueRecording => ("Continue recording", "Continuar gravação");
+    ListenBeforeSending => ("Listen before sending", "Ouvir antes de enviar");
+    DeleteThisRecording => ("Delete this recording?", "Excluir esta gravação?");
+    KeepRecording => ("Keep", "Manter");
     Recording => ("Recording", "Gravando");
     SendVoiceMessage => ("Send voice message", "Enviar mensagem de voz");
     CancelReply => ("Cancel reply", "Cancelar resposta");

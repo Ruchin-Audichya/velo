@@ -507,6 +507,10 @@ impl WhatsAppApp {
     }
     /// Get the currently playing audio message ID (if audio is playing)
     pub fn playing_message_id(&self) -> Option<&str> {
+        #[cfg(test)]
+        if let Some((id, _)) = &self.review_playing {
+            return Some(id);
+        }
         match &self.active_media {
             // `is_active`, which is the same question [`Self::toggle_audio`]
             // asks — and they have to be the same question or the control
@@ -532,6 +536,29 @@ impl WhatsAppApp {
             _ => None,
         }
     }
+    /// Where playback is in this message's audio, when that is what the
+    /// player holds. A second voice note must not borrow the position.
+    pub(crate) fn audio_progress_of(
+        &self,
+        message_id: &str,
+    ) -> Option<crate::components::message_bubble::AudioProgress> {
+        #[cfg(test)]
+        if let Some((_, progress)) = self
+            .review_playing
+            .as_ref()
+            .filter(|(id, _)| id == message_id)
+        {
+            return Some(*progress);
+        }
+        (self.audio_owner() == Some(message_id)).then(|| {
+            crate::components::message_bubble::AudioProgress {
+                fraction: self.audio_progress(),
+                elapsed_secs: self.audio_elapsed_secs(),
+                total_secs: self.audio_total_secs(),
+            }
+        })
+    }
+
     /// Which clip the player currently holds, playing or paused.
     ///
     /// Distinct from [`Self::playing_message_id`], which is gated on the
@@ -760,7 +787,14 @@ impl WhatsAppApp {
     ) {
         self.stop_user_media();
         self.pending_media_request = Some(message_id.clone());
-        self.audio_player.set_speed(self.playback_speed);
+        // An unsent note is played as it will arrive, whatever speed the
+        // reader listens to other people at.
+        let speed = if message_id == super::recording::REHEARSAL {
+            1.0
+        } else {
+            self.playback_speed
+        };
+        self.audio_player.set_speed(speed);
         // On the web this must happen synchronously while the click still has
         // transient user activation. Native unlock is intentionally a no-op.
         self.audio_player.unlock();
@@ -773,7 +807,6 @@ impl WhatsAppApp {
         };
 
         let epoch = self.playback_epoch;
-        let speed = self.playback_speed;
         self.audio_preparation = Some(PendingAudioPreparation {
             message_id: message_id.clone(),
             source: Arc::clone(&source),

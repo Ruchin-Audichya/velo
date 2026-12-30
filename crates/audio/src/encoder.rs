@@ -103,6 +103,22 @@ mod opus_ogg {
             assert_eq!(&ogg_data[0..4], b"OggS");
         }
 
+        /// Paused twice, and still one stream with one beginning, one end and
+        /// the length of its three parts.
+        #[test]
+        fn a_paused_recording_is_one_file() {
+            let part = |secs: usize| RecordedAudio::of(vec![0.2; 48_000 * secs], 48_000);
+            let note = part(1).then(part(2)).then(part(1)).prepare();
+            assert_eq!(note.duration_secs, 4);
+            let ogg = encode_to_opus_ogg(&note).unwrap();
+            let count = |mark: &[u8]| ogg.windows(mark.len()).filter(|w| *w == mark).count();
+            assert_eq!(count(b"OpusHead"), 1);
+            let last_page = ogg.windows(4).rposition(|w| w == b"OggS").unwrap();
+            let granule =
+                u64::from_le_bytes(ogg[last_page + 6..last_page + 14].try_into().unwrap());
+            assert_eq!(granule, crate::ogg_opus::eos_granule(4 * 16_000));
+        }
+
         #[test]
         fn test_exact_frame_multiple_keeps_full_duration() {
             // 16000 samples = exactly 50 frames: no zero-padding to absorb the
@@ -146,6 +162,69 @@ pub fn encode_to_opus_ogg(_note: &crate::recorder::PreparedNote) -> Result<Vec<u
     Err(EncoderError::OpusError(
         "this build has no Opus encoder on the web".to_string(),
     ))
+}
+
+/// A prepared note as something [`AudioPlayer`](crate::AudioPlayer) plays, to
+/// listen to it before it is sent.
+///
+/// The very file that is sent where this build has the codec. A browser's
+/// encoder belongs to its window and is asynchronous, so there it is the same
+/// samples in a container the browser reads.
+///
+/// # Errors
+///
+/// Nothing was recorded, or the codec refused it.
+pub fn encode_preview(note: &crate::recorder::PreparedNote) -> Result<Vec<u8>, EncoderError> {
+    if note.samples.is_empty() {
+        return Err(EncoderError::EmptyAudio);
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        encode_to_opus_ogg(note)
+    }
+    #[cfg(target_family = "wasm")]
+    {
+        Ok(wav(&note.samples, crate::TARGET_SAMPLE_RATE))
+    }
+}
+
+/// Mono samples as a 16-bit WAV.
+#[cfg(any(test, target_family = "wasm"))]
+fn wav(samples: &[f32], rate: u32) -> Vec<u8> {
+    let size = samples.len() as u32 * 2;
+    let mut bytes = Vec::with_capacity(44 + size as usize);
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + size).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    // PCM, one channel.
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&rate.to_le_bytes());
+    bytes.extend_from_slice(&(rate * 2).to_le_bytes());
+    bytes.extend_from_slice(&2u16.to_le_bytes());
+    bytes.extend_from_slice(&16u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&size.to_le_bytes());
+    for sample in samples {
+        let sample = (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    bytes
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::wav;
+
+    #[test]
+    fn a_browser_is_given_the_same_samples() {
+        let bytes = wav(&[0.0, 0.5, -1.0], 16_000);
+        let (samples, rate) = crate::wav_mono_i16(&bytes).expect("a WAV");
+        assert_eq!(rate, 16_000);
+        assert_eq!(samples, [0, 16_383, -32_767]);
+        assert_eq!(bytes.len(), 44 + 6);
+    }
 }
 
 #[derive(Debug)]

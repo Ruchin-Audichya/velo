@@ -27,6 +27,8 @@
 //! VELO_REVIEW_QUICK_ROW gives the row other emoji, with spaces between.
 //! VELO_REVIEW_CHAT=sticker-reactions, with -hover, -list or -picker after it,
 //! shows reactions with stickers.
+//! VELO_REVIEW_RECORDING=live, paused, listening or asking shows the message
+//! box while a voice note is recorded.
 //! VELO_REVIEW_CHAT=announcements shows a community's posts, and
 //! announcement-replies the replies under one of them.
 //! VELO_REVIEW_CHAT=private-reply answers a group's message in private.
@@ -2539,15 +2541,24 @@ fn synthetic_desktop() {
                         .update(cx, |view, cx| view.review_dictation(&mode, window, cx));
                 });
             }
-            if std::env::var_os("VELO_REVIEW_RECORDER").is_some() {
+            // "live", "paused", "listening", or "asking" before it is deleted.
+            if let Ok(state) = std::env::var("VELO_REVIEW_RECORDING") {
                 app.update(cx, |app, cx| {
                     app.ensure_input_area(window, cx);
-                    app.input_area().unwrap().update(cx, |view, cx| {
-                        view.set_recording(true, cx);
-                        for i in 0..32 {
-                            view.set_level(((i as f32 * 0.62).sin() * 0.8).abs(), cx);
-                        }
-                    });
+                    app.input_area()
+                        .unwrap()
+                        .update(cx, |view, cx| view.review_recording(&state, cx));
+                    if state == "listening" {
+                        app.review_playing = Some((
+                            super::recording::REHEARSAL.into(),
+                            crate::components::message_bubble::AudioProgress {
+                                fraction: 0.42,
+                                elapsed_secs: 5.0,
+                                total_secs: 12.0,
+                            },
+                        ));
+                        cx.notify();
+                    }
                 });
             }
             if std::env::var_os("VELO_REVIEW_FILTERS").is_some() {

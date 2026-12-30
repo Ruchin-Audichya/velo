@@ -1328,6 +1328,11 @@ translation! {
     MicrophoneHelp => "تحقق من توصيل ميكروفون وأنه غير مكتوم، أو اختر ميكروفونًا في الإعدادات ← الصوت والفيديو.";
     DeletedWithText => "⊘ محذوفة · ";
     LanguageAutomatic => "مثل هذا الكمبيوتر";
+    PauseRecording => "إيقاف التسجيل مؤقتًا";
+    ContinueRecording => "متابعة التسجيل";
+    ListenBeforeSending => "الاستماع قبل الإرسال";
+    DeleteThisRecording => "حذف هذا التسجيل؟";
+    KeepRecording => "احتفاظ";
 }
 
 sentences! {

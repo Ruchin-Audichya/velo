@@ -94,12 +94,12 @@ pub fn can_record() -> bool {
     }
 }
 
-pub use encoder::{EncoderError, encode_to_opus_ogg};
+pub use encoder::{EncoderError, encode_preview, encode_to_opus_ogg};
 pub use player::PlayerError;
 pub use recorder::{
     EncodedNote, PreparedNote, RecordedAudio, RecorderError, Recording, TARGET_SAMPLE_RATE,
 };
-pub use waveform::{WAVEFORM_SAMPLES, generate_waveform};
+pub use waveform::{WAVEFORM_SAMPLES, envelope, generate_waveform};
 
 // The same three names on both, which is the claim the header makes. Kept
 // honest by being written as one list per platform rather than by trusting

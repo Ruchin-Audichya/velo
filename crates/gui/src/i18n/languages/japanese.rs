@@ -913,6 +913,11 @@ translation! {
     MenuQuitVelo => "Veloを終了";
     MenuWindow => "ウインドウ";
     MenuMinimize => "しまう";
+    PauseRecording => "録音を一時停止";
+    ContinueRecording => "録音を再開";
+    ListenBeforeSending => "送信前に聞く";
+    DeleteThisRecording => "この録音を削除しますか？";
+    KeepRecording => "残す";
 }
 
 sentences! {

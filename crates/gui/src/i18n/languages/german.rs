@@ -913,6 +913,11 @@ translation! {
     MenuQuitVelo => "Velo beenden";
     MenuWindow => "Fenster";
     MenuMinimize => "Im Dock ablegen";
+    PauseRecording => "Aufnahme pausieren";
+    ContinueRecording => "Aufnahme fortsetzen";
+    ListenBeforeSending => "Vor dem Senden anhören";
+    DeleteThisRecording => "Diese Aufnahme löschen?";
+    KeepRecording => "Behalten";
 }
 
 sentences! {

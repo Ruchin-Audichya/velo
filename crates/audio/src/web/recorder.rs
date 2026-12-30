@@ -44,6 +44,8 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
 
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen::prelude::Closure;
@@ -87,6 +89,9 @@ struct Capture {
     /// the generation it started under and closes what it opened if that is
     /// no longer the current one.
     generation: u64,
+    /// How much was recorded before the pause this carried on from, which
+    /// counts against the same ceiling.
+    before: Duration,
 }
 
 /// The objects a live recording keeps alive, released together.
@@ -193,6 +198,8 @@ fn stop_tracks(stream: &web_sys::MediaStream) {
 pub struct AudioRecorder {
     capture: Rc<RefCell<Capture>>,
     recording: bool,
+    /// What was recorded before the pause it is in, or the last one.
+    held: Option<Arc<RecordedAudio>>,
 }
 
 impl AudioRecorder {
@@ -271,12 +278,85 @@ impl AudioRecorder {
         if self.recording {
             return Err(RecorderError::AlreadyRecording);
         }
+        self.held = None;
+        self.open()
+    }
+
+    /// Close the microphone and keep what it heard, as the desktop does.
+    ///
+    /// # Errors
+    ///
+    /// Not recording, or the microphone was refused and nothing was recorded
+    /// before it either.
+    pub fn pause(&mut self) -> Result<(), RecorderError> {
+        if !self.recording {
+            return Err(RecorderError::NotRecording);
+        }
+        let (audio, failed) = self.close();
+        self.held = Some(Arc::new(audio));
+        match failed {
+            Some(reason) => Err(RecorderError::DeviceError(reason)),
+            None => Ok(()),
+        }
+    }
+
+    /// Open the microphone again and add to what is held.
+    ///
+    /// # Errors
+    ///
+    /// Nothing is paused, or the browser has no microphone to open. What was
+    /// recorded is kept either way.
+    pub fn resume(&mut self) -> Result<(), RecorderError> {
+        if self.recording {
+            return Err(RecorderError::AlreadyRecording);
+        }
+        if self.held.is_none() {
+            return Err(RecorderError::NotRecording);
+        }
+        self.open()
+    }
+
+    /// What was recorded before the last pause.
+    #[must_use]
+    pub fn held(&self) -> Option<Arc<RecordedAudio>> {
+        self.held.clone()
+    }
+
+    /// Close the device, and answer everything recorded since [`Self::start`]
+    /// with the reason there is nothing, if that is what happened.
+    fn close(&mut self) -> (RecordedAudio, Option<String>) {
+        self.recording = false;
+        let mut capture = self.capture.borrow_mut();
+        // Dropping the teardown is what closes the device, and it happens
+        // here rather than when the encode finishes: the microphone indicator
+        // should go out when the person stops talking. Moving the generation
+        // on is what closes an open still in flight.
+        capture.teardown = None;
+        capture.generation = capture.generation.wrapping_add(1);
+        // Measured at the rate the samples were captured at, before the
+        // resampler touches them.
+        let more = RecordedAudio::of(std::mem::take(&mut capture.samples), capture.sample_rate);
+        let audio = match self.held.take() {
+            Some(held) => Arc::unwrap_or_clone(held).then(more),
+            None => more,
+        };
+        // A microphone refused after a pause does not take away what was said
+        // before it.
+        let failed = capture.failed.take().filter(|_| audio.samples.is_empty());
+        (audio, failed)
+    }
+
+    fn open(&mut self) -> Result<(), RecorderError> {
         self.init()?;
         let generation = {
             let mut capture = self.capture.borrow_mut();
             let next = capture.generation.wrapping_add(1);
             *capture = Capture {
                 generation: next,
+                before: self
+                    .held
+                    .as_ref()
+                    .map_or_else(Duration::default, |held| held.length()),
                 ..Capture::default()
             };
             next
@@ -336,36 +416,11 @@ impl AudioRecorder {
     /// stopped, a recording with nothing in it — arrives through the channel,
     /// because it is not known yet.
     pub fn stop(&mut self) -> Result<Recording, RecorderError> {
-        if !self.recording {
+        // One that is paused ends here as well as one that is running.
+        if !self.recording && self.held.is_none() {
             return Err(RecorderError::NotRecording);
         }
-        self.recording = false;
-
-        let (samples, sample_rate, failed) = {
-            let mut capture = self.capture.borrow_mut();
-            // Dropping the teardown is what closes the device, and it happens
-            // here rather than when the encode finishes: the microphone
-            // indicator should go out when the person stops talking. Moving
-            // the generation on is what closes an open still in flight.
-            capture.teardown = None;
-            capture.generation = capture.generation.wrapping_add(1);
-            (
-                std::mem::take(&mut capture.samples),
-                capture.sample_rate,
-                capture.failed.take(),
-            )
-        };
-
-        // Measured at the rate the samples were captured at, before the
-        // resampler touches them. `max(1)` because a capture whose device
-        // never opened has learned no rate at all, and a refusal reaching
-        // here as a divide by zero would be a length of `NaN`.
-        let duration_secs = (samples.len() as f64 / f64::from(sample_rate.max(1))) as u32;
-        let captured = RecordedAudio {
-            samples,
-            sample_rate,
-            duration_secs,
-        };
+        let (captured, failed) = self.close();
 
         let (prepared_tx, prepared_rx) = futures_channel::oneshot::channel::<PreparedNote>();
         let (note_tx, note_rx) = futures_channel::oneshot::channel();
@@ -395,6 +450,7 @@ impl AudioRecorder {
     /// Drop the recording and close the device.
     pub fn cancel(&mut self) {
         self.recording = false;
+        self.held = None;
         let mut capture = self.capture.borrow_mut();
         capture.teardown = None;
         capture.generation = capture.generation.wrapping_add(1);
@@ -472,8 +528,10 @@ async fn open_microphone(
                 // callback can run before the open that records it, and a
                 // ceiling derived from zero is a recording six hundred
                 // samples long.
-                let ceiling =
-                    crate::recorder::max_recording_samples(buffer.sample_rate().max(1.0) as u32);
+                let ceiling = crate::recorder::room_after(
+                    capture.before,
+                    buffer.sample_rate().max(1.0) as u32,
+                );
                 if capture.samples.len() >= ceiling {
                     return;
                 }
