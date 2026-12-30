@@ -371,6 +371,9 @@ translation! {
     Calling => "جارٍ الاتصال…";
     Ringing => "يرن…";
     NoAnswer => "لا يوجد رد";
+    CallNotConnected => "لم يتم الاتصال";
+    TheyWantVideo => "يطلب الفيديو";
+    EndThisCallAndAnswer => "إنهاء هذه المكالمة والرد";
     CallDeclined => "تم رفض المكالمة";
     RestoreCallView => "استعادة عرض المكالمة";
     MaximizeCallView => "تكبير عرض المكالمة";

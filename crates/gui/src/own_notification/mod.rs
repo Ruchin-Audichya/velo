@@ -153,12 +153,10 @@ pub fn host_call(cx: &App) -> bool {
     if !may_host(cx) {
         return false;
     }
-    let notifications = cx.global::<Notifications>();
-    let departures = notifications.departures;
-    let delivery = notifications.delivery.clone();
+    let delivery = cx.global::<Notifications>().delivery.clone();
     cx.spawn(async move |cx| {
         let _guard = delivery.lock().await;
-        let hosted = match here(departures, cx).await {
+        let hosted = match here(None, cx).await {
             Ok(Some(cards)) => cards.update(cx, |cards, window, cx| cards.host_call(window, cx)),
             Ok(None) => return,
             Err(error) => Err(error),

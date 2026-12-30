@@ -6827,10 +6827,11 @@ impl Render for WhatsAppApp {
         };
         // And below the card of a call, which has that corner first.
         let cards_top = cards_top
-            + if call_card {
-                self.call_card(cx).takes_of_the_corner()
-            } else {
-                gpui::Pixels::ZERO
+            + match self.call_card(cx).takes_of_the_corner() {
+                taken if call_card && taken > gpui::Pixels::ZERO => {
+                    taken + cx.product().metrics.space_md()
+                }
+                _ => gpui::Pixels::ZERO,
             };
         let offline_banner =
             self.offline_recovery()

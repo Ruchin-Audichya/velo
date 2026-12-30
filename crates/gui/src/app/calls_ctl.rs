@@ -2037,7 +2037,7 @@ impl WhatsAppApp {
         if !self.can_send() {
             return false;
         }
-        let Some(through) = self.find_chat(chat).map(|chat| newest_shared_message(chat)) else {
+        let Some(through) = self.find_chat(chat).map(|chat| newest_shown_message(chat)) else {
             return false;
         };
         let Some(client) = &self.client else {

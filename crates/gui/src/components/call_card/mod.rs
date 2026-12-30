@@ -118,7 +118,7 @@ impl gpui::Render for DragPreview {
     }
 }
 
-/// The card over Velo's window, `top` under its upper edge.
+/// The card over Velo's window, `top` under its title row.
 ///
 /// Nothing when no call is up, or while the corner of the screen has it.
 pub fn render_call_card(
@@ -141,7 +141,7 @@ pub fn render_call_card(
     } else {
         gpui_component::TITLE_BAR_HEIGHT
     };
-    let top = if large { title } else { top };
+    let top = if large { title } else { title + top };
     let offset = if large {
         gpui::Point::default()
     } else {
