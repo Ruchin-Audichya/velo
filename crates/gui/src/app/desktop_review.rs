@@ -10,6 +10,8 @@
 //! `info` for Message info, or with VELO_REVIEW_LABS the switch itself.
 //! VELO_REVIEW_CHAT=numbers puts every kind of number on the side rail, and
 //! VELO_REVIEW_RAIL opens the rail.
+//! VELO_REVIEW_CHAT=places goes from place to place by itself, for a film:
+//! down the rail one by one, from end to end, and then turning on the way.
 //! VELO_REVIEW_CHAT=mentions shows tags of long names, sent and received.
 //! VELO_REVIEW_CHAT=files shows files as pages, files-types those without a
 //! page picture, files-busy transfers, and files-group a group's.
@@ -863,6 +865,15 @@ fn review_chat_polish(
                 app.show_thread_replies(ANNOUNCEMENTS_CHAT, "review-post-0", Ok(replies), cx);
             }
         }
+        "places" => {
+            app.select_chat(
+                "fixture2@example.invalid".into(),
+                ChatOpen::ToCompose,
+                window,
+                cx,
+            );
+            review_places(window, cx);
+        }
         "numbers" => {
             seed_numbers_review(app);
             app.set_destination(Destination::Status, window, cx);
@@ -1535,6 +1546,43 @@ fn seed_runs_review_chat(app: &mut WhatsAppApp, mode: &str) {
     }
     app.chats.push(Arc::new(group));
     app.invalidate_chat_cache();
+}
+
+fn review_places(window: &mut Window, cx: &mut Context<WhatsAppApp>) {
+    use crate::places::Place;
+    let chats = Place::In(Destination::Chats);
+    let status = Place::In(Destination::Status);
+    // Where to, and how long to stay in milliseconds.
+    let tour = [
+        (chats, 2_500),
+        (status, 1_100),
+        (Place::In(Destination::Channels), 1_100),
+        (Place::In(Destination::Communities), 1_100),
+        (Place::Calls, 1_100),
+        (Place::Files, 1_100),
+        (Place::Labs, 1_100),
+        (Place::Settings, 1_500),
+        (chats, 1_500),
+        (Place::Settings, 1_500),
+        (Place::Calls, 1_500),
+        (chats, 1_500),
+        // Back before it is there, and on before it is there.
+        (status, 160),
+        (chats, 1_500),
+        (Place::Calls, 160),
+        (Place::Files, 160),
+        (Place::Settings, 1_500),
+    ];
+    cx.spawn_in(window, async move |app, cx| {
+        for (place, stay) in tour.into_iter().cycle() {
+            let gone = app.update_in(cx, |app, window, cx| app.go_to(place, window, cx));
+            if gone.is_err() {
+                break;
+            }
+            crate::platform::sleep(std::time::Duration::from_millis(stay)).await;
+        }
+    })
+    .detach();
 }
 
 /// Every kind of number on the side rail: 12 chats, 2 status updates on the

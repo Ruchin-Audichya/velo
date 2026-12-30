@@ -26,6 +26,7 @@ mod labs;
 mod motion;
 #[cfg(windows)]
 mod own_notification;
+mod places;
 mod platform;
 mod responsive;
 mod retained_image;

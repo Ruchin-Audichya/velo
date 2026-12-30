@@ -261,6 +261,34 @@ pub(crate) fn glide<E: IntoElement + 'static>(
         .into_any_element()
 }
 
+std::thread_local! {
+    /// Until when what appears belongs to a place that was just gone to.
+    static ARRIVING: std::cell::Cell<Option<wacore::time::Instant>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Another place is drawn from now on. It slides in or is there at once, see
+/// [`crate::places`], so what is in it is there from the start. For longer
+/// than any entrance here takes, or one would begin in the middle.
+pub(crate) fn arrive_at_place() {
+    let until = wacore::time::Instant::now() + Duration::from_millis(500);
+    ARRIVING.set(Some(until));
+}
+
+/// An animation of something that appears, and whether it is to be drawn as
+/// if it were over.
+fn entrance(base: Duration) -> (Animation, bool) {
+    let settled = ARRIVING
+        .get()
+        .is_some_and(|until| wacore::time::Instant::now() < until);
+    let span = if settled {
+        Duration::from_millis(1)
+    } else {
+        duration(base)
+    };
+    (Animation::new(span), settled)
+}
+
 /// Fade in from transparent.
 pub fn fade_in<E>(element: E, id: impl Into<ElementId>) -> impl IntoElement
 where
@@ -269,12 +297,11 @@ where
     if level() == MotionLevel::Off {
         return element.into_any_element();
     }
+    let (animation, settled) = entrance(ENTER);
     element
-        .with_animation(
-            id,
-            Animation::new(duration(ENTER)).with_easing(ease_out_quint()),
-            |el, t| el.opacity(t),
-        )
+        .with_animation(id, animation.with_easing(ease_out_quint()), move |el, t| {
+            el.opacity(if settled { 1. } else { t })
+        })
         .into_any_element()
 }
 
@@ -419,8 +446,10 @@ where
     }
     let distance = travel(distance);
     let mode = level();
+    let (animation, settled) = entrance(ARRIVE);
     element
-        .with_animation(id, Animation::new(duration(ARRIVE)), move |el, t| {
+        .with_animation(id, animation, move |el, t| {
+            let t = if settled { 1. } else { t };
             el.relative()
                 .top(distance * (1.0 - arrival(mode, t)))
                 .opacity((t * 2.).min(1.))
@@ -476,8 +505,10 @@ where
     }
     let distance = travel(distance);
     let mode = level();
+    let (animation, settled) = entrance(ARRIVE);
     element
-        .with_animation(id, Animation::new(duration(ARRIVE)), move |el, t| {
+        .with_animation(id, animation, move |el, t| {
+            let t = if settled { 1. } else { t };
             el.relative()
                 .left(distance * (1.0 - arrival(mode, t)))
                 .opacity((t * 2.).min(1.))
@@ -533,12 +564,11 @@ where
     if level() == MotionLevel::Off {
         return element.into_any_element();
     }
+    let (animation, settled) = entrance(POP);
     element
-        .with_animation(
-            id,
-            Animation::new(duration(POP)).with_easing(ease_out_quint()),
-            |el, t| el.opacity(0.35 + 0.65 * t),
-        )
+        .with_animation(id, animation.with_easing(ease_out_quint()), move |el, t| {
+            el.opacity(if settled { 1. } else { 0.35 + 0.65 * t })
+        })
         .into_any_element()
 }
 

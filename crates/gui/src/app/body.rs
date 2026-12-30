@@ -92,33 +92,18 @@ impl Render for Body {
                     | AppState::Syncing
                     | AppState::Connected
                     | AppState::Offline
-                    | AppState::OfflineLoggedOut { .. }
-                        if app.showing_settings(cx) =>
-                    {
-                        if gpui_base::TextSelection::has_selection(window, cx) {
-                            super::clear_window_message_selection(window, cx);
-                        }
-                        crate::motion::fade_in(
-                            div()
-                                .size_full()
-                                .child(render_settings_view(app, window, cx)),
-                            "view-settings",
-                        )
-                        .into_any_element()
-                    }
-                    AppState::Loading
-                    | AppState::Connecting
-                    | AppState::Syncing
-                    | AppState::Connected
-                    | AppState::Offline
                     | AppState::OfflineLoggedOut { .. } => {
-                        if let Some(view) = app.call_history_view.clone().filter(|_| app.calls_open)
+                        if app.showing_settings(cx) {
+                            if gpui_base::TextSelection::has_selection(window, cx) {
+                                super::clear_window_message_selection(window, cx);
+                            }
+                            let settings = render_settings_view(app, window, cx).into_any_element();
+                            beside_the_rail(app, settings, layout, cx)
+                        } else if let Some(view) =
+                            app.call_history_view.clone().filter(|_| app.calls_open)
                         {
                             app.note_visible_conversation(None, window, cx);
-                            let calls = crate::motion::fade_in(
-                                div().flex_1().min_w_0().min_h_0().child(view),
-                                "view-calls",
-                            );
+                            let calls = div().flex_1().min_w_0().min_h_0().child(view);
                             beside_the_rail(app, calls, layout, cx)
                         } else if app.files_open {
                             app.note_visible_conversation(None, window, cx);
@@ -129,14 +114,7 @@ impl Render for Body {
                                 }));
                             }
                             let files = app.files_view.clone().unwrap();
-                            let files = crate::motion::fade_in(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .min_h_0()
-                                    .child(framed_page(files, layout, cx)),
-                                "view-files",
-                            );
+                            let files = framed_page(files, layout, cx);
                             beside_the_rail(app, files, layout, cx)
                         } else {
                             if app.shared_files_search.is_none() {
@@ -153,20 +131,7 @@ impl Render for Body {
                                 .detach();
                                 app.shared_files_search = Some(input);
                             }
-                            // Keyed by destination: Chats, Status, Channels
-                            // and Communities each settle in when chosen,
-                            // and switching chats inside one does not.
-                            let key = format!("view-{:?}", app.destination);
-                            crate::motion::fade_in(
-                                div().size_full().child(render_connected_view(
-                                    app,
-                                    &self.calls,
-                                    window,
-                                    cx,
-                                )),
-                                gpui::SharedString::from(key),
-                            )
-                            .into_any_element()
+                            render_connected_view(app, &self.calls, window, cx).into_any_element()
                         }
                     }
                     AppState::Error(fault) => render_error_view(
@@ -221,7 +186,7 @@ fn beside_the_rail(
     cx: &Context<WhatsAppApp>,
 ) -> gpui::AnyElement {
     let rail = crate::views::render_rail(app, cx.entity(), layout, cx);
-    crate::views::beside_rail(Some(rail), screen, layout).into_any_element()
+    crate::views::beside_rail(app, Some(rail), screen, layout).into_any_element()
 }
 
 #[cfg(test)]
@@ -1358,6 +1323,232 @@ pub(super) mod tests {
         let _ = peer.read_to_string(&mut frames);
         assert!(frames.contains("\"request\":\"mark_read\""));
         std::fs::remove_file(path).unwrap();
+    }
+
+    fn click(cx: &mut gpui::VisualTestContext, id: &'static str) {
+        let button = cx.debug_bounds(id).unwrap_or_else(|| panic!("no {id}"));
+        cx.simulate_click(button.center(), gpui::Modifiers::default());
+        redraw(cx);
+    }
+
+    fn redraw(cx: &mut gpui::VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    /// `time` later, with the frame that is drawn then.
+    fn later(cx: &mut gpui::VisualTestContext, app: &Entity<WhatsAppApp>, time: u64) -> usize {
+        app.read_with(cx, |app, _| {
+            app.place_motion
+                .pass(std::time::Duration::from_millis(time));
+        });
+        // What else moves goes by the clock of the executor.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(time));
+        let asked = cx.update(|window, cx| window.simulate_next_frame(cx));
+        redraw(cx);
+        asked
+    }
+
+    const RAIL: [(&str, Place); 8] = [
+        ("nav-chats", Place::In(Destination::Chats)),
+        ("nav-status", Place::In(Destination::Status)),
+        ("nav-channels", Place::In(Destination::Channels)),
+        ("nav-communities", Place::In(Destination::Communities)),
+        ("nav-calls", Place::Calls),
+        ("nav-files", Place::Files),
+        ("nav-labs", Place::Labs),
+        ("nav-settings", Place::Settings),
+    ];
+
+    #[gpui::test]
+    fn every_place_slides_in_from_its_side_and_leaves_nothing_behind(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        redraw(&mut cx);
+        // On a desktop up and down, on a phone sideways.
+        for width in [1000., 520.] {
+            cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(800.)));
+            app.update(&mut cx, |app, cx| {
+                app.navigate_back(cx);
+                cx.notify();
+            });
+            redraw(&mut cx);
+            for (from, (old, _)) in RAIL.into_iter().enumerate() {
+                for (to, (new, place)) in RAIL.into_iter().enumerate() {
+                    // The neighbours and the ends; the rest is arithmetic.
+                    if from.abs_diff(to) > 1 && to != 0 && to != 7 {
+                        continue;
+                    }
+                    click(&mut cx, old);
+                    later(&mut cx, &app, 500);
+                    later(&mut cx, &app, 0);
+                    let rail = cx.debug_bounds("navigation-rail");
+                    click(&mut cx, new);
+                    app.read_with(&cx, |app, cx| {
+                        assert_eq!(app.place(cx), place);
+                        let motion = &app.place_motion;
+                        assert_eq!(motion.is_moving(), old != new, "{old} to {new}");
+                        assert_eq!(motion.holds_still(), old != new);
+                        if old != new {
+                            assert_eq!(motion.position() > 0., to > from, "{old} to {new}");
+                        }
+                    });
+                    assert_eq!(cx.debug_bounds("navigation-rail"), rail);
+                    later(&mut cx, &app, 500);
+                    later(&mut cx, &app, 0);
+                    app.read_with(&cx, |app, _| {
+                        assert!(!app.place_motion.is_moving());
+                        assert!(!app.place_motion.holds_still());
+                        assert_eq!(app.place_motion.position(), 0.);
+                    });
+                }
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn the_frames_on_the_way_build_no_place_again(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        redraw(&mut cx);
+        click(&mut cx, "nav-calls");
+        later(&mut cx, &app, 20);
+        let builds = |cx: &gpui::VisualTestContext| app.read_with(cx, |app, _| app.body_renders);
+        let before = builds(&cx);
+        let mut last = 1.;
+        for _ in 0..10 {
+            later(&mut cx, &app, 20);
+            let position = app.read_with(&cx, |app, _| app.place_motion.position());
+            assert!(position > 0. && position < last);
+            last = position;
+        }
+        assert_eq!(builds(&cx), before);
+        // The one that puts the rail's own mark back.
+        later(&mut cx, &app, 500);
+        later(&mut cx, &app, 0);
+        assert!(builds(&cx) > before);
+        let after = builds(&cx);
+        for _ in 0..3 {
+            later(&mut cx, &app, 20);
+        }
+        assert_eq!(builds(&cx), after, "nothing goes on afterwards");
+    }
+
+    #[gpui::test]
+    fn a_click_on_the_way_goes_on_from_there(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        redraw(&mut cx);
+        let position =
+            |cx: &gpui::VisualTestContext| app.read_with(cx, |app, _| app.place_motion.position());
+        click(&mut cx, "nav-status");
+        later(&mut cx, &app, 140);
+        let status = position(&cx);
+        assert!(status > 0. && status < 1.);
+        // Back: Chats is as far above as Status is below its place.
+        click(&mut cx, "nav-chats");
+        assert!((position(&cx) - (status - 1.)).abs() < 0.1);
+        later(&mut cx, &app, 60);
+        assert!(position(&cx) < 0.);
+        // On to a third: it follows from below, once.
+        click(&mut cx, "nav-files");
+        assert!(position(&cx) > 0.8);
+        later(&mut cx, &app, 500);
+        later(&mut cx, &app, 0);
+        app.read_with(&cx, |app, cx| {
+            assert_eq!(app.place(cx), Place::Files);
+            assert!(!app.place_motion.is_moving());
+        });
+    }
+
+    #[gpui::test]
+    fn the_keyboard_and_less_motion_go_there_at_once(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        redraw(&mut cx);
+        let moving =
+            |cx: &gpui::VisualTestContext| app.read_with(cx, |app, _| app.place_motion.is_moving());
+        click(&mut cx, "nav-settings");
+        assert!(moving(&cx));
+        // Escape leaves Settings, in the middle of the way there.
+        cx.simulate_keystrokes("escape");
+        redraw(&mut cx);
+        app.read_with(&cx, |app, cx| {
+            assert_eq!(app.place(cx), Place::In(Destination::Chats));
+            assert!(!app.place_motion.is_moving() && !app.place_motion.holds_still());
+        });
+        cx.update(|_, cx| cx.set_reduce_motion(true));
+        click(&mut cx, "nav-files");
+        assert!(!moving(&cx));
+        app.read_with(&cx, |app, cx| assert_eq!(app.place(cx), Place::Files));
+    }
+
+    #[gpui::test]
+    fn a_place_has_the_keyboard_from_the_first_frame(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        redraw(&mut cx);
+        click(&mut cx, "nav-calls");
+        cx.update(|window, cx| assert!(app.read(cx).root_focus.is_focused(window)));
+        // The chat that was open is back with its message box.
+        click(&mut cx, "nav-chats");
+        assert!(app.read_with(&cx, |app, _| app.place_motion.is_moving()));
+        cx.simulate_input("hello");
+        let input = app.read_with(&cx, |app, _| {
+            assert_eq!(app.keyboard_owner, Some(KeyboardOwner::Composer));
+            app.input_area().unwrap()
+        });
+        let typed =
+            cx.update(|window, cx| input.update(cx, |input, cx| input.swap_text("", window, cx)));
+        assert_eq!(typed, "hello");
+    }
+
+    #[gpui::test]
+    fn a_list_is_found_where_it_was_left(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        let down = gpui::point(gpui::px(0.), gpui::px(-300.));
+        app.update(&mut cx, |app, cx| {
+            for n in 0..60 {
+                let chat = Chat::new(format!("peer{n}@example.invalid"));
+                app.chats.push(Arc::new(chat));
+            }
+            app.invalidate_chat_cache();
+            cx.notify();
+        });
+        redraw(&mut cx);
+        app.update(&mut cx, |app, cx| {
+            app.chat_list_scroll.set_offset(down);
+            cx.notify();
+        });
+        redraw(&mut cx);
+        let offset = |cx: &gpui::VisualTestContext| {
+            app.read_with(cx, |app, _| app.chat_list_scroll.offset())
+        };
+        click(&mut cx, "nav-channels");
+        assert_eq!(offset(&cx).y, gpui::px(0.));
+        click(&mut cx, "nav-chats");
+        assert_eq!(offset(&cx), down);
+    }
+
+    #[gpui::test]
+    fn a_section_chosen_within_settings_does_not_slide(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        redraw(&mut cx);
+        click(&mut cx, "nav-settings");
+        later(&mut cx, &app, 500);
+        later(&mut cx, &app, 0);
+        app.update(&mut cx, |app, cx| {
+            app.set_settings_section(SettingsSection::Labs, cx);
+        });
+        redraw(&mut cx);
+        app.read_with(&cx, |app, cx| {
+            assert_eq!(app.place(cx), Place::Labs);
+            assert!(!app.place_motion.is_moving());
+        });
+        // From the rail it does.
+        click(&mut cx, "nav-settings");
+        app.read_with(&cx, |app, cx| {
+            assert_eq!(app.place(cx), Place::Settings);
+            assert!(app.place_motion.position() > 0.);
+        });
     }
 
     #[gpui::test]

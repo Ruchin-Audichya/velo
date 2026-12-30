@@ -24,15 +24,9 @@ use gpui_component::{Icon, IconName, Selectable as _};
 use crate::app::{Destination, WhatsAppApp};
 use crate::components::count_badge::{Waiting, count_beside_label, count_on_corner};
 use crate::components::parts;
+use crate::places::{Place, PlaceMotion};
 use crate::responsive::ResponsiveLayout;
 use crate::theme::{Metrics, material};
-
-/// A full-window screen the rail opens over the destinations.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum RailScreen {
-    Calls,
-    Files,
-}
 
 /// How one rail item is drawn: the facts the two widths share.
 struct Item {
@@ -41,14 +35,14 @@ struct Item {
     label: &'static str,
     selected: bool,
     badge: Waiting,
+    /// Where it leads, for what is one of the places.
+    place: Option<Place>,
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn render_nav_rail(
-    current: Destination,
-    // Calls or Files when one of them is on screen. Then it, and not the
-    // destination underneath, is what the rail shows as selected.
-    screen: Option<RailScreen>,
+    current: Place,
+    motion: &PlaceMotion,
     unread: [Waiting; 4],
     // Who is signed in, drawn as the photo at the foot of the strip — the
     // way into your profile and Settings, as in the desktop messengers.
@@ -156,33 +150,38 @@ pub fn render_nav_rail(
     };
 
     let toggle_entity = entity.clone();
-    let files_entity = entity.clone();
-    let calls_entity = entity.clone();
-    let settings_entity = entity.clone();
-    let labs_entity = entity.clone();
     let support_entity = entity.clone();
     let profile_entity = entity.clone();
 
+    let place = |place: Place, id: &'static str, icon: Icon, label, badge| {
+        let entity = entity.clone();
+        render_item(
+            Item {
+                id: id.into(),
+                icon,
+                label,
+                selected: place == current,
+                badge,
+                place: Some(place),
+            },
+            target,
+            expanded,
+            motion,
+            metrics,
+            cx,
+            move |window, cx| entity.update(cx, |app, cx| app.go_to(place, window, cx)),
+        )
+    };
     let destinations = Destination::ALL
         .into_iter()
         .zip(unread)
         .map(|(destination, badge)| {
-            let entity = entity.clone();
-            render_item(
-                Item {
-                    id: destination.id().into(),
-                    icon: destination_icon(destination),
-                    label: destination.label(),
-                    selected: screen.is_none() && destination == current,
-                    badge,
-                },
-                target,
-                expanded,
-                metrics,
-                cx,
-                move |window, cx| {
-                    entity.update(cx, |app, cx| app.set_destination(destination, window, cx));
-                },
+            place(
+                Place::In(destination),
+                destination.id(),
+                destination_icon(destination),
+                destination.label(),
+                badge,
             )
         })
         .collect::<Vec<_>>();
@@ -226,62 +225,26 @@ pub fn render_nav_rail(
     };
     let places = places
         .children(destinations)
-        .child(render_item(
-            Item {
-                id: "nav-calls".into(),
-                icon: crate::components::ProductIcon::Phone.into(),
-                label: crate::tr!(LabsCalls),
-                selected: screen == Some(RailScreen::Calls),
-                badge: Waiting::default(),
-            },
-            target,
-            expanded,
-            metrics,
-            cx,
-            move |_, cx| calls_entity.update(cx, |app, cx| app.open_call_history(cx)),
+        .child(place(
+            Place::Calls,
+            "nav-calls",
+            crate::components::ProductIcon::Phone.into(),
+            crate::tr!(LabsCalls),
+            Waiting::default(),
         ))
-        .child(render_item(
-            Item {
-                id: "nav-files".into(),
-                icon: crate::components::ProductIcon::FileText.into(),
-                label: crate::tr!(NavFiles),
-                selected: screen == Some(RailScreen::Files),
-                badge: Waiting::default(),
-            },
-            target,
-            expanded,
-            metrics,
-            cx,
-            move |_, cx| {
-                files_entity.update(cx, |app, cx| {
-                    // One screen at a time: Files replaces Calls.
-                    app.calls_open = false;
-                    app.files_open = true;
-                    if let Some(view) = &app.files_view {
-                        view.update(cx, |view, cx| view.refresh(cx));
-                    }
-                    cx.notify();
-                });
-            },
+        .child(place(
+            Place::Files,
+            "nav-files",
+            crate::components::ProductIcon::FileText.into(),
+            crate::tr!(NavFiles),
+            Waiting::default(),
         ))
-        .child(render_item(
-            Item {
-                id: "nav-labs".into(),
-                icon: crate::components::ProductIcon::Flask.into(),
-                label: "Velo Labs",
-                selected: false,
-                badge: Waiting::default(),
-            },
-            target,
-            expanded,
-            metrics,
-            cx,
-            move |window, cx| {
-                labs_entity.update(cx, |app, cx| {
-                    app.open_settings(window, cx);
-                    app.set_settings_section(crate::app::SettingsSection::Labs, cx);
-                });
-            },
+        .child(place(
+            Place::Labs,
+            "nav-labs",
+            crate::components::ProductIcon::Flask.into(),
+            "Velo Labs",
+            Waiting::default(),
         ));
     // Settings and your photo sit at the foot of the strip, apart from the
     // places you go between: they are about you, not about a conversation. They
@@ -306,9 +269,11 @@ pub fn render_nav_rail(
                         label: crate::tr!(NavUpdate),
                         selected: true,
                         badge: Waiting::default(),
+                        place: None,
                     },
                     target,
                     expanded,
+                    motion,
                     metrics,
                     cx,
                     move |_, cx| update_entity.update(cx, |app, cx| app.install_update(cx)),
@@ -366,32 +331,27 @@ pub fn render_nav_rail(
                     label: crate::tr!(SupportVelo),
                     selected: false,
                     badge: Waiting::default(),
+                    place: None,
                 },
                 target,
                 expanded,
+                motion,
                 metrics,
                 cx,
                 move |window, cx| {
                     support_entity.update(cx, |app, cx| {
-                        app.open_settings(window, cx);
+                        app.go_to(Place::Settings, window, cx);
                         app.set_settings_section(crate::app::SettingsSection::About, cx);
                     });
                 },
             ))
         })
-        .child(render_item(
-            Item {
-                id: "nav-settings".into(),
-                icon: IconName::Settings.into(),
-                label: crate::tr!(Settings),
-                selected: false,
-                badge: Waiting::default(),
-            },
-            target,
-            expanded,
-            metrics,
-            cx,
-            move |window, cx| settings_entity.update(cx, |app, cx| app.open_settings(window, cx)),
+        .child(place(
+            Place::Settings,
+            "nav-settings",
+            IconName::Settings.into(),
+            crate::tr!(Settings),
+            Waiting::default(),
         ))
         .when(!is_mobile && !accounts.is_empty(), |rail| {
             rail.children(accounts::render(
@@ -447,7 +407,7 @@ pub fn render_nav_rail(
                 })
                 .on_click(move |_, window, cx| {
                     profile_entity.update(cx, |app, cx| {
-                        app.open_settings(window, cx);
+                        app.go_to(Place::Settings, window, cx);
                         app.set_settings_section(crate::app::SettingsSection::Account, cx);
                     })
                 })
@@ -476,11 +436,13 @@ fn destination_icon(destination: Destination) -> Icon {
 /// A `Button`, because these need keyboard activation and the theme's focus
 /// ring; it is the only route to each screen. The selected one has its icon in
 /// the accent on a soft tint of it, which leaves the solid accent to the
-/// numbers.
+/// numbers. While that tint glides to a place, [`crate::places`] draws it.
+#[allow(clippy::too_many_arguments)]
 fn render_item(
     item: Item,
     target: gpui::Pixels,
     expanded: bool,
+    motion: &PlaceMotion,
     metrics: Metrics,
     cx: &App,
     on_click: impl Fn(&mut gpui::Window, &mut App) + 'static,
@@ -491,14 +453,20 @@ fn render_item(
         label,
         selected,
         badge,
+        place,
     } = item;
+    let gliding = selected && place.is_some() && motion.is_moving();
     let ink = if selected {
         cx.theme().primary
     } else {
         parts::subtle(cx)
     };
     let badge_id = id.clone();
-    let hover = material::rail_hovered(cx);
+    let hover = if gliding {
+        gpui::transparent_black()
+    } else {
+        material::rail_hovered(cx)
+    };
     let icon = icon.size(metrics.rail_icon());
     let glyph = div()
         .relative()
@@ -535,7 +503,10 @@ fn render_item(
         .flex()
         .items_center()
         .rounded_full()
-        .when(selected, |el| el.bg(material::rail_selected(cx)))
+        .when(selected && !gliding, |el| {
+            el.bg(material::rail_selected(cx))
+        })
+        .when(gliding, |el| el.bg(gpui::transparent_black()))
         .cursor_pointer()
         .on_click(move |_, window, cx| on_click(window, cx))
         .child(glyph);
@@ -575,6 +546,7 @@ fn render_item(
         .flex_shrink_0()
         .when(!expanded, |el| el.size(target))
         .group(badge_id.clone())
+        .children(place.map(|place| motion.item(place)))
         .child(button)
         .when(!expanded && badge.count > 0, |el| {
             el.child(count_on_corner(&badge_id, badge, target, cx))

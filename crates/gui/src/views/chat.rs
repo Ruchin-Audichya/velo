@@ -456,17 +456,6 @@ pub fn render_connected_view(
                 )
                 .into_any_element(),
             };
-            // Switching between Chats, Status, Channels and Communities slides
-            // the new list up a few points as it fades in: a fifth of a
-            // second, transform and opacity only, so it never costs a frame.
-            let sidebar = crate::motion::rise_in(
-                div()
-                    .h_full()
-                    .when(layout.is_mobile(), |el| el.w_full())
-                    .child(sidebar),
-                gpui::ElementId::Name(format!("pane-{}", destination.label()).into()),
-                layout.metrics().space_md(),
-            );
             el.child(
                 div()
                     .relative()
@@ -664,18 +653,23 @@ pub fn render_connected_view(
 
     // On a phone only while the list is on screen, because a conversation
     // there is the whole window.
-    let shell = beside_rail(show_list.then_some(rail), panes, layout);
+    let shell = beside_rail(app, show_list.then_some(rail), panes, layout);
 
     div().relative().size_full().child(shell).children(viewer)
 }
 
 /// A screen and the rail: a strip down the side where there is width for one,
 /// a bar across the foot where there is not.
+///
+/// The rail stands still while the screen slides to its place, see
+/// [`crate::places`].
 pub fn beside_rail(
+    app: &WhatsAppApp,
     rail: Option<impl IntoElement>,
     screen: impl IntoElement,
     layout: ResponsiveLayout,
 ) -> Div {
+    let screen = app.place_motion.stage(screen);
     let shell = div().flex().size_full();
     if layout.is_mobile() {
         shell.flex_col().child(screen).children(rail)
@@ -702,16 +696,9 @@ pub fn render_rail(
     layout: crate::responsive::ResponsiveLayout,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    let screen = if app.calls_open {
-        Some(crate::components::RailScreen::Calls)
-    } else if app.files_open {
-        Some(crate::components::RailScreen::Files)
-    } else {
-        None
-    };
     render_nav_rail(
-        app.destination(),
-        screen,
+        app.place(cx),
+        &app.place_motion,
         [
             app.waiting_in(Destination::Chats),
             crate::components::count_badge::Waiting {

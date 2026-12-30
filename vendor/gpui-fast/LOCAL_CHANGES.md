@@ -21,6 +21,17 @@ a row edge keep their context. Use only one wrapping pass per paragraph.
 - src/elements/text.rs and src/fast/ remember the alignment, so a click on
   right-aligned text finds the character under the pointer.
 
+## Sliding one part of the window out while another slides in
+
+- src/fast/glide.rs moves what is already painted: a `Glide` draws its content
+  away from its resting place, beside a `Still` of what the last frame drew
+  there. Nothing is built, laid out or painted again for it.
+- src/fast/rounded_clip.rs has the scope as a `ClipOperation`, and
+  src/fast/rounded_clip_scene.rs applies the move where it already puts the
+  finished scene together. Paint operations keep the resting places.
+- src/scene.rs and src/fast/composition.rs carry the glides along on replay.
+- `Window::drop_image` waits with an image that a still may show.
+
 ## Right-to-left windows
 
 - src/fast/mirror.rs has `set_right_to_left`. While it is on, src/fast/taffy.rs

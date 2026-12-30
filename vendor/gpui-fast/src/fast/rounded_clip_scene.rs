@@ -63,7 +63,9 @@ pub(crate) fn compile(scene: &mut Scene) {
     // What popups painted goes in their bands again (see
     // `fast::beyond_window::bands`).
     let popups = mem::take(&mut scene.fast_popups);
-    for (index, operation) in operations.iter().enumerate() {
+    let glides = mem::take(&mut scene.glides);
+    let native_views = &scene.native_views;
+    crate::fast::glide::resolve(&operations, &glides, |index, operation| {
         if !popups.operations.is_empty() {
             stack[0].fast_popups.forced = Some(popups.operations.band_at(index));
         }
@@ -81,13 +83,13 @@ pub(crate) fn compile(scene: &mut Scene) {
             PaintOperation::FastRoundedClip(ClipOperation::End) => {
                 let shape = shapes.pop().expect("balanced rounded clips");
                 if redundant.pop().expect("rounded clip ownership") {
-                    continue;
+                    return;
                 }
                 let mut child = stack.pop().expect("rounded clip scene");
                 let slot = slots.pop().expect("rounded clip tree");
                 trees.put(Some(slot), mem::take(&mut child.primitive_bounds));
                 if child.is_empty() {
-                    continue;
+                    return;
                 }
                 child.layers.frames.push(geometry(shape));
                 child.finish();
@@ -122,11 +124,13 @@ pub(crate) fn compile(scene: &mut Scene) {
                     },
                 });
             }
+            PaintOperation::FastRoundedClip(ClipOperation::Glide { .. }) => {
+                unreachable!("a glide is resolved before")
+            }
             PaintOperation::Primitive(crate::Primitive::NativeView(view)) => {
                 // AppKit hosts one occurrence of each view. Keep its first paint
                 // across sibling clip groups as well as within any one scene.
-                if scene
-                    .native_views
+                if native_views
                     .iter()
                     .any(|first| first.id == view.id && first.hitbox_id == view.hitbox_id)
                 {
@@ -140,7 +144,7 @@ pub(crate) fn compile(scene: &mut Scene) {
             PaintOperation::StartLayer(bounds) => stack.last_mut().unwrap().push_layer(*bounds),
             PaintOperation::EndLayer => stack.last_mut().unwrap().pop_layer(),
         }
-    }
+    });
     assert!(
         shapes.is_empty() && stack.len() == 1,
         "balanced rounded clips"
@@ -150,6 +154,7 @@ pub(crate) fn compile(scene: &mut Scene) {
     // are only kept for their storage.
     let mut replayed = mem::replace(&mut compiled.paint_operations, operations);
     replayed.clear();
+    compiled.glides = glides;
     compiled.fast_popups = popups;
     compiled.fast_rounded_clip = mem::take(&mut scene.fast_rounded_clip);
     // The scene keeps the tree it was painted with, for the next paint.

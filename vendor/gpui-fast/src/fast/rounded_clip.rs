@@ -24,6 +24,11 @@ pub(crate) struct Shape {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ClipOperation {
     Begin(Shape),
+    /// What [`crate::Glide`] `id` moves starts here. It ends like a clip.
+    Glide {
+        id: u32,
+        area: Bounds<ScaledPixels>,
+    },
     End,
 }
 
@@ -33,6 +38,10 @@ impl ClipOperation {
             Self::Begin(mut shape) => {
                 shape.bounds.origin += delta;
                 Self::Begin(shape)
+            }
+            Self::Glide { id, mut area } => {
+                area.origin += delta;
+                Self::Glide { id, area }
             }
             Self::End => Self::End,
         }
@@ -58,6 +67,10 @@ impl ClipOperation {
                 ] {
                     hasher.write_u32(value.0.to_bits());
                 }
+            }
+            Self::Glide { id, .. } => {
+                hasher.write_u8(5);
+                hasher.write_u32(id);
             }
             Self::End => hasher.write_u8(4),
         }
@@ -238,6 +251,13 @@ pub(crate) fn record(scene: &mut Scene, operation: ClipOperation) {
         ClipOperation::Begin(shape) => {
             scene.fast_rounded_clip.begin(index, shape);
         }
+        ClipOperation::Glide { area, .. } => {
+            let shape = Shape {
+                bounds: area,
+                radii: Corners::default(),
+            };
+            scene.fast_rounded_clip.begin(index, shape);
+        }
         ClipOperation::End => {
             let scope = *scene
                 .fast_rounded_clip
@@ -252,9 +272,13 @@ pub(crate) fn record(scene: &mut Scene, operation: ClipOperation) {
         .push(crate::scene::PaintOperation::FastRoundedClip(operation));
 }
 
-pub(crate) fn track(operation: ClipOperation, active: &mut Vec<Shape>) -> anyhow::Result<()> {
+/// Keeps in `active` what is open after `operation`: what it began with.
+pub(crate) fn track(
+    operation: ClipOperation,
+    active: &mut Vec<ClipOperation>,
+) -> anyhow::Result<()> {
     match operation {
-        ClipOperation::Begin(shape) => active.push(shape),
+        ClipOperation::Begin(_) | ClipOperation::Glide { .. } => active.push(operation),
         ClipOperation::End => {
             anyhow::ensure!(
                 active.pop().is_some(),

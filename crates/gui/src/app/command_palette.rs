@@ -195,13 +195,7 @@ impl WhatsAppApp {
             PaletteCommand::AllAccounts => self.show_all_accounts(window, cx),
             PaletteCommand::AddAccount => self.request_new_account(window, cx),
             PaletteCommand::NewChat => self.open_new_chat(window, cx),
-            PaletteCommand::MediaHub => {
-                self.calls_open = false;
-                self.files_open = true;
-                if let Some(view) = &self.files_view {
-                    view.update(cx, |view, cx| view.refresh(cx));
-                }
-            }
+            PaletteCommand::MediaHub => self.open_files(cx),
             PaletteCommand::ToggleSidebar => window.dispatch_action(Box::new(ToggleRail), cx),
         }
         cx.notify();

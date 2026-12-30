@@ -197,10 +197,10 @@ impl WhatsAppApp {
         cx: &mut Context<Self>,
     ) {
         self.wrapped.close();
-        // Choosing a destination leaves Calls and Files, including the one
-        // already underneath them: clicking Status from Calls opened over
-        // Status used to do nothing at all.
-        let leaving_screen = self.calls_open || self.files_open;
+        // Choosing a destination leaves Settings, Calls and Files, including
+        // the one already underneath them: clicking Status from Calls opened
+        // over Status used to do nothing at all.
+        let leaving_screen = self.close_settings(cx) || self.calls_open || self.files_open;
         self.calls_open = false;
         self.files_open = false;
         if self.destination == destination {
@@ -227,6 +227,16 @@ impl WhatsAppApp {
         self.destination_selections
             .entry(destination.id())
             .or_insert(None);
+        // Each list is found where it was left, but not one of search results:
+        // the search ends here.
+        let scroll = self
+            .left_list_scrolls
+            .remove(destination.id())
+            .unwrap_or_else(gpui_component::VirtualListScrollHandle::new);
+        let left = std::mem::replace(&mut self.chat_list_scroll, scroll);
+        if !self.is_searching(cx) {
+            self.left_list_scrolls.insert(self.destination.id(), left);
+        }
         self.destination = destination;
         self.member_search = None;
         self.group_panel = None;
@@ -247,8 +257,6 @@ impl WhatsAppApp {
         self.search
             .update(cx, |search, cx| search.clear_list_query(window, cx));
         self.refresh_global_search(cx);
-        self.chat_list_scroll
-            .scroll_to_item(0, gpui::ScrollStrategy::Top);
         self.invalidate_chat_cache();
         if let Some(jid) = self
             .destination_selections
