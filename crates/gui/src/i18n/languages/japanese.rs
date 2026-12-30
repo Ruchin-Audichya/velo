@@ -905,6 +905,10 @@ translation! {
     ChatIsEncrypted => "メッセージと通話はエンドツーエンドで暗号化されています。このチャットの参加者だけが読んだり聞いたりできます。";
     DeletedWithText => "⊘ 削除済み · ";
     LanguageAutomatic => "このコンピューターと同じ";
+    MenuHideVelo => "Veloを隠す";
+    MenuQuitVelo => "Veloを終了";
+    MenuWindow => "ウインドウ";
+    MenuMinimize => "しまう";
 }
 
 sentences! {

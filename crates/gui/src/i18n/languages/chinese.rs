@@ -905,6 +905,10 @@ translation! {
     ChatIsEncrypted => "消息和通话经过端到端加密。只有此聊天中的人才能阅读或收听。";
     DeletedWithText => "⊘ 已删除 · ";
     LanguageAutomatic => "与此电脑相同";
+    MenuHideVelo => "隐藏 Velo";
+    MenuQuitVelo => "退出 Velo";
+    MenuWindow => "窗口";
+    MenuMinimize => "最小化";
 }
 
 sentences! {

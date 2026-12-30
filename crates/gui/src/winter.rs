@@ -149,8 +149,15 @@ pub fn cap(id: &'static str, radius: Pixels, cx: &App) -> AnyElement {
 }
 
 /// How much of what falls in a flurry is down. All of it, after one.
+///
+/// It grows in steps too small to see. GPUI keeps the shapes it has built, and
+/// a new one in every frame would fill that store: some thirty megabytes of
+/// snow that nobody draws again.
 fn lying(t: Option<f32>) -> f32 {
-    t.map_or(1., |t| (t / FLURRY.as_secs_f32()).min(1.))
+    const STEPS: f32 = 32.;
+    t.map_or(1., |t| {
+        ((t / FLURRY.as_secs_f32()).clamp(0., 1.) * STEPS).floor() / STEPS
+    })
 }
 
 /// Something of snow over the whole of its parent, drawn again only while a
@@ -178,7 +185,10 @@ fn drawn(
     ground
         .with_animation(
             gpui::SharedString::from(format!("{id}-{number}")),
-            Animation::new(FLURRY.saturating_sub(at.elapsed())).with_max_fps(30.),
+            // The whole length, always: the animation measures from its own
+            // start, and one that grows shorter with each frame is over at the
+            // half. The end is the line above, by the clock.
+            Animation::new(FLURRY).with_max_fps(30.),
             // By the clock and not by the animation: another chat carries on
             // where this one was.
             move |ground, _| ground.child(picture(Some(at.elapsed().as_secs_f32()))),
@@ -366,6 +376,19 @@ pub(crate) mod tests {
             most = most.max(flakes(t, 900., 700.).count());
         }
         assert!((20..=75).contains(&most), "{most} at once");
+    }
+
+    #[test]
+    fn what_lies_has_few_shapes() {
+        let mut shapes: Vec<f32> = (0..600)
+            .map(|frame| lying(Some(frame as f32 / 30.)))
+            .collect();
+        shapes.dedup();
+        assert!(shapes.len() <= 33, "{}", shapes.len());
+        assert_eq!(
+            (lying(Some(0.)), lying(Some(20.)), lying(None)),
+            (0., 1., 1.)
+        );
     }
 
     #[test]

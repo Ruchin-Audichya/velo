@@ -19,6 +19,32 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::sync::watch;
 
+/// Let SIGTERM and SIGINT through, whatever the launcher had held back.
+///
+/// A process is born with the signal mask of the thread that started it. On
+/// macOS the window starts the daemon from a Grand Central Dispatch thread,
+/// and those hold every signal back, so a daemon started by the window never
+/// saw SIGTERM: `kill` did nothing and an update found Velo still open. Call
+/// this on the main thread before any other thread exists, because each one
+/// takes its mask from the thread that made it.
+#[cfg(unix)]
+pub fn accept_stop_signals() -> std::io::Result<()> {
+    // SAFETY: the set is initialised by `sigemptyset` before it is read, and
+    // changing this thread's mask touches no memory of ours.
+    let refused = unsafe {
+        let mut stops = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+        libc::sigemptyset(stops.as_mut_ptr());
+        libc::sigaddset(stops.as_mut_ptr(), libc::SIGTERM);
+        libc::sigaddset(stops.as_mut_ptr(), libc::SIGINT);
+        libc::pthread_sigmask(libc::SIG_UNBLOCK, stops.as_ptr(), std::ptr::null_mut())
+    };
+    if refused == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::from_raw_os_error(refused))
+    }
+}
+
 /// One flag, broadcast to every account runtime rather than to a single
 /// waiter.
 ///

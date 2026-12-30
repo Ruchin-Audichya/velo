@@ -905,6 +905,10 @@ translation! {
     ChatIsEncrypted => "Messaggi e chiamate sono crittografati end-to-end. Solo le persone in questa chat possono leggerli o ascoltarle.";
     DeletedWithText => "⊘ Eliminato · ";
     LanguageAutomatic => "Come questo computer";
+    MenuHideVelo => "Nascondi Velo";
+    MenuQuitVelo => "Esci da Velo";
+    MenuWindow => "Finestra";
+    MenuMinimize => "Contrai";
 }
 
 sentences! {

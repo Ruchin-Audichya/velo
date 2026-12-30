@@ -1088,6 +1088,10 @@ translation! {
     ChatIsEncrypted => "संदेश और कॉल एंड-टू-एंड एन्क्रिप्टेड हैं। इन्हें सिर्फ़ इस चैट के लोग पढ़ या सुन सकते हैं।";
     DeletedWithText => "⊘ मिटाया गया · ";
     LanguageAutomatic => "इस कंप्यूटर जैसी";
+    MenuHideVelo => "Velo छिपाएँ";
+    MenuQuitVelo => "Velo बंद करें";
+    MenuWindow => "विंडो";
+    MenuMinimize => "छोटा करें";
 }
 
 sentences! {

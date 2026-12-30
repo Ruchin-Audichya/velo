@@ -905,6 +905,10 @@ translation! {
     ChatIsEncrypted => "Les messages et les appels sont chiffrés de bout en bout. Seules les personnes de cette discussion peuvent les lire ou les écouter.";
     DeletedWithText => "⊘ Supprimé · ";
     LanguageAutomatic => "Comme cet ordinateur";
+    MenuHideVelo => "Masquer Velo";
+    MenuQuitVelo => "Quitter Velo";
+    MenuWindow => "Fenêtre";
+    MenuMinimize => "Réduire";
 }
 
 sentences! {

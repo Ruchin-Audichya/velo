@@ -29,6 +29,7 @@
 pub mod accent;
 pub(crate) mod account;
 mod activity;
+pub mod app_menu;
 pub mod backdrop;
 mod capabilities;
 pub(crate) mod channel_preview;

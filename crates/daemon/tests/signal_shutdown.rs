@@ -78,3 +78,33 @@ fn escalation_exits_crash_free_on_the_conventional_status() {
         SignalDecision::Escalate(_)
     ));
 }
+
+/// The window starts the daemon from a thread that holds signals back on
+/// macOS, and the daemon is born with that mask. A signal held back never
+/// arrives, so the daemon has to let the two that stop it through.
+#[cfg(unix)]
+#[test]
+fn a_stop_signal_held_back_by_the_launcher_is_let_through() {
+    fn held_back(signal: libc::c_int) -> bool {
+        // SAFETY: a null new set only reads the mask into `mask`.
+        unsafe {
+            let mut mask = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+            libc::pthread_sigmask(libc::SIG_BLOCK, std::ptr::null(), mask.as_mut_ptr());
+            libc::sigismember(mask.as_ptr(), signal) == 1
+        }
+    }
+    // Its own thread, so the mask of the test runner's stays as it was.
+    std::thread::spawn(|| {
+        // SAFETY: the set is filled before it is read.
+        unsafe {
+            let mut all = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+            libc::sigfillset(all.as_mut_ptr());
+            libc::pthread_sigmask(libc::SIG_BLOCK, all.as_ptr(), std::ptr::null_mut());
+        }
+        assert!(held_back(libc::SIGTERM) && held_back(libc::SIGINT));
+        velo_daemon::shutdown::accept_stop_signals().expect("a mask to change");
+        assert!(!held_back(libc::SIGTERM) && !held_back(libc::SIGINT));
+    })
+    .join()
+    .expect("the thread to finish");
+}

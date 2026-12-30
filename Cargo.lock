@@ -10336,6 +10336,7 @@ dependencies = [
  "image",
  "js-sys",
  "ksni",
+ "libc",
  "log",
  "notify-rust",
  "objc2 0.6.5",

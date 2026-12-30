@@ -397,6 +397,7 @@ fn install_resolved(
     // would then sit at 7.7px in a header our own chrome drew at 10.
     if crate::i18n::Language::current() != settings.language {
         settings.language.activate();
+        crate::platform::app_menu::retitle(cx);
     }
     gpui::set_right_to_left(settings.language.right_to_left());
     crate::platform::locale::apply(settings.language.code());

@@ -1323,4 +1323,8 @@ catalog! {
     MicrophoneHelp => ("Check that a microphone is connected and not muted, or choose one in Settings → Audio & video.", "Confira se há um microfone conectado e com o som ligado, ou escolha um em Configurações → Áudio e vídeo.");
     DeletedWithText => ("⊘ Deleted · ", "⊘ Apagada · ");
     LanguageAutomatic => ("Same as this computer", "Igual ao computador");
+    MenuHideVelo => ("Hide Velo", "Ocultar Velo");
+    MenuQuitVelo => ("Quit Velo", "Encerrar Velo");
+    MenuWindow => ("Window", "Janela");
+    MenuMinimize => ("Minimize", "Minimizar");
 }

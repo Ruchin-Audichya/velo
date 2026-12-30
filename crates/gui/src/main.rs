@@ -114,6 +114,7 @@ fn open_the_window() {
         theme::init(cx);
         theme::watch_system_accent(cx);
         init_app_bindings(cx);
+        crate::platform::app_menu::install(cx);
 
         // Where the window was last time, if it knows. A place that no longer
         // suits this screen is corrected by `window_placement` once the window

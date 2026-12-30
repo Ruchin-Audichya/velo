@@ -125,6 +125,12 @@ fn main() -> Result<()> {
         log::warn!("could not repair Velo's entry for starting at sign-in: {e}");
     }
 
+    // Before the runtime, whose threads take their signal mask from this one.
+    #[cfg(unix)]
+    if let Err(e) = velo_daemon::shutdown::accept_stop_signals() {
+        log::warn!("signals to stop may not arrive: {e}");
+    }
+
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

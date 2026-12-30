@@ -180,6 +180,9 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSAp
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSDate", "NSRunLoop", "NSString", "std"] }
 
 [target.'cfg(unix)'.dependencies]
+# The signal mask a daemon starts with is its launcher's; see
+# `shutdown::accept_stop_signals`.
+libc = "0.2.191"
 rustix = { workspace = true }
 
 [lints]

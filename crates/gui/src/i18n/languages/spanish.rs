@@ -905,6 +905,10 @@ translation! {
     ChatIsEncrypted => "Los mensajes y las llamadas están cifrados de extremo a extremo. Solo las personas de este chat pueden leerlos o escucharlos.";
     DeletedWithText => "⊘ Eliminado · ";
     LanguageAutomatic => "Igual que este ordenador";
+    MenuHideVelo => "Ocultar Velo";
+    MenuQuitVelo => "Salir de Velo";
+    MenuWindow => "Ventana";
+    MenuMinimize => "Minimizar";
 }
 
 sentences! {
