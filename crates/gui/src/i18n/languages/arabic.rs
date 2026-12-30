@@ -126,9 +126,9 @@ translation! {
     GalleryDark => "داكن";
     GalleryLight => "فاتح";
     FavouriteStickersHint => "ضع نجمة على ملصق في محادثة لتجده هنا.";
-    RecentStickersHint => "تظهر ملصقات محادثاتك في «الأخيرة».";
+    RecentStickersHint => "تظهر ملصقات محادثاتك في «الأحدث».";
     GalleryFavourites => "المفضلة";
-    GalleryRecent => "الأخيرة";
+    GalleryRecent => "الأحدث";
     GalleryStar => "إضافة إلى المفضلة";
     GalleryUnstar => "إزالة من المفضلة";
     LabsGhost => "وضع الشبح";
@@ -251,7 +251,7 @@ translation! {
     QuickPalette => "لوحة الأوامر";
     NewsTitle => "الجديد في Velo";
     NewsSettings => "أصبح للإعدادات مكانها الخاص، مع بحث يجد كل خيار.";
-    NewsMenu => "قائمة رسائل جديدة: التفاعل والرد وإعادة التوجيه والتثبيت من بطاقة واحدة.";
+    NewsMenu => "قائمة جديدة للرسالة: التفاعل والرد وإعادة التوجيه والتثبيت من بطاقة واحدة.";
     NewsStickers => "ابحث عن الإيموجي وGIF والملصقات حسب المزاج، واصنع ملصقات من صورك.";
     NewsVoice => "اقرأ الرسالة الصوتية كنص. يتم تحويلها هنا على هذا الكمبيوتر ولا يتم إرسالها إلى أي مكان.";
     NewsCalls => "تحافظ المكالمات على صوتها مع الاتصال الضعيف، وتعرض مكالمات الفيديو صورة أكبر.";
@@ -779,7 +779,7 @@ translation! {
     DemoteGroupMember => "إزالة من الإشراف";
     RemoveGroupMember => "إزالة من المجموعة";
     ManageGroupMember => "إدارة العضو";
-    AddMemberHint => "لإضافة شخص، أدخل + ثم رقمه مع رمز الدولة.";
+    AddMemberHint => "لإضافة شخص، أدخل + ثم رقمه مع رمز البلد.";
     MembershipPending => "جارٍ تحديث الأعضاء…";
     MembershipSuccess => "تم تحديث المجموعة";
     MembershipUnconfirmed => "لم يتم تأكيد التغيير. راجع قائمة الأعضاء قبل المحاولة مرة أخرى.";
@@ -880,7 +880,7 @@ translation! {
     AccentColour => "لون التمييز";
     ChatWallpaper => "خلفية المحادثة";
     ReadingComfort => "القراءة";
-    LanguageHint => "يتغير فورًا. لا تتم ترجمة الرسائل أبدًا.";
+    LanguageHint => "تتغير اللغة فورًا. لا تتم ترجمة الرسائل أبدًا.";
     LanguageOfSystem => "مثل هذا الكمبيوتر";
     TranslationDraft => "هذه الترجمة مسودة وتحتاج إلى مراجعة من متحدث أصلي للغة. إن بدت لك جملة غير صحيحة، يمكنك تصحيحها.";
     ImproveTranslation => "تحسين هذه الترجمة";
@@ -905,7 +905,7 @@ translation! {
     Sounds => "الأصوات";
     TestNotification => "إشعار تجريبي";
     TestNotificationHint => "يعرض تنبيهًا تجريبيًا، ويوضح ما يجب تغييره إن كان Windows يحجبه.";
-    SendTest => "إرسال تجربة";
+    SendTest => "إرسال إشعار تجريبي";
     CheckForUpdates => "البحث عن تحديثات";
     CheckingForUpdates => "جارٍ البحث عن تحديثات…";
     UpdateNow => "التحديث الآن";
@@ -913,7 +913,7 @@ translation! {
     UpdateNotes => "ملاحظات الإصدار";
     UpdatesElsewhere => "تأتي التحديثات من المكان الذي حصلت منه على Velo.";
     MakerLine => "من صنع Ruchin Audichya مع مجتمع Velo.";
-    SupportVelo => "ادعم Velo";
+    SupportVelo => "دعم Velo";
     BuyACoffee => "اشتر لي قهوة";
     SayThanks => "قل شكرًا ببطاقة أو UPI";
     SupportStory => "يتولى Ruchin Audichya صيانة Velo بشكل مستقل، ويدعمه مجتمعه. إن كان Velo يحسن محادثاتك اليومية ففكر في دعم استمرار تطويره.";
@@ -933,7 +933,7 @@ translation! {
     MakerRole => "المطور والمسؤول عن الصيانة";
     RoleWachi => "الحسابات المتعددة، والإشعارات، والمكالمات، ومعاينة الملفات، وجزء كبير من المحادثة";
     RoleYug => "الإشارات في المجموعات، وإعادة التوجيه إلى عدة محادثات، وملخص Velo السنوي";
-    RoleRupesh => "الرد بالنقر المزدوج، وتنزيل الوسائط، والملصقات المضغوطة";
+    RoleRupesh => "الرد بالنقر المزدوج، وتنزيل الوسائط، والملصقات الأصغر حجمًا";
     RoleEgg => "الانتقال إلى GPUI Kit 1.2";
     RoleBima => "اختبارات تضمن سلامة المكالمات الجماعية";
     RoleZureor => "اتباع الوضع الفاتح أو الداكن للنظام";
@@ -995,7 +995,7 @@ translation! {
     StickerWhole => "الصورة كاملة";
     StickerRounded => "زوايا مستديرة";
     StickerCircle => "دائرة";
-    StickerMoveHint => "اسحب للتحريك، ومرر للتكبير";
+    StickerMoveHint => "اسحب للتحريك، ومرر للتكبير والتصغير";
     StickerPack => "الحزمة";
     SaveAndSend => "حفظ وإرسال";
     StickerUnreadable => "اختر صورة بصيغة WebP أو PNG أو JPEG أو GIF.";
@@ -1007,7 +1007,7 @@ translation! {
     StickerPackChoose => "اختر حزمة ملصقات بصيغة \u{200e}.wastickers أو \u{200e}.zip، أو صورة.";
     StickerPackNoneUsable => "تعذر استخدام أي من الملصقات في هذا الملف.";
     StickerLinkHint => "ألصق رابط حزمة \u{200e}.wastickers أو \u{200e}.zip";
-    StickerLinkHttps => "ألصق رابطًا يبدأ بـ https://";
+    StickerLinkHttps => "ألصق رابطًا يبدأ بـ https://\u{200e}";
     StickerPacks => "حزم الملصقات";
     StickerPacksHint => "أضف حزم ملصقات بصيغة \u{200e}.wastickers أو \u{200e}.zip، أو صورًا. يتم تحويل كل واحدة إلى ملصق يقبله WhatsApp وتظهر في تبويب «الملصقات».";
     StickerPackAdding => "جارٍ الإضافة…";
@@ -1272,7 +1272,7 @@ translation! {
     Cancelled => "تم الإلغاء";
     PhoneWord => "الهاتف";
     NumberHidden => "الرقم مخفي بواسطة WhatsApp (معرّف الخصوصية)";
-    OnWord => "مفعل";
+    OnWord => "مفعلة";
     CopyNumber => "نسخ الرقم";
     MediaLinksDocs => "الوسائط والروابط والمستندات";
     CountsLoadedOnly => "تشمل الأعداد الرسائل المحملة حتى الآن فقط.";
