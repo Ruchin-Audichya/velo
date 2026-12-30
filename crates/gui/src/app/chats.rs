@@ -7,7 +7,7 @@ use gpui::{App, Context};
 use velo_core::Chat;
 
 use super::chat_row::ChatRow;
-use super::{WhatsAppApp, newest_shared_message};
+use super::{ReadBound, WhatsAppApp, read_bound};
 use crate::utils::contains_ignore_case;
 use log::info;
 use wacore_binary::jid::observe_str;
@@ -223,14 +223,14 @@ impl WhatsAppApp {
                         self.capture_open_unread(&jid);
                         Arc::make_mut(&mut self.chats[at]).mark_as_read();
                     }
-                    // The read a row without messages could not bound. Spent
+                    // The read a row without its messages could not bound. Spent
                     // here because this is what gave it a message to name; see
                     // `owed_reads`.
                     if self.window_focused
                         && crate::platform::application_is_active()
                         && self.visible_chat.as_deref() == Some(jid.as_str())
                         && self.owed_reads.contains(&jid)
-                        && let Some(newest) = newest_shared_message(&self.chats[at])
+                        && let ReadBound::Now(Some(newest)) = read_bound(&self.chats[at])
                     {
                         self.owed_reads.remove(&jid);
                         if let Some(client) = &self.client {
@@ -504,6 +504,41 @@ mod tests {
             "marked unread by hand is still unread"
         );
         assert!(!ChatFilter::Unread.matches(&chat("a@s.whatsapp.net", false, 0, false)));
+    }
+
+    /// The first load after an account is opened again brings summaries only.
+    /// The read has to wait for the one that brings the messages.
+    // On macOS a test run is never the active application.
+    #[cfg(not(target_os = "macos"))]
+    #[gpui::test]
+    fn a_read_waits_for_the_message_it_is_about(cx: &mut gpui::TestAppContext) {
+        let at = |id: &str, secs| {
+            let mut message =
+                velo_core::ChatMessage::new_incoming(id.into(), "a".into(), "olá".into());
+            message.timestamp = chrono::DateTime::from_timestamp(secs, 0).unwrap();
+            message
+        };
+        let app = cx.update(|cx| cx.new(WhatsAppApp::new));
+        app.update(cx, |app, cx| {
+            app.window_focused = true;
+            app.visible_chat = Some("g@g.us".into());
+            let mut held = chat("g@g.us", true, 0, false);
+            held.messages.push(at("OLD", 10));
+            app.chats.push(Arc::new(held));
+            app.owed_reads.insert("g@g.us".into());
+
+            let mut summary = chat("g@g.us", true, 2, false);
+            summary.newest = Some(Box::new(at("NEW", 20)));
+            summary.last_message = Some("olá".into());
+            app.merge_chats(vec![summary], cx);
+            assert!(app.owed_reads.contains("g@g.us"), "OLD is not the newest");
+
+            let mut loaded = chat("g@g.us", true, 2, false);
+            loaded.messages = vec![at("OLD", 10), at("NEW", 20)];
+            app.merge_chats(vec![loaded], cx);
+            assert!(!app.owed_reads.contains("g@g.us"));
+            assert_eq!(app.find_chat("g@g.us").unwrap().unread_count, 0);
+        });
     }
 
     #[gpui::test]
