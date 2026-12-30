@@ -10,6 +10,8 @@ pub(crate) mod accounts;
 mod attaching;
 mod ballots;
 mod body;
+#[cfg(test)]
+pub(crate) use body::tests::connected_app_fixture;
 mod call_devices;
 mod calls;
 mod calls_ctl;

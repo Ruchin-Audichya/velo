@@ -290,6 +290,157 @@ impl Language {
     }
 }
 
+/// The number of a noun: one, or how many.
+fn counted(count: u64, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
+/// The same in Arabic, which has words of their own for one and two, and
+/// another form for a few than for many.
+fn counted_in_arabic(count: u64, [one, two, few, many]: [&str; 4]) -> String {
+    match (count, count % 100) {
+        (1, _) => one.to_owned(),
+        (2, _) => two.to_owned(),
+        (_, 3..=10) => format!("{count} {few}"),
+        _ => format!("{count} {many}"),
+    }
+}
+
+/// Seconds as they are said: under a minute, minutes, or hours and minutes,
+/// to the nearest minute.
+enum Length {
+    Seconds(u64),
+    Minutes(u64),
+    Hours(u64, u64),
+}
+
+impl Length {
+    fn of(seconds: u64) -> Self {
+        let minutes = seconds.saturating_add(30) / 60;
+        match (seconds, minutes) {
+            (..60, _) => Self::Seconds(seconds),
+            (_, ..60) => Self::Minutes(minutes),
+            _ => Self::Hours(minutes / 60, minutes % 60),
+        }
+    }
+}
+
+impl Language {
+    /// "1 call", "3 calls".
+    pub fn call_count(self, count: usize) -> String {
+        let (one, many) = match self {
+            Self::English => ("call", "calls"),
+            Self::Portuguese => ("chamada", "chamadas"),
+            Self::Hindi => ("कॉल", "कॉल"),
+            Self::Arabic => {
+                let call = ["مكالمة واحدة", "مكالمتان", "مكالمات", "مكالمة"];
+                return counted_in_arabic(count as u64, call);
+            }
+            Self::French => ("appel", "appels"),
+            Self::Italian => ("chiamata", "chiamate"),
+            Self::Spanish => ("llamada", "llamadas"),
+            Self::German => ("Anruf", "Anrufe"),
+            Self::Japanese => ("件の通話", "件の通話"),
+            Self::Chinese => ("个通话", "个通话"),
+            Self::Bengali => ("টি কল", "টি কল"),
+        };
+        counted(count as u64, one, many)
+    }
+
+    /// How long a call lasted, short: "38 s", "9 min", "1 h 12 min". Not
+    /// `9:12`, which beside a time of day reads as another one.
+    pub fn call_length(self, seconds: u64) -> String {
+        let (second, minute, hour) = match self {
+            Self::English
+            | Self::Portuguese
+            | Self::French
+            | Self::Italian
+            | Self::Spanish
+            | Self::German => ("s", "min", "h"),
+            Self::Hindi => ("से॰", "मि॰", "घं॰"),
+            Self::Arabic => ("ث", "د", "س"),
+            Self::Japanese => ("秒", "分", "時間"),
+            Self::Chinese => ("秒", "分钟", "小时"),
+            Self::Bengali => ("সে.", "মি.", "ঘ."),
+        };
+        match Length::of(seconds) {
+            Length::Seconds(seconds) => format!("{seconds} {second}"),
+            Length::Minutes(minutes) => format!("{minutes} {minute}"),
+            Length::Hours(hours, 0) => format!("{hours} {hour}"),
+            Length::Hours(hours, minutes) => format!("{hours} {hour} {minutes} {minute}"),
+        }
+    }
+
+    /// The same in whole words, for a screen reader.
+    pub fn call_length_spoken(self, seconds: u64) -> String {
+        let [second, minute, hour] = match self {
+            Self::English => [
+                ("second", "seconds"),
+                ("minute", "minutes"),
+                ("hour", "hours"),
+            ],
+            Self::Portuguese => [
+                ("segundo", "segundos"),
+                ("minuto", "minutos"),
+                ("hora", "horas"),
+            ],
+            Self::Hindi => [("सेकंड", "सेकंड"), ("मिनट", "मिनट"), ("घंटा", "घंटे")],
+            Self::Arabic => return Self::arabic_length(seconds),
+            Self::French => [
+                ("seconde", "secondes"),
+                ("minute", "minutes"),
+                ("heure", "heures"),
+            ],
+            Self::Italian => [("secondo", "secondi"), ("minuto", "minuti"), ("ora", "ore")],
+            Self::Spanish => [
+                ("segundo", "segundos"),
+                ("minuto", "minutos"),
+                ("hora", "horas"),
+            ],
+            Self::German => [
+                ("Sekunde", "Sekunden"),
+                ("Minute", "Minuten"),
+                ("Stunde", "Stunden"),
+            ],
+            Self::Japanese => [("秒", "秒"), ("分", "分"), ("時間", "時間")],
+            Self::Chinese => [("秒", "秒"), ("分钟", "分钟"), ("小时", "小时")],
+            Self::Bengali => [("সেকেন্ড", "সেকেন্ড"), ("মিনিট", "মিনিট"), ("ঘণ্টা", "ঘণ্টা")],
+        };
+        let say = |count, (one, many): (&str, &str)| counted(count, one, many);
+        match Length::of(seconds) {
+            Length::Seconds(seconds) => say(seconds, second),
+            Length::Minutes(minutes) => say(minutes, minute),
+            Length::Hours(hours, 0) => say(hours, hour),
+            Length::Hours(hours, minutes) => {
+                let and = match self {
+                    Self::Portuguese | Self::Italian => " e ",
+                    Self::French => " et ",
+                    Self::Spanish => " y ",
+                    Self::German => " und ",
+                    _ => " ",
+                };
+                format!("{}{and}{}", say(hours, hour), say(minutes, minute))
+            }
+        }
+    }
+
+    fn arabic_length(seconds: u64) -> String {
+        let second = ["ثانية واحدة", "ثانيتان", "ثوانٍ", "ثانية"];
+        let minute = ["دقيقة واحدة", "دقيقتان", "دقائق", "دقيقة"];
+        let hour = ["ساعة واحدة", "ساعتان", "ساعات", "ساعة"];
+        match Length::of(seconds) {
+            Length::Seconds(seconds) => counted_in_arabic(seconds, second),
+            Length::Minutes(minutes) => counted_in_arabic(minutes, minute),
+            Length::Hours(hours, 0) => counted_in_arabic(hours, hour),
+            Length::Hours(hours, minutes) => format!(
+                "{} و{}",
+                counted_in_arabic(hours, hour),
+                counted_in_arabic(minutes, minute)
+            ),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -507,5 +658,67 @@ mod tests {
             Language::Portuguese.membership(&event),
             "Você adicionou Contato desconhecido"
         );
+    }
+
+    #[test]
+    fn a_call_lasts_seconds_minutes_or_hours() {
+        for (seconds, expected) in [
+            (1, "1 s"),
+            (38, "38 s"),
+            (59, "59 s"),
+            (60, "1 min"),
+            (89, "1 min"),
+            (90, "2 min"),
+            (24 * 60, "24 min"),
+            (3_569, "59 min"),
+            (3_570, "1 h"),
+            (3_600, "1 h"),
+            (72 * 60, "1 h 12 min"),
+            (7_190, "2 h"),
+        ] {
+            assert_eq!(Language::English.call_length(seconds), expected);
+        }
+        assert_eq!(Language::Hindi.call_length(540), "9 मि॰");
+    }
+
+    #[test]
+    fn calls_and_lengths_have_their_plurals() {
+        for (language, one, many, length) in [
+            (Language::English, "1 call", "3 calls", "1 hour 2 minutes"),
+            (
+                Language::Portuguese,
+                "1 chamada",
+                "3 chamadas",
+                "1 hora e 2 minutos",
+            ),
+            (Language::Hindi, "1 कॉल", "3 कॉल", "1 घंटा 2 मिनट"),
+            (
+                Language::Arabic,
+                "مكالمة واحدة",
+                "3 مكالمات",
+                "ساعة واحدة ودقيقتان",
+            ),
+            (
+                Language::German,
+                "1 Anruf",
+                "3 Anrufe",
+                "1 Stunde und 2 Minuten",
+            ),
+            (
+                Language::Japanese,
+                "1 件の通話",
+                "3 件の通話",
+                "1 時間 2 分",
+            ),
+        ] {
+            assert_eq!(language.call_count(1), one);
+            assert_eq!(language.call_count(3), many);
+            assert_eq!(language.call_length_spoken(62 * 60), length);
+        }
+        assert_eq!(Language::English.call_length_spoken(60), "1 minute");
+        assert_eq!(Language::Portuguese.call_length_spoken(1), "1 segundo");
+        assert_eq!(Language::Arabic.call_count(2), "مكالمتان");
+        assert_eq!(Language::Arabic.call_count(11), "11 مكالمة");
+        assert_eq!(Language::Arabic.call_count(103), "103 مكالمات");
     }
 }

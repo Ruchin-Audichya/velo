@@ -10,6 +10,8 @@
 //! `info` for Message info, or with VELO_REVIEW_LABS the switch itself.
 //! VELO_REVIEW_CHAT=numbers puts every kind of number on the side rail, and
 //! VELO_REVIEW_RAIL opens the rail.
+//! VELO_REVIEW_CHAT=calls is the call list with every kind of entry, and
+//! `calls-open` the same with all of them open.
 //! VELO_REVIEW_CHAT=mentions shows tags of long names, sent and received.
 //! VELO_REVIEW_CHAT=files shows files as pages, files-types those without a
 //! page picture, files-busy transfers, and files-group a group's.
@@ -863,6 +865,7 @@ fn review_chat_polish(
                 app.show_thread_replies(ANNOUNCEMENTS_CHAT, "review-post-0", Ok(replies), cx);
             }
         }
+        "calls" | "calls-open" => review_call_list(app, mode == "calls-open", cx),
         "numbers" => {
             seed_numbers_review(app);
             app.set_destination(Destination::Status, window, cx);
@@ -1535,6 +1538,160 @@ fn seed_runs_review_chat(app: &mut WhatsAppApp, mode: &str) {
     }
     app.chats.push(Arc::new(group));
     app.invalidate_chat_cache();
+}
+
+/// A call of the review: hour and minute, from us or not, by video or not,
+/// what came of it, and how long it was.
+type Called = (u32, u32, bool, bool, &'static str, u32);
+
+/// Entries of one call and of many, with every result, a missed call at the
+/// end, a group, a long name, and two calls somebody else came between.
+fn review_call_list(app: &mut WhatsAppApp, open: bool, cx: &mut Context<WhatsAppApp>) {
+    use crate::components::call_history::{CallHistory, rows_for};
+    use chrono::TimeZone as _;
+
+    const TALKED: &str = "connected";
+    const MISSED: &str = "missed";
+    const SANA: &[Called] = &[
+        (9, 44, false, false, MISSED, 0),
+        (9, 46, false, false, TALKED, 120),
+        (9, 51, true, false, "declined", 0),
+        (10, 18, false, false, MISSED, 0),
+        (10, 20, true, false, TALKED, 720),
+        (10, 47, true, true, MISSED, 0),
+        (10, 49, false, true, TALKED, 120),
+        (10, 52, true, false, TALKED, 38),
+    ];
+    let days: [&[(&str, &[Called])]; 4] = [
+        &[
+            ("Mira", &[(16, 40, false, true, TALKED, 1_440)]),
+            (
+                "Kai",
+                &[
+                    (14, 5, false, false, MISSED, 0),
+                    (14, 12, true, false, MISSED, 0),
+                    (14, 21, true, false, TALKED, 540),
+                ],
+            ),
+            (
+                "Arun",
+                &[
+                    (11, 20, false, false, TALKED, 120),
+                    (11, 27, true, false, TALKED, 180),
+                ],
+            ),
+            ("Sana", SANA),
+        ],
+        &[
+            (
+                "Weekend hikes",
+                &[
+                    (20, 12, false, true, TALKED, 360),
+                    (20, 30, false, true, TALKED, 2_460),
+                ],
+            ),
+            (
+                "Omar",
+                &[
+                    (18, 12, true, false, TALKED, 240),
+                    (18, 31, false, false, MISSED, 0),
+                ],
+            ),
+            (
+                "Theo",
+                &[
+                    (17, 20, false, true, MISSED, 0),
+                    (17, 22, true, true, TALKED, 360),
+                    (17, 39, true, false, MISSED, 0),
+                    (17, 40, true, false, MISSED, 0),
+                    (17, 48, false, false, TALKED, 1_260),
+                ],
+            ),
+            (
+                "Lea",
+                &[
+                    (15, 20, false, true, TALKED, 480),
+                    (15, 32, true, false, MISSED, 0),
+                    (15, 40, true, false, "declined", 0),
+                ],
+            ),
+            (
+                "Noor from the lakeside studio",
+                &[
+                    (11, 1, true, false, TALKED, 180),
+                    (11, 20, false, false, TALKED, 4_320),
+                ],
+            ),
+            ("Sana", SANA),
+        ],
+        &[
+            ("Omar", &[(18, 31, false, false, MISSED, 0)]),
+            ("+44 7700 900123", &[(13, 20, false, false, "declined", 0)]),
+            ("Arun", &[(11, 27, true, false, TALKED, 180)]),
+            ("Lea", &[(9, 15, true, false, MISSED, 0)]),
+            ("Theo", &[(8, 5, false, false, "answered_elsewhere", 0)]),
+        ],
+        &[
+            ("Kai", &[(14, 21, true, false, TALKED, 540)]),
+            ("Mira", &[(14, 15, false, false, TALKED, 60)]),
+            ("Kai", &[(14, 5, false, false, MISSED, 0)]),
+        ],
+    ];
+    let today = velo_core::clock::now_utc()
+        .with_timezone(&chrono::Local)
+        .date_naive();
+    let mut calls = Vec::new();
+    for (back, day) in days.into_iter().enumerate() {
+        let date = today - chrono::TimeDelta::days(back as i64);
+        for (who, with_them) in day {
+            let known = app.chats.iter().find(|chat| chat.name == *who);
+            let group = *who == "Weekend hikes";
+            let jid = match known.filter(|chat| chat.is_group == group) {
+                Some(chat) => chat.jid.clone(),
+                None => {
+                    let server = if group { "g.us" } else { "example.invalid" };
+                    let jid = format!("call-{}@{server}", who.to_lowercase().replace(' ', "-"));
+                    let mut chat = Chat::with_name(jid.clone(), (*who).into());
+                    chat.is_group = group;
+                    app.chats.push(Arc::new(chat));
+                    jid
+                }
+            };
+            for &(hour, minute, from_me, video, outcome, seconds) in *with_them {
+                let at = date
+                    .and_hms_opt(hour, minute, 0)
+                    .and_then(|at| chrono::Local.from_local_datetime(&at).earliest())
+                    .expect("a time of the review's day");
+                calls.push(velo_core::CallHistoryEntry {
+                    id: format!("{back}-{hour:02}{minute:02}"),
+                    chat_jid: Some(jid.clone()),
+                    caller_jid: None,
+                    started_ms: Some(at.timestamp_millis()),
+                    from_me: Some(from_me),
+                    video: Some(video),
+                    group,
+                    duration_seconds: (seconds > 0).then_some(seconds),
+                    outcome: Some(outcome.into()),
+                    synced: true,
+                });
+            }
+        }
+    }
+    calls.sort_by_key(|call| std::cmp::Reverse(call.started_ms));
+    app.invalidate_chat_cache();
+    let rows = rows_for(app, calls);
+    let owner = cx.entity().downgrade();
+    app.calls_open = true;
+    app.call_history_view = Some(cx.new(|cx| {
+        let mut view = CallHistory::new(owner);
+        view.show(rows, cx);
+        view.review_select("0-1405");
+        if open {
+            // Yesterday's of the two entries with eight calls.
+            view.review_open("1-0944", cx);
+        }
+        view
+    }));
 }
 
 /// Every kind of number on the side rail: 12 chats, 2 status updates on the

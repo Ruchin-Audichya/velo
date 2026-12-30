@@ -392,6 +392,25 @@ tokens! {
     )]
     presence_dot = scaled(12.0);
 
+    // ---- call list ----------------------------------------------------
+
+    call_row_height = dense(76.0);
+    call_row_padding = dense(14.0);
+    call_row_radius = scaled(26.0);
+    /// Between the picture and the name.
+    call_name_gap = dense(13.0);
+    text_call_name = scaled(15.0);
+    /// Times, lengths and results.
+    text_call = scaled(13.5);
+    /// One call of an opened entry, and how far the second line of a closed
+    /// one is below its name.
+    call_line = scaled(22.0);
+    call_arrow_width = scaled(18.0);
+    call_arrow_height = scaled(15.5);
+    /// The round button: where it can be pressed, and what is drawn of it.
+    call_button = dense(40.0);
+    call_button_disc = dense(36.0);
+
     // ---- chrome -------------------------------------------------------
 
     /// The window's title row: the logo with half its own height above and

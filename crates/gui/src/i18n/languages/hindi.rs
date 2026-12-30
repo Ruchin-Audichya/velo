@@ -752,6 +752,23 @@ translation! {
     ReactionNotSent => "आपकी प्रतिक्रिया नहीं भेजी गई। फिर से कोशिश करें।";
     StickersFromChats => "चैट से";
     NoStickersHere => "यहाँ अभी कोई स्टिकर नहीं है। जो आप भेजते या पाते हैं, वे चैट से में दिखेंगे।";
+    CallResultMissed => "मिस्ड";
+    CallResultNoAnswer => "जवाब नहीं";
+    CallResultDeclined => "अस्वीकृत";
+    CallResultCancelled => "रद्द";
+    CallResultUnavailable => "उपलब्ध नहीं";
+    CallResultFailed => "विफल";
+    CallResultEnded => "समाप्त";
+    CallResultOtherDevice => "दूसरा डिवाइस";
+    CallSaidTalked => "बात हुई";
+    CallSaidOtherDevice => "दूसरे डिवाइस पर उठाई गई";
+    CallSaidUnknown => "कॉल";
+    CallOutgoingVoice => "की गई वॉइस कॉल";
+    CallOutgoingVideo => "की गई वीडियो कॉल";
+    CallIncomingVoice => "आई हुई वॉइस कॉल";
+    CallIncomingVideo => "आई हुई वीडियो कॉल";
+    CallMissedVoice => "मिस्ड वॉइस कॉल";
+    CallMissedVideo => "मिस्ड वीडियो कॉल";
     EmojiMood => "भावना या इमोजी खोजें…";
     SearchEmoji => "इमोजी खोजें";
     SessionOptions => "सेशन के विकल्प";
@@ -1211,4 +1228,10 @@ sentences! {
     range_of => "{total} में से {first}–{last}";
     updates_count => "{count} अपडेट";
     files_count => "{count} फ़ाइलें";
+    call_back_voice => "{name} को कॉल करें";
+    call_back_video => "{name} को वीडियो कॉल करें";
+    calls_earlier => "{count} पुरानी";
+    calls_show_earlier => "{count} पुरानी कॉल दिखाएँ";
+    call_at => "{time} बजे {what}";
+    calls_in_all => "कुल {length}";
 }
