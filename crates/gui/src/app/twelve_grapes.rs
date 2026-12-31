@@ -368,7 +368,7 @@ mod tests {
         }
     }
 
-    fn key(cx: &mut VisualTestContext, name: &str) {
+    fn key(cx: &mut VisualTestContext, name: &'static str) {
         let keystroke = Keystroke::parse(name).unwrap();
         cx.simulate_event(KeyDownEvent {
             keystroke: keystroke.clone(),
