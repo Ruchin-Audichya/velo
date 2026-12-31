@@ -38,6 +38,10 @@
 
 **The Twelve Grapes release.** In Spain and much of Latin America, people eat twelve grapes at midnight as the year turns. This one is for good luck and good love ahead. 🍇
 
+<p align="center">
+  <a href="https://github.com/Ruchin-Audichya/velo/releases/latest"><img src="assets/readme/20-film.webp" width="300" alt="A short film of Velo 2.0. A voice message is written out as text, then settings, languages, stickers, the message menu and snow, and twelve grapes light up like a clock."></a>
+</p>
+
 <table>
   <tr>
     <td width="50%"><img src="assets/readme/20-voice.webp" width="100%" alt="Read a voice message. Written out on your own computer, never sent away."></td>
