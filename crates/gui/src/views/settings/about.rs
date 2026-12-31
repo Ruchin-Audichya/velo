@@ -295,7 +295,7 @@ pub fn render(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> AnyEle
             ),
             credit(
                 "credit-wachi",
-                "Muhammad Wasif Ali Wasif",
+                "Wasif",
                 crate::tr!(RoleWachi),
                 "https://github.com/wachi35676",
             ),
