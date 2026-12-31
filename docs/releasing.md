@@ -13,7 +13,7 @@ release's title and in What's new inside Velo.
 
 | Version | Name | Why |
 | --- | --- | --- |
-| 2.0 | Twelve Grape | Out as the new year begins, when people in Spain and Latin America eat twelve grapes at midnight, one for each month, for luck. For good luck and good love ahead. |
+| 2.0 | Twelve Grapes | Out as the new year begins, when people in Spain and Latin America eat twelve grapes at midnight, one for each month, for luck. For good luck and good love ahead. |
 
 ## Making one
 
@@ -48,7 +48,8 @@ one is not allowed to write to them.
 
 ## How it reaches people
 
-From 2.0 on, Velo looks for a release twenty seconds after its window opens and
+2.0 looks for a release and waits for your click to install it. From the version
+after 2.0 on, Velo looks for a release twenty seconds after its window opens and
 once a day after that, downloads it in the background and checks it against the
 published SHA-256.
 

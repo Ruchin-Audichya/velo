@@ -3,7 +3,7 @@
 Every release, newest first. The full notes, with downloads, are on the
 [releases page](https://github.com/Ruchin-Audichya/velo/releases).
 
-## [2.0.0](https://github.com/Ruchin-Audichya/velo/releases/tag/v2.0.0) · Twelve Grape · 1 January 2027
+## [2.0.0](https://github.com/Ruchin-Audichya/velo/releases/tag/v2.0.0) · Twelve Grapes · 1 January 2027
 
 Faster underneath. More refined everywhere. Velo goes from 1.8 to 2.0.
 
@@ -14,13 +14,12 @@ Faster underneath. More refined everywhere. Velo goes from 1.8 to 2.0.
 - Velo speaks ten languages: English, Portuguese, Hindi, and now Arabic, French, Italian, Spanish, German, Japanese and Chinese. It follows your computer's language, or you choose one. In Arabic the whole window reads from the right. The new languages are drafts: the main screens are translated, rarer texts are still in English, and each one needs a native speaker. Arabic is already complete, translated and reviewed by @moamen-ui. Bengali has a first part, by @hamim7xa-eng. (#152, #126, #164, #170)
 - Read a voice message as text. It is written out on your computer with the voice typing model, and nothing is sent away. You ask for it, message by message.
 - A new message menu: reactions on top, then reply, copy, edit and forward, and the rest below. Emoji, GIFs and stickers share one panel with a search by mood. (#44, #139)
-- A message that was passed on says so: "Forwarded", or "Forwarded many times" once it has been through at least five chats.
 - Make stickers from your own pictures: whole, rounded or a circle, moved and zoomed as you like. (#139)
 - Four message chimes made for Velo, with a volume and a preview. Groups have a lower one.
 - On a Mac, the menu bar shows Velo's logo instead of a coloured dot. Thanks to @SVz for asking. (#136)
 - Settings → About has a Buy me a coffee button beside the other ways to support Velo. Every feature stays free.
 - A problem report you can switch on. It counts things like lost connections and messages that did not send. It never holds messages, names, numbers or files, it stays on your computer, and Velo never sends it.
-- Velo keeps itself up to date. A new version arrives in the background and is checked against its published checksum. On Windows, a Velo installed with Setup puts it in after you close the window and carries on in the tray. On Linux it waits for your click, because installing needs your password there. You can pause a download, and one switch in Settings, Updates leaves it all to you.
+- On Windows and Linux, Velo looks for a new version once a day. In Settings → Updates you can let it download by itself, and you can pause a download. Each one is checked against its published checksum, and installs only when you say so.
 - Answer a group's message in private, from its menu. The quote says which group it is from. Thanks to @wachi35676. (#149)
 - Forward by picking the pictures of your chats, and from any of your accounts. Thanks to @wachi35676. (#148)
 - While Velo is in front, new messages from other chats can wait as cards at the top. Turn it on in Settings → Velo Labs. Thanks to @wachi35676. (#137)
@@ -39,10 +38,7 @@ Faster underneath. More refined everywhere. Velo goes from 1.8 to 2.0.
 ### Fixed
 
 - One item that could not be saved no longer stops everything after it. It could leave Velo unable to save new messages, and then unable to send any, with "writer queue full". Velo now gives up that one item, keeps the rest and carries on. (#143, and perhaps #38)
-- If Velo's search index is damaged, for example after a power cut, Velo builds it again from your messages. Before, that alone kept every new message from being saved, in every chat, even after a new installation. (perhaps #143 and #38)
 - While a large sync is running, your own messages have room of their own and still go out. (#143)
-- On Windows, a picture you copy can be pasted into Paint, Word and other programs that only take a bitmap. Thanks to @yugdabgar21 for the report. (#181)
-- On Linux without a font for Hindi, Velo brings its own. Hindi is no longer empty boxes, and a long draft no longer makes every key slow. Thanks to @agustux and @Trippy3 for measuring it. (#118)
 - The connecting screen drew the whole window again on every refresh of the screen. It no longer does, and uses much less of the processor.
 - A tall photo stays inside the window when you open it.
 - The snow falls for its full twenty seconds. It stood still halfway, and each flurry took a little more memory.
