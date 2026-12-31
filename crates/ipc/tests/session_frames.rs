@@ -202,6 +202,7 @@ fn an_omitted_field_comes_back_as_what_it_was() {
         duration_secs: Some(3),
         data_is_preview: true,
         waveform: None,
+        is_voice_note: true,
         sound: Some(serde_json::from_value(serde_json::json!({
             "direct_path":"/v/clip-fixture", "media_key":[], "file_enc_sha256":[],
             "file_sha256":vec![9;32], "static_url":null, "is_thumbnail":false,

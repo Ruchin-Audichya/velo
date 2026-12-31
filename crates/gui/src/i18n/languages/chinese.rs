@@ -320,8 +320,6 @@ translation! {
     OneMoreMessage => "还有 1 条消息";
     TestNotificationWorks => "通知工作正常。";
     Download => "下载";
-    Preparing => "准备中…";
-    Unavailable => "不可用";
     Pause => "暂停";
     Play => "播放";
     DownloadAudio => "下载音频";
@@ -913,6 +911,15 @@ translation! {
     MenuQuitVelo => "退出 Velo";
     MenuWindow => "窗口";
     MenuMinimize => "最小化";
+    PauseRecording => "暂停录音";
+    ContinueRecording => "继续录音";
+    ListenBeforeSending => "发送前试听";
+    DeleteThisRecording => "删除这段录音？";
+    KeepRecording => "保留";
+    VoiceNotListened => "对方尚未收听";
+    VoiceListened => "对方已收听";
+    VoiceNew => "你还没有收听";
+    VoicePlayedByYou => "你已收听";
 }
 
 sentences! {

@@ -320,8 +320,6 @@ translation! {
     OneMoreMessage => "1 mensaje más";
     TestNotificationWorks => "Tus notificaciones funcionan.";
     Download => "Descargar";
-    Preparing => "Preparando…";
-    Unavailable => "No disponible";
     Pause => "Pausar";
     Play => "Reproducir";
     DownloadAudio => "Descargar audio";
@@ -913,6 +911,15 @@ translation! {
     MenuQuitVelo => "Salir de Velo";
     MenuWindow => "Ventana";
     MenuMinimize => "Minimizar";
+    PauseRecording => "Pausar la grabación";
+    ContinueRecording => "Continuar la grabación";
+    ListenBeforeSending => "Escuchar antes de enviar";
+    DeleteThisRecording => "¿Eliminar esta grabación?";
+    KeepRecording => "Conservar";
+    VoiceNotListened => "Aún no escuchado";
+    VoiceListened => "Escuchado";
+    VoiceNew => "Aún no lo has escuchado";
+    VoicePlayedByYou => "Ya lo has escuchado";
 }
 
 sentences! {

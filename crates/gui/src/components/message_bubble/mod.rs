@@ -19,6 +19,7 @@ mod reactions;
 mod sender_device;
 mod system;
 mod transcript;
+mod voice;
 
 use crate::retained_image::RetainedImage;
 use crate::theme::liquid_glass::{self, Surface};
@@ -41,6 +42,7 @@ pub use system::render_encryption_notice;
 
 use album::render_album;
 pub use album::{Album, AlbumTile};
+use audio::{AudioRow, render_audio};
 pub use files::FileTile;
 use hover_icons::{HoverIcons, Measured};
 pub(crate) use hover_icons::{answers, gutter_width};
@@ -58,6 +60,8 @@ use reactions::{
 };
 
 use sender_device::render_sender_device;
+pub use voice::VoiceSender;
+use voice::{VoiceNote, VoiceState};
 
 use crate::app::message_menu::{Command, MenuEntry};
 use crate::app::{
@@ -115,6 +119,9 @@ pub struct BubbleProps {
     pub picture_place: Option<PicturePlace>,
     /// Where the conversation is seen, once it was drawn.
     pub in_sight: Rc<Cell<Option<gpui::Bounds<Pixels>>>>,
+    /// Who recorded this voice note. Their picture is in the bubble, so it is
+    /// not drawn beside it as well.
+    pub voice_sender: Option<VoiceSender>,
     /// Whether the bubble meets another of its run above or below. There the
     /// gap is narrow and the corners are tight.
     pub meets_above: bool,
@@ -184,7 +191,6 @@ pub struct AudioProgress {
     pub total_secs: f32,
     /// 0..=1 through the clip.
     pub fraction: f32,
-    pub elapsed_secs: f32,
 }
 
 pub fn render_message_bubble(
@@ -246,6 +252,13 @@ pub fn render_message_bubble(
         .media
         .as_ref()
         .filter(|_| !crate::labs::hidden_by_delete(&message));
+    // Sound is drawn on the line of the time, everything else over it.
+    let (lone_audio, shown_media) = match visible_media.cloned() {
+        Some(media) if props.album.is_none() && media.media_type == velo_core::MediaType::Audio => {
+            (Some(media), None)
+        }
+        media => (None, media),
+    };
     let replies = crate::app::thread_replies::button_count(
         props.announcements,
         crate::app::thread_replies::may_reply(),
@@ -551,7 +564,8 @@ pub fn render_message_bubble(
                     if is_block {
                         let last = props.files.last().map_or(&message, |file| &file.message);
                         let meta = render_meta(
-                            props.sender_device.map(|device| (device, last.id.as_str())),
+                            &last.id,
+                            props.sender_device,
                             format_time_local(&last.timestamp).into(),
                             last.delivery_in(props.is_own_number),
                             is_from_me,
@@ -641,6 +655,52 @@ pub fn render_message_bubble(
                             )
                         });
 
+                    // What was said, under the line of the sound.
+                    let transcript_el = props
+                        .transcript
+                        .as_ref()
+                        .filter(|_| lone_audio.is_some())
+                        .map(|words| {
+                            transcript::render(
+                                words,
+                                props.chat_jid.clone(),
+                                message_id.clone(),
+                                entity.clone(),
+                                cx,
+                            )
+                        });
+                    let audio = lone_audio.map(|media| {
+                        render_audio(
+                            AudioRow {
+                                media,
+                                message_id: message_id.clone(),
+                                voice: VoiceState::of(&message, props.is_own_number).map(|state| {
+                                    VoiceNote {
+                                        state,
+                                        sender: props.voice_sender.clone(),
+                                    }
+                                }),
+                                is_playing,
+                                progress: props.audio,
+                                speed: props.playback_speed,
+                                is_downloading: props.is_downloading,
+                                is_preparing: props.is_preparing,
+                                room: layout.max_bubble_width() - metrics.bubble_padding_x() * 2.0,
+                            },
+                            entity.clone(),
+                            cx,
+                        )
+                    });
+                    let (audio_line, after_time) =
+                        audio.map_or((None, None), |audio| (Some(audio.line), audio.after_time));
+                    // The time and the ticks share the line with the sound as
+                    // they do with a text, and with the text when both are here.
+                    let (audio_above, audio_beside) = if content.is_empty() {
+                        (None, audio_line)
+                    } else {
+                        (audio_line, None)
+                    };
+
                     let text_el = (message.poll.is_none() && !content.is_empty()).then(|| {
                         let text_wrap_id: SharedString =
                             format!("message-text-wrap-{message_id}").into();
@@ -706,6 +766,7 @@ pub fn render_message_bubble(
                                 .rounded_full()
                                 .bg(parts::picture_backing(cx))
                         })
+                        .children(audio_beside)
                         .when_some(line_text, |el, text| el.child(text.flex_1()))
                         .when(props.pinned, |el| {
                             el.child(
@@ -751,9 +812,8 @@ pub fn render_message_bubble(
                             )
                         })
                         .child(render_meta(
-                            props
-                                .sender_device
-                                .map(|device| (device, message_id.as_str())),
+                            &message_id,
+                            props.sender_device,
                             time,
                             status,
                             is_from_me,
@@ -762,6 +822,7 @@ pub fn render_message_bubble(
                             metrics,
                             cx,
                         ))
+                        .children(after_time)
                         .when(bare, |el| {
                             let sticker_meta_selector = sticker_meta_selector.clone();
                             style_bubble_surface(
@@ -931,7 +992,7 @@ pub fn render_message_bubble(
                                         cx,
                                     )
                                 }))
-                                .when_some(visible_media.cloned(), |el, media_content| {
+                                .when_some(shown_media, |el, media_content| {
                                     if is_file {
                                         let file = props
                                             .files
@@ -1000,16 +1061,13 @@ pub fn render_message_bubble(
                                                 decoded_image: props.decoded_image.clone(),
                                                 audio: props.audio,
                                                 playback_speed: props.playback_speed,
-                                                transcript: props.transcript.clone(),
-                                                listened: audio::played_label(
-                                                    message.is_from_me,
-                                                    message.status,
-                                                ),
                                                 is_downloading: props.is_downloading,
                                                 is_preparing: props.is_preparing,
                                                 sticker_size: layout.sticker_size(),
                                                 picture_size: picture_size.unwrap_or_default(),
                                                 picture_corners: corners,
+                                                sound_room: layout.max_bubble_width()
+                                                    - metrics.bubble_padding_x() * 2.0,
                                             },
                                             cx,
                                         )
@@ -1043,9 +1101,11 @@ pub fn render_message_bubble(
                                         ),
                                     )
                                 }))
+                                .children(audio_above.map(|line| div().flex().child(line)))
                                 // Text and its trailing meta share one line
                                 // box, so a short message is a short bubble.
-                                .children(meta_row),
+                                .children(meta_row)
+                                .children(transcript_el),
                         )
                         .into_any_element()
                 }))
@@ -1753,7 +1813,8 @@ fn render_forwarded(
 /// them, where that is shown.
 #[allow(clippy::too_many_arguments)]
 fn render_meta(
-    device: Option<(velo_core::SenderDevice, &str)>,
+    message_id: &str,
+    device: Option<velo_core::SenderDevice>,
     time: SharedString,
     status: Option<velo_core::MessageStatus>,
     is_from_me: bool,
@@ -1775,10 +1836,14 @@ fn render_meta(
     };
 
     h_flex()
+        .when(cfg!(test), |el| {
+            let selector = format!("meta-{message_id}");
+            el.debug_selector(move || selector)
+        })
         .flex_shrink_0()
         .items_center()
         .gap(metrics.space_xs())
-        .children(device.map(|(device, id)| render_sender_device(device, id, colour, metrics)))
+        .children(device.map(|device| render_sender_device(device, message_id, colour, metrics)))
         .children(edited.map(|edited_id| {
             let selector = edited_id.clone();
             div()

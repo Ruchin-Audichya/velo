@@ -198,6 +198,11 @@ catalog! {
     RecordAVoiceMessage => ("Record a voice message", "Gravar mensagem de voz");
     VoiceMessagesCannotBeRecordedInThisBrowser => ("Voice messages cannot be recorded in this browser", "Este navegador não permite gravar mensagens de voz");
     DiscardRecording => ("Discard recording", "Descartar gravação");
+    PauseRecording => ("Pause recording", "Pausar gravação");
+    ContinueRecording => ("Continue recording", "Continuar gravação");
+    ListenBeforeSending => ("Listen before sending", "Ouvir antes de enviar");
+    DeleteThisRecording => ("Delete this recording?", "Excluir esta gravação?");
+    KeepRecording => ("Keep", "Manter");
     Recording => ("Recording", "Gravando");
     SendVoiceMessage => ("Send voice message", "Enviar mensagem de voz");
     CancelReply => ("Cancel reply", "Cancelar resposta");
@@ -451,8 +456,6 @@ catalog! {
     OneMoreMessage => ("1 more message", "Mais 1 mensagem");
     TestNotificationWorks => ("Your notifications are working.", "Suas notificações estão funcionando.");
     Download => ("Download", "Baixar");
-    Preparing => ("Preparing…", "Preparando…");
-    Unavailable => ("Unavailable", "Indisponível");
     Pause => ("Pause", "Pausar");
     Play => ("Play", "Reproduzir");
     DownloadAudio => ("Download audio", "Baixar áudio");
@@ -460,6 +463,10 @@ catalog! {
     PauseWhenAudioIsReady => ("Pause when audio is ready", "Pausar quando o áudio estiver pronto");
     PlayWhenAudioIsReady => ("Play when audio is ready", "Reproduzir quando o áudio estiver pronto");
     AudioUnavailable => ("Audio unavailable", "Áudio indisponível");
+    VoiceNotListened => ("Not listened to yet", "Ainda não ouvida");
+    VoiceListened => ("Listened to", "Ouvida");
+    VoiceNew => ("You have not listened to this yet", "Você ainda não ouviu");
+    VoicePlayedByYou => ("You listened to this", "Você já ouviu");
     PlaybackSpeed => ("Playback speed", "Velocidade de reprodução");
     NotSentRetry => ("Not sent · retry", "Não enviada · tentar novamente");
     SendThisMessageAgain => ("Send this message again", "Enviar esta mensagem novamente");
@@ -1225,8 +1232,6 @@ catalog! {
     ShowControls => ("Show controls · F", "Mostrar controles · F");
     FullScreenWord => ("Full screen", "Tela cheia");
     HideControls => ("Hide controls · F", "Ocultar controles · F");
-    PlayedByRecipient => ("Played by recipient", "Ouvida pelo destinatário");
-    Listened => ("Listened", "Ouvida");
     PlaySound => ("Play sound", "Tocar som");
     DeletedMark => ("⊘ Deleted", "⊘ Apagada");
     StatusPostingLater => ("Posting a status update is not available yet", "Ainda não é possível publicar um status");

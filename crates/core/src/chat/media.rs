@@ -264,6 +264,10 @@ pub struct MediaContent {
     /// falls back to a flat bar rather than inventing a shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waveform: Option<Arc<Vec<u8>>>,
+    /// Whether this audio was recorded as a voice note rather than sent as a
+    /// file. Only a voice note says whether it was listened to.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_voice_note: bool,
     /// The clip a sound sticker plays when it is tapped.
     ///
     /// Beside [`downloadable`](Self::downloadable) rather than in it: that one
@@ -293,6 +297,7 @@ impl MediaContent {
             duration_secs: None,
             data_is_preview: false,
             waveform: None,
+            is_voice_note: false,
             sound: None,
         }
     }
@@ -366,6 +371,7 @@ impl MediaContent {
             duration_secs: None,
             data_is_preview: false,
             waveform: None,
+            is_voice_note: false,
             sound: None,
         }
     }
@@ -430,6 +436,12 @@ impl MediaContent {
             waveform,
             ..Self::of(MediaType::Audio, data, mime_type)
         }
+    }
+
+    /// Whether the audio was recorded as a voice note.
+    pub fn with_voice_note(mut self, is_voice_note: bool) -> Self {
+        self.is_voice_note = is_voice_note;
+        self
     }
 
     /// A document. Nothing is downloaded eagerly, so there are no bytes to
@@ -814,6 +826,14 @@ mod tests {
             ))
             .unwrap(),
             r#"{"media_type":"Audio","mime_type":"audio/ogg"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(
+                &MediaContent::audio(Arc::default(), "audio/ogg".to_string(), None, None)
+                    .with_voice_note(true)
+            )
+            .unwrap(),
+            r#"{"media_type":"Audio","mime_type":"audio/ogg","is_voice_note":true}"#
         );
     }
 

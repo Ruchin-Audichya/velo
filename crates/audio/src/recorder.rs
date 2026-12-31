@@ -31,11 +31,23 @@ pub(crate) fn max_recording_samples(sample_rate: u32) -> usize {
     sample_rate as usize * MAX_RECORDING_SECS
 }
 
+/// What is left of that ceiling once `held` has been recorded: a recording
+/// that was paused is still one recording.
+pub(crate) fn room_after(held: std::time::Duration, sample_rate: u32) -> usize {
+    let used = (held.as_secs_f64() * f64::from(sample_rate)).ceil() as usize;
+    max_recording_samples(sample_rate).saturating_sub(used)
+}
+
+#[derive(Clone)]
 pub struct RecordedAudio {
     pub samples: Vec<f32>,
     pub sample_rate: u32,
     pub duration_secs: u32,
 }
+
+/// How long the sound eases out and back in where a recording was paused, so
+/// the place is not a click.
+const SEAM_MS: usize = 5;
 
 /// A voice note that is already encoded, and everything drawn from it.
 ///
@@ -105,6 +117,55 @@ pub enum Recording {
 }
 
 impl RecordedAudio {
+    /// A capture, as long as its samples say. Never the wall clock: a capture
+    /// stops growing at its ceiling, and a pause is not part of it.
+    pub(crate) fn of(samples: Vec<f32>, sample_rate: u32) -> Self {
+        let duration_secs = (samples.len() / sample_rate.max(1) as usize) as u32;
+        Self {
+            samples,
+            sample_rate,
+            duration_secs,
+        }
+    }
+
+    /// How long it runs.
+    #[must_use]
+    pub fn length(&self) -> std::time::Duration {
+        std::time::Duration::from_secs_f64(
+            self.samples.len() as f64 / f64::from(self.sample_rate.max(1)),
+        )
+    }
+
+    /// This capture and the one that carried on from it, as one.
+    ///
+    /// The microphone is closed during a pause, so the second may come from
+    /// another device at another rate. It is brought to the first one's.
+    pub(crate) fn then(mut self, next: Self) -> Self {
+        if next.samples.is_empty() {
+            return self;
+        }
+        if self.samples.is_empty() {
+            return next;
+        }
+        let mut more = if next.sample_rate == self.sample_rate {
+            next.samples
+        } else {
+            crate::resample::resample(&next.samples, next.sample_rate, self.sample_rate)
+        };
+        let seam = self.sample_rate as usize * SEAM_MS / 1000;
+        let gain = |at: usize, of: usize| at as f32 / of as f32;
+        let out = seam.min(self.samples.len());
+        for (at, sample) in self.samples.iter_mut().rev().take(out).enumerate() {
+            *sample *= gain(at, out);
+        }
+        let into = seam.min(more.len());
+        for (at, sample) in more.iter_mut().take(into).enumerate() {
+            *sample *= gain(at, into);
+        }
+        self.samples.append(&mut more);
+        Self::of(self.samples, self.sample_rate)
+    }
+
     /// Resample to what the codec takes, and measure the envelope.
     ///
     /// Every platform's route to a voice note goes through this, so the two
@@ -212,7 +273,6 @@ impl RecordedAudio {
 mod capture {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
 
     use cpal::traits::{DeviceTrait, StreamTrait};
     use cpal::{Device, FromSample, Sample as _, SampleFormat, SizedSample, Stream, StreamConfig};
@@ -221,9 +281,7 @@ mod capture {
     use ringbuf::traits::Split as _;
     use wacore::time::Instant;
 
-    use super::{
-        CAPTURE_SAMPLE_RATE, RecordedAudio, RecorderError, Recording, max_recording_samples,
-    };
+    use super::{CAPTURE_SAMPLE_RATE, RecordedAudio, RecorderError, Recording, room_after};
 
     /// How much of the tail the meter averages: 150ms.
     /// Short enough to follow speech, long enough not to flicker.
@@ -286,6 +344,8 @@ mod capture {
             std::thread::JoinHandle<()>,
         )>,
         is_recording: bool,
+        /// What was recorded before the pause it is in, or the last one.
+        held: Option<Arc<RecordedAudio>>,
         start_time: Option<Instant>,
         device: Option<Device>,
         config: Option<StreamConfig>,
@@ -339,6 +399,7 @@ mod capture {
                 level: Arc::new(std::sync::atomic::AtomicU32::new(0)),
                 draining: None,
                 is_recording: false,
+                held: None,
                 start_time: None,
                 device: None,
                 config: None,
@@ -432,7 +493,74 @@ mod capture {
             if self.is_recording {
                 return Err(RecorderError::AlreadyRecording);
             }
+            self.held = None;
+            self.open()
+        }
 
+        /// Close the microphone and keep what it heard. [`Self::resume`]
+        /// carries on from there; [`Self::stop`] ends the recording.
+        ///
+        /// Closed rather than ignored: a system that shows a microphone in
+        /// use should not show one while nobody is being recorded.
+        ///
+        /// # Errors
+        ///
+        /// Not recording.
+        pub fn pause(&mut self) -> Result<(), RecorderError> {
+            if !self.is_recording {
+                return Err(RecorderError::NotRecording);
+            }
+            self.close();
+            let samples = self
+                .samples
+                .lock()
+                .map(|mut samples| std::mem::take(&mut *samples))
+                .unwrap_or_default();
+            self.held = Some(Arc::new(self.joined(samples)));
+            info!("Recording paused");
+            Ok(())
+        }
+
+        /// Open the microphone again and add to what is held.
+        ///
+        /// # Errors
+        ///
+        /// Nothing is paused, or no microphone would open. What was recorded
+        /// is kept either way.
+        pub fn resume(&mut self) -> Result<(), RecorderError> {
+            if self.is_recording {
+                return Err(RecorderError::AlreadyRecording);
+            }
+            if self.held.is_none() {
+                return Err(RecorderError::NotRecording);
+            }
+            self.open()
+        }
+
+        /// What was recorded before the last pause.
+        pub fn held(&self) -> Option<Arc<RecordedAudio>> {
+            self.held.clone()
+        }
+
+        fn joined(&mut self, samples: Vec<f32>) -> RecordedAudio {
+            let more = RecordedAudio::of(samples, self.sample_rate);
+            match self.held.take() {
+                Some(held) => Arc::unwrap_or_clone(held).then(more),
+                None => more,
+            }
+        }
+
+        /// Close the device and collect the last of what it heard.
+        fn close(&mut self) {
+            // The device first, so nothing more is captured, then the drain,
+            // which is what puts the last of the ring into the capture: read
+            // before it has finished is a note missing its final moments.
+            self.stream.take();
+            self.stop_draining();
+            self.is_recording = false;
+        }
+
+        fn open(&mut self) -> Result<(), RecorderError> {
             if self.device.is_none() {
                 self.init()?;
             }
@@ -480,7 +608,12 @@ mod capture {
                 // against the rate it is actually capturing at.
                 level_window(self.sample_rate),
                 // And the ceiling in samples, for the same reason.
-                max_recording_samples(self.sample_rate),
+                room_after(
+                    self.held
+                        .as_ref()
+                        .map_or_else(Default::default, |held| held.length()),
+                    self.sample_rate,
+                ),
             ));
 
             self.stream = Some(stream);
@@ -549,44 +682,38 @@ mod capture {
 
         /// Samples, always: this build has an encoder of its own, so there is
         /// nothing to wait for. See [`Recording`].
+        ///
+        /// Ends a recording that is paused as well as one that is running.
         pub fn stop(&mut self) -> Result<Recording, RecorderError> {
-            if !self.is_recording {
+            let samples = if self.is_recording {
+                self.close();
+                // Left where it is: a `Tap` takes the end of a capture from
+                // there after this.
+                self.samples.lock().map(|b| b.clone()).unwrap_or_default()
+            } else if self.held.is_some() {
+                Vec::new()
+            } else {
                 return Err(RecorderError::NotRecording);
-            }
-
-            // The device first, so nothing more is captured, then the drain,
-            // which is what puts the last of the ring into the capture: read
-            // before it has finished is a note missing its final moments.
-            self.stream.take();
-            self.stop_draining();
-            self.is_recording = false;
-
-            let samples = self.samples.lock().map(|b| b.clone()).unwrap_or_default();
+            };
             // From the samples that were kept, never from the wall clock. The
-            // drain stops appending at `max_recording_samples`, so a note left
-            // running past that would otherwise advertise a length its audio
-            // does not have: ten minutes of sound claiming twenty, with the
-            // player's scrubber over silence that is not there.
-            let duration =
-                Duration::from_secs_f64(samples.len() as f64 / f64::from(self.sample_rate.max(1)));
+            // drain stops appending at its ceiling, so a note left running
+            // past that would otherwise advertise a length its audio does not
+            // have: ten minutes of sound claiming twenty, with the player's
+            // scrubber over silence that is not there.
+            let audio = self.joined(samples);
 
             info!(
                 "Recording stopped: {} samples, {:.1}s",
-                samples.len(),
-                duration.as_secs_f32()
+                audio.samples.len(),
+                audio.length().as_secs_f32()
             );
 
-            Ok(Recording::Samples(RecordedAudio {
-                samples,
-                sample_rate: self.sample_rate,
-                duration_secs: duration.as_secs() as u32,
-            }))
+            Ok(Recording::Samples(audio))
         }
 
         pub fn cancel(&mut self) {
-            self.stream.take();
-            self.stop_draining();
-            self.is_recording = false;
+            self.close();
+            self.held = None;
             self.start_time = None;
             if let Ok(mut samples) = self.samples.lock() {
                 samples.clear();
@@ -738,6 +865,56 @@ mod capture {
     #[cfg(test)]
     mod drain_tests {
         use super::*;
+        use crate::recorder::max_recording_samples;
+
+        /// Pausing and carrying on without a device: what the drain would
+        /// have captured is put where it puts it.
+        #[test]
+        fn a_paused_recording_is_one_recording() {
+            let mut recorder = AudioRecorder::new();
+            assert!(recorder.pause().is_err());
+            assert!(recorder.resume().is_err());
+            assert!(recorder.stop().is_err());
+
+            let hear = |recorder: &mut AudioRecorder, rate: u32, secs: usize| {
+                recorder.is_recording = true;
+                recorder.sample_rate = rate;
+                *recorder.samples.lock().unwrap() = vec![0.25; rate as usize * secs];
+            };
+            hear(&mut recorder, 48_000, 2);
+            recorder.pause().unwrap();
+            assert_eq!(recorder.held().unwrap().duration_secs, 2);
+            // Another microphone, plugged in during the pause.
+            hear(&mut recorder, 16_000, 3);
+            recorder.pause().unwrap();
+            assert_eq!(recorder.held().unwrap().duration_secs, 5);
+            hear(&mut recorder, 48_000, 1);
+            let Ok(Recording::Samples(audio)) = recorder.stop() else {
+                panic!("a recording");
+            };
+            assert_eq!(audio.sample_rate, 48_000);
+            assert_eq!(audio.duration_secs, 6);
+            assert_eq!(audio.samples.len(), 6 * 48_000);
+            assert!(recorder.held().is_none());
+
+            // Sent while paused, and thrown away while paused.
+            hear(&mut recorder, 48_000, 2);
+            recorder.pause().unwrap();
+            assert!(recorder.stop().is_ok());
+            hear(&mut recorder, 48_000, 2);
+            recorder.pause().unwrap();
+            recorder.cancel();
+            assert!(recorder.held().is_none());
+            assert!(recorder.stop().is_err());
+        }
+
+        #[test]
+        fn a_pause_does_not_make_room_for_a_longer_note() {
+            let held = std::time::Duration::from_secs(590);
+            assert_eq!(room_after(held, 48_000), 10 * 48_000);
+            assert_eq!(room_after(held, 16_000), 10 * 16_000);
+            assert_eq!(room_after(held * 2, 48_000), 0);
+        }
 
         /// Dictation reads the microphone while it is open. What it takes has
         /// to leave the capture, or an hour of it is an hour in memory, and
@@ -1044,6 +1221,36 @@ mod prepare_tests {
             prepared.waveform,
             crate::waveform::generate_waveform(&captured.resample_to_16khz())
         );
+    }
+
+    /// Two stretches with a pause between them are as long as both, and the
+    /// bars show the quiet one and the loud one where they are.
+    #[test]
+    fn a_pause_is_not_in_the_note_and_not_in_its_bars() {
+        let at = |level: f32, secs: usize| RecordedAudio::of(vec![level; 48_000 * secs], 48_000);
+        let prepared = at(0.1, 2).then(at(0.8, 2)).prepare();
+        assert_eq!(prepared.duration_secs, 4);
+        assert_eq!(prepared.samples.len(), 4 * TARGET_SAMPLE_RATE as usize);
+        let bars = &prepared.waveform;
+        assert!(bars[..28].iter().all(|bar| (5..25).contains(bar)));
+        assert!(bars[36..].iter().all(|bar| *bar > 90));
+    }
+
+    #[test]
+    fn the_sound_eases_through_the_place_it_was_paused() {
+        let at = |level: f32| RecordedAudio::of(vec![level; 4_800], 48_000);
+        let joined = at(0.5).then(at(-0.5));
+        assert_eq!(joined.samples.len(), 9_600);
+        let steepest = joined
+            .samples
+            .windows(2)
+            .map(|pair| (pair[0] - pair[1]).abs())
+            .fold(0.0, f32::max);
+        assert!(steepest < 0.01, "a click of {steepest}");
+        // Nothing to join is nothing to change.
+        let empty = || RecordedAudio::of(Vec::new(), 0);
+        assert_eq!(empty().then(at(0.5)).samples, at(0.5).samples);
+        assert_eq!(at(0.5).then(empty()).samples, at(0.5).samples);
     }
 
     /// The length is carried rather than re-derived. These samples are at the

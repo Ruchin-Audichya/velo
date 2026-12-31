@@ -9,9 +9,11 @@ mod giphy;
 mod link_preview;
 mod mentions;
 mod picker;
+mod recording_bar;
 mod typed_at;
 
 pub(crate) use dictation::{language_choices, megabytes, save_language, voice};
+pub use recording_bar::{RecordingView, Rehearsal};
 
 use crate::theme::liquid_glass::{self, Surface};
 use std::{cell::Cell, rc::Rc, time::Duration};
@@ -84,6 +86,14 @@ pub enum InputAreaEvent {
     StartRecording,
     /// User stopped PTT recording (send the audio)
     StopRecording,
+    /// Close the microphone for a moment and keep the recording.
+    PauseRecording,
+    /// Carry on with it.
+    ResumeRecording,
+    /// Listen to a paused recording, or stop listening for a moment.
+    ToggleRehearsal,
+    /// Listen on from this part of it, `0.0..=1.0`.
+    SeekRehearsal(f32),
     /// Typing indicator: user started typing
     StartedTyping,
     /// Typing indicator: user stopped typing (timeout)
@@ -254,8 +264,8 @@ pub struct InputAreaView {
     /// ones from your chats.
     sticker_pack: Option<gpui::SharedString>,
     language: crate::i18n::Language,
-    /// Whether PTT recording is active
-    is_recording: bool,
+    /// The voice note being recorded, in the place of the field.
+    recording: recording_bar::Bar,
     editing: bool,
     edit_pending: bool,
     /// The connection a message would go out on is still being made.
@@ -265,8 +275,6 @@ pub struct InputAreaView {
     /// Drawn as the caption field of an open picture: text and Send only.
     caption_only: bool,
     placeholder: &'static str,
-    /// When the current recording started, for the elapsed counter.
-    recording_started_at: Option<Instant>,
     /// Last 3.2 seconds of measured microphone levels at 10 Hz.
     levels: [f32; 32],
     /// The message being replied to, if any.
@@ -291,8 +299,6 @@ pub struct InputAreaView {
     /// configured and closed, real work, on every render of the composer,
     /// for a value that cannot change while the tab is open.
     can_record: bool,
-    /// Voice-effect chips stay behind this control until asked for.
-    voice_fx_open: bool,
     dictation: dictation::Dictation,
     place: typed_at::BoxPlace,
 }
@@ -303,6 +309,7 @@ impl InputAreaView {
     pub fn init_bindings(cx: &mut App) {
         emoji_names::init_bindings(cx);
         mentions::init_bindings(cx);
+        recording_bar::init_bindings(cx);
         // Only this textarea treats Control+Enter as a newline. Other fields
         // retain the component library's secondary-confirm shortcut.
         cx.bind_keys([gpui::KeyBinding::new(
@@ -356,14 +363,13 @@ impl InputAreaView {
             sticker_pack: None,
             input,
             language: crate::i18n::Language::current(),
-            is_recording: false,
+            recording: recording_bar::Bar::new(cx),
             editing: false,
             edit_pending: false,
             waiting: false,
             files_waiting: false,
             caption_only: false,
             placeholder: crate::tr!(TypeAMessage),
-            recording_started_at: None,
             levels: [0.; 32],
             reply: None,
             link: Default::default(),
@@ -378,7 +384,6 @@ impl InputAreaView {
             // to send what it encodes: a daemon over the bridge, the tab
             // holding the account, or the page's own session.
             can_record: velo_audio::can_record(),
-            voice_fx_open: false,
             dictation: Default::default(),
             place: Default::default(),
         }
@@ -546,7 +551,12 @@ impl InputAreaView {
     /// needs `&mut App`, which the caller already holds; returning the handle
     /// keeps this borrow read-only and lets the caller decide when to move
     /// focus.
+    ///
+    /// The recording's own while there is one: there is no field to type in.
     pub fn focus_handle(&self, cx: &App) -> gpui::FocusHandle {
+        if self.recording.is_open() {
+            return self.recording.focus.clone();
+        }
         self.input.read(cx).focus_handle(cx)
     }
 
@@ -592,7 +602,7 @@ impl InputAreaView {
             state.set_value(content, window, cx);
             state.set_cursor_position(end, window, cx);
         });
-        self.voice_fx_open = false;
+        self.recording.effects_open = false;
         self.refresh_mentions(cx);
         self.refresh_emoji_names(cx);
         self.follow_link(cx);
@@ -655,22 +665,6 @@ impl InputAreaView {
         cx.notify();
     }
 
-    /// Toggle PTT recording
-    fn toggle_recording(&mut self, cx: &mut Context<Self>) {
-        if self.is_recording {
-            cx.emit(InputAreaEvent::StopRecording);
-        } else {
-            cx.emit(InputAreaEvent::StartRecording);
-        }
-    }
-
-    /// Abandon the recording without sending it.
-    fn cancel_recording(&mut self, cx: &mut Context<Self>) {
-        self.recording_started_at = None;
-        self.levels.fill(0.);
-        cx.emit(InputAreaEvent::CancelRecording);
-    }
-
     /// Tell the composer the layout's slot height, so it stops guessing.
     pub fn set_layout(
         &mut self,
@@ -691,22 +685,11 @@ impl InputAreaView {
         self.drawn_height.get()
     }
 
-    pub fn set_recording(&mut self, is_recording: bool, cx: &mut Context<Self>) {
-        if self.is_recording == is_recording {
-            return;
-        }
-        self.is_recording = is_recording;
-        self.recording_started_at = is_recording.then(Instant::now);
-        if !is_recording {
-            self.levels.fill(0.);
-        }
-        cx.notify();
-    }
-
     /// The live input level, 0..=1.
     pub fn set_level(&mut self, level: f32, cx: &mut Context<Self>) {
         self.levels.rotate_left(1);
         self.levels[31] = level.clamp(0., 1.);
+        self.recording.hear(level);
         cx.notify();
     }
 
@@ -745,15 +728,6 @@ impl InputAreaView {
         cx.emit(InputAreaEvent::CancelReply);
         cx.notify();
     }
-
-    /// `m:ss` since recording started.
-    fn recording_elapsed(&self) -> String {
-        let secs = self
-            .recording_started_at
-            .map(|start| start.elapsed().as_secs())
-            .unwrap_or(0);
-        format!("{}:{:02}", secs / 60, secs % 60)
-    }
 }
 
 impl Render for InputAreaView {
@@ -773,7 +747,7 @@ impl Render for InputAreaView {
                 input.set_placeholder(placeholder, window, cx)
             });
         }
-        let is_recording = self.is_recording;
+        let is_recording = self.recording.is_open();
         let entity = cx.entity().clone();
         // The composer draws itself into the slot the layout gave it. Owning
         // a height constant of its own is what used to clip it by 6px on
@@ -784,6 +758,7 @@ impl Render for InputAreaView {
 
         if is_recording {
             return div()
+                .debug_selector(|| "message-box".into())
                 .min_h(height)
                 .flex_shrink_0()
                 .flex()
@@ -816,6 +791,7 @@ impl Render for InputAreaView {
                 .absolute()
                 .inset_0(),
             )
+            .debug_selector(|| "message-box".into())
             .child(self.place.measure())
             // A floor, not a ceiling: the layout's slot is what an empty
             // composer occupies, and the field grows the strip from there.
@@ -1187,7 +1163,7 @@ impl InputAreaView {
                 .h(control)
                 .when(can_record, |button| {
                     button.cursor_pointer().on_click(move |_, _window, cx| {
-                        record_entity.update(cx, |view, cx| view.toggle_recording(cx));
+                        record_entity.update(cx, |_, cx| cx.emit(InputAreaEvent::StartRecording));
                     })
                 })
                 .map(|button| CommandButton {
@@ -1202,11 +1178,6 @@ impl InputAreaView {
         })
     }
 
-    /// Recording: elapsed time, a live level, and the two ways out.
-    ///
-    /// The old UI turned the microphone button red and said nothing else — no
-    /// duration, no level, and no way to abandon a recording without sending
-    /// it.
     /// The paperclip and the card it opens: one row per kind of thing to
     /// send, each with its own colour, the way the phone app draws them.
     fn select_attachment(
@@ -1407,121 +1378,6 @@ impl InputAreaView {
                         ))
                 }),
         )
-    }
-
-    fn render_recording(
-        &self,
-        control: gpui::Pixels,
-        metrics: Metrics,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        use crate::components::voice_effects::VoiceEffect;
-        let chosen = crate::labs::current().voice_effect;
-        let entity = cx.entity();
-        let cancel = entity.clone();
-        let send = entity.clone();
-        let ink = cx.theme().foreground;
-        let fx_open = self.voice_fx_open;
-        div()
-            .flex()
-            .flex_col()
-            .gap(metrics.space_sm())
-            .when(fx_open, |el| {
-                el.child(
-                    div().flex().flex_wrap().gap(metrics.space_xs()).children(
-                        VoiceEffect::ALL
-                            .into_iter()
-                            .enumerate()
-                            .map(|(index, effect)| {
-                                let active = effect == chosen;
-                                Button::new(("voice-effect", index))
-                                    .ghost()
-                                    .small()
-                                    .label(effect.label())
-                                    .accessibility_label(effect.label())
-                                    .toggled(active)
-                                    .rounded(metrics.radius_md())
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(move |_, _, _, cx| {
-                                        if crate::labs::update(move |labs| {
-                                            labs.voice_effect = effect
-                                        })
-                                        .is_err()
-                                        {
-                                            log::warn!(
-                                                "Voice effect changed for this session only"
-                                            );
-                                        }
-                                        cx.notify();
-                                    }))
-                            }),
-                    ),
-                )
-            })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(metrics.space_md())
-                    .child(
-                        parts::icon_button(
-                            "cancel-recording",
-                            Icon::new(ProductIcon::Trash),
-                            crate::tr!(DiscardRecording),
-                            control,
-                        )
-                        .text_color(cx.theme().danger)
-                        .cursor_pointer()
-                        .on_click(move |_, _, cx| {
-                            cancel.update(cx, |view, cx| view.cancel_recording(cx))
-                        }),
-                    )
-                    .child(
-                        div()
-                            .size(metrics.space_md())
-                            .rounded_full()
-                            .bg(cx.theme().danger)
-                            .flex_shrink_0(),
-                    )
-                    .child(
-                        div()
-                            .font_features(parts::tabular())
-                            .text_color(ink)
-                            .flex_shrink_0()
-                            .child(self.recording_elapsed()),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(render_level(self.levels, metrics, cx)),
-                    )
-                    .child(
-                        parts::icon_button(
-                            "voice-changer",
-                            Icon::new(ProductIcon::Mic),
-                            crate::tr!(VoiceChanger),
-                            control,
-                        )
-                        .cursor_pointer()
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.voice_fx_open = !view.voice_fx_open;
-                            cx.notify();
-                        })),
-                    )
-                    .child(
-                        parts::icon_button(
-                            "send-recording",
-                            Icon::new(IconName::ArrowRight),
-                            crate::tr!(SendVoiceMessage),
-                            control,
-                        )
-                        .cursor_pointer()
-                        .on_click(move |_, _, cx| {
-                            send.update(cx, |view, cx| view.toggle_recording(cx))
-                        }),
-                    ),
-            )
     }
 }
 
@@ -1803,14 +1659,14 @@ mod tests {
         cx.run_until_parked();
     }
 
-    struct VisualComposerFixture {
-        input: Entity<InputAreaView>,
-        cx: gpui::VisualTestContext,
+    pub(super) struct VisualComposerFixture {
+        pub(super) input: Entity<InputAreaView>,
+        pub(super) cx: gpui::VisualTestContext,
         attachment_categories: Rc<RefCell<Vec<AttachmentCategory>>>,
-        _events: Subscription,
+        pub(super) _events: Subscription,
     }
 
-    fn visual_setup(cx: &mut gpui::TestAppContext) -> VisualComposerFixture {
+    pub(super) fn visual_setup(cx: &mut gpui::TestAppContext) -> VisualComposerFixture {
         cx.update(|cx| {
             gpui_component::init(cx);
             crate::theme::init(cx);

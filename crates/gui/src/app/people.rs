@@ -70,6 +70,42 @@ impl WhatsAppApp {
         })
     }
 
+    /// This account as a person: the address whose chat carries a picture, or
+    /// the first of the two.
+    pub(crate) fn own_person(&self) -> Option<String> {
+        let own = || {
+            [self.account_lid.as_deref(), self.account_jid.as_deref()]
+                .into_iter()
+                .flatten()
+                .map(person_address)
+        };
+        own()
+            .find(|jid| self.find_chat(jid).is_some())
+            .or_else(|| own().next())
+    }
+
+    /// Whose picture a voice note's bubble carries, in a group as well.
+    /// Nobody's when it is not a voice note, or is no longer shown as one.
+    pub(crate) fn voice_note_from(
+        &self,
+        chat_jid: &str,
+        is_group: bool,
+        message: &ChatMessage,
+    ) -> Option<String> {
+        message
+            .media
+            .as_ref()
+            .filter(|media| media.is_voice_note && !crate::labs::hidden_by_delete(message))?;
+        if message.is_from_me {
+            // Not the message's own sender, which is "Me" until it is stored.
+            self.own_person()
+        } else if is_group {
+            Some(message.sender.clone())
+        } else {
+            Some(chat_jid.to_owned())
+        }
+    }
+
     /// The avatar cache key of somebody's picture, when it is known.
     pub(crate) fn person_picture(&self, jid: &str) -> Option<String> {
         let person = person_address(jid);
@@ -245,6 +281,51 @@ mod tests {
             assert!(ask(app).is_empty());
             app.avatar_manager.on_connected();
             assert_eq!(ask(app).len(), 1, "they may have set one since");
+        });
+    }
+
+    #[gpui::test]
+    fn a_voice_note_shows_who_recorded_it(cx: &mut gpui::TestAppContext) {
+        const OWN: &str = "15550000009:4@s.whatsapp.net";
+        let app = cx.new(WhatsAppApp::new);
+        app.update(cx, |app, cx| {
+            app.account_jid = Some(OWN.into());
+            let note = |mut message: ChatMessage| {
+                message.media = Some(
+                    velo_core::MediaContent::audio(
+                        Default::default(),
+                        "audio/ogg".into(),
+                        Some(5),
+                        None,
+                    )
+                    .with_voice_note(true),
+                );
+                message
+            };
+            let mine = note(ChatMessage::new_outgoing("A".into(), String::new()));
+            let theirs = ChatMessage::new_incoming("B".into(), DEVICE.into(), String::new());
+            assert_eq!(app.voice_note_from(MEMBER, false, &theirs), None);
+            let theirs = note(theirs);
+
+            let own = app.voice_note_from(MEMBER, false, &mine).unwrap();
+            assert_eq!(own, "15550000009@s.whatsapp.net");
+            assert_eq!(
+                app.voice_note_from("1@g.us", true, &mine),
+                Some(own.clone())
+            );
+            assert_eq!(app.person_picture(&own), None);
+            app.avatar_ready(&own, "a-self".into(), cx);
+            assert_eq!(app.person_picture(&own).as_deref(), Some("a-self"));
+
+            assert_eq!(
+                app.voice_note_from(MEMBER, false, &theirs).as_deref(),
+                Some(MEMBER)
+            );
+            assert_eq!(
+                app.voice_note_from("1@g.us", true, &theirs).as_deref(),
+                Some(DEVICE),
+                "a group shows its member, not itself"
+            );
         });
     }
 

@@ -130,44 +130,83 @@ fn is_received(message: &ChatMessage) -> bool {
     !message.is_from_me && message.system.is_none()
 }
 
-/// The rows of one run that are on screen.
-#[derive(Debug, PartialEq)]
-struct Run {
-    /// The first and the last of them.
-    rows: (usize, usize),
-    /// Whether they are the first and the last of the whole run.
-    starts: bool,
-    ends: bool,
+/// Whether the message has its sender's picture beside it. A voice note has it
+/// in the bubble.
+fn has_picture_beside(message: &ChatMessage) -> bool {
+    !message
+        .media
+        .as_ref()
+        .is_some_and(|media| media.is_voice_note)
+        || crate::labs::hidden_by_delete(message)
 }
 
-/// The runs of others among the rows `shown`. A run may be of any length.
+/// The rows of one run that are on screen, and what is known of the rest.
+#[derive(Debug, PartialEq)]
+struct Run {
+    /// The first and the last row on screen.
+    rows: (usize, usize),
+    /// The first message with the picture beside it, unless it is above.
+    first: Option<usize>,
+    /// The last one, unless it is below.
+    last: Option<usize>,
+}
+
+/// The runs with a picture among the rows `shown`.
+///
+/// Looks past them only until the next message with a picture beside it, so a
+/// run may be of any length.
 fn runs_on_screen(
     items: &[TimelineItem],
     messages: &[Arc<ChatMessage>],
     shown: std::ops::Range<usize>,
 ) -> Vec<Run> {
-    let goes_on = |row: usize| matches!(items.get(row), Some(TimelineItem::Message { starts_run, .. }) if !starts_run);
+    let message = |row: usize| match items.get(row) {
+        Some(TimelineItem::Message { ix, starts_run, .. }) => {
+            messages.get(*ix).map(|message| (message, *starts_run))
+        }
+        _ => None,
+    };
+    let goes_on = |row: usize| message(row).is_some_and(|(_, starts)| !starts);
+    let beside = |row: usize| message(row).is_some_and(|(message, _)| has_picture_beside(message));
+
     let mut runs = Vec::new();
     let mut row = shown.start;
     while row < shown.end {
         let top = row;
         row += 1;
-        let Some(TimelineItem::Message { ix, starts_run, .. }) = items.get(top) else {
+        let Some((first, _)) = message(top) else {
             continue;
         };
         while row < shown.end && goes_on(row) {
             row += 1;
         }
-        if messages
-            .get(*ix)
-            .is_some_and(|message| is_received(message))
-        {
-            runs.push(Run {
-                rows: (top, row - 1),
-                starts: *starts_run,
-                ends: !goes_on(row),
-            });
+        if !is_received(first) {
+            continue;
         }
+        let mut above = top;
+        let more_above = loop {
+            if !goes_on(above) || above == 0 {
+                break false;
+            }
+            above -= 1;
+            if beside(above) {
+                break true;
+            }
+        };
+        let more_below = (row..items.len())
+            .take_while(|row| goes_on(*row))
+            .any(beside);
+        let first = (top..row).find(|row| beside(*row));
+        let last = (top..row).rev().find(|row| beside(*row));
+        // All of them are above, or all of them below.
+        if first.is_none() && !(more_above && more_below) {
+            continue;
+        }
+        runs.push(Run {
+            rows: (top, row - 1),
+            first: first.filter(|_| !more_above),
+            last: last.filter(|_| !more_below),
+        });
     }
     runs
 }
@@ -249,10 +288,11 @@ pub(crate) fn layer(
                 let top = picture_top(
                     size,
                     line,
-                    run.starts.then(|| corner.y + at.top),
-                    run.ends
-                        .then(|| room(run.rows.1))
-                        .flatten()
+                    run.first
+                        .and_then(room)
+                        .map(|(corner, room)| corner.y + room.top),
+                    run.last
+                        .and_then(room)
                         .map(|(corner, room)| corner.y + room.bottom),
                 );
                 let Some(message) = message_of(run.rows.0).and_then(|ix| messages.get(ix)) else {
@@ -320,37 +360,44 @@ mod tests {
         assert_eq!(top(Some(490.), Some(520.)), 490.);
     }
 
-    /// Runs written as letters: `a` and `b` are people, `m` is ours and `-` a
-    /// day.
+    /// Runs written as letters: `a` and `b` are people, a capital is a voice
+    /// note, `m` is ours and `-` a day.
     fn runs(rows: &str, shown: std::ops::Range<usize>) -> Vec<Run> {
         let mut messages = Vec::new();
         let mut items = Vec::new();
         let mut before = '-';
-        for who in rows.chars() {
-            if who == '-' {
+        for letter in rows.chars() {
+            let who = letter.to_ascii_lowercase();
+            if letter == '-' {
                 items.push(TimelineItem::Encryption);
             } else {
+                let mut message = if who == 'm' {
+                    velo_core::fixtures::outgoing("id", "text")
+                } else {
+                    velo_core::fixtures::message("id", &who.to_string(), "text")
+                };
+                if letter.is_uppercase() {
+                    let mut voice = velo_core::fixtures::media(velo_core::MediaType::Audio);
+                    voice.is_voice_note = true;
+                    message.media = Some(voice);
+                }
                 items.push(TimelineItem::Message {
                     ix: messages.len(),
                     starts_run: before != who,
                     ends_run: false,
-                    meets_above: before == who,
-                    meets_below: false,
                     album: Arc::default(),
+                    meets_above: false,
+                    meets_below: false,
                 });
-                messages.push(Arc::new(if who == 'm' {
-                    velo_core::fixtures::outgoing("id", "text")
-                } else {
-                    velo_core::fixtures::message("id", &who.to_string(), "text")
-                }));
+                messages.push(Arc::new(message));
             }
             before = who;
         }
         runs_on_screen(&items, &messages, shown)
     }
 
-    fn run(rows: (usize, usize), starts: bool, ends: bool) -> Run {
-        Run { rows, starts, ends }
+    fn run(rows: (usize, usize), first: Option<usize>, last: Option<usize>) -> Run {
+        Run { rows, first, last }
     }
 
     #[test]
@@ -358,14 +405,27 @@ mod tests {
         assert_eq!(
             runs("-aaabbm-b", 0..9),
             [
-                run((1, 3), true, true),
-                run((4, 5), true, true),
-                run((8, 8), true, true),
+                run((1, 3), Some(1), Some(3)),
+                run((4, 5), Some(4), Some(5)),
+                run((8, 8), Some(8), Some(8)),
             ]
         );
         // Its ends are out of view.
-        assert_eq!(runs("aaaaaa", 2..4), [run((2, 3), false, false)]);
-        assert_eq!(runs("aaab", 1..4)[0], run((1, 2), false, true));
-        assert_eq!(runs("baaa", 0..2)[1], run((1, 1), true, false));
+        assert_eq!(runs("aaaaaa", 2..4), [run((2, 3), None, None)]);
+        assert_eq!(runs("aaab", 1..4)[0], run((1, 2), None, Some(2)));
+        assert_eq!(runs("baaa", 0..2)[1], run((1, 1), Some(1), None));
+    }
+
+    #[test]
+    fn a_picture_belongs_to_what_is_not_a_voice_note() {
+        assert_eq!(runs("AaAaA", 0..5), [run((0, 4), Some(1), Some(3))]);
+        assert_eq!(runs("AAA", 0..3), []);
+        // Between two others it goes past them.
+        assert_eq!(runs("aAAa", 1..3), [run((1, 2), None, None)]);
+        // The others are all above, or all below.
+        assert_eq!(runs("aAAA", 2..4), []);
+        assert_eq!(runs("AAaa", 0..2), []);
+        // Only voice notes are left out of view.
+        assert_eq!(runs("AaA", 1..2), [run((1, 1), Some(1), Some(1))]);
     }
 }

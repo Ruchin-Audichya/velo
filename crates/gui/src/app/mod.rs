@@ -1057,6 +1057,9 @@ pub struct WhatsAppApp {
     /// chat and took the arrow keys away — the list's own bindings are scoped
     /// to it, so walking a list with the keyboard ended after one step.
     keyboard_intent: ChatOpen,
+    /// Whether the caret was in the message box when a recording took its
+    /// place.
+    typing_before_recording: bool,
     /// Which of the two keyboard surfaces the last frame actually drew.
     ///
     /// Focus has to land on something that is *in* the frame — an unrendered
@@ -1431,6 +1434,9 @@ pub struct WhatsAppApp {
     pending_message_actions: HashSet<(String, String)>,
     #[cfg(test)]
     delete_attempts: Vec<(String, String, bool)>,
+    /// A voice note drawn as playing without a sound, for the review window.
+    #[cfg(test)]
+    review_playing: Option<(String, crate::components::message_bubble::AudioProgress)>,
     /// Who is typing and who is around. Expires on its own, so it is view
     /// state rather than anything the store carries.
     presence: PresenceRegistry,
@@ -2120,6 +2126,7 @@ impl WhatsAppApp {
             // Nothing has been opened to talk to yet, and a window that comes
             // up on a restored selection is one nobody has typed into.
             keyboard_intent: ChatOpen::ToPreview,
+            typing_before_recording: false,
             keyboard_surfaces: KeyboardSurfaces::default(),
             playback_epoch: 0,
             audio_preparation: None,
@@ -2272,6 +2279,8 @@ impl WhatsAppApp {
             pending_message_actions: HashSet::new(),
             #[cfg(test)]
             delete_attempts: Vec::new(),
+            #[cfg(test)]
+            review_playing: None,
             presence: PresenceRegistry::new(),
             account_name: None,
             account_jid: None,
@@ -3677,6 +3686,28 @@ impl WhatsAppApp {
         }
     }
 
+    fn composer_focused(&self, window: &Window, cx: &App) -> bool {
+        self.input_area
+            .as_ref()
+            .is_some_and(|input| input.read(cx).focus_handle(cx).is_focused(window))
+    }
+
+    /// The recording bar is gone and may have taken the focus with it. Back
+    /// to where it was before: a phone is not shown a keyboard nobody asked
+    /// for.
+    fn leave_recording_bar(&mut self, focused: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !focused {
+            return;
+        }
+        if self.typing_before_recording {
+            self.focus_composer(window, cx);
+        } else {
+            self.keyboard_intent = ChatOpen::ToPreview;
+            self.keyboard_owner = None;
+        }
+        cx.notify();
+    }
+
     /// Put the caret where typing goes.
     ///
     /// Also the place focus comes back to when a transient surface gives it
@@ -4919,14 +4950,36 @@ impl WhatsAppApp {
             InputAreaEvent::SendBuiltinSticker(name) => self.send_builtin_sticker(name, cx),
             InputAreaEvent::PasteMedia(item) => self.paste_media(item.clone(), cx),
             InputAreaEvent::StartRecording => {
+                let typing = self.composer_focused(window, cx);
                 self.start_recording(cx);
+                if self.recorder.read(cx).is_recording() {
+                    self.typing_before_recording = typing;
+                    // The bar has keys of its own, and it is the composer's
+                    // focus for as long as it is there.
+                    self.focus_composer(window, cx);
+                }
             }
             InputAreaEvent::StopRecording => {
+                let focused = self.composer_focused(window, cx);
                 self.stop_recording_and_send(cx);
+                self.leave_recording_bar(focused, window, cx);
             }
             InputAreaEvent::CancelRecording => {
+                let focused = self.composer_focused(window, cx);
                 self.cancel_recording(cx);
+                self.leave_recording_bar(focused, window, cx);
             }
+            InputAreaEvent::PauseRecording => {
+                let focused = self.composer_focused(window, cx);
+                self.pause_recording(cx);
+                // Still there, unless the microphone had never opened.
+                if !self.recorder.read(cx).state().is_open() {
+                    self.leave_recording_bar(focused, window, cx);
+                }
+            }
+            InputAreaEvent::ResumeRecording => self.resume_recording(cx),
+            InputAreaEvent::ToggleRehearsal => self.toggle_rehearsal(cx),
+            InputAreaEvent::SeekRehearsal(fraction) => self.seek_rehearsal(*fraction, cx),
             InputAreaEvent::CancelEdit => {
                 self.cancel_message_edit(window, cx);
             }

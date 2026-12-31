@@ -242,6 +242,7 @@ impl ChatMessage {
             is_read: self.is_read,
             media: self.media.as_ref().map(|media| MediaContent {
                 duration_secs: media.duration_secs,
+                is_voice_note: media.is_voice_note,
                 file_name: media.file_name.clone(),
                 ..MediaContent::bare(media.media_type.clone())
             }),
