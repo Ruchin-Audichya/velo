@@ -33,7 +33,7 @@ const LICENCE: &str = "https://github.com/Ruchin-Audichya/velo/blob/main/LICENSE
 
 /// Who else made Velo what it is, by the names they go by.
 pub const CONTRIBUTORS: [&str; 6] = [
-    "Muhammad Wasif Ali Wasif",
+    "Wasif",
     "Yug Dabgar",
     "Rupesh",
     "EggFine",
@@ -41,9 +41,9 @@ pub const CONTRIBUTORS: [&str; 6] = [
     "Zureor",
 ];
 
-/// This build, with the commit it was made from when that is known.
+/// This version. A developer build also names the commit it was made from.
 pub fn version() -> String {
-    match option_env!("VELO_REV").filter(|rev| !rev.is_empty()) {
+    match option_env!("VELO_REV").filter(|rev| cfg!(debug_assertions) && !rev.is_empty()) {
         Some(rev) => format!("Velo {} ({rev})", env!("CARGO_PKG_VERSION")),
         None => format!("Velo {}", env!("CARGO_PKG_VERSION")),
     }
