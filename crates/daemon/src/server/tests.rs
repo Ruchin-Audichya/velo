@@ -2681,6 +2681,7 @@ async fn offline_and_terminal_audio_observations_reach_only_the_local_action() {
             bare(ClientRequest::MarkAudioPlayed(velo_ipc::MarkAudioPlayed {
                 jid: "559900000001@s.whatsapp.net".into(),
                 message_id: "SYNTHETIC-AUDIO".into(),
+                silent: false,
             })),
             &hub,
             &no_plugins(),

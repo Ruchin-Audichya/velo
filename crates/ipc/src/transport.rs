@@ -364,7 +364,10 @@ use std::path::PathBuf;
 ///
 /// 71 adds `QuotedMessage.from_chat`. An older daemon would drop it, and the
 /// answer would point at a message that is not in its chat.
-pub const PROTOCOL_VERSION: u32 = 71;
+///
+/// 72 adds `MarkAudioPlayed.silent`. An older daemon would ignore it and send
+/// a played receipt that the user switched off.
+pub const PROTOCOL_VERSION: u32 = 72;
 
 /// Where the daemon's web bridge listens when nobody says otherwise.
 ///

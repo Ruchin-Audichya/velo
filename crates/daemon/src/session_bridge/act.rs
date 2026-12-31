@@ -768,8 +768,10 @@ impl Bridge {
                 };
                 let hub = self.hub.clone();
                 let lifecycle = self.lifecycle.clone();
+                let silent = request.silent;
                 let task = client.mark_audio_played(request.jid, request.message_id, move || {
-                    hub.connection().is_connected()
+                    !silent
+                        && hub.connection().is_connected()
                         && !hub.is_logged_out()
                         && !lifecycle.is_stopping()
                 });
