@@ -2776,6 +2776,7 @@ impl WhatsAppClient {
             quoted: quoted_from(base_msg),
             revoked: false,
             edited: false,
+            forwarded: crate::quoting::forwarded(base_msg),
             starred: false,
             system: None,
             poll,

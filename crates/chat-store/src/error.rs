@@ -38,3 +38,10 @@ pub type Result<T> = std::result::Result<T, ChatStoreError>;
 pub fn db_err(e: diesel::result::Error) -> StoreError {
     StoreError::Database(Box::new(e))
 }
+
+/// Whether SQLite found something in the file that cannot be right. The
+/// search index says "corruption" for it, everything else "malformed".
+pub(crate) fn is_damage(error: &str) -> bool {
+    let error = error.to_ascii_lowercase();
+    error.contains("malformed") || error.contains("corrupt")
+}

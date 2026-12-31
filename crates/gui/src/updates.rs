@@ -12,7 +12,9 @@
 //! the way this machine installs things:
 //!
 //! - **Windows:** the ordinary installer, which updates in place and keeps
-//!   the sign-in, exactly as when run by hand.
+//!   the sign-in, exactly as when run by hand. A copy that Setup installed
+//!   needs nobody for it: the same installer runs without its window once
+//!   Velo's own has closed, unless that is switched off.
 //! - **Linux, from a .deb, .rpm, or .pkg.tar.zst:** the new package through
 //!   the system's own password prompt (`pkexec`), the same as `apt install`,
 //!   `dnf install`, or `pacman -U` would.
@@ -344,6 +346,39 @@ pub fn install(downloaded: &Downloaded) -> Result<Applied, String> {
     imp::install(downloaded)
 }
 
+/// Whether this copy can be updated with nobody at the computer: the one
+/// Velo Setup installed. A portable copy is somebody's own folder, and the
+/// Linux packages need a password.
+pub fn installs_by_itself() -> bool {
+    imp::installs_by_itself()
+}
+
+/// Install a downloaded release once the window has gone, without showing
+/// anything. The background service is started again afterwards. Checks the
+/// file once more, so it blocks for as long as that takes.
+///
+/// # Errors
+///
+/// The file changed since it was checked, this version was tried too often
+/// already, or the installer would not start.
+pub fn install_after_close(downloaded: &Downloaded) -> Result<(), String> {
+    imp::install_after_close(downloaded)
+}
+
+/// How often one version is tried by itself. After that it waits for a click,
+/// which shows what is wrong.
+const TRIES: usize = 3;
+
+/// Count another try of the version whose file is `path`. `false` once there
+/// were enough.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn may_try(path: &std::path::Path) -> bool {
+    let mut count = path.as_os_str().to_owned();
+    count.push(".tries");
+    let tried = std::fs::read(&count).map_or(0, |marks| marks.len());
+    tried < TRIES && std::fs::write(&count, vec![b'.'; tried + 1]).is_ok()
+}
+
 /// Whether this build can update itself.
 pub const SUPPORTED: bool = cfg!(any(windows, target_os = "linux"));
 
@@ -488,10 +523,11 @@ mod imp {
             .join("updates");
         std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
         let part = format!("{name}.part");
+        let tries = format!("{name}.tries");
         for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
             let file = entry.file_name();
-            if file != *name && file != *part && entry.file_type().is_ok_and(|kind| kind.is_file())
-            {
+            let ours = file == *name || file == *part || file == *tries;
+            if !ours && entry.file_type().is_ok_and(|kind| kind.is_file()) {
                 let _ = std::fs::remove_file(entry.path());
             }
         }
@@ -622,12 +658,56 @@ mod imp {
         Ok(())
     }
 
+    /// The file has to be what was checked when it arrived, however long ago.
+    fn unchanged(downloaded: &Downloaded) -> Result<(), String> {
+        if sha256(&downloaded.path).is_ok_and(|sum| sum == downloaded.sha256) {
+            return Ok(());
+        }
+        let _ = std::fs::remove_file(&downloaded.path);
+        Err("the downloaded update has changed since it was checked, so it was not used. Download it again.".into())
+    }
+
+    pub(super) fn installs_by_itself() -> bool {
+        #[cfg(windows)]
+        {
+            // Where Velo Setup puts it, and nowhere else.
+            let installed = std::env::var_os("LOCALAPPDATA")
+                .map(|data| Path::new(&data).join("Programs").join("Velo"));
+            let real = |path: &Path| std::fs::canonicalize(path).ok();
+            installed.is_some_and(|dir| {
+                std::env::current_exe().is_ok_and(|exe| {
+                    exe.parent()
+                        .and_then(real)
+                        .is_some_and(|here| real(&dir) == Some(here))
+                })
+            })
+        }
+        #[cfg(not(windows))]
+        false
+    }
+
+    #[cfg(windows)]
+    pub(super) fn install_after_close(downloaded: &Downloaded) -> Result<(), String> {
+        unchanged(downloaded)?;
+        if !super::may_try(&downloaded.path) {
+            return Err("it was tried before and did not go in".into());
+        }
+        std::process::Command::new(&downloaded.path)
+            .args(["--quiet", "--after-close"])
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("the installer would not start ({error})"))
+    }
+
+    #[cfg(not(windows))]
+    pub(super) fn install_after_close(downloaded: &Downloaded) -> Result<(), String> {
+        unchanged(downloaded)?;
+        Err("installing needs a password here".into())
+    }
+
     pub(super) fn install(downloaded: &Downloaded) -> Result<Applied, String> {
         let Downloaded { release, path, .. } = downloaded;
-        if !sha256(path).is_ok_and(|sum| sum == downloaded.sha256) {
-            let _ = std::fs::remove_file(path);
-            return Err("the downloaded update has changed since it was checked, so it was not used. Download it again.".into());
-        }
+        unchanged(downloaded)?;
         match release.package {
             Package::WindowsInstaller => {
                 std::process::Command::new(path)
@@ -734,6 +814,14 @@ mod imp {
         _: super::DownloadGate,
         _: tokio::sync::watch::Sender<super::Progress>,
     ) -> Result<super::Downloaded, String> {
+        Err("updates are installed through your package manager here".into())
+    }
+
+    pub(super) fn installs_by_itself() -> bool {
+        false
+    }
+
+    pub(super) fn install_after_close(_: &super::Downloaded) -> Result<(), String> {
         Err("updates are installed through your package manager here".into())
     }
 
@@ -881,6 +969,19 @@ mod tests {
             Some("ef".repeat(32))
         );
         assert_eq!(expected_sum(&sums, "missing.exe"), None);
+    }
+
+    #[test]
+    fn a_version_that_will_not_go_in_is_left_after_a_few_tries() {
+        let dir = std::env::temp_dir().join(format!("velo-tries-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Velo-Setup-9.9.9-x64.exe");
+        for _ in 0..TRIES {
+            assert!(may_try(&file));
+        }
+        assert!(!may_try(&file));
+        assert!(may_try(&dir.join("Velo-Setup-9.9.10-x64.exe")));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

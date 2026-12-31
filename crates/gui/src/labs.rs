@@ -106,9 +106,11 @@ pub struct Labs {
     /// Never look for a newer Velo by itself.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub no_update_checks: bool,
-    /// Bring a newer Velo in the background. Installing it is still asked.
+    /// Leave a newer Velo alone until somebody asks for it. Off, it is brought
+    /// in the background and, where that takes no password, installed once the
+    /// window is closed.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub download_updates: bool,
+    pub manual_updates: bool,
     /// No snow from December to January. See [`crate::winter`].
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub no_snow: bool,

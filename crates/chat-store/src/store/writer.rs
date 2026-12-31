@@ -76,6 +76,8 @@ pub(super) async fn writer_loop(
     let unreceived = Arc::new(std::sync::Mutex::new(None));
     let mut next = None;
     let mut recovery = Recovery::default();
+    // Once for as long as Velo runs: it reads every message there is.
+    let mut repaired = false;
     loop {
         let queued = match next.take() {
             Some(queued) => queued,
@@ -92,6 +94,10 @@ pub(super) async fn writer_loop(
                     Some(None) => break,
                     None => {
                         recovery.tried();
+                        if recovery.damaged && !repaired {
+                            repaired = true;
+                            repair(&db).await;
+                        }
                         let result = if recovery.salvages(pending.len()) {
                             salvage(
                                 &db,
@@ -114,12 +120,16 @@ pub(super) async fn writer_loop(
                                 paused = false;
                                 recovery = Recovery::default();
                             }
-                            Err(error) if recovery.attempts == Recovery::REPORT => log::error!(
-                                "chat-store: writes still failing after {} automatic retries; \
-                                 the store needs attention: {error}",
-                                recovery.attempts
-                            ),
-                            Err(_) => {}
+                            Err(error) => {
+                                recovery.saw(&error);
+                                if recovery.attempts == Recovery::REPORT {
+                                    log::error!(
+                                        "chat-store: writes still failing after {} automatic \
+                                         retries; the store needs attention: {error}",
+                                        recovery.attempts
+                                    );
+                                }
+                            }
                         }
                         continue;
                     }
@@ -142,6 +152,7 @@ pub(super) async fn writer_loop(
                     recovery = Recovery::default();
                 }
                 if let Err(error) = result {
+                    recovery.saw(&error);
                     pending_error.get_or_insert(error);
                 }
                 if !paused && let Err(error) = db.run(|_| Ok(())).await {
@@ -190,6 +201,9 @@ pub(super) async fn writer_loop(
                     drain_pending(&db, device_id, &mut pending, &changes, &deferred).await
                 };
                 paused = result.is_err();
+                if let Err(error) = &result {
+                    recovery.saw(error);
+                }
                 let result = match result {
                     Ok(()) => {
                         let batch = Arc::new(vec![QueuedWrite {
@@ -240,6 +254,7 @@ pub(super) async fn writer_loop(
                         drain_pending(&db, device_id, &mut pending, &changes, &deferred).await
                 {
                     paused = true;
+                    recovery.saw(&error);
                     pending_error.get_or_insert(error);
                 }
             }
@@ -258,6 +273,8 @@ pub(super) async fn writer_loop(
 struct Recovery {
     attempts: u32,
     due: Option<Instant>,
+    /// What went wrong looks like damage in the file.
+    damaged: bool,
 }
 
 impl Recovery {
@@ -286,6 +303,10 @@ impl Recovery {
         due.saturating_duration_since(now)
     }
 
+    fn saw(&mut self, error: &str) {
+        self.damaged |= is_damage(error);
+    }
+
     fn tried(&mut self) {
         self.attempts += 1;
         self.due = None;
@@ -308,15 +329,55 @@ fn is_about_the_write(error: &str) -> bool {
         "disk is full",
         "readonly",
         "malformed",
+        "corrupt",
         "not a database",
         "unable to open",
         "out of memory",
         "interrupted",
         "no such",
-        "transaction or database task",
+        NO_ONE_WRITE,
     ];
     let error = error.to_ascii_lowercase();
     !ABOUT_THE_FILE.iter().any(|words| error.contains(words))
+}
+
+/// What an error calls a failure outside of any one write.
+const NO_ONE_WRITE: &str = "transaction or database task";
+
+/// Whether something in the file cannot be right. The search index is mostly
+/// written at the end of the transaction, so its damage is no write's fault,
+/// and it is not always called damage: "constraint failed" is another name.
+fn is_damage(error: &str) -> bool {
+    crate::error::is_damage(error)
+        || (error.contains(NO_ONE_WRITE) && error.contains("constraint failed"))
+}
+
+/// Build again what the messages themselves can give back: the search index,
+/// and the indexes of the tables.
+///
+/// The search index is in the same file, and every new message goes through
+/// it. Damage to it alone refused every write for good, also after a restart
+/// or a new installation (#143). No message is touched here.
+async fn repair(db: &SharedSqlite) {
+    warn!("chat-store: the store is damaged; building its indexes again");
+    #[cfg(feature = "search")]
+    if let Err(error) = db
+        .run(|conn| crate::fts::rebuild_fts(conn).map_err(db_err))
+        .await
+    {
+        warn!("chat-store: the search index could not be built again: {error:?}");
+    }
+    if let Err(error) = db
+        .run(|conn| {
+            diesel::sql_query("REINDEX")
+                .execute(conn)
+                .map(|_| ())
+                .map_err(db_err)
+        })
+        .await
+    {
+        warn!("chat-store: the table indexes could not be built again: {error:?}");
+    }
 }
 
 /// Save every held write that can be saved, and give up those that cannot.
@@ -465,17 +526,23 @@ async fn attempt_batch(
                             .cloned()
                             .collect();
                         for chat in chats {
-                            super::offline_receipts::apply(conn, device_id, &chat, &mut cs)?;
+                            aside(conn, "receipts", |conn| {
+                                super::offline_receipts::apply(conn, device_id, &chat, &mut cs)
+                            })?;
                         }
                     }
                     if cs.retained_offline_receipts {
                         super::offline_receipts::prune(conn, device_id)?;
                     }
                     for chat in std::mem::take(&mut cs.group_members) {
-                        super::group_ticks::settle(conn, device_id, &chat, None, &mut cs)?;
+                        aside(conn, "group ticks", |conn| {
+                            super::group_ticks::settle(conn, device_id, &chat, None, &mut cs)
+                        })?;
                     }
                     for (chat, ids) in std::mem::take(&mut cs.group_receipts) {
-                        super::group_ticks::settle(conn, device_id, &chat, Some(&ids), &mut cs)?;
+                        aside(conn, "group ticks", |conn| {
+                            super::group_ticks::settle(conn, device_id, &chat, Some(&ids), &mut cs)
+                        })?;
                     }
                     if !cs.pending_audio_chats.is_empty()
                         || (!cs.message_chats.is_empty()
@@ -487,7 +554,9 @@ async fn attempt_batch(
                             .cloned()
                             .collect();
                         for chat in played_chats {
-                            super::audio_played::apply(conn, device_id, &chat, &mut cs)?;
+                            aside(conn, "played marks", |conn| {
+                                super::audio_played::apply(conn, device_id, &chat, &mut cs)
+                            })?;
                         }
                     }
                     Ok(cs)
@@ -530,9 +599,7 @@ async fn attempt_batch(
                     let error = format!(
                         "retained {} writes after {ATTEMPTS} attempts; failed {}: {error:?}",
                         batch.len(),
-                        failed_write
-                            .as_deref()
-                            .unwrap_or("transaction or database task")
+                        failed_write.as_deref().unwrap_or(NO_ONE_WRITE)
                     );
                     warn!("chat-store: {error}");
                     return Err((error, false));
@@ -542,6 +609,25 @@ async fn attempt_batch(
         }
     }
     unreachable!("bounded attempts return an outcome")
+}
+
+/// Do what follows from the writes of a batch, without holding them to it.
+///
+/// Ticks and played marks are worked out from what waits in the store. One
+/// that cannot be saved would fail again with every new message of its chat,
+/// and with it the message.
+fn aside(
+    conn: &mut SqliteConnection,
+    what: &str,
+    work: impl FnOnce(&mut SqliteConnection) -> QueryResult<()>,
+) -> QueryResult<()> {
+    match conn.transaction(work) {
+        Err(error) if is_about_the_write(&format!("{error:?}")) => {
+            log::error!("chat-store: could not bring {what} up to date: {error:?}");
+            Ok(())
+        }
+        result => result,
+    }
 }
 
 /// For the log and for errors: never whose chat it was.

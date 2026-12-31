@@ -684,7 +684,7 @@ pub fn render(
                                             no_update_checks: l.no_update_checks,
                                             no_snow: l.no_snow,
                                             no_taskbar_snow: l.no_taskbar_snow,
-                                            download_updates: l.download_updates,
+                                            manual_updates: l.manual_updates,
                                             dictation_language: l.dictation_language.take(),
                                             ..Labs::default()
                                         }

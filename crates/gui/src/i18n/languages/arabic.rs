@@ -478,6 +478,8 @@ translation! {
     CopyText => "نسخ النص";
     Forward => "إعادة توجيه";
     ForwardTo => "إعادة التوجيه إلى";
+    Forwarded => "تمت إعادة التوجيه";
+    ForwardedManyTimes => "تمت إعادة التوجيه مرات عديدة";
     AddAMessage => "أضف رسالة";
     RemindMe => "ذكرني";
     DeleteForEveryone => "حذف للجميع";
@@ -980,6 +982,8 @@ translation! {
     UpdateChecksHint => "مرة في اليوم على GitHub. لا يتم إرسال أي شيء عنك أو عن حسابك.";
     UpdateDownloads => "تنزيل التحديثات تلقائيًا";
     UpdateDownloadsHint => "يتم فحص كل تحديث ثم ينتظر. ولا يتم تثبيته إلا عندما تطلب ذلك.";
+    UpdateByItself => "التحديث تلقائيًا";
+    UpdateByItselfHint => "يصل الإصدار الجديد في الخلفية ويتم فحصه، ثم يُثبَّت بعد إغلاق نافذة Velo.";
     HideTranscript => "إخفاء النص";
     Transcribe => "عرض كنص";
     TranscriptWaiting => "في انتظار الكتابة…";
@@ -1428,6 +1432,7 @@ sentences! {
     update_verifying => "جارٍ التحقق من تنزيل Velo {version}…";
     seconds_left => "بقي نحو {seconds} ث";
     update_ready => "إصدار Velo {version} جاهز للتثبيت.";
+    update_when_closed => "وصل إصدار Velo {version}. سيتم تثبيته عند إغلاق النافذة.";
     update_installed => "تم تثبيت Velo {version}. أغلق Velo وافتحه لاستخدامه.";
     update_not_installed => "لم يتم تثبيت التحديث: {error}";
     transcript_needs_model => "يستطيع Velo كتابة هذا هنا دون إرساله إلى أي مكان. يحتاج أولًا إلى تنزيل واحد بحجم {size} MB.";

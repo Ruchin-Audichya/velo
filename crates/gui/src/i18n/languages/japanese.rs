@@ -340,6 +340,8 @@ translation! {
     CopyText => "テキストをコピー";
     Forward => "転送";
     ForwardTo => "転送先";
+    Forwarded => "転送済み";
+    ForwardedManyTimes => "何度も転送されたメッセージ";
     AddAMessage => "メッセージを追加";
     RemindMe => "リマインド";
     DeleteForEveryone => "全員から削除";
@@ -697,6 +699,8 @@ translation! {
     UpdateChecksHint => "1 日 1 回、GitHub で確認します。あなたやアカウントの情報は送信しません。";
     UpdateDownloads => "アップデートを自動でダウンロード";
     UpdateDownloadsHint => "確認後に待機し、あなたが指示したときだけインストールします。";
+    UpdateByItself => "自動でアップデート";
+    UpdateByItselfHint => "新しいバージョンをバックグラウンドで受け取り、確認し、Velo のウィンドウを閉じた後にインストールします。";
     HideTranscript => "文字を隠す";
     Transcribe => "文字で表示";
     TranscriptWaiting => "文字起こしの順番待ち…";
@@ -965,6 +969,7 @@ sentences! {
     update_downloading => "Velo {version} をダウンロード中";
     seconds_left => "残り約 {seconds} 秒";
     update_ready => "Velo {version} をインストールできます。";
+    update_when_closed => "Velo {version} が届きました。ウィンドウを閉じるとインストールされます。";
     confirm_delete_chat => "{name} とのチャットを削除しますか？";
     confirm_clear_chat => "{name} とのチャットを消去しますか？";
     palette_settings => "設定: {name}";

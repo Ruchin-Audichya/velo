@@ -49,6 +49,26 @@ if ((Get-FileHash $old).Hash -ne 'cde5fb496dfc567e2b60860714f9e266b62aa0a1c70932
 Invoke-QuietSetup $old '--quiet'
 if ((Get-Item "$dir\velo.exe").VersionInfo.FileVersion -ne '1.7.2') { throw 'Wrong baseline' }
 $startup = Get-VeloStartup
-Invoke-QuietSetup $setup '--quiet'
+# Velo updating itself. While a window is open nothing may happen to it.
+$window = "$env:RUNNER_TEMP/open/velo.exe"
+New-Item -ItemType Directory -Force (Split-Path $window) | Out-Null
+Copy-Item "$env:SystemRoot/System32/ping.exe" $window
+$open = Start-Process -FilePath $window -ArgumentList '-n 120 127.0.0.1' -WindowStyle Hidden -PassThru
+$waiting = Start-Process -FilePath $setup -ArgumentList '--quiet --after-close' -WindowStyle Hidden -PassThru
+if (!$waiting.WaitForExit(90000)) { throw 'The update never gave up on an open window' }
+if ($open.HasExited) { throw 'The update closed an open window' }
+if ((Get-Item "$dir\velo.exe").VersionInfo.FileVersion -ne '1.7.2') { throw 'The update went in under an open window' }
+Stop-Process -Id $open.Id
+$open.WaitForExit()
+# With the window gone it goes in, and the service that was running runs again.
+$service = Start-Process -FilePath "$dir\velod.exe" -ArgumentList '--headless' -WindowStyle Hidden -PassThru
+Start-Sleep -Seconds 2
+if ($service.HasExited) { throw 'The 1.7.2 service failed to start' }
+Invoke-QuietSetup $setup '--quiet --after-close'
 Test-VeloInstall
+if (!$service.WaitForExit(10000)) { throw 'The old service is still running' }
+Start-Sleep -Seconds 3
+$after = @(Get-Process velod -ErrorAction SilentlyContinue)
+if ($after.Count -ne 1 -or $after[0].Path -ne "$dir\velod.exe") { throw 'The service was not started again' }
+Write-Host 'Verified an update by itself: waits for the window, then goes in and starts the service again'
 Test-VeloRemoval

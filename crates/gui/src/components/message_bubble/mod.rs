@@ -259,6 +259,7 @@ pub fn render_message_bubble(
     // the bubble's edge they have in any other message.
     let words_over_picture = has_sender_name
         || message.quoted.is_some()
+        || !message.forwarded.is_no()
         || message
             .business
             .as_ref()
@@ -564,10 +565,17 @@ pub fn render_message_bubble(
                             .id(bubble_id)
                             .debug_selector(move || bubble_selector.to_string())
                             .gap(metrics.space_xs())
-                            .children(sender_el.map(|sender| {
+                            .children((has_sender_name || !message.forwarded.is_no()).then(|| {
                                 style_bubble_surface(
-                                    div()
-                                        .self_start()
+                                    h_flex()
+                                        .map(|el| {
+                                            if is_from_me {
+                                                el.self_end()
+                                            } else {
+                                                el.self_start()
+                                            }
+                                        })
+                                        .gap(metrics.space_sm())
                                         .rounded_full()
                                         .px(metrics.space_md())
                                         .py(metrics.space_xxs()),
@@ -576,7 +584,13 @@ pub fn render_message_bubble(
                                     false,
                                     cx,
                                 )
-                                .child(sender)
+                                .children(sender_el)
+                                .children(render_forwarded(
+                                    message.forwarded,
+                                    is_from_me,
+                                    metrics,
+                                    cx,
+                                ))
                             }))
                             .child(files::render_block(
                                 props.files,
@@ -604,6 +618,13 @@ pub fn render_message_bubble(
                             metrics,
                             cx,
                         )
+                        .into_any_element()
+                    });
+                    // Passing a message on drops what it answered, so the two
+                    // are never both there.
+                    let quote_el = quote_el.or_else(|| {
+                        render_forwarded(message.forwarded, is_from_me, metrics, cx)
+                            .map(IntoElement::into_any_element)
                     });
                     let has_bare_header = bare && (sender_el.is_some() || quote_el.is_some());
                     let header_el = message
@@ -1690,6 +1711,42 @@ pub(super) fn style_bubble_surface<E: Styled>(
             styled
         }
     }
+}
+
+/// The line that says a message was passed on, over what it holds.
+fn render_forwarded(
+    forwarded: velo_core::Forwarded,
+    is_from_me: bool,
+    metrics: Metrics,
+    cx: &App,
+) -> Option<impl IntoElement + use<>> {
+    let words = match forwarded {
+        velo_core::Forwarded::No => return None,
+        velo_core::Forwarded::Yes => crate::tr!(Forwarded),
+        velo_core::Forwarded::ManyTimes => crate::tr!(ForwardedManyTimes),
+    };
+    // The ink the time has on either kind of bubble.
+    let ink = if is_from_me {
+        let product = cx.product();
+        product.hsla(product.ticks.sent.delivered)
+    } else {
+        parts::subtle(cx)
+    };
+    Some(
+        h_flex()
+            .debug_selector(|| "forwarded".into())
+            .flex_shrink_0()
+            .items_center()
+            .gap(metrics.space_xs())
+            .text_size(metrics.text_small())
+            .text_color(ink)
+            .child(
+                Icon::from(crate::components::ProductIcon::Forward)
+                    .size(metrics.icon_small())
+                    .text_color(ink),
+            )
+            .child(div().italic().child(words)),
+    )
 }
 
 /// The time and, on our own messages, its tick; what it was sent from before

@@ -942,3 +942,102 @@ async fn one_refused_write_does_not_stop_the_ones_after_it() {
     }
     store.close().await.unwrap();
 }
+
+/// Issue 143: the search index lives in the same file and every new message
+/// goes through it. Damage to it alone refused every message for good, after
+/// a restart and a new installation too.
+#[cfg(feature = "search")]
+#[tokio::test]
+async fn a_damaged_search_index_is_built_again_and_loses_no_message() {
+    // One is called "constraint failed", the other "malformed".
+    for damage in [
+        "UPDATE messages_fts_data SET block = x'00' WHERE id = 10",
+        "UPDATE messages_fts_data SET block = x'ffffffff' WHERE id > 10",
+        "UPDATE messages_fts_data SET block = x'0000000001ffffff' WHERE id = 10",
+    ] {
+        let (db, store) = test_store().await;
+        let chat = jid(PEER);
+        let send = |id: &'static str, text: &'static str| {
+            store
+                .record_outgoing(&chat, id, &wa::Message::text(text), ts(1_700_000_000))
+                .unwrap();
+        };
+        send("BEFORE", "apples");
+        store.flush().await.unwrap();
+        db.shared()
+            .run(move |conn| {
+                diesel::sql_query(damage).execute(conn).map_err(db_err)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        send("DURING", "pears");
+        let mut saved = false;
+        for _ in 0..60 {
+            if store.message(&chat, "DURING").await.unwrap().is_some() {
+                saved = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(saved, "the writer never got past: {damage}");
+        for word in ["apples", "pears"] {
+            assert_eq!(
+                store.search_messages(word, 10).await.unwrap().len(),
+                1,
+                "{word}"
+            );
+        }
+        store.close().await.ok();
+    }
+}
+
+/// What waits to be worked out from a new message must not refuse it.
+#[tokio::test]
+async fn a_receipt_that_cannot_be_applied_does_not_refuse_the_message() {
+    let (db, store) = test_store().await;
+    let chat = jid(PEER);
+    db.shared()
+        .run(|conn| {
+            diesel::sql_query(
+                "CREATE TRIGGER reject_ticks BEFORE UPDATE OF status ON messages \
+                 BEGIN SELECT RAISE(ABORT, 'synthetic permanent failure'); END",
+            )
+            .execute(conn)
+            .map_err(db_err)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    early_receipt(&db).await;
+    store
+        .record_outgoing(
+            &chat,
+            "EARLY",
+            &wa::Message::text("hello"),
+            ts(1_700_000_000),
+        )
+        .unwrap();
+    store.flush().await.unwrap();
+    assert!(store.message(&chat, "EARLY").await.unwrap().is_some());
+    store.close().await.unwrap();
+}
+
+/// A receipt that came before its message, and still waits for it.
+async fn early_receipt(db: &SqliteStore) {
+    let device = db.device_id();
+    db.shared()
+        .run(move |conn| {
+            diesel::sql_query(format!(
+                "INSERT INTO offline_receipts \
+                 (device_id, chat_jid, msg_id, user_jid, receipt_type, ts_ms, received_at_ms) \
+                 VALUES ({device}, '{PEER}', 'EARLY', '{PEER}', 4, 1700000000000, {})",
+                velo_core::clock::now_utc().timestamp_millis()
+            ))
+            .execute(conn)
+            .map_err(db_err)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+}

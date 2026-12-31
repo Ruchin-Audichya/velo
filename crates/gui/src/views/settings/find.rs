@@ -190,7 +190,15 @@ fn entries() -> Vec<(S, &'static str, &'static str)> {
                 "upgrade new version release",
             ),
             (S::Updates, tr!(UpdateChecks), "automatic automatically"),
-            (S::Updates, tr!(UpdateDownloads), "automatic automatically"),
+            (
+                S::Updates,
+                if crate::updates::installs_by_itself() {
+                    tr!(UpdateByItself)
+                } else {
+                    tr!(UpdateDownloads)
+                },
+                "automatic automatically",
+            ),
         ]);
     }
     if crate::winter::season() {
