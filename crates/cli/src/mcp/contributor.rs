@@ -13,7 +13,9 @@ mod sandbox;
 type Result = std::result::Result<Value, &'static str>;
 
 pub fn developer(options: &ServeOptions, live: bool) -> ExitCode {
-    run(Profile::Developer(live.then(|| health::Probe::new(options))))
+    run(Profile::Developer(
+        live.then(|| health::Probe::new(options)),
+    ))
 }
 
 pub fn qa() -> ExitCode {
@@ -45,7 +47,10 @@ impl Profile {
         add("get_capabilities", "List enabled tools and isolation mode.");
         add("get_recent_errors", "Last 32 MCP session failures.");
         add("get_redacted_logs", "Last 32 MCP calls without arguments.");
-        add("run_mcp_self_test", "Check the local catalog and isolation.");
+        add(
+            "run_mcp_self_test",
+            "Check the local catalog and isolation.",
+        );
         match self {
             Self::Developer(Some(_)) => {
                 add("get_ipc_health", "Probe the running daemon read-only.");

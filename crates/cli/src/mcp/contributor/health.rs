@@ -120,7 +120,12 @@ mod tests {
             "get_sync_diagnostics",
             "get_media_cache_stats",
         ] {
-            assert!(!summarize(tool, &dto).unwrap().to_string().contains("SECRET"));
+            assert!(
+                !summarize(tool, &dto)
+                    .unwrap()
+                    .to_string()
+                    .contains("SECRET")
+            );
         }
     }
 }
