@@ -403,6 +403,66 @@ impl Palette {
     }
 }
 
+/// The colours of somebody without a picture: the disc and the figure on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Portrait {
+    pub disc: Rgb,
+    pub figure: Rgb,
+}
+
+const fn portrait(disc: u32, figure: u32) -> Portrait {
+    Portrait {
+        disc: rgb(disc),
+        figure: rgb(figure),
+    }
+}
+
+/// By the last digit of the address, the order and values WhatsApp uses.
+const PORTRAITS_DARK: [Portrait; 10] = [
+    portrait(0x36192a, 0xff72a1),
+    portrait(0x092c3d, 0x53bdeb),
+    portrait(0x362c1f, 0xffd279),
+    portrait(0x242447, 0xa791ff),
+    portrait(0x092d2f, 0x42c7b8),
+    portrait(0x35221e, 0xfc9775),
+    portrait(0x092642, 0x53a6fd),
+    portrait(0x35271e, 0xdba685),
+    portrait(0x321622, 0xfb5061),
+    portrait(0x103529, 0x25d366),
+];
+
+const PORTRAITS_LIGHT: [Portrait; 10] = [
+    portrait(0xffdae7, 0xd42a66),
+    portrait(0xcaecfa, 0x027eb5),
+    portrait(0xfff0d4, 0x9d6c2c),
+    portrait(0xe8e0ff, 0x5e47de),
+    portrait(0xcbf2ee, 0x028377),
+    portrait(0xfee2d8, 0xc4532d),
+    portrait(0xd2e8fe, 0x0063cb),
+    portrait(0xf4ded1, 0x855538),
+    portrait(0xfbd8dc, 0xb80531),
+    portrait(0xd9fdd3, 0x1b8755),
+];
+
+impl Portrait {
+    /// The colours a person or group has in WhatsApp too, so they are familiar
+    /// here. It takes the last digit of the address, without the device.
+    ///
+    /// `None` for what is not an address ending in a digit.
+    pub fn of(identity: &str, dark: bool) -> Option<Self> {
+        let (user, _) = identity.split_once('@')?;
+        let user = user.split([':', '.']).next().unwrap_or(user);
+        let digit = user.chars().next_back()?.to_digit(10)? as usize;
+        Some(
+            if dark {
+                PORTRAITS_DARK
+            } else {
+                PORTRAITS_LIGHT
+            }[digit],
+        )
+    }
+}
+
 /// A named starting point a `theme.json` can `extends`.
 ///
 /// The shared prefix is the themes' actual published names, not stutter:
@@ -1406,6 +1466,20 @@ mod tests {
                 "a second device is still the same person"
             );
         }
+    }
+
+    #[test]
+    fn a_portrait_follows_the_last_digit_of_the_address() {
+        let of = |identity| Portrait::of(identity, true);
+        assert_eq!(of("111000099990000@lid"), Some(PORTRAITS_DARK[0]));
+        assert_eq!(of("111000099990006:7@lid"), Some(PORTRAITS_DARK[6]));
+        assert_eq!(of("120363000000000005@g.us"), Some(PORTRAITS_DARK[5]));
+        assert_eq!(
+            Portrait::of("120363000000000005@g.us", false),
+            Some(PORTRAITS_LIGHT[5])
+        );
+        assert_eq!(of("file-type-3"), None);
+        assert_eq!(of("status@broadcast"), None);
     }
 
     #[test]
