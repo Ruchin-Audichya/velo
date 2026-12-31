@@ -312,7 +312,7 @@ mod imp {
             if t >= MELTED {
                 break;
             }
-            // Twice a second: has the taskbar moved, or does something fill
+            // Twice a second: is it still winter, has the taskbar moved, or does something fill
             // the screen? And above the taskbar again, which comes forward
             // when it is clicked.
             if frame.is_multiple_of(12) {
@@ -320,7 +320,7 @@ mod imp {
                     (now.left, now.top, now.right, now.bottom)
                         == (bar.left, bar.top, bar.right, bar.bottom)
                 });
-                if !still || !welcome() {
+                if !still || !welcome() || !crate::winter::season() {
                     break;
                 }
                 unsafe {
