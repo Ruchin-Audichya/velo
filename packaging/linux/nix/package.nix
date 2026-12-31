@@ -1,6 +1,8 @@
 {
   lib,
   rustPlatform,
+  stdenv,
+  autoPatchelfHook,
   makeWrapper,
   pkg-config,
   cmake,
@@ -45,6 +47,7 @@ rustPlatform.buildRustPackage {
   };
 
   nativeBuildInputs = [
+    autoPatchelfHook
     makeWrapper
     pkg-config
     cmake
@@ -53,6 +56,7 @@ rustPlatform.buildRustPackage {
     rustPlatform.bindgenHook
   ];
   buildInputs = loaded ++ [
+    stdenv.cc.cc.lib
     alsa-lib
     dbus
     fontconfig
