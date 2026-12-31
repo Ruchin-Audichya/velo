@@ -1721,11 +1721,13 @@ impl SessionHandle {
         )));
     }
 
-    /// Report playback after the audio sink advances.
+    /// Report playback after the audio sink advances. Ghost mode keeps it on
+    /// this computer: to the sender a played note is a read one.
     pub fn mark_audio_played(&self, jid: String, message_id: String) {
         self.tell(ClientRequest::MarkAudioPlayed(velo_ipc::MarkAudioPlayed {
             jid,
             message_id,
+            silent: crate::labs::current().hides_read_receipts(),
         }));
     }
 

@@ -406,7 +406,9 @@ fn account(
                 .flex_col()
                 .gap(metrics.space_lg())
                 .child(super::accounts::render(app, entity, metrics, cx))
-                .when(retained, |this| this.child(open_history())),
+                .when(retained, |this| {
+                    this.child(div().flex().child(open_history()))
+                }),
             metrics,
         )
         .into_any_element();
@@ -445,7 +447,9 @@ fn account(
             .flex_col()
             .gap(metrics.space_lg())
             .child(card(lines, metrics, cx))
-            .when(retained, |this| this.child(open_history())),
+            .when(retained, |this| {
+                this.child(div().flex().child(open_history()))
+            }),
         metrics,
     )
     .into_any_element()

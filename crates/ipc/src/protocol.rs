@@ -1125,6 +1125,10 @@ pub struct MarkRead {
 pub struct MarkAudioPlayed {
     pub jid: String,
     pub message_id: String,
+    /// Record the play here without telling the sender, like
+    /// [`MarkRead::silent`]: a played receipt would turn their ticks blue.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub silent: bool,
 }
 
 /// Status updates that have been watched. See
@@ -3341,12 +3345,14 @@ mod audio_played_tests {
         let request = ClientRequest::MarkAudioPlayed(MarkAudioPlayed {
             jid: "120363000000000001@g.us".into(),
             message_id: "SYNTHETIC-AUDIO".into(),
+            silent: true,
         });
         let json = serde_json::to_string(&request).unwrap();
         assert_eq!(
             serde_json::from_str::<ClientRequest>(&json).unwrap(),
             request
         );
+        assert!(json.contains(r#""silent":true"#));
         assert!(json.contains("mark_audio_played"));
         assert!(!json.contains("participant"));
     }

@@ -242,13 +242,23 @@ async fn receipts_from_before_a_phone_sent_message_count_once_it_is_here() {
 }
 
 fn history(id: &str, status: wa::web_message_info::Status, readers: &[&str]) -> Event {
+    history_of(id, status, wa::Message::text("synthetic"), readers, |_| {})
+}
+
+fn history_of(
+    id: &str,
+    status: wa::web_message_info::Status,
+    message: wa::Message,
+    readers: &[&str],
+    also: impl Fn(&mut wa::UserReceipt),
+) -> Event {
     let mut key = wa::MessageKey::default();
     key.remote_jid = Some(GROUP.into());
     key.from_me = Some(true);
     key.id = Some(id.into());
     let mut row = wa::WebMessageInfo::default();
     row.key = MessageField::some(key);
-    row.message = MessageField::some(wa::Message::text("synthetic"));
+    row.message = MessageField::some(message);
     row.message_timestamp = Some(SENT_AT as u64);
     row.status = Some(status);
     row.user_receipt = readers
@@ -257,6 +267,7 @@ fn history(id: &str, status: wa::web_message_info::Status, readers: &[&str]) -> 
             let mut receipt = wa::UserReceipt::default();
             receipt.user_jid = (*reader).into();
             receipt.read_timestamp = Some(SENT_AT + 5);
+            also(&mut receipt);
             receipt
         })
         .collect();
@@ -288,6 +299,49 @@ async fn history_brings_the_total_and_who_had_read_already() {
     assert_eq!(status_of(&store, "DONE").await, MessageStatus::Read);
     feed(&store, [from(BEN, ReceiptType::Read)]).await;
     assert_eq!(status_of(&store, "M").await, MessageStatus::Read);
+}
+
+/// Everybody saw this voice note before Velo was linked, and one of them had
+/// played it. The other's play is what turns the microphone blue.
+#[tokio::test]
+async fn a_seen_voice_note_from_history_still_waits_for_the_last_play() {
+    use wa::web_message_info::Status;
+    let (db, store) = test_store().await;
+    save_members(&db, &[(ANA, None), (BEN, None)]).await;
+    let mut audio = wa::message::AudioMessage::default();
+    audio.ptt = Some(true);
+    let mut note = wa::Message::default();
+    note.audio_message = MessageField::some(audio);
+    let played_by_ana = |id: &str, message: wa::Message| {
+        history_of(id, Status::READ, message, &[ANA], |receipt| {
+            receipt.played_timestamp = Some(SENT_AT + 6);
+        })
+    };
+    feed(
+        &store,
+        [
+            played_by_ana("NOTE", note),
+            // Text is done once it is read, and its rows are not kept.
+            played_by_ana("TEXT", wa::Message::text("synthetic")),
+        ],
+    )
+    .await;
+    assert_eq!(status_of(&store, "NOTE").await, MessageStatus::Read);
+    feed(
+        &store,
+        ["NOTE", "TEXT"].map(|id| {
+            receipt(
+                jid(GROUP),
+                jid(BEN),
+                &[id],
+                ReceiptType::Played,
+                ts(SENT_AT + 10),
+            )
+        }),
+    )
+    .await;
+    assert_eq!(status_of(&store, "NOTE").await, MessageStatus::Played);
+    assert_eq!(status_of(&store, "TEXT").await, MessageStatus::Read);
 }
 
 /// What the old rule left behind: read, on one member's word.

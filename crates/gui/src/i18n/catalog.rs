@@ -46,7 +46,7 @@ catalog! {
     UploadNetworkFailed => ("Upload failed", "Falha no envio do arquivo");
     LabsEnabled => ("Experiments are on. Each one below still has its own switch.", "Experimentos ativos. Cada um tem seu próprio controle abaixo.");
     LabsDisabled => ("Your WhatsApp experience, reimagined. Switch Labs on to use the experiments below; until then none of them does anything.", "Ative o Labs para usar os experimentos abaixo. Enquanto estiver desligado, nenhum deles funciona.");
-    LabsReceiptsHint => ("Read chats in Velo without blue ticks. Your unread count still clears everywhere. Reading on your phone still sends them.", "Leia sem os tiques azuis no Velo. O contador é zerado em todos os aparelhos. Ler no celular ainda envia os tiques.");
+    LabsReceiptsHint => ("Read chats and play voice notes in Velo without blue ticks. Your unread count still clears everywhere. Reading on your phone still sends them.", "Leia e ouça mensagens de voz no Velo sem os tiques azuis. O contador é zerado em todos os aparelhos. Ler no celular ainda envia os tiques.");
     LabsReplyHint => ("While read receipts are hidden, replying in a chat sends its ticks: by then they know you read it.", "Se as confirmações estiverem ocultas, responder na conversa também confirma a leitura.");
     LabsOnlineHint => ("Velo shows you online while its window is in use. With this on it never does.", "O Velo mostra você online enquanto usa a janela. Ative para não aparecer online.");
     LabsSeenHint => ("Last seen is taken when you go offline after being online. Velo stays offline throughout, so using Velo never moves it. Implies hiding online.", "O visto por último muda ao sair do modo online. O Velo permanece offline e também oculta seu status online.");

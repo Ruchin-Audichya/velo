@@ -2530,6 +2530,7 @@ impl WhatsAppApp {
             .filter(|chat| Destination::Chats.matches(chat) && ChatFilter::Unread.matches(chat))
             .filter(|chat| chat.muted_until.is_none_or(|until| until <= now))
             .count()
+            + self.unmuted_elsewhere(now)
     }
 
     /// The chats that are conversations.
@@ -6072,6 +6073,12 @@ enum ReadBound {
 }
 
 fn read_bound(chat: &Chat) -> ReadBound {
+    // The messages held end before the one its row shows: they were loaded
+    // before another account was opened, and only summaries came since. The
+    // daemon refuses a read that names one of them.
+    if newer_than_held(chat).is_some() {
+        return ReadBound::WhenLoaded;
+    }
     match newest_shared_message(chat) {
         Some(newest) => ReadBound::Now(Some(newest)),
         // Nothing to name and nothing behind it, so there is no boundary for
@@ -6171,6 +6178,32 @@ fn newest_shared_message(chat: &Chat) -> Option<String> {
         .rev()
         .find(|message| message.system.is_none() && !is_local_id(&message.id))
         .map(|message| message.id.clone())
+}
+
+/// The newest message as the chat's row shows it, where the messages held
+/// here end before it. Notices count as held: a chat may well end in one.
+fn newer_than_held(chat: &Chat) -> Option<&ChatMessage> {
+    let held = chat
+        .messages
+        .iter()
+        .rev()
+        .find(|message| !is_local_id(&message.id))?;
+    chat.newest
+        .as_deref()
+        .filter(|newest| newest.timestamp > held.timestamp)
+}
+
+/// What to name when a chat is marked read from its row or its notification:
+/// the message shown there, held here or not.
+fn newest_shown_message(chat: &Chat) -> Option<String> {
+    let shown = match chat.messages.is_empty() {
+        true => chat.newest.as_deref(),
+        false => newer_than_held(chat),
+    };
+    shown
+        .filter(|message| message.system.is_none())
+        .map(|message| message.id.clone())
+        .or_else(|| newest_shared_message(chat))
 }
 
 /// Whether this id is one this window invented and nothing else has seen.
@@ -8445,6 +8478,57 @@ mod tests {
             matches!(read_bound(&row), ReadBound::Now(Some(id)) if id == "3EB0"),
             "a loaded row names the message it was looking at"
         );
+    }
+
+    fn said(id: &str, secs: i64) -> ChatMessage {
+        let mut message = ChatMessage::new_incoming(id.into(), "a".into(), "olá".into());
+        message.timestamp = chrono::DateTime::from_timestamp(secs, 0).unwrap();
+        message
+    }
+
+    /// While another account is open only summaries of this one's chats come
+    /// in, so the messages held end before the one the row shows. Naming the
+    /// last of them had the read refused, while the badge was cleared here.
+    #[test]
+    fn a_chat_that_went_on_without_its_messages_owes_its_read_to_the_load() {
+        let mut row = chat("a@g.us", Some(10));
+        row.messages.push(said("OLD", 10));
+        row.newest = Some(Box::new(said("NEW", 20)));
+        assert!(matches!(read_bound(&row), ReadBound::WhenLoaded));
+
+        // The one on its way out is not known to the daemon by this name.
+        row.messages
+            .push(said(&WhatsAppApp::next_local_id("local"), 30));
+        assert!(matches!(read_bound(&row), ReadBound::WhenLoaded));
+
+        row.messages.insert(1, said("NEW", 20));
+        assert!(matches!(read_bound(&row), ReadBound::Now(Some(id)) if id == "NEW"));
+    }
+
+    /// From its row a chat is read up to the message the row shows.
+    #[test]
+    fn the_menu_reads_up_to_what_the_row_shows() {
+        let mut row = chat("a@g.us", Some(20));
+        row.newest = Some(Box::new(said("NEW", 20)));
+        assert_eq!(newest_shown_message(&row).as_deref(), Some("NEW"));
+        row.messages.push(said("OLD", 10));
+        assert_eq!(newest_shown_message(&row).as_deref(), Some("NEW"));
+        row.messages.push(said("LATER", 30));
+        assert_eq!(newest_shown_message(&row).as_deref(), Some("LATER"));
+    }
+
+    /// A notice is never named, but it is a message that is held.
+    #[test]
+    fn a_chat_that_ends_in_a_notice_is_read_at_once() {
+        let mut row = chat("a@g.us", Some(20));
+        row.messages.push(said("SAID", 10));
+        let mut notice = said("NOTICE", 20);
+        notice.system = Some(velo_core::SystemNotice::GroupChanged(
+            "a new picture".into(),
+        ));
+        row.newest = Some(Box::new(notice.clone()));
+        row.messages.push(notice);
+        assert!(matches!(read_bound(&row), ReadBound::Now(Some(id)) if id == "SAID"));
     }
 
     /// A chat with nothing behind it has no boundary either, and must stay

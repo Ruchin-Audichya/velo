@@ -189,7 +189,7 @@ impl WhatsAppApp {
             if action.unread {
                 app.run_chat_action(action.jid.to_string(), ChatAction::MarkUnread, cx);
             } else if let Some(chat) = app.find_chat(&action.jid) {
-                let through = chat.messages.last().map(|m| m.id.clone());
+                let through = super::newest_shown_message(chat);
                 let jid = action.jid.to_string();
                 app.mark_chat_read_from_menu(jid, through, cx);
             }

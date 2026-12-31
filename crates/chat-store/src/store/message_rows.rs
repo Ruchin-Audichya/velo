@@ -65,16 +65,20 @@ pub(super) fn insert_message(
     )? {
         // History content may be stale while its delivery evidence is newer.
         // Resolve sender/account identity first and keep terminal failures intact.
-        if new.from_me
-            && let Some(status) = new.history_status
-            && (waproto::whatsapp::web_message_info::Status::SERVER_ACK as i32
-                ..=waproto::whatsapp::web_message_info::Status::PLAYED as i32)
+        // Of an incoming message only the play is news: the phone heard it.
+        let first_news = if new.from_me {
+            waproto::whatsapp::web_message_info::Status::SERVER_ACK as i32
+        } else {
+            waproto::whatsapp::web_message_info::Status::PLAYED as i32
+        };
+        if let Some(status) = new.history_status
+            && (first_news..=waproto::whatsapp::web_message_info::Status::PLAYED as i32)
                 .contains(&status)
         {
             let advanced = diesel::update(
                 dsl::messages
                     .filter(dsl::id.eq(existing.id))
-                    .filter(dsl::from_me.eq(true))
+                    .filter(dsl::from_me.eq(new.from_me))
                     .filter(dsl::revoked.eq(false))
                     .filter(
                         dsl::status.ne(waproto::whatsapp::web_message_info::Status::ERROR as i32),

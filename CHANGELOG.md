@@ -11,7 +11,7 @@ Faster underneath. More refined everywhere. Velo goes from 1.8 to 2.0.
 
 - Snow, from 5 December to 5 January. It falls behind your messages for twenty seconds when you open Velo, settles on the message box, and on Windows it falls on the taskbar too. Click the snowflake at the top for more, or switch it off in Settings → Appearance. It stays away during calls, in full screen apps, in battery saver and with reduced motion.
 - Settings are a place of their own, with pages, a search that finds every switch, and a list of the keyboard shortcuts. (#157)
-- Velo speaks ten languages: English, Portuguese, Hindi, and now Arabic, French, Italian, Spanish, German, Japanese and Chinese. It follows your computer's language, or you choose one. In Arabic the whole window reads from the right. The new languages are drafts: the main screens are translated, rarer texts are still in English, and each one needs a native speaker. Bengali has a first part, by @hamim7xa-eng. (#152, #126, #164)
+- Velo speaks ten languages: English, Portuguese, Hindi, and now Arabic, French, Italian, Spanish, German, Japanese and Chinese. It follows your computer's language, or you choose one. In Arabic the whole window reads from the right. The new languages are drafts: the main screens are translated, rarer texts are still in English, and each one needs a native speaker. Arabic is already complete, translated and reviewed by @moamen-ui. Bengali has a first part, by @hamim7xa-eng. (#152, #126, #164, #170)
 - Read a voice message as text. It is written out on your computer with the voice typing model, and nothing is sent away. You ask for it, message by message.
 - A new message menu: reactions on top, then reply, copy, edit and forward, and the rest below. Emoji, GIFs and stickers share one panel with a search by mood. (#44, #139)
 - Make stickers from your own pictures: whole, rounded or a circle, moved and zoomed as you like. (#139)
@@ -44,6 +44,15 @@ Faster underneath. More refined everywhere. Velo goes from 1.8 to 2.0.
 - The snow falls for its full twenty seconds. It stood still halfway, and each flurry took a little more memory.
 - An assistant started with `velo-cli mcp --serve --read-only` could still send. Read-only and the account you choose now hold for it too. Thanks to @isMeeet. (#166)
 - On a Mac, Command-M minimizes the window, Command-Q closes it and Command-H hides it, and all three are in the menu bar. The background service no longer misses a request to stop when Velo's window started it. That could leave it running and block an update. Nobody has tried these on a Mac yet. Thanks to @issa12sharabash-rgb. (#162, #163)
+- Velo connects to WhatsApp again with its new WhatsApp library. A part it needs for a secure connection was left out while 2.0 was being made, so it stayed on "Connecting". There is now a check for it on Windows, macOS and Linux. Thanks to @yugdabgar21 for finding it and fixing it. (#172)
+- With several accounts:
+  - The number on the taskbar counts your other accounts too. (#179)
+  - A chat you read stays read after you change the account. (#187)
+  - A call that comes while you change the account still shows its card. (#196)
+- With read receipts hidden in Velo Labs, playing a voice note no longer tells the sender. (#183)
+- Velo knows more often which voice notes you have already played, in groups and on your phone. (#176)
+- The message menu offers only the reactions and replies that the chat takes. A reaction that did not go out from a notification is taken back. (#185, #197)
+- The snow on the taskbar keeps Velo's own time, and the button for the history that was kept has its normal width again. (#175, #184) Thanks to @wachi35676 for these and the ones above, from #175 on.
 - Two lines of the log could hold a full chat address. They no longer do.
 - Velo Wrapped writes Hindi names properly. Letters lay on top of each other or came in the wrong order. Thanks again to @yugdabgar21, who made Wrapped.
 
@@ -53,7 +62,7 @@ Faster underneath. More refined everywhere. Velo goes from 1.8 to 2.0.
 - The WhatsApp library is now whatsapp-rust 0.9.0, by João Lucas de Oliveira Lopes and contributors. It brings fixes for reconnecting, syncing and sending. An existing message store opens with it, tested on one made by 1.8.1.
 - The list of third-party licences now covers the Linux and Mac packages too, not only Windows.
 - The building guide has the right command and paths. Thanks to @drdixit, whose first change to Velo this is. (#159)
-- Update the window and the background service together. The IPC protocol is now version 71.
+- Update the window and the background service together. The IPC protocol is now version 72.
 
 ## [1.8.2](https://github.com/Ruchin-Audichya/velo/releases/tag/v1.8.2) · 30 December 2026 UTC
 

@@ -225,6 +225,8 @@ pub struct MessageMenu {
     /// there and the reactions float just above it.
     pub position: Point<Pixels>,
     pub menu: Entity<MenuPieces>,
+    /// Whether the message takes a reaction, and the pill belongs above it.
+    pub react: bool,
     /// Where focus goes when the menu closes, unless an entry moved it
     /// somewhere of its own (a picker's search box, for one).
     previous_focus: Option<FocusHandle>,
@@ -242,9 +244,10 @@ impl WhatsAppApp {
     ) {
         // A second right-click replaces the first menu rather than stacking.
         self.dismiss_message_menu(window, cx);
+        let react = self.takes_reaction(message_id);
         let previous_focus = window.focused(cx);
         let entries = builder(window, cx);
-        let menu = gpui::AppContext::new(cx, |cx| MenuPieces::new(entries, cx));
+        let menu = gpui::AppContext::new(cx, |cx| MenuPieces::new(entries, react, cx));
         menu.focus_handle(cx).focus(window, cx);
         let subscription =
             cx.subscribe_in(&menu, window, |app, _, _: &DismissEvent, window, cx| {
@@ -254,10 +257,26 @@ impl WhatsAppApp {
             message_id: message_id.to_string(),
             position,
             menu,
+            react,
             previous_focus,
             _subscription: subscription,
         });
         cx.notify();
+    }
+
+    /// Whether a message of the open chat can be reacted to.
+    fn takes_reaction(&self, message_id: &str) -> bool {
+        self.selected_chat_data().is_some_and(|chat| {
+            let block = self
+                .group_members(&chat.jid)
+                .and_then(|roster| roster.posting_blocked);
+            chat.messages
+                .iter()
+                .find(|message| message.id == message_id)
+                .is_some_and(|message| {
+                    crate::components::message_bubble::answers(message, &chat.jid, block).react
+                })
+        })
     }
 
     /// The menu of a message, asked for with a key: `by` rows from the one it
@@ -333,12 +352,16 @@ impl WhatsAppApp {
                 .iter()
                 .any(|(id, _, until)| *id == message.id && *until > now)
         });
+        let block = self
+            .group_members(&jid)
+            .and_then(|roster| roster.posting_blocked);
         let menu = crate::components::message_bubble::menu_for(
             &message,
             &jid.clone().into(),
             links,
             self.saved_document_path(&message.id).is_some(),
             pinned,
+            crate::components::message_bubble::answers(&message, &jid, block).reply,
             self.transcript(&jid, &message.id).is_some(),
         );
         self.open_message_menu(&message.id, position, menu, window, cx);
@@ -442,6 +465,8 @@ fn lift(metrics: Metrics) -> Pixels {
 /// The pieces under the reactions. They hold the focus and answer the keys.
 pub struct MenuPieces {
     entries: Sorted,
+    /// Whether the reactions stand over these pieces and take some height.
+    react: bool,
     focus: FocusHandle,
     /// The entry the pointer or the keyboard is on. One with choices shows
     /// them for as long as it is this one.
@@ -464,9 +489,10 @@ impl Focusable for MenuPieces {
 }
 
 impl MenuPieces {
-    fn new(entries: Vec<MenuEntry>, cx: &mut Context<Self>) -> Self {
+    fn new(entries: Vec<MenuEntry>, react: bool, cx: &mut Context<Self>) -> Self {
         Self {
             entries: Sorted::new(entries),
+            react,
             focus: cx.focus_handle(),
             selected: None,
             choice: None,
@@ -814,7 +840,10 @@ impl Render for MenuPieces {
         // Only the list scrolls, so it gets what the fixed parts leave.
         let edges = metrics.hairline() * 2.;
         let delete_padding = metrics.space_xs();
-        let mut room = window.viewport_size().height - gap * 2. - lift(metrics) - gap - edges;
+        let mut room = window.viewport_size().height - gap * 2. - gap - edges;
+        if self.react {
+            room -= lift(metrics);
+        }
         if has_quick {
             room -= metrics.menu_quick_height() + metrics.hairline() + gap;
         }
@@ -908,16 +937,22 @@ pub(super) fn render(
     window: &Window,
     cx: &App,
 ) -> AnyElement {
-    let pill = crate::components::message_bubble::render_reaction_pill(
-        &menu.message_id,
-        app,
-        menu_width(metrics, window),
-        metrics,
-        cx,
-    );
+    let pill = menu.react.then(|| {
+        crate::components::message_bubble::render_reaction_pill(
+            &menu.message_id,
+            app,
+            menu_width(metrics, window),
+            metrics,
+            cx,
+        )
+    });
+    let mut position = menu.position;
+    if menu.react {
+        position.y -= lift(metrics);
+    }
     let pieces = v_flex()
         .gap(metrics.space_sm())
-        .child(pill)
+        .children(pill)
         .child(menu.menu.clone());
     let pieces = if cx.reduce_motion() {
         pieces.into_any_element()
@@ -930,8 +965,7 @@ pub(super) fn render(
     };
     deferred(
         anchored()
-            .position(menu.position)
-            .offset(point(Pixels::default(), -lift(metrics)))
+            .position(position)
             .snap_to_window_with_margin(metrics.space_md())
             .child(pieces),
     )
@@ -1045,6 +1079,34 @@ mod tests {
         cx.simulate_keystrokes("escape");
         settle(&mut cx);
         cx.update(|_, cx| assert!(app.read(cx).message_menu.is_none()));
+    }
+
+    #[gpui::test]
+    fn an_admins_only_group_takes_reactions_and_no_replies(cx: &mut gpui::TestAppContext) {
+        use velo_core::PostingBlock;
+        const PEER: &str = "peer@example.invalid";
+        let (mut cx, app, _) = open(cx);
+        app.update(&mut cx, |app, _| {
+            for (block, react, reply) in [
+                (None, true, true),
+                (Some(PostingBlock::AdminsOnly), true, false),
+                (Some(PostingBlock::NotMember), false, false),
+            ] {
+                let roster = velo_core::GroupRoster {
+                    jid: PEER.into(),
+                    members: Vec::new(),
+                    posting_blocked: block,
+                    details: None,
+                    posting_known: true,
+                };
+                app.group_rosters.insert(PEER.into(), roster);
+                assert_eq!(app.takes_reaction("first"), react, "{block:?}");
+                let chat = app.selected_chat_data().unwrap();
+                let message = chat.messages.iter().find(|m| m.id == "first").unwrap();
+                let answers = crate::components::message_bubble::answers(message, PEER, block);
+                assert_eq!(answers.reply, reply, "{block:?}");
+            }
+        });
     }
 
     #[gpui::test]

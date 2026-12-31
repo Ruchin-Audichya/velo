@@ -27,6 +27,12 @@ pub(super) fn observe(
     changes: &mut ChangeSet,
 ) -> QueryResult<()> {
     for id in ids {
+        let known = if author.is_empty() {
+            only_author(conn, device, chat, id)?
+        } else {
+            None
+        };
+        let author = known.as_deref().unwrap_or(author);
         diesel::insert_into(pending::table)
             .values((
                 pending::device_id.eq(device),
@@ -53,6 +59,37 @@ pub(super) fn observe(
     }
     changes.pending_audio_chats.insert(chat.to_string());
     Ok(())
+}
+
+/// Who wrote the one message this id names here, for a play that does not say.
+///
+/// In a group it never does: the library leaves the author out. Only a message
+/// that is already here can answer, because this account played something it
+/// had. One that arrives later proves nothing and stays unclaimed.
+fn only_author(
+    conn: &mut SqliteConnection,
+    device: i32,
+    chat: &str,
+    id: &str,
+) -> QueryResult<Option<String>> {
+    if !super::group_ticks::is_group(chat) {
+        return Ok(None);
+    }
+    let authors: Vec<String> = messages::table
+        .filter(messages::device_id.eq(device))
+        .filter(messages::chat_jid.eq(chat))
+        .filter(messages::msg_id.eq(id))
+        .select(messages::sender_jid)
+        .load(conn)?;
+    let Some(first) = authors.first().filter(|author| !author.is_empty()) else {
+        return Ok(None);
+    };
+    for other in &authors[1..] {
+        if !authors_match(conn, device, false, first, false, other)? {
+            return Ok(None);
+        }
+    }
+    Ok(Some(first.clone()))
 }
 
 pub(super) fn apply(

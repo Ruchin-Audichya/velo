@@ -38,15 +38,15 @@ enum Part {
 
 /// What this account may do with a message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Answers {
-    react: bool,
-    reply: bool,
+pub(crate) struct Answers {
+    pub react: bool,
+    pub reply: bool,
 }
 
 /// A message on the server and still there can be reacted to, by members of a
 /// group where only admins write as well. A reply is a message, and needs
 /// leave to write.
-pub(super) fn answers(
+pub(crate) fn answers(
     message: &ChatMessage,
     chat_jid: &str,
     block: Option<PostingBlock>,
