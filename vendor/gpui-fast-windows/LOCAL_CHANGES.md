@@ -11,6 +11,9 @@ Windows file copy uses a window owner and CF_HDROP for ExternalPaths. The
 file_list tests use DragQueryFileW on synthetic paths in memory. Recheck
 Explorer paste and combined text and file formats when upgrading GPUI.
 
+A copied picture also goes out as CF_DIB (src/clipboard_dib.rs), because Paint,
+Word and others paste a bitmap and never look for PNG or JFIF.
+
 DirectWrite in 0.1.25 already positions bidi runs from their baseline
 origins. Velo keeps the native implementation and uses its `text_system()`
 entry point in tests.
