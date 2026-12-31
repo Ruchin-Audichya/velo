@@ -375,8 +375,12 @@ const TRIES: usize = 3;
 fn may_try(path: &std::path::Path) -> bool {
     let mut count = path.as_os_str().to_owned();
     count.push(".tries");
-    let tried = std::fs::read(&count).map_or(0, |marks| marks.len());
-    tried < TRIES && std::fs::write(&count, vec![b'.'; tried + 1]).is_ok()
+    let tried = match std::fs::symlink_metadata(&count) {
+        Ok(meta) if meta.is_file() && meta.len() < TRIES as u64 => meta.len() as usize,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
+        _ => return false,
+    };
+    std::fs::write(&count, vec![b'.'; tried + 1]).is_ok()
 }
 
 /// Whether this build can update itself.
@@ -980,6 +984,10 @@ mod tests {
             assert!(may_try(&file));
         }
         assert!(!may_try(&file));
+        let unusable = dir.join("bad.tries");
+        std::fs::create_dir(&unusable).unwrap();
+        assert!(!may_try(&dir.join("bad")));
+        assert!(unusable.is_dir());
         assert!(may_try(&dir.join("Velo-Setup-9.9.10-x64.exe")));
         std::fs::remove_dir_all(&dir).unwrap();
     }

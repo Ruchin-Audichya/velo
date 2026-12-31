@@ -21,7 +21,9 @@ impl WhatsAppApp {
             let _ = entity.update(cx, |app, cx| {
                 app.update = match answer {
                     Ok(Some(release)) => {
-                        if !asked && !crate::labs::current().manual_updates {
+                        // Preferences can change while the network check is in flight.
+                        let settings = crate::labs::current();
+                        if !asked && !settings.no_update_checks && !settings.manual_updates {
                             app.update = UpdateState::Available(release);
                             app.download_update(false, cx);
                             return;
@@ -148,7 +150,9 @@ impl WhatsAppApp {
                 self.update = UpdateState::Ready(downloaded.clone());
                 if then_install {
                     self.apply_update(downloaded, cx);
-                } else if crate::updates::installs_by_itself() {
+                } else if !crate::labs::current().manual_updates
+                    && crate::updates::installs_by_itself()
+                {
                     self.notify_user(
                         crate::tr!(update_when_closed, version),
                         notices::Tone::Info,
