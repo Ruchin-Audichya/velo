@@ -822,3 +822,27 @@ async fn review_245_shared_amendment_keeps_existing_live_unread_eligibility() {
         1
     );
 }
+
+/// What the member who shares the history did with a message is not what this
+/// account did, nor what everybody did with one of ours.
+#[tokio::test]
+async fn a_shared_play_is_the_sharers_and_not_ours() {
+    let (db, store) = test_store().await;
+    own(&db).await;
+    receive(&store, bundle(&[OWN]), "BUNDLE").await;
+    let pending = store.pending_history_bundles().await.unwrap();
+    let played = |id, author| {
+        let mut message = historical(id, Some(author), false, AT - 60);
+        message.status = Some(wa::web_message_info::Status::PLAYED);
+        message
+    };
+    let bytes = compressed(vec![played("THEIRS", OTHER), played("MINE", OWN)]);
+    store.apply_history_bundle(&pending[0], &bytes).unwrap();
+    store.flush().await.unwrap();
+    for (id, from_me) in [("THEIRS", false), ("MINE", true)] {
+        let row = store.message(&jid(GROUP), id).await.unwrap().unwrap();
+        assert_eq!(row.from_me, from_me, "{id}");
+        assert_ne!(row.status, MessageStatus::Played, "{id}");
+        assert_ne!(row.status, MessageStatus::Read, "{id}");
+    }
+}

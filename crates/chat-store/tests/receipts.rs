@@ -1510,3 +1510,82 @@ async fn a_status_view_from_another_device_marks_only_the_named_updates() {
         );
     }
 }
+
+/// The library names no author on a group play, so the store answers from the
+/// one message it holds under that id.
+#[tokio::test]
+async fn a_group_note_played_on_the_phone_is_played_here_and_after_a_restart() {
+    let (db, store) = test_store().await;
+    feed(
+        &store,
+        [
+            message_event(synthetic_voice(), incoming_info(GROUP, PEER, "HEARD", 100)),
+            message_event(
+                synthetic_voice(),
+                incoming_info(GROUP, PEER, "UNHEARD", 101),
+            ),
+            receipt(
+                jid(GROUP),
+                jid("559900000003@s.whatsapp.net"),
+                &["HEARD"],
+                ReceiptType::PlayedSelf,
+                ts(102),
+            ),
+        ],
+    )
+    .await;
+    let reopened = ChatStore::new(&db).await.unwrap();
+    for (id, heard) in [("HEARD", true), ("UNHEARD", false)] {
+        let row = reopened.message(&jid(GROUP), id).await.unwrap().unwrap();
+        assert_eq!(row.status == MessageStatus::Played, heard, "{id}");
+        assert_eq!(
+            reopened.audio_played_receipt_sent(&row).await.unwrap(),
+            heard,
+            "{id}"
+        );
+    }
+}
+
+/// History can say that the phone played a note which is already stored here.
+#[tokio::test]
+async fn history_marks_a_stored_note_as_played_and_never_takes_it_back() {
+    use wa::web_message_info::Status;
+    let history = |status| {
+        let mut key = wa::MessageKey::default();
+        key.remote_jid = Some(PEER.into());
+        key.id = Some("NOTE".into());
+        key.from_me = Some(false);
+        let mut info = wa::WebMessageInfo::default();
+        info.key = MessageField::some(key);
+        info.message = MessageField::some(synthetic_voice());
+        info.message_timestamp = Some(100);
+        info.status = Some(status);
+        let mut entry = wa::HistorySyncMsg::default();
+        entry.message = MessageField::some(info);
+        let mut conversation = wa::Conversation::default();
+        conversation.id = PEER.into();
+        conversation.messages = vec![entry];
+        let mut history = wa::HistorySync::default();
+        history.sync_type = wa::history_sync::HistorySyncType::RECENT;
+        history.conversations = vec![conversation];
+        history_sync_event(history)
+    };
+    let (_db, store) = test_store().await;
+    feed(
+        &store,
+        [message_event(
+            synthetic_voice(),
+            incoming_info(PEER, PEER, "NOTE", 100),
+        )],
+    )
+    .await;
+    for (status, played) in [
+        (Status::READ, false),
+        (Status::PLAYED, true),
+        (Status::READ, true),
+    ] {
+        feed(&store, [history(status)]).await;
+        let row = store.message(&jid(PEER), "NOTE").await.unwrap().unwrap();
+        assert_eq!(row.status == MessageStatus::Played, played);
+    }
+}

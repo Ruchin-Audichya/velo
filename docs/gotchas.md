@@ -1843,6 +1843,12 @@ Non-obvious behaviour, and the reasoning behind it. Read the entry before changi
   or starred outgoing rows that survive the action.
   Ordinary live misses still disappear. A phone echo or server ACK alone is
   still one tick; two ticks require recipient delivery evidence.
+- **Played is one step past read, never instead of it.** For our own voice
+  notes it follows the ticks: in a group it needs everybody. For an incoming
+  one it means this account played it, here or on the phone. A group play from
+  the phone does not name the author, so it counts only for the one message
+  already stored under that id. History shared by another member never says
+  what this account played.
 - **A group receipt is one member's, and the ticks are everybody's.** The
   store files it and moves `messages.status` only when each person who was in
   the group at the time of the message has got that far (`store/group_ticks.rs`).

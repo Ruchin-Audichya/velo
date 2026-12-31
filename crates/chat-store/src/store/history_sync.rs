@@ -560,7 +560,13 @@ pub(super) fn apply_history_message(
                     cs,
                 )?;
                 if from_me && !shared && super::group_ticks::is_group(chat) {
-                    super::group_ticks::file_history(conn, device_id, chat, msg_id, wmi, cs)?;
+                    // A voice note goes one state further than everything else.
+                    let last = if kind == crate::types::MessageKind::VoiceNote.as_str() {
+                        wa::web_message_info::Status::PLAYED
+                    } else {
+                        wa::web_message_info::Status::READ
+                    };
+                    super::group_ticks::file_history(conn, device_id, chat, wmi, last, cs)?;
                 }
                 if shared && stored_row == StoredRow::Inserted {
                     use schema::messages::dsl;
