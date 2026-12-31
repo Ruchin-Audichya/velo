@@ -834,6 +834,7 @@ impl WhatsAppApp {
         self.close_sticker_maker(cx);
         self.close_sticker_hub(cx);
         self.forget_transcripts();
+        self.cancel_labs_confirmation(cx);
         self.close_schedule_picker(cx);
         self.close_scheduled_list(cx);
         self.cancel_chat_confirmation(cx);

@@ -9,6 +9,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable
 
 use super::panes::{on_card, setting_card, setting_row};
 use crate::app::WhatsAppApp;
+use crate::app::labs_confirm::LabsAction;
 use crate::components::ProductIcon;
 use crate::labs::{Labs, Trial};
 use crate::theme::Metrics;
@@ -219,7 +220,7 @@ pub fn render(
                     .on_click(move |checked, _, cx| {
                         let checked = *checked;
                         entity.update(cx, |app, cx| {
-                            app.change_labs(move |labs| labs.enabled = checked, cx)
+                            app.request_labs_action(LabsAction::Master(checked), cx)
                         });
                     }),
             )
@@ -254,7 +255,12 @@ pub fn render(
                         .on_click(move |checked, _, cx| {
                             let checked = *checked;
                             entity.update(cx, |app, cx| {
-                                app.change_labs(move |labs| labs.set_trial(trial, checked), cx)
+                                if trial == Trial::Accounts {
+                                    let action = LabsAction::Accounts(checked);
+                                    app.request_labs_action(action, cx);
+                                } else {
+                                    app.change_labs(|labs| labs.set_trial(trial, checked), cx);
+                                }
                             });
                         }),
                     metrics,
@@ -375,13 +381,18 @@ pub fn render(
             vec![setting_row(
                 crate::tr!(LabsView),
                 Some(crate::tr!(LabsKeepHint)),
-                toggle(
-                    "labs-deleted",
-                    labs.show_deleted,
-                    on,
-                    entity.clone(),
-                    |l, v| l.show_deleted = v,
-                ),
+                Switch::new("labs-deleted")
+                    .checked(labs.show_deleted)
+                    .disabled(!on)
+                    .when(on, |switch| switch.cursor_pointer())
+                    .on_click({
+                        let entity = entity.clone();
+                        move |checked, _, cx| {
+                            entity.update(cx, |app, cx| {
+                                app.request_labs_action(LabsAction::Deleted(*checked), cx)
+                            });
+                        }
+                    }),
                 metrics,
                 cx,
             )],
@@ -671,26 +682,7 @@ pub fn render(
                         .cursor_pointer()
                         .on_click(move |_, _, cx| {
                             reset.update(cx, |app, cx| {
-                                app.change_labs(
-                                    |l| {
-                                        *l = Labs {
-                                            quiet_start: 22,
-                                            quiet_end: 7,
-                                            quick_replies: std::mem::take(&mut l.quick_replies),
-                                            reminders: std::mem::take(&mut l.reminders),
-                                            voice_speed: l.voice_speed,
-                                            auto_download: l.auto_download,
-                                            no_link_previews: l.no_link_previews,
-                                            no_update_checks: l.no_update_checks,
-                                            no_snow: l.no_snow,
-                                            no_taskbar_snow: l.no_taskbar_snow,
-                                            download_updates: l.download_updates,
-                                            dictation_language: l.dictation_language.take(),
-                                            ..Labs::default()
-                                        }
-                                    },
-                                    cx,
-                                )
+                                app.request_labs_action(LabsAction::Reset, cx)
                             });
                         }),
                     metrics,

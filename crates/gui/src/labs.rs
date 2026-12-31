@@ -50,6 +50,11 @@ pub struct Labs {
     pub favourite_stickers: Vec<String>,
     /// The master switch.
     pub enabled: bool,
+    /// Remember the two scheduling warnings independently until Labs is reset.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub schedule_confirmed: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub repeat_confirmed: bool,
     /// Ghost mode: read chats without sending blue ticks.
     pub hide_read_receipts: bool,
     /// Ghost mode: never show "typing…" or "recording…" to others.
@@ -169,6 +174,22 @@ impl Trial {
 }
 
 impl Labs {
+    pub fn scheduling_confirmed(&self, repeating: bool) -> bool {
+        if repeating {
+            self.repeat_confirmed
+        } else {
+            self.schedule_confirmed
+        }
+    }
+
+    pub fn confirm_scheduling(&mut self, repeating: bool) {
+        if repeating {
+            self.repeat_confirmed = true;
+        } else {
+            self.schedule_confirmed = true;
+        }
+    }
+
     /// Whether a feature on trial is in force.
     pub fn tries(&self, trial: Trial) -> bool {
         self.on(self.trials.contains(&trial))

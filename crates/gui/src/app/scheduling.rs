@@ -127,15 +127,62 @@ impl WhatsAppApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(picker) = self.schedule_picker.take() else {
+        let Some(picker) = self.schedule_picker.as_ref() else {
             return;
         };
         if at <= velo_core::clock::now_utc().with_timezone(&Local) {
             self.notify_user(crate::tr!(ChooseFutureTime), notices::Tone::Problem, cx);
-            self.schedule_picker = Some(picker);
+            return;
+        }
+        if self.selected_chat.as_ref() != Some(&picker.jid) {
+            return;
+        }
+        let repeating = picker.repeat.is_some();
+        if crate::labs::current().scheduling_confirmed(repeating) {
+            self.submit_schedule(at, window, cx);
+            return;
+        }
+        let date = picker.date.clone();
+        let repeat = picker.repeat;
+        let prompt = super::labs_confirm::Prompt::Schedule {
+            when: when_label(at.timestamp_millis()),
+            repeating,
+        };
+        self.ask_labs(
+            prompt,
+            move |app, window, cx| {
+                // Only submit the picker the user reviewed.
+                if app.schedule_picker.as_ref().is_some_and(|picker| {
+                    picker.date == date
+                        && picker.repeat == repeat
+                        && app.selected_chat.as_ref() == Some(&picker.jid)
+                }) {
+                    let saved = crate::labs::update(|labs| labs.confirm_scheduling(repeating));
+                    if let Err(error) = saved {
+                        let message = crate::tr!(labs_not_saved, error);
+                        app.notify_user(message, notices::Tone::Problem, cx);
+                    }
+                    app.submit_schedule(at, window, cx);
+                }
+            },
+            cx,
+        );
+    }
+
+    fn submit_schedule(
+        &mut self,
+        at: chrono::DateTime<Local>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if at <= velo_core::clock::now_utc().with_timezone(&Local) {
+            self.notify_user(crate::tr!(ChooseFutureTime), notices::Tone::Problem, cx);
             return;
         }
         let Some(client) = self.client.as_ref() else {
+            return;
+        };
+        let Some(picker) = self.schedule_picker.take() else {
             return;
         };
         let at_ms = at.timestamp_millis();
@@ -545,6 +592,27 @@ pub(crate) fn render_scheduled_strip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn cancelling_a_schedule_keeps_the_picker_and_draft(clock: &mut gpui::TestAppContext) {
+        let (mut cx, app) = super::super::body::tests::connected_app_fixture(clock);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.open_schedule_picker("draft".into(), window, cx);
+                for repeat in [None, Some(velo_ipc::Repeat::Weekly)] {
+                    app.schedule_picker.as_mut().unwrap().repeat = repeat;
+                    let now = velo_core::clock::now_utc().with_timezone(&Local);
+                    app.schedule_at(now + chrono::Duration::hours(1), window, cx);
+                    assert!(app.labs_confirmation.is_some());
+                    app.close_overlay(window, cx);
+                    assert!(app.labs_confirmation.is_none());
+                    let picker = app.schedule_picker.as_ref().unwrap();
+                    assert_eq!(picker.text, "draft");
+                    assert_eq!(picker.repeat, repeat);
+                }
+            });
+        });
+    }
 
     #[test]
     fn a_typed_time_is_read_in_either_clock() {

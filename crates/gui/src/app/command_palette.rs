@@ -126,6 +126,27 @@ impl WhatsAppApp {
         cx: &mut Context<Self>,
     ) {
         self.command_palette = None;
+        if matches!(
+            command,
+            PaletteCommand::FocusMode(true) | PaletteCommand::GhostForAnHour
+        ) && !crate::labs::current().enabled
+        {
+            self.ask_labs(
+                super::labs_confirm::Prompt::Enable,
+                move |app, window, cx| app.apply_palette_command(command, window, cx),
+                cx,
+            );
+            return;
+        }
+        self.apply_palette_command(command, window, cx);
+    }
+
+    fn apply_palette_command(
+        &mut self,
+        command: PaletteCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match command {
             PaletteCommand::OpenChat(jid) => {
                 // A row can outlive a change to the local privacy settings.
