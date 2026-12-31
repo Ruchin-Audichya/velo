@@ -13,6 +13,7 @@ use gpui_component::{Icon, IconName};
 use crate::app::WhatsAppApp;
 use crate::components::avatar::Presence;
 use crate::responsive::ResponsiveLayout;
+use crate::theme::ActiveProductTheme as _;
 use crate::theme::Metrics;
 use velo_core::{Availability, Chat, GroupRoster, TypingSummary};
 
