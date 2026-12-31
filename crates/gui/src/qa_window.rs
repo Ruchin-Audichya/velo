@@ -299,7 +299,10 @@ fn capture(window: &mut Window, cx: &mut App, state: &mut Value) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use gpui::{AnyWindowHandle, TestAppContext, px, size};
+    use serde_json::json;
+
+    use super::{Preview, resize_preview};
 
     #[gpui::test]
     async fn resize_reports_the_measured_size(cx: &mut gpui::TestAppContext) {
