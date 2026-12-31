@@ -214,8 +214,3 @@ footer p { width: 100%; font-size: .95rem; }
 @media(forced-colors:active) {
   .primary,.choices a[aria-current],.track { border: 2px solid ButtonText; }
 }
-
-.new-20 img { display: block; width: 100%; height: auto; }
-.new-20 .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; margin-top: 1.25rem; }
-@media (max-width: 60rem) { .new-20 .cards { grid-template-columns: 1fr 1fr; gap: .75rem; } }
-@media (max-width: 36rem) { .new-20 .cards { grid-template-columns: 1fr; } }
