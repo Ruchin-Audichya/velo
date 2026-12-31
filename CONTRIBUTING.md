@@ -12,6 +12,15 @@ Thanks for wanting to help. Velo is a native WhatsApp client for Windows, Linux 
 
 For anything big (a new screen, a protocol change, a new dependency), open an issue to talk it through before writing code. That saves you from building something that can't be merged.
 
+## Winter of Code Social (WOCS)
+
+Velo has been accepted for [Winter of Code Social 2026](https://woc.codesocial.tech/). Registered participants are welcome to help with real, useful improvements.
+
+- Start with [WOCS issues](https://github.com/Ruchin-Audichya/velo/labels/wocs), and comment with the task you want to work on before starting. Agree on a small scope with a maintainer or mentor; existing claims take priority.
+- AI-assisted contributions are welcome. Understand and be able to explain every change, review generated code yourself, test it, and disclose meaningful AI assistance in your PR. Never share private messages, session data, credentials, or personal information with AI tools or in PRs. No speculative or mass-generated PRs.
+- For eligible PRs from registered WOCS participants, a maintainer or mentor assigns the exact label `wocs` plus one of `level 1` (small, 2 points), `level 2` (moderate, 5 points), or `level 3` (complex, 11 points). Check both labels before merging. Issue labels are guidance; the actual PR level is based on the contribution.
+- The contribution guide and normal review, test, and privacy requirements still apply. Leaderboard credit depends on the program's tracking system; acceptance alone does not guarantee credit.
+
 ## Set up
 
 Read [the build guide](docs/building.md) for platform requirements and the separate web toolchain. For native development you need
