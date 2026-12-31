@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use gpui::{
-    App, Entity, IntoElement, ParentElement, SharedString, Styled, div, prelude::FluentBuilder as _,
+    App, Entity, InteractiveElement as _, IntoElement, ParentElement, SharedString, Styled, div,
+    prelude::FluentBuilder as _,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -16,6 +17,7 @@ use crate::responsive::ResponsiveLayout;
 use crate::theme::Metrics;
 use velo_core::{Availability, Chat, GroupRoster, TypingSummary};
 
+use super::floating_bar::bar_row;
 use super::{Avatar, ProductIcon, parts};
 
 /// Only plain PN/LID user JIDs can receive a call (not groups, broadcast
@@ -231,28 +233,17 @@ pub fn render_chat_header(
         }
     };
 
-    div()
-        .h(layout.header_height())
-        .flex_shrink_0()
-        .flex()
-        .items_center()
+    // The picture is as far from the bar's round end as from its long sides.
+    let lead = if layout.show_back_button() {
+        metrics.space_md()
+    } else {
+        (layout.header_height() - metrics.avatar_header()) * 0.5 - metrics.hairline()
+    };
+    bar_row(layout.header_height(), metrics)
         .justify_between()
         .gap(metrics.space_lg())
-        .pl(layout.padding())
+        .pl(lead)
         .pr(metrics.space_lg())
-        .bg(crate::theme::material::panel_in(
-            crate::theme::material::Area::Page,
-            cx,
-            cx.theme().sidebar,
-        ))
-        .mx(metrics.space_sm())
-        .my(metrics.space_xs())
-        .rounded(metrics.radius_xl())
-        // A shadow lies under the whole card and would grey a see-through one.
-        .when(
-            !crate::theme::material::shows(crate::theme::material::Area::Page, cx),
-            |el| el.shadow_sm(),
-        )
         .child(render_identity(
             chat, name, subtitle, presence, &entity, layout, metrics, media, cx,
         ))
@@ -321,6 +312,7 @@ fn render_identity(
                 .ghost()
                 .tooltip(label)
                 .accessibility_label(accessible)
+                .debug_selector(|| "header-identity".into())
                 .tab_stop(true)
                 .p_0()
                 .h(metrics.avatar_header() + metrics.space_xs())
@@ -329,38 +321,47 @@ fn render_identity(
                 .flex_1()
                 .min_w_0()
                 .items_center()
-                .gap(metrics.space_lg())
                 .cursor_pointer()
                 .on_click(move |_, _, cx| {
                     info_entity.update(cx, |app, cx| app.toggle_contact_info(cx))
                 })
+                // In a row of its own: a button puts its own space between its parts.
                 .child(
-                    Avatar::new(chat.jid.clone(), &chat.name, metrics.avatar_header())
-                        .group(chat.is_group)
-                        .picture(chat.avatar_cache_key.clone(), media)
-                        .presence(presence)
-                        .on(cx.theme().sidebar),
-                )
-                .child(
-                    parts::detail_stack()
-                        .gap(metrics.space_xxs())
+                    div()
+                        .flex()
+                        .w_full()
+                        .min_w_0()
+                        .items_center()
+                        .gap(metrics.space_lg())
                         .child(
-                            parts::one_line()
-                                .text_size(metrics.text_strong())
-                                .text_color(cx.theme().foreground)
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child(name),
+                            Avatar::new(chat.jid.clone(), &chat.name, metrics.avatar_header())
+                                .group(chat.is_group)
+                                .picture(chat.avatar_cache_key.clone(), media)
+                                .presence(presence)
+                                .on(cx.theme().popover),
                         )
-                        .children(subtitle.map(|(text, is_typing)| {
-                            parts::one_line()
-                                .text_size(metrics.text_small())
-                                .text_color(if is_typing {
-                                    cx.theme().primary
-                                } else {
-                                    cx.theme().muted_foreground
-                                })
-                                .child(text)
-                        })),
+                        .child(
+                            parts::detail_stack()
+                                .gap(metrics.space_xxs())
+                                .child(
+                                    parts::one_line()
+                                        .debug_selector(|| "header-name".into())
+                                        .text_size(metrics.text_strong())
+                                        .text_color(cx.theme().foreground)
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .child(name),
+                                )
+                                .children(subtitle.map(|(text, is_typing)| {
+                                    parts::one_line()
+                                        .text_size(metrics.text_small())
+                                        .text_color(if is_typing {
+                                            cx.theme().primary
+                                        } else {
+                                            cx.theme().muted_foreground
+                                        })
+                                        .child(text)
+                                })),
+                        ),
                 )
         })
 }
@@ -509,6 +510,7 @@ fn render_overflow_menu(
         layout.icon_button_size(),
     )
     .cursor_pointer()
+    .debug_selector(|| "header-menu".into())
     .dropdown_menu(move |menu, _window, _cx| {
         let search_entity = search_entity.clone();
         let call_entity = call_entity.clone();

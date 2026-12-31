@@ -913,6 +913,8 @@ translation! {
     MenuQuitVelo => "Veloを終了";
     MenuWindow => "ウインドウ";
     MenuMinimize => "しまう";
+    Link => "リンク";
+    Location => "位置情報";
 }
 
 sentences! {

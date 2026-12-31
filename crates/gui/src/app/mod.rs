@@ -65,6 +65,7 @@ pub(crate) mod reactors;
 mod recording;
 mod recovery;
 pub(crate) mod reminders;
+mod reply_target;
 #[cfg(test)]
 mod run_picture_tests;
 mod saved_drafts;
@@ -527,6 +528,7 @@ pub struct DeleteSentMessage {
     pub for_everyone: bool,
 }
 
+use crate::components::input_area_view::ReplyTarget;
 use crate::components::{
     AccountSummary, InputAreaEvent, InputAreaView, ReplyDraft, new_timeline_state,
 };
@@ -1183,6 +1185,9 @@ pub struct WhatsAppApp {
     /// What `message_list` was last reset or spliced for, so a new message
     /// extends it and a new conversation replaces it.
     timeline_anchor: Option<TimelineAnchor>,
+    /// How much of the timeline's head lies behind the bar with the name, so a
+    /// row scrolled to can be put below it.
+    timeline_cover: gpui::Pixels,
     /// Isolated input area view (has its own render cycle for performance)
     input_area: Option<Entity<InputAreaView>>,
     file_drop_listener: Option<crate::platform::drop::Listener>,
@@ -2152,6 +2157,7 @@ impl WhatsAppApp {
             for_me_waiting: Default::default(),
             pending_unread_scroll: false,
             timeline_anchor: None,
+            timeline_cover: gpui::Pixels::ZERO,
             input_area: None,
             file_drop_listener: None,
             composing_chat: None,
@@ -2919,6 +2925,7 @@ impl WhatsAppApp {
             self.demand_people(poll_voters);
         }
 
+        self.timeline_cover = layout.name_bar_cover();
         self.sync_timeline(
             chat_jid,
             &rows,
@@ -2932,7 +2939,7 @@ impl WhatsAppApp {
             && self.selected_chat.as_deref() == Some(chat_jid)
             && let Some(row) = rows.unread_divider_row()
         {
-            self.message_list.scroll_to_reveal_item(row);
+            self.reveal_timeline_row(row);
             self.pending_unread_scroll = false;
         }
         rows
@@ -3129,10 +3136,7 @@ impl WhatsAppApp {
                 let anchor = survivor.filter(|_| inside || above_a_page);
                 self.message_list.splice(at..at + removed, added);
                 if let Some(item_ix) = anchor {
-                    self.message_list.scroll_to(gpui::ListOffset {
-                        item_ix,
-                        offset_in_item: gpui::px(0.),
-                    });
+                    self.put_timeline_row_first(item_ix);
                 }
                 // Only while the measurements outside it still describe those
                 // rows: a window resized in the same frame is one where they
@@ -3569,6 +3573,7 @@ impl WhatsAppApp {
             input.update(cx, |view, cx| {
                 view.set_reply(None, cx);
                 view.set_edit_state(false, false, cx);
+                view.finish_motion(cx);
                 view.forget_recent_media(cx);
                 view.swap_text("", window, cx);
             });
@@ -4509,6 +4514,9 @@ impl WhatsAppApp {
             self.cancel_reply(cx);
         }
         if self.selected_chat.as_deref() != Some(jid.as_str()) {
+            if let Some(input) = &self.input_area {
+                input.update(cx, |view, cx| view.finish_motion(cx));
+            }
             self.open_unread = None;
             self.for_me_waiting.clear();
             self.pending_unread_scroll = false;
@@ -4933,6 +4941,7 @@ impl WhatsAppApp {
             InputAreaEvent::CancelReply => {
                 self.cancel_reply(cx);
             }
+            InputAreaEvent::OpenScheduled => self.open_scheduled_list(cx),
             InputAreaEvent::StartedTyping => {
                 // Send "composing" presence
                 if let Some(jid) = &self.selected_chat {
@@ -4982,16 +4991,20 @@ impl WhatsAppApp {
     /// Ask what the site behind a link being written says about itself.
     fn preview_link(&mut self, target: String, cx: &mut Context<Self>) {
         let Some(client) = self.client.as_ref().filter(|_| self.is_connected()) else {
+            if let Some(input) = self.input_area.clone() {
+                input.update(cx, |view, cx| view.no_link_preview(&target, cx));
+            }
             return;
         };
         let answer = client.preview_link(target.clone());
         cx.spawn(async move |app, cx| {
-            let Ok(Some(preview)) = answer.await else {
-                return;
-            };
+            let preview = answer.await.ok().flatten();
             let _ = app.update(cx, |app, cx| {
                 if let Some(input) = app.input_area.clone() {
-                    input.update(cx, |view, cx| view.set_link_preview(&target, *preview, cx));
+                    input.update(cx, |view, cx| match preview {
+                        Some(preview) => view.set_link_preview(&target, *preview, cx),
+                        None => view.no_link_preview(&target, cx),
+                    });
                 }
             });
         })
@@ -6805,16 +6818,17 @@ impl Render for WhatsAppApp {
         // out of here, so the clock taking a line down repaints the stack and
         // asks nothing of the conversation underneath it; the stack draws
         // nothing at all while it is empty.
+        let layout = self.responsive_layout(window, cx);
         let conversation_strip = !self.showing_settings(cx)
             && self.destination.has_conversations()
-            && self.responsive_layout(window, cx).show_chat_area()
+            && layout.show_chat_area()
             && self.selected_destination_jid().is_some();
         // The message box keeps its corner: its buttons are there, and a
         // notice over them blocks sending for as long as it is up.
         let notice_lift = self
             .input_area()
             .filter(|_| conversation_strip)
-            .map_or(gpui::Pixels::ZERO, |input| input.read(cx).drawn_height());
+            .map_or(gpui::Pixels::ZERO, |input| input.read(cx).reaches());
         // Below the bar of the conversation, whose buttons stay in reach.
         let cards_top = if conversation_strip {
             self.responsive_layout(window, cx).header_height() + cx.product().metrics.space_xxl()
@@ -6825,12 +6839,7 @@ impl Render for WhatsAppApp {
             self.offline_recovery()
                 .filter(|_| !conversation_strip)
                 .map(|recovery| {
-                    crate::views::render_offline_strip(
-                        entity.clone(),
-                        recovery,
-                        cx.product().metrics,
-                        cx,
-                    )
+                    crate::views::render_offline_strip(entity.clone(), recovery, layout, cx)
                 });
         #[cfg(not(target_family = "wasm"))]
         let window_bar = Some(crate::components::render_window_bar(

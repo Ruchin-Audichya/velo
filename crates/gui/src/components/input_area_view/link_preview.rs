@@ -5,13 +5,14 @@
 
 use std::time::Duration;
 
-use gpui::{App, Context, Entity, Task, div, img, prelude::*};
-use gpui_component::{IconName, Sizable as _, button::Button, button::ButtonVariants as _};
+use gpui::{App, Context, Pixels, SharedString, Task, div, prelude::*};
+use gpui_component::button::Button;
+use gpui_component::{ActiveTheme as _, Icon, IconName};
 
-use super::{InputAreaEvent, InputAreaView};
-use crate::components::message_bubble::cards::link_words;
+use super::{InputAreaEvent, InputAreaView, ReplyPicture, tool};
+use crate::components::parts;
 use crate::retained_image::RetainedImage;
-use crate::theme::Metrics;
+use crate::theme::{ActiveProductTheme as _, Metrics, Rgb};
 use velo_core::{LinkPreview, link_host};
 
 /// Long enough that an address typed by hand is asked for once, whole.
@@ -21,13 +22,15 @@ const SETTLE: Duration = Duration::from_millis(600);
 pub(super) struct Draft {
     link: Option<Link>,
     /// The wait before asking. Dropped to cancel it.
-    settle: Option<Task<()>>,
+    _settle: Option<Task<()>>,
 }
 
 struct Link {
     /// As it stands in the text, which is what the message must name.
     written: String,
     target: String,
+    /// Its site was asked and has not answered yet.
+    asked: bool,
     found: Option<(LinkPreview, Option<RetainedImage>)>,
     /// Turned down by the writer, which an answer still on its way respects.
     dismissed: bool,
@@ -70,25 +73,48 @@ impl InputAreaView {
             link: Some(Link {
                 written: written.to_owned(),
                 target,
+                asked: false,
                 found: None,
                 dismissed: false,
             }),
-            settle: Some(cx.spawn(async move |view, cx| {
+            _settle: Some(cx.spawn(async move |view, cx| {
                 cx.background_executor().timer(SETTLE).await;
-                let _ = view.update(cx, |_, cx| cx.emit(InputAreaEvent::PreviewLink(asked)));
+                let _ = view.update(cx, |view, cx| {
+                    if let Some(link) = &mut view.link.link {
+                        link.asked = true;
+                    }
+                    view.follow_part(cx);
+                    cx.emit(InputAreaEvent::PreviewLink(asked));
+                });
             })),
         };
     }
 
     fn forget_link(&mut self, cx: &mut Context<Self>) {
-        let shown = self
-            .link
-            .link
-            .take()
-            .is_some_and(|link| link.found.is_some());
-        self.link.settle = None;
+        let shown = self.link_part().is_some();
+        self.link = Draft::default();
         if shown {
-            cx.notify();
+            self.follow_part(cx);
+        }
+    }
+
+    /// As it is while the site is asked, for the review.
+    #[cfg(all(test, any(target_os = "windows", target_os = "linux")))]
+    pub fn review_looking_up(&mut self, cx: &mut Context<Self>) {
+        if let Some(link) = &mut self.link.link {
+            link.asked = true;
+        }
+        self.link._settle = None;
+        self.follow_part(cx);
+    }
+
+    /// The site of `target` has nothing to say, or did not answer.
+    pub fn no_link_preview(&mut self, target: &str, cx: &mut Context<Self>) {
+        if let Some(link) = &mut self.link.link
+            && link.target == target
+        {
+            link.asked = false;
+            self.follow_part(cx);
         }
     }
 
@@ -113,7 +139,7 @@ impl InputAreaView {
             ))
         });
         link.found = Some((preview, picture));
-        cx.notify();
+        self.follow_part(cx);
     }
 
     /// Send the link on its own. It stays known, so it is not asked about
@@ -123,51 +149,132 @@ impl InputAreaView {
             link.found = None;
             link.dismissed = true;
         }
-        cx.notify();
+        self.follow_part(cx);
     }
 
     /// The preview to send with `text`, taken out of the composer.
-    pub(super) fn take_link_preview(&mut self, text: &str) -> Option<LinkPreview> {
-        let (preview, _) = std::mem::take(&mut self.link).link?.found?;
+    pub(super) fn take_link_preview(
+        &mut self,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<LinkPreview> {
+        let link = std::mem::take(&mut self.link).link;
+        self.follow_part(cx);
+        let (preview, _) = link?.found?;
         (preview.target_in(text).is_some() && !crate::labs::current().no_link_previews)
             .then_some(preview)
     }
 
+    /// The link over the field, from the moment its site is asked until the
+    /// site had nothing to say or the writer turned it down.
+    pub(super) fn link_part(&self) -> Option<LinkPart> {
+        let link = self.link.link.as_ref().filter(|link| !link.dismissed)?;
+        let site = link_host(&link.target)
+            .unwrap_or_default()
+            .to_owned()
+            .into();
+        match &link.found {
+            Some((preview, picture)) => Some(LinkPart {
+                site,
+                title: (!preview.title.is_empty()).then(|| preview.title.clone().into()),
+                picture: picture.clone(),
+            }),
+            None => link.asked.then_some(LinkPart {
+                site,
+                title: None,
+                picture: None,
+            }),
+        }
+    }
+
+    /// The same in the box itself, where the place over it is a reply's.
     pub(super) fn render_link_preview(
         &self,
-        entity: Entity<Self>,
+        cell: Pixels,
         metrics: Metrics,
-        cx: &App,
+        cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        let link = self.link.link.as_ref()?;
-        let (preview, picture) = link.found.as_ref()?;
-        let host = link_host(&link.target).unwrap_or_default().to_owned();
+        self.reply.as_ref()?;
+        let link = self.link_part()?;
+        let ground = cx.product().palette.elevated;
         Some(
             div()
                 .debug_selector(|| "composer-link-preview".into())
                 .flex()
                 .items_center()
-                .gap(metrics.space_md())
                 .pb(metrics.space_md())
-                .children(picture.as_ref().map(|picture| {
-                    img(picture.card_source())
-                        .size(metrics.media_control())
-                        .flex_shrink_0()
-                        .rounded(metrics.radius_sm())
-                        .object_fit(gpui::ObjectFit::Cover)
-                }))
-                .child(link_words(preview, host, 1, metrics, cx))
                 .child(
-                    Button::new("remove-link-preview")
-                        .icon(IconName::Close)
-                        .ghost()
-                        .xsmall()
-                        .tooltip(crate::tr!(RemoveLinkPreview))
-                        .cursor_pointer()
-                        .on_click(move |_, _, cx| {
-                            entity.update(cx, |view, cx| view.dismiss_link_preview(cx));
-                        }),
-                ),
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .justify_center()
+                        .size(cell)
+                        .child(link.front(ground, metrics, cx)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .pl(metrics.composer_words_start())
+                        .pr(metrics.composer_words_end())
+                        .text_size(metrics.reply_part_text())
+                        .line_height(metrics.reply_part_line())
+                        .child(
+                            parts::one_line()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .child(link.name()),
+                        )
+                        .children(link.line(metrics, cx)),
+                )
+                .child(self.link_close(cell, cx)),
+        )
+    }
+
+    pub(super) fn link_close(&self, cell: Pixels, cx: &mut Context<Self>) -> Button {
+        tool(
+            "remove-link-preview",
+            Icon::new(IconName::Close),
+            crate::tr!(RemoveLinkPreview),
+            cell,
+        )
+        .text_color(cx.theme().muted_foreground)
+        .cursor_pointer()
+        .on_click(cx.listener(|view, _, _, cx| view.dismiss_link_preview(cx)))
+    }
+}
+
+/// A link that is being written, as it is drawn over the field.
+#[derive(Clone)]
+pub(super) struct LinkPart {
+    pub site: SharedString,
+    /// Nothing while its site is asked.
+    title: Option<SharedString>,
+    picture: Option<RetainedImage>,
+}
+
+impl LinkPart {
+    pub(super) fn name(&self) -> SharedString {
+        self.title.clone().unwrap_or_else(|| self.site.clone())
+    }
+
+    /// Its site, once there is a title to stand over it.
+    pub(super) fn line(&self, metrics: Metrics, cx: &App) -> Option<gpui::AnyElement> {
+        self.title.as_ref()?;
+        Some(super::reply_part::words(self.site.clone(), metrics, cx).into_any_element())
+    }
+
+    pub(super) fn front(&self, ground: Rgb, metrics: Metrics, cx: &App) -> gpui::AnyElement {
+        let picture = ReplyPicture::Link(self.picture.as_ref().map(RetainedImage::card_source));
+        let palette = cx.product().palette;
+        let hue = palette.legible(palette.primary, ground);
+        super::reply_part::render_picture(
+            &picture,
+            hue,
+            ground,
+            metrics.composer_cell(),
+            metrics,
+            cx,
         )
     }
 }
@@ -213,6 +320,12 @@ mod tests {
             assert_eq!(std::mem::take(&mut events.borrow_mut().0), [PAGE]);
             cx.update_window(*window, |_, window, cx| {
                 input.update(cx, |view, cx| {
+                    // Shown while it is looked up, and gone if nothing is
+                    // found, unless the answer was about another one.
+                    view.no_link_preview("https://elsewhere.example", cx);
+                    assert!(view.link_part().is_some());
+                    view.no_link_preview(PAGE, cx);
+                    assert!(view.link_part().is_none());
                     let answer = LinkPreview::new(PAGE, "A page", "").unwrap();
                     view.set_link_preview("https://elsewhere.example", answer.clone(), cx);
                     assert!(view.link.link.as_ref().unwrap().found.is_none());

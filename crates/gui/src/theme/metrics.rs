@@ -334,7 +334,8 @@ tokens! {
     /// Where two bubbles of one run meet: tighter than the tail, so the run
     /// reads as one group and still ends on it.
     radius_bubble_joint = scaled(4.0);
-    /// Floating message field and its inset highlight.
+    /// The bars floating over a conversation, the message box being one of
+    /// them, and their inset highlight.
     composer_radius = dense(30.0);
 
     // ---- type ---------------------------------------------------------
@@ -400,7 +401,23 @@ tokens! {
     mobile_header_height = dense(56.0);
     /// The composer's slot. `InputAreaView` is given this rather than owning a
     /// constant of its own, which is what used to clip it by 6px on mobile.
-    composer_height = dense(62.0);
+    composer_height = dense(60.0);
+    /// The square each tool of the message box stands in. Its glyph is half
+    /// of it, and what is left of the box's height is the space to its edges.
+    composer_cell = dense(40.0);
+    /// From a tool to the words beside it, and from the words to the next.
+    /// The first puts them under the name in the bar above the conversation.
+    composer_words_start = dense(11.0);
+    composer_words_end = dense(8.0);
+    /// The accent line around the message box when it is reached by keyboard.
+    composer_focus_line = scaled(1.5);
+    /// Between the message box and the part above it that shows what is being
+    /// answered or edited, and the corners they turn to each other.
+    reply_part_gap = dense(3.0);
+    reply_part_joint = dense(5.0);
+    /// The name and the line in that part.
+    reply_part_text = scaled(13.5);
+    reply_part_line = scaled(19.0);
     /// Mobile keeps a full touch target plus its padding, and no more.
     composer_height_mobile = dense(56.0);
     /// The floor for a pointer target on touch.

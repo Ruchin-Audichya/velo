@@ -913,6 +913,8 @@ translation! {
     MenuQuitVelo => "Esci da Velo";
     MenuWindow => "Finestra";
     MenuMinimize => "Contrai";
+    Link => "Link";
+    Location => "Posizione";
 }
 
 sentences! {

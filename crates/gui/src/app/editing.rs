@@ -66,7 +66,7 @@ impl WhatsAppApp {
             return;
         };
         let previous_text = input.update(cx, |view, cx| {
-            view.set_edit_state(true, false, cx);
+            view.begin_edit(&text, cx);
             view.swap_content(text.into(), window, cx)
         });
         self.edit_revision = self.edit_revision.wrapping_add(1);

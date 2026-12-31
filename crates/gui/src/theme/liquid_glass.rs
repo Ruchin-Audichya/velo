@@ -350,7 +350,10 @@ fn glint(x: f32, y: f32) -> u8 {
 
 /// Two immutable alpha masks shared by every composer, independent of its
 /// width, text and attachment count. Only the GPUI quad scales with the rem.
-pub fn composer_glints(el: gpui::Div, cx: &App) -> gpui::Div {
+///
+/// `lit` says which of the top left and the bottom right corner have the full
+/// round the masks are cut for.
+pub fn composer_glints(el: gpui::Div, lit: [bool; 2], cx: &App) -> gpui::Div {
     use gpui::ParentElement as _;
     use std::sync::{Arc, OnceLock};
     if !clear(cx) {
@@ -372,15 +375,20 @@ pub fn composer_glints(el: gpui::Div, cx: &App) -> gpui::Div {
         })
     });
     let radius = cx.product().metrics.composer_radius();
-    el.relative()
-        .children(masks.iter().enumerate().map(|(i, mask)| {
-            let corner = gpui::img(mask.clone()).absolute().size(radius);
-            if i == 0 {
-                corner.top_0().left_0().opacity(0.52)
-            } else {
-                corner.bottom_0().right_0().opacity(0.36)
-            }
-        }))
+    el.relative().children(
+        masks
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| lit[*i])
+            .map(|(i, mask)| {
+                let corner = gpui::img(mask.clone()).absolute().size(radius);
+                if i == 0 {
+                    corner.top_0().left_0().opacity(0.52)
+                } else {
+                    corner.bottom_0().right_0().opacity(0.36)
+                }
+            }),
+    )
 }
 
 #[cfg(test)]

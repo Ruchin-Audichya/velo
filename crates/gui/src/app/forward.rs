@@ -472,7 +472,7 @@ impl WhatsAppApp {
         &mut self,
         jid: String,
         name: Option<String>,
-        about: Option<ReplyDraft>,
+        about: Option<(ReplyDraft, ReplyTarget)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -508,7 +508,7 @@ impl WhatsAppApp {
         &mut self,
         jid: String,
         name: Option<String>,
-        about: Option<ReplyDraft>,
+        about: Option<(ReplyDraft, ReplyTarget)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {

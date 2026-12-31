@@ -404,14 +404,13 @@ impl InputAreaView {
     ) -> Option<impl IntoElement + use<>> {
         velo_speech::supported().then(|| {
             let enabled = !self.edit_pending;
-            parts::icon_button(
+            tool(
                 "dictate",
                 Icon::new(ProductIcon::VoiceTyping),
                 crate::tr!(VoiceTyping),
                 control,
             )
             .debug_selector(|| "dictate".into())
-            .text_color(cx.theme().primary)
             .disabled(!enabled)
             .when(enabled, |button| button.cursor_pointer())
             .on_click(cx.listener(|view, _, window, cx| view.press_dictation(window, cx)))
@@ -423,17 +422,16 @@ impl InputAreaView {
     pub(super) fn render_dictation_controls(
         &self,
         control: gpui::Pixels,
-        metrics: Metrics,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let finishing =
             matches!(&self.dictation.state, State::Listening(listening) if listening.finishing);
         div()
             .flex()
+            .flex_shrink_0()
             .items_center()
-            .gap(metrics.space_md())
             .child(
-                parts::icon_button(
+                tool(
                     "dictation-discard",
                     Icon::new(IconName::Close),
                     crate::tr!(VoiceTypingDiscard),
@@ -448,6 +446,9 @@ impl InputAreaView {
             .child(
                 Button::new("dictation-done")
                     .icon(IconName::Check)
+                    // Its glyph is three quarters of this: half the cell, as
+                    // in the tools, and so is the wheel that takes its place.
+                    .with_size(control * (2. / 3.))
                     .primary()
                     .accessibility_label(crate::tr!(VoiceTypingFinish))
                     .tooltip(crate::tr!(VoiceTypingFinish))

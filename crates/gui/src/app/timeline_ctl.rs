@@ -53,6 +53,40 @@ impl WhatsAppApp {
         &self.call_focus
     }
 
+    /// Scroll the timeline so that a row is the first below the bar with the
+    /// name.
+    ///
+    /// The place is given as one above the row, since the rows up there may not
+    /// have been measured yet; the timeline settles it once they are.
+    pub(super) fn put_timeline_row_first(&self, item_ix: usize) {
+        // The first row brings the room for the bar itself.
+        let offset_in_item = if item_ix == 0 {
+            gpui::Pixels::ZERO
+        } else {
+            -self.timeline_cover
+        };
+        self.message_list.scroll_to(gpui::ListOffset {
+            item_ix,
+            offset_in_item,
+        });
+    }
+
+    /// Scroll the timeline as little as it takes to have a row in full view,
+    /// clear of both bars.
+    pub(super) fn reveal_timeline_row(&self, item_ix: usize) {
+        let list = &self.message_list;
+        let line = list.viewport_bounds().top() + self.timeline_cover;
+        let above = item_ix <= list.logical_scroll_top().item_ix
+            || list
+                .bounds_for_item(item_ix)
+                .is_some_and(|bounds| bounds.top() < line);
+        if above {
+            self.put_timeline_row_first(item_ix);
+        } else {
+            list.scroll_to_reveal_item(item_ix);
+        }
+    }
+
     /// Scroll the timeline to a message, for the jump out of a quote.
     ///
     /// A quote is a snapshot, so the original may not be loaded — it can be
@@ -76,7 +110,7 @@ impl WhatsAppApp {
         drop(cache);
 
         if let Some((item_ix, line)) = found {
-            self.message_list.scroll_to_reveal_item(item_ix);
+            self.reveal_timeline_row(item_ix);
             // A long block of files may be taller than the view, and then its
             // edge is not where this file is.
             if line > 1 {
@@ -84,7 +118,7 @@ impl WhatsAppApp {
                 let height = metrics.file_page_height() + metrics.space_xl() * 2.;
                 self.message_list.scroll_to(gpui::ListOffset {
                     item_ix,
-                    offset_in_item: height * (line - 1) as f32,
+                    offset_in_item: height * (line - 1) as f32 - self.timeline_cover,
                 });
             }
             cx.notify();
@@ -156,10 +190,10 @@ impl WhatsAppApp {
             return;
         }
         self.cancel_message_edit(window, cx);
-        let Some(draft) = self.reply_draft(message_id) else {
+        let Some(reply) = self.reply_draft(message_id, cx) else {
             return;
         };
-        self.set_reply(draft, window, cx);
+        self.set_reply(reply, window, cx);
     }
 
     /// Answer a group's message in the chat with whoever wrote it.
@@ -172,7 +206,7 @@ impl WhatsAppApp {
         if self.edit_is_pending() {
             return;
         }
-        let Some(mut draft) = self.reply_draft(message_id) else {
+        let Some((mut draft, target)) = self.reply_draft(message_id, cx) else {
             return;
         };
         if draft.sender_is_self || draft.sender.is_empty() {
@@ -181,11 +215,11 @@ impl WhatsAppApp {
         draft.from_chat = self.selected_chat.clone();
         let person = draft.sender.clone();
         let name = Some(draft.sender_name.clone());
-        self.message_person_about(person, name, Some(draft), window, cx);
+        self.message_person_about(person, name, Some((draft, target)), window, cx);
     }
 
     /// The reply bar for a message of the open chat.
-    fn reply_draft(&self, message_id: &str) -> Option<ReplyDraft> {
+    fn reply_draft(&self, message_id: &str, cx: &gpui::App) -> Option<(ReplyDraft, ReplyTarget)> {
         let chat = self.selected_chat_data()?;
         let message = chat.messages.iter().find(|m| m.id == message_id)?;
 
@@ -212,7 +246,7 @@ impl WhatsAppApp {
             message.sender.clone()
         };
 
-        Some(ReplyDraft {
+        let draft = ReplyDraft {
             message_id: message_id.to_string(),
             sender,
             sender_name,
@@ -220,18 +254,20 @@ impl WhatsAppApp {
             preview,
             kind,
             from_chat: None,
-        })
+        };
+        let target = self.reply_target(chat, message, cx);
+        Some((draft, target))
     }
 
     pub(super) fn set_reply(
         &mut self,
-        draft: ReplyDraft,
+        (draft, target): (ReplyDraft, ReplyTarget),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.reply_to = Some(draft.clone());
         if let Some(input) = &self.input_area {
-            input.update(cx, |view, cx| view.set_reply(Some(draft), cx));
+            input.update(cx, |view, cx| view.set_reply(Some((draft, target)), cx));
         }
         // Replying is a composing gesture: put the caret where the user is
         // about to type rather than making them click into the field.
@@ -657,6 +693,93 @@ mod jump_button_tests {
     }
 
     #[gpui::test]
+    fn both_bars_have_the_same_shape(cx: &mut gpui::TestAppContext) {
+        let (mut cx, _app) = open_chat(cx, 60, 0);
+        let name = cx.debug_bounds("name-bar").expect("the bar with the name");
+        let message = cx.debug_bounds("message-bar").expect("the message box");
+        assert_eq!(name.size, message.size);
+        assert_eq!(name.left(), message.left());
+    }
+
+    /// The clip under the face, the words under the name, and the last tool
+    /// under the last button.
+    #[gpui::test]
+    fn the_message_box_lines_up_with_the_name(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = open_chat(cx, 60, 0);
+        #[track_caller]
+        fn near(one: gpui::Pixels, other: gpui::Pixels) {
+            let apart = (f32::from(one) - f32::from(other)).abs();
+            assert!(apart <= 1., "{one:?} is not {other:?}");
+        }
+        let metrics = cx.update(|_, cx| {
+            cx.set_reduce_motion(true);
+            cx.product().metrics
+        });
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| app.begin_reply("message-59", window, cx));
+        });
+        settle(&mut cx);
+        let bounds = |cx: &mut gpui::VisualTestContext, name| {
+            cx.debug_bounds(name)
+                .unwrap_or_else(|| panic!("{name} is not drawn"))
+        };
+        let face = bounds(&mut cx, "header-identity").left() + metrics.avatar_header() * 0.5;
+        near(bounds(&mut cx, "attach-trigger").center().x, face);
+        near(bounds(&mut cx, "reply-part-front").center().x, face);
+        let name = bounds(&mut cx, "header-name").left();
+        let words = bounds(&mut cx, "composer-words").left();
+        near(words + metrics.composer_words_start(), name);
+        near(bounds(&mut cx, "reply-part-words").left(), name);
+        let menu = bounds(&mut cx, "header-menu").center().x;
+        near(bounds(&mut cx, "composer-main").center().x, menu);
+        near(bounds(&mut cx, "reply-part-close").center().x, menu);
+    }
+
+    #[gpui::test]
+    fn what_floats_over_the_timeline_keeps_clear_of_both_bars(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = open_chat(cx, 60, 0);
+        scroll_to_row(&mut cx, &app, 20);
+        let name = cx.debug_bounds("name-bar").unwrap();
+        let message = cx.debug_bounds("message-bar").unwrap();
+        let scrollbar = cx.debug_bounds("timeline-scrollbar").unwrap();
+        assert!(scrollbar.top() >= name.bottom() && scrollbar.bottom() <= message.top());
+        let button = cx.debug_bounds("jump-to-latest").unwrap();
+        assert!(button.top() >= name.bottom() && button.bottom() <= message.top());
+        // Not drawn while motion is reduced.
+        if let Some(date) = cx.debug_bounds("floating-date") {
+            assert!(date.top() > name.bottom());
+        }
+    }
+
+    #[gpui::test]
+    fn the_unread_mark_lands_below_the_name(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = open_chat(cx, 60, 40);
+        let name = cx.debug_bounds("name-bar").unwrap();
+        let mark = cx.debug_bounds("unread-divider").expect("the unread mark");
+        assert!(mark.top() >= name.bottom(), "{mark:?} is behind {name:?}");
+        assert!(mark.top() < name.bottom() + gpui::px(20.));
+        // The place was settled, so the rows above it are drawn as well.
+        let top = cx.read(|cx| app.read(cx).message_list.logical_scroll_top());
+        assert!(top.offset_in_item >= gpui::px(0.));
+    }
+
+    #[gpui::test]
+    fn a_jump_lands_below_the_name(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = open_chat(cx, 60, 0);
+        scroll_to_row(&mut cx, &app, 30);
+        for (id, chip) in [
+            ("message-10", "reaction-chip-message-10-0"),
+            ("message-0", "reaction-chip-message-0-0"),
+        ] {
+            app.update(&mut cx, |app, cx| app.jump_to_message(id, cx));
+            settle(&mut cx);
+            let name = cx.debug_bounds("name-bar").unwrap();
+            let chip = cx.debug_bounds(chip).expect("the message jumped to");
+            assert!(chip.top() > name.bottom(), "{chip:?} is behind {name:?}");
+        }
+    }
+
+    #[gpui::test]
     fn the_button_stands_clear_of_reactions_and_ticks(cx: &mut gpui::TestAppContext) {
         let (mut cx, app) = open_chat(cx, 60, 0);
         assert!(cx.debug_bounds("jump-to-latest").is_none());
@@ -698,7 +821,12 @@ mod jump_button_tests {
         assert!(cx.debug_bounds("floating-date").is_none());
         scroll_to_row(&mut cx, &app, label + 3);
         assert!(cx.debug_bounds("floating-date").is_some());
-        scroll_to_row(&mut cx, &app, label);
+        // Below the bar with the name, as a chat opens at it.
+        app.update(&mut cx, |app, cx| {
+            app.reveal_timeline_row(label);
+            cx.notify();
+        });
+        settle(&mut cx);
         assert!(cx.debug_bounds("floating-date").is_none());
         scroll_to_row(&mut cx, &app, label - 3);
         assert!(cx.debug_bounds("floating-date").is_some());
@@ -792,7 +920,35 @@ mod jump_button_tests {
         app.update(&mut cx, |app, cx| app.jump_to_latest(cx));
         settle(&mut cx);
         assert!(cx.debug_bounds("jump-to-latest").is_none());
-        assert!(cx.debug_bounds("reaction-chip-message-399-0").is_some());
+        let newest = cx
+            .debug_bounds("reaction-chip-message-399-0")
+            .expect("the newest message");
+        assert!(newest.bottom() <= cx.debug_bounds("message-bar").unwrap().top());
+    }
+
+    #[gpui::test]
+    fn a_day_is_never_named_twice(cx: &mut gpui::TestAppContext) {
+        // Resting at the newest message, with the divider perhaps in view.
+        let (mut cx, app) = open_chat(cx, 12, 0);
+        assert!(cx.debug_bounds("floating-date").is_none());
+        // With the divider right below the bar.
+        app.update(&mut cx, |app, cx| {
+            let divider = app
+                .message_list_cache
+                .borrow()
+                .get(JID)
+                .and_then(|cache| {
+                    cache
+                        .items
+                        .iter()
+                        .position(|item| matches!(item, TimelineItem::DateDivider(_)))
+                })
+                .expect("the day's divider");
+            app.put_timeline_row_first(divider);
+            cx.notify();
+        });
+        settle(&mut cx);
+        assert!(cx.debug_bounds("floating-date").is_none());
     }
 }
 

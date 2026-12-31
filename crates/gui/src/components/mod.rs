@@ -16,6 +16,7 @@ mod emoji_only;
 mod empty_state;
 pub mod file_badge;
 pub mod files_view;
+pub mod floating_bar;
 mod icons;
 pub(crate) mod input_area_view;
 mod media_viewer;

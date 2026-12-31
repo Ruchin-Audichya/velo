@@ -12,6 +12,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{Icon, IconName};
 
 use crate::app::{Destination, MessageListCache, OfflineRecovery, WhatsAppApp};
+use crate::components::floating_bar::{bar_extra_row, bar_row, floating_bar};
 use crate::components::{
     ChatListProps, EmptyState, InputAreaView, PluginContext, ProductIcon, StatusListProps,
     StatusSelection, StatusViewProps, ViewerProps, ViewerThumbnail, WaitingFiles, parts, plugin_ui,
@@ -119,9 +120,12 @@ pub fn render_connected_view(
     // desktop height and icon size on a phone.
     if let Some(input) = &input_area {
         app.tell_message_box(cx);
+        let waiting = app.scheduled_here();
+        let scheduled = waiting.first().map(|first| (waiting.len(), first.at_ms));
         input.update(cx, |view, cx| {
             view.set_layout(layout.input_area_height(), layout.min_touch_target(), cx);
             view.set_waiting(app.arriving());
+            view.set_scheduled(scheduled, cx);
         });
     }
     // What this frame draws as the conversation, which is what decides
@@ -575,10 +579,6 @@ pub fn render_connected_view(
                         away_from_latest,
                         jump_count,
                         for_me_waiting,
-                        scheduled: {
-                            let here = app.scheduled_here();
-                            here.first().map(|first| (here.len(), first.at_ms))
-                        },
                     },
                     &message_list,
                     entity.clone(),
@@ -792,8 +792,6 @@ struct ChatAreaProps<'a> {
     input_area: Option<Entity<InputAreaView>>,
     /// Files waiting to be sent from here.
     waiting: Option<&'a WaitingFiles>,
-    /// How many messages are scheduled here, and when the next one goes.
-    scheduled: Option<(usize, i64)>,
     /// Whether anything can be sent from here at all.
     can_send: bool,
     /// Whether the message box belongs here, and why not when it does not.
@@ -824,14 +822,14 @@ struct ChatAreaProps<'a> {
 /// reader to each unread message that tags or answers them, oldest first.
 fn render_for_me_button(
     entity: Entity<WhatsAppApp>,
-    overlap: gpui::Pixels,
+    underlap: gpui::Pixels,
     metrics: Metrics,
 ) -> impl IntoElement + use<> {
-    let side = metrics.icon_button() * 1.15;
+    let side = metrics.icon_button();
     div()
         .absolute()
-        .right(metrics.space_xl())
-        .bottom(metrics.space_lg() + overlap + side + metrics.space_lg())
+        .right(metrics.space_xs())
+        .bottom(metrics.space_lg() + underlap + side + metrics.space_lg())
         .child(crate::motion::pop_in(
             div().child(
                 Button::new("jump-to-next-for-me")
@@ -876,7 +874,6 @@ fn render_chat_area(
         jump_count,
         for_me_waiting,
         media,
-        scheduled,
     } = props;
     let metrics = *layout.metrics();
     let awaiting = selected_chat
@@ -906,107 +903,146 @@ fn render_chat_area(
             // is also the one that does not clip what it centres: an empty
             // state is short, but not shorter than a pane on a handheld.
             None => el.child(crate::motion::fade_in(
-                div().relative().size_full().child(
-                    super::centered_view("empty-conversation", metrics.space_xxxl())
-                        .surface(if liquid_glass::active(cx) {
-                            cx.theme().background.opacity(0.85)
-                        } else {
-                            material::ground(material::Area::Page, cx, cx.theme().background)
-                        })
-                        .child(
-                            EmptyState::new(crate::tr!(PickAConversation))
-                                .artwork(crate::components::Artwork::Engine)
-                                .description(crate::tr!(
-                                    ChooseAChatOnTheLeftOrSearchForOneByNameOrMessage
-                                ))
-                                .shortcut(
-                                    if cfg!(target_os = "macos") {
-                                        "⌘K"
-                                    } else {
-                                        "Ctrl K"
-                                    },
-                                    crate::tr!(Search),
-                                )
-                                .shortcut("↑ ↓", crate::tr!(MoveBetweenChats)),
-                        )
-                        .child(render_start_actions(metrics)),
-                )
-                .child(crate::winter::layer("snow-start", cx))
-                .child(crate::winter::drift("snow-drift", cx)),
+                div()
+                    .relative()
+                    .size_full()
+                    .child(
+                        super::centered_view("empty-conversation", metrics.space_xxxl())
+                            .surface(if liquid_glass::active(cx) {
+                                cx.theme().background.opacity(0.85)
+                            } else {
+                                material::ground(material::Area::Page, cx, cx.theme().background)
+                            })
+                            .child(
+                                EmptyState::new(crate::tr!(PickAConversation))
+                                    .artwork(crate::components::Artwork::Engine)
+                                    .description(crate::tr!(
+                                        ChooseAChatOnTheLeftOrSearchForOneByNameOrMessage
+                                    ))
+                                    .shortcut(
+                                        if cfg!(target_os = "macos") {
+                                            "⌘K"
+                                        } else {
+                                            "Ctrl K"
+                                        },
+                                        crate::tr!(Search),
+                                    )
+                                    .shortcut("↑ ↓", crate::tr!(MoveBetweenChats)),
+                            )
+                            .child(render_start_actions(metrics)),
+                    )
+                    .child(crate::winter::layer("snow-start", cx))
+                    .child(crate::winter::drift("snow-drift", cx)),
                 "empty-conversation-in",
             )),
             Some(chat) => {
                 let is_group = chat.is_group;
-                // Only overlap the base row. A multiline field, reply or emoji
-                // tray still takes its extra height from the timeline.
-                let floating = input_area.is_some()
-                    && offline_recovery.is_none()
-                    && composer_access == ComposerAccess::Open;
-                let overlap = if floating && scheduled.is_none() && message_cache.is_some() {
-                    layout.input_area_height() + metrics.space_sm()
+                // Each bar covers the timeline by its base row. A search, a
+                // reply or the emoji tray still takes its extra height from the
+                // timeline, whose rows then end behind the bar.
+                let overlap = layout.name_bar_cover();
+                let empty_timeline = message_cache
+                    .as_ref()
+                    .map(|cache| cache.items.is_empty() && !awaiting);
+                let foot: Option<gpui::Div> =
+                    if let Some(recovery) = offline_recovery {
+                        Some(floating_bar(cx).child(render_offline_row(
+                            entity.clone(),
+                            recovery,
+                            layout,
+                            cx,
+                        )))
+                    } else {
+                        match composer_access {
+                            ComposerAccess::Blocked(block) => {
+                                Some(floating_bar(cx).child(render_posting_row(block, layout, cx)))
+                            }
+                            ComposerAccess::Checking => Some(
+                                floating_bar(cx).child(render_posting_checking_row(layout, cx)),
+                            ),
+                            // The message box draws its own bar, which is two
+                            // while something is answered or edited.
+                            ComposerAccess::Open => input_area.map(|input| {
+                                div().relative().flex_shrink_0().child(input).child(
+                                    crate::winter::cap("snow-box", metrics.composer_radius(), cx),
+                                )
+                            }),
+                        }
+                    };
+                let underlap = if foot.is_some() {
+                    layout.message_bar_cover()
                 } else {
-                    gpui::Pixels::default()
+                    gpui::Pixels::ZERO
                 };
                 // The conversation goes on behind the waiting files as well.
-                let box_overlap = overlap;
+                let bar_underlap = underlap;
                 let waiting_height = waiting.map_or(gpui::Pixels::ZERO, |waiting| {
                     waiting_height(waiting, can_send, layout)
                 });
-                let overlap = overlap + waiting_height;
-                el.child(if chosen_messages > 0 {
-                    crate::app::message_actions::render_selection_header(
-                        entity.clone(),
-                        chosen_messages,
-                        layout,
-                        cx,
-                    )
-                    .into_any_element()
-                } else {
-                    render_chat_header(
-                        chat,
-                        crate::components::typing_for_header(
-                            typing,
-                            availability,
-                            chat.is_group,
-                            away_from_latest,
-                        ),
-                        availability,
-                        members,
-                        channel_subscribers,
-                        is_own_number,
-                        can_send,
-                        entity.clone(),
-                        plugin_actions,
-                        layout,
-                        media,
-                        cx,
-                    )
-                    .into_any_element()
-                })
-                .when(
-                    chat.pinned_messages
-                        .iter()
-                        .any(|(_, _, expiry)| *expiry > wacore::time::now_millis()),
-                    |el| {
-                        let now = wacore::time::now_millis();
-                        el.child(
-                            div()
-                                .id("pinned-messages")
-                                .w_full()
-                                .flex_shrink_0()
-                                .flex()
-                                .flex_col()
-                                .max_h(metrics.space_xxxl() * 4.0)
-                                .overflow_y_scroll()
-                                .children(
-                                    chat.pinned_messages
-                                        .iter()
-                                        .filter(|(_, _, expiry)| *expiry > now)
-                                        .map(|(id, preview, _)| {
-                                            let entity = entity.clone();
-                                            let jid = chat.jid.clone();
-                                            let id = id.clone();
-                                            Button::new(SharedString::from(format!("pinned-{id}")))
+                let underlap = underlap + waiting_height;
+                let name_bar = floating_bar(cx)
+                    .debug_selector(|| "name-bar".into())
+                    .mx(layout.bar_inset())
+                    .mt(layout.bar_inset())
+                    .mb(-overlap)
+                    .map(|bar| {
+                        if chosen_messages > 0 {
+                            bar.child(crate::app::message_actions::render_selection_row(
+                                entity.clone(),
+                                chosen_messages,
+                                layout.header_height(),
+                                metrics,
+                            ))
+                        } else {
+                            bar.child(render_chat_header(
+                                chat,
+                                crate::components::typing_for_header(
+                                    typing,
+                                    availability,
+                                    chat.is_group,
+                                    away_from_latest,
+                                ),
+                                availability,
+                                members,
+                                channel_subscribers,
+                                is_own_number,
+                                can_send,
+                                entity.clone(),
+                                plugin_actions,
+                                layout,
+                                media,
+                                cx,
+                            ))
+                        }
+                    })
+                    .when(
+                        chat.pinned_messages
+                            .iter()
+                            .any(|(_, _, expiry)| *expiry > wacore::time::now_millis()),
+                        |el| {
+                            let now = wacore::time::now_millis();
+                            el.child(
+                                div()
+                                    .id("pinned-messages")
+                                    .w_full()
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .flex_col()
+                                    .px(metrics.space_md())
+                                    .pb(metrics.space_md())
+                                    .max_h(metrics.space_xxxl() * 4.0)
+                                    .overflow_y_scroll()
+                                    .children(
+                                        chat.pinned_messages
+                                            .iter()
+                                            .filter(|(_, _, expiry)| *expiry > now)
+                                            .map(|(id, preview, _)| {
+                                                let entity = entity.clone();
+                                                let jid = chat.jid.clone();
+                                                let id = id.clone();
+                                                Button::new(SharedString::from(format!(
+                                                    "pinned-{id}"
+                                                )))
                                                 .ghost()
                                                 .w_full()
                                                 .icon(Icon::new(ProductIcon::Pin))
@@ -1016,189 +1052,151 @@ fn render_chat_area(
                                                         app.reveal_pinned_message(&jid, &id, cx)
                                                     });
                                                 })
-                                        }),
-                                ),
-                        )
-                    },
-                )
-                .children(search_bar)
-                .children(banner.map(|(name, elapsed)| {
-                    render_return_banner(name, elapsed, entity.clone(), metrics, cx)
-                }))
-                // One sheet of wallpaper under the timeline and the message
-                // box, whatever height the box has grown to.
-                .child(
+                                            }),
+                                    ),
+                            )
+                        },
+                    )
+                    .children(search_bar)
+                    .children(banner.map(|(name, elapsed)| {
+                        render_return_banner(name, elapsed, entity.clone(), metrics, cx)
+                    }));
+                let timeline = div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .justify_end()
+                    .children(message_cache.map(|cache| {
+                        // Keep row state scoped to this chat, but paint the cached
+                        // timeline in full on the first frame, even on rapid switches.
+                        let jump_entity = entity.clone();
+                        let for_me_entity = entity.clone();
+                        div()
+                            .id(SharedString::from(format!("chat-in-{}", chat.jid)))
+                            .flex_1()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .relative()
+                            .child(render_message_list(
+                                cache,
+                                message_list,
+                                entity.clone(),
+                                SharedString::from(chat.jid.clone()),
+                                is_group,
+                                crate::app::thread_replies::is_announcements(chat),
+                                is_own_number,
+                                awaiting,
+                                layout,
+                                overlap,
+                                underlap,
+                                cx,
+                            ))
+                            // Scrolled up: a round button back to the newest
+                            // message. It stands in the gutter beside the
+                            // bubbles, so it covers neither the ticks nor
+                            // the reactions of the messages it floats over.
+                            .when(away_from_latest, |el| {
+                                let jump_tip = if jump_count > 0 {
+                                    crate::tr!(jump_new_messages, jump_count)
+                                } else {
+                                    crate::tr!(JumpToLatest).to_string()
+                                };
+                                el.child(
+                                    div()
+                                        .absolute()
+                                        .right(metrics.space_xs())
+                                        .bottom(metrics.space_lg() + underlap)
+                                        .child(crate::motion::pop_in(
+                                            div()
+                                                .relative()
+                                                .debug_selector(|| "jump-to-latest".into())
+                                                .child(
+                                                    gpui_component::button::Button::new(
+                                                        "jump-to-latest",
+                                                    )
+                                                    .icon(gpui_component::IconName::ChevronDown)
+                                                    .tooltip(jump_tip)
+                                                    .rounded_full()
+                                                    .size(metrics.icon_button())
+                                                    .shadow_md()
+                                                    .on_click(move |_, _, cx| {
+                                                        jump_entity.update(cx, |app, cx| {
+                                                            app.jump_to_latest(cx)
+                                                        });
+                                                    }),
+                                                )
+                                                .when(jump_count > 0, |el| {
+                                                    el.child(
+                                                        div()
+                                                            .debug_selector(|| {
+                                                                "jump-to-latest-count".into()
+                                                            })
+                                                            .absolute()
+                                                            .top(metrics.scaled(-4.))
+                                                            .right(metrics.scaled(-4.))
+                                                            .min_w(metrics.scaled(18.))
+                                                            .h(metrics.scaled(18.))
+                                                            .px(metrics.space_xs())
+                                                            .rounded_full()
+                                                            .bg(cx.theme().primary)
+                                                            .flex()
+                                                            .items_center()
+                                                            .justify_center()
+                                                            .font_features(
+                                                                crate::components::parts::tabular(),
+                                                            )
+                                                            .text_size(metrics.text_micro())
+                                                            .text_color(
+                                                                cx.theme().primary_foreground,
+                                                            )
+                                                            .child(if jump_count > 99 {
+                                                                "99+".to_string()
+                                                            } else {
+                                                                jump_count.to_string()
+                                                            }),
+                                                    )
+                                                }),
+                                            "jump-to-latest-in",
+                                        )),
+                                )
+                            })
+                            .when(away_from_latest && for_me_waiting, |el| {
+                                el.child(render_for_me_button(for_me_entity, underlap, metrics))
+                            })
+                    }))
+                    .children(waiting.map(|waiting| {
+                        div()
+                            .flex_shrink_0()
+                            .mt(-underlap)
+                            .mb(bar_underlap)
+                            .child(render_waiting_files(waiting, can_send, &entity, layout, cx))
+                    }))
+                    .children(foot.map(|foot| {
+                        foot.debug_selector(|| "message-bar".into())
+                            .mx(layout.bar_inset())
+                            .mb(layout.bar_inset())
+                            .mt(-bar_underlap)
+                    }));
+                el.child(
+                    // One sheet of wallpaper under the timeline and both bars.
+                    // The name's bar comes last to be drawn over the rows, and
+                    // the reversed column puts it at the top; the tab order is
+                    // the one that is seen.
                     div()
                         .flex_1()
                         .min_h_0()
                         .relative()
                         .flex()
-                        .flex_col()
-                        .when_some(message_cache.as_ref(), |el, cache| {
-                            el.child(render_chat_backdrop(cache.items.is_empty() && !awaiting, cx))
+                        .flex_col_reverse()
+                        .tab_group()
+                        .when_some(empty_timeline, |el, empty| {
+                            el.child(render_chat_backdrop(empty, cx))
                                 .child(crate::winter::layer("snow-chat", cx))
                         })
-                        .children(message_cache.map(|cache| {
-                            // Keep row state scoped to this chat, but paint the cached
-                            // timeline in full on the first frame, even on rapid switches.
-                            let jump_entity = entity.clone();
-                            let for_me_entity = entity.clone();
-                            div()
-                                .id(SharedString::from(format!("chat-in-{}", chat.jid)))
-                                .flex_1()
-                                .min_h_0()
-                                .flex()
-                                .flex_col()
-                                .relative()
-                                .child(render_message_list(
-                                    cache,
-                                    message_list,
-                                    entity.clone(),
-                                    SharedString::from(chat.jid.clone()),
-                                    is_group,
-                                    crate::app::thread_replies::is_announcements(chat),
-                                    is_own_number,
-                                    awaiting,
-                                    layout,
-                                    overlap,
-                                    cx,
-                                ))
-                                // Scrolled up: a round button back to the newest
-                                // message. It stands in the gutter beside the
-                                // bubbles, so it covers neither the ticks nor
-                                // the reactions of the messages it floats over.
-                                .when(away_from_latest, |el| {
-                                    let jump_tip = if jump_count > 0 {
-                                        crate::tr!(jump_new_messages, jump_count)
-                                    } else {
-                                        crate::tr!(JumpToLatest).to_string()
-                                    };
-                                    el.child(
-                                        div()
-                                            .absolute()
-                                            .right(metrics.space_xs())
-                                            .bottom(metrics.space_lg() + overlap)
-                                            .child(crate::motion::pop_in(
-                                                div()
-                                                    .relative()
-                                                    .debug_selector(|| "jump-to-latest".into())
-                                                    .child(
-                                                        gpui_component::button::Button::new(
-                                                            "jump-to-latest",
-                                                        )
-                                                        .icon(gpui_component::IconName::ChevronDown)
-                                                        .tooltip(jump_tip)
-                                                        .rounded_full()
-                                                        .size(metrics.icon_button())
-                                                        .shadow_md()
-                                                        .on_click(move |_, _, cx| {
-                                                            jump_entity.update(cx, |app, cx| {
-                                                                app.jump_to_latest(cx)
-                                                            });
-                                                        }),
-                                                    )
-                                                    .when(jump_count > 0, |el| {
-                                                        el.child(
-                                                            div()
-                                                                .debug_selector(|| {
-                                                                    "jump-to-latest-count".into()
-                                                                })
-                                                                .absolute()
-                                                                .top(metrics.scaled(-4.))
-                                                                .right(metrics.scaled(-4.))
-                                                                .min_w(metrics.scaled(18.))
-                                                                .h(metrics.scaled(18.))
-                                                                .px(metrics.space_xs())
-                                                                .rounded_full()
-                                                                .bg(cx.theme().primary)
-                                                                .flex()
-                                                                .items_center()
-                                                                .justify_center()
-                                                                .font_features(
-                                                                    crate::components::parts::tabular(),
-                                                                )
-                                                                .text_size(metrics.text_micro())
-                                                                .text_color(cx.theme().primary_foreground)
-                                                                .child(if jump_count > 99 {
-                                                                    "99+".to_string()
-                                                                } else {
-                                                                    jump_count.to_string()
-                                                                }),
-                                                        )
-                                                    }),
-                                                "jump-to-latest-in",
-                                            )),
-                                    )
-                                })
-                                .when(away_from_latest && for_me_waiting, |el| {
-                                    el.child(render_for_me_button(
-                                        for_me_entity,
-                                        overlap,
-                                        metrics,
-                                    ))
-                                })
-                        }))
-                        .children(waiting.map(|waiting| {
-                            div()
-                                .flex_shrink_0()
-                                .mt(-overlap)
-                                .mb(box_overlap)
-                                .child(render_waiting_files(
-                                    waiting, can_send, &entity, layout, cx,
-                                ))
-                        }))
-                        .map(|el| {
-                            if let Some(recovery) = offline_recovery {
-                                el.child(render_offline_strip(entity.clone(), recovery, metrics, cx))
-                            } else {
-                                match composer_access {
-                                    ComposerAccess::Blocked(block) => {
-                                        el.child(render_posting_strip(block, metrics, cx))
-                                    }
-                                    ComposerAccess::Checking => {
-                                        el.child(render_posting_checking_strip(metrics, cx))
-                                    }
-                                    ComposerAccess::Open => el
-                                        .children(scheduled.map(|(count, next)| {
-                                            // The strip is only a tint, and its
-                                            // line is not read over artwork.
-                                            div()
-                                                .when(
-                                                    !crate::theme::material::native_enabled(cx)
-                                                        && !liquid_glass::active(cx),
-                                                    |el| el.bg(cx.theme().background),
-                                                )
-                                                .child(
-                                                    crate::app::scheduling::render_scheduled_strip(
-                                                        count,
-                                                        next,
-                                                        entity.clone(),
-                                                        cx,
-                                                    ),
-                                                )
-                                        }))
-                                        .children(input_area.map(|input| {
-                                            if floating {
-                                                div()
-                                                    .flex_shrink_0()
-                                                    .mx(metrics.space_md())
-                                                    .mb(metrics.space_sm())
-                                                    .mt(-box_overlap)
-                                                    .relative()
-                                                    .child(input)
-                                                    .child(crate::winter::cap(
-                                                        "snow-box",
-                                                        metrics.composer_radius(),
-                                                        cx,
-                                                    ))
-                                                    .into_any_element()
-                                            } else {
-                                                input.into_any_element()
-                                            }
-                                        })),
-                                }
-                            }
-                        })
+                        .child(timeline.tab_group().tab_index(1))
+                        .child(name_bar.tab_group().tab_index(0)),
                 )
                 .on_drop({
                     let entity = entity.clone();
@@ -1257,27 +1255,37 @@ fn render_start_actions(metrics: Metrics) -> impl IntoElement + use<> {
         )
 }
 
+/// What says that the app is read-only, over a screen without a message box.
+pub(crate) fn render_offline_strip(
+    entity: Entity<WhatsAppApp>,
+    recovery: OfflineRecovery,
+    layout: ResponsiveLayout,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    // The bar a conversation says it in, at the foot of the window instead.
+    floating_bar(cx)
+        .debug_selector(|| "offline-bar".into())
+        .m(layout.bar_inset())
+        .child(render_offline_row(entity, recovery, layout, cx))
+}
+
 /// What replaces the composer while the app is read-only.
 ///
 /// Not a disabled field: a greyed-out composer says "you cannot type here"
 /// and stops. What the reader needs is why, and the way back.
-pub(crate) fn render_offline_strip(
+fn render_offline_row(
     entity: Entity<WhatsAppApp>,
     recovery: OfflineRecovery,
-    metrics: Metrics,
+    layout: ResponsiveLayout,
     cx: &App,
 ) -> impl IntoElement + use<> {
+    let metrics = *layout.metrics();
     let terminal = matches!(recovery, OfflineRecovery::PairAgain);
-    div()
-        .flex_shrink_0()
-        .flex()
-        .items_center()
+    bar_row(layout.input_area_height(), metrics)
+        .py(metrics.space_sm())
+        .pl(metrics.space_xl())
+        .pr(metrics.space_lg())
         .gap(metrics.space_lg())
-        .px(metrics.space_xl())
-        .py(metrics.space_lg())
-        .bg(cx.theme().secondary)
-        .border_t_1()
-        .border_color(cx.theme().border)
         .child(
             Icon::new(ProductIcon::WifiOff)
                 .size(metrics.icon_small())
@@ -1315,9 +1323,9 @@ pub(crate) fn render_offline_strip(
 /// WhatsApp's own wording, centred where the box was. Not a disabled field:
 /// typing into one that can only fail is what the "not sent, retry" bubbles
 /// used to be.
-fn render_posting_strip(
+fn render_posting_row(
     block: velo_core::PostingBlock,
-    metrics: Metrics,
+    layout: ResponsiveLayout,
     cx: &App,
 ) -> impl IntoElement + use<> {
     use velo_core::PostingBlock;
@@ -1326,7 +1334,7 @@ fn render_posting_strip(
         PostingBlock::NotMember => crate::tr!(NoLongerAGroupMember),
         PostingBlock::ChannelFollower => crate::tr!(OnlyChannelAdminsCanPost),
     };
-    render_composer_notice("posting-blocked", line, metrics, cx)
+    render_composer_notice("posting-blocked", line, layout, cx)
 }
 
 /// What replaces the message box while posting permission is still unknown.
@@ -1334,11 +1342,11 @@ fn render_posting_strip(
 /// A neutral line rather than a block message: the answer may come back either
 /// way, and until it does the composer stays out of a chat where sending may be
 /// refused.
-fn render_posting_checking_strip(metrics: Metrics, cx: &App) -> impl IntoElement + use<> {
+fn render_posting_checking_row(layout: ResponsiveLayout, cx: &App) -> impl IntoElement + use<> {
     render_composer_notice(
         "posting-checking",
         crate::tr!(CheckingIfYouCanPostHere),
-        metrics,
+        layout,
         cx,
     )
 }
@@ -1346,19 +1354,16 @@ fn render_posting_checking_strip(metrics: Metrics, cx: &App) -> impl IntoElement
 fn render_composer_notice(
     id: &'static str,
     line: &'static str,
-    metrics: Metrics,
+    layout: ResponsiveLayout,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    div()
+    let metrics = *layout.metrics();
+    // As tall as the message box, which often takes its place a moment later.
+    bar_row(layout.input_area_height(), metrics)
         .id(id)
-        .flex_shrink_0()
-        .flex()
         .justify_center()
         .px(metrics.space_xl())
-        .py(metrics.space_lg())
-        .bg(cx.theme().secondary)
-        .border_t_1()
-        .border_color(cx.theme().border)
+        .py(metrics.space_sm())
         .child(
             div()
                 .text_size(metrics.text_small())
@@ -1368,7 +1373,7 @@ fn render_composer_notice(
         )
 }
 
-/// "On call · 04:12 · Return to call", under the header of some other chat.
+/// "On call · 04:12 · Return to call", under the name of some other chat.
 ///
 /// This is what makes the floating card safe to wander away from: the call is
 /// still findable from wherever the user ends up.
@@ -1379,18 +1384,7 @@ fn render_return_banner(
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    div()
-        .flex()
-        .items_center()
-        .gap(metrics.space_lg())
-        .px(metrics.space_xl())
-        .py(metrics.space_md())
-        .bg(cx.theme().primary.opacity(0.12))
-        .when(liquid_glass::clear(cx), |el| {
-            el.bg(crate::theme::material::panel(cx, cx.theme().sidebar))
-        })
-        .border_b_1()
-        .border_color(cx.theme().primary.opacity(0.35))
+    bar_extra_row(metrics)
         .child(
             Icon::new(ProductIcon::Phone)
                 .size(metrics.icon_small())
