@@ -11,6 +11,7 @@
 //! change writes it back. Each feature is in force only while the master
 //! switch is on as well as its own.
 
+use std::collections::BTreeMap;
 use std::sync::{LazyLock, RwLock};
 
 use serde::{Deserialize, Serialize};
@@ -103,6 +104,9 @@ pub struct Labs {
     /// Privacy preference: never ask a site about a link being written.
     /// Not an experiment either. Off is the default, as in WhatsApp.
     pub no_link_previews: bool,
+    /// The conversation last open in each account, opened again at start.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub last_chats: BTreeMap<i32, String>,
     /// Never look for a newer Velo by itself.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub no_update_checks: bool,
@@ -223,6 +227,18 @@ impl Labs {
         velo_speech::LANGUAGES
             .into_iter()
             .find(|(code, _)| *code == chosen)
+    }
+
+    /// The conversation last open in `account`.
+    pub fn last_chat(&self, account: i32) -> Option<&str> {
+        self.last_chats.get(&account).map(String::as_str)
+    }
+
+    pub fn set_last_chat(&mut self, account: i32, jid: Option<String>) {
+        match jid {
+            Some(jid) => self.last_chats.insert(account, jid),
+            None => self.last_chats.remove(&account),
+        };
     }
 
     /// The voice-note speed to start at.
@@ -411,6 +427,20 @@ mod tests {
         assert!(labs.shows_sender_device());
         let saved = serde_json::to_string(&labs).unwrap();
         assert_eq!(serde_json::from_str::<Labs>(&saved).unwrap(), labs);
+    }
+
+    #[test]
+    fn each_account_keeps_its_own_last_chat() {
+        let mut labs: Labs = serde_json::from_str("{}").unwrap();
+        assert!(!serde_json::to_string(&labs).unwrap().contains("last_chats"));
+        labs.set_last_chat(1, Some("a@lid".into()));
+        labs.set_last_chat(2, Some("b@lid".into()));
+        labs.set_last_chat(2, None);
+
+        let saved = serde_json::to_string(&labs).unwrap();
+        let labs: Labs = serde_json::from_str(&saved).unwrap();
+        assert_eq!(labs.last_chat(1), Some("a@lid"));
+        assert_eq!(labs.last_chat(2), None);
     }
 
     #[test]

@@ -290,6 +290,7 @@ impl WhatsAppApp {
         // A status update expires on the clock with nothing arriving to say
         // so, and this is where the feed that holds one is installed.
         self.ensure_status_tick(cx);
+        self.reopen_last_chat(cx);
     }
 }
 

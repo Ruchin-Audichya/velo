@@ -672,6 +672,7 @@ impl WhatsAppApp {
         // a download can arrive after the pane is gone.
         self.stop_user_media();
         self.selected_chat = None;
+        self.remember_open_chat(None);
         self.restore_waiting_files(cx);
         // A destination switch restores the remembered selection, so a chat
         // closed here must not come back by way of another tab and back.
