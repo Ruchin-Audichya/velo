@@ -241,6 +241,30 @@ impl AssetSource for Assets {
     }
 }
 
+/// [`Assets`] with the icons in the chosen style.
+///
+/// GPUI keeps what it has drawn under the icon's name, so the style is chosen
+/// once, when the app starts.
+pub struct StyledAssets {
+    pub icons: crate::theme::icon_style::IconStyle,
+}
+
+impl AssetSource for StyledAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some(name) = path.strip_prefix("icons/")
+            && let Some(icon) =
+                CustomIcons::get(&format!("icons/styles/{}/{name}", self.icons.id()))
+        {
+            return Ok(Some(icon.data));
+        }
+        Assets.load(path)
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        Assets.list(path)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

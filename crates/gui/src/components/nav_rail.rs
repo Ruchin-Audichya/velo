@@ -227,7 +227,7 @@ pub fn render_nav_rail(
         .child(render_item(
             Item {
                 id: "nav-files".into(),
-                icon: crate::components::ProductIcon::FileText.into(),
+                icon: crate::components::ProductIcon::Media.into(),
                 label: crate::tr!(NavFiles),
                 selected: screen == Some(RailScreen::Files),
                 badge: 0,
@@ -437,7 +437,7 @@ fn destination_icon(destination: Destination) -> Icon {
         Destination::Chats => crate::components::ProductIcon::MessageSquare.into(),
         Destination::Status => crate::components::ProductIcon::CircleDashed.into(),
         Destination::Channels => crate::components::ProductIcon::Channels.into(),
-        Destination::Communities => crate::components::ProductIcon::Users.into(),
+        Destination::Communities => crate::components::ProductIcon::Communities.into(),
     }
 }
 

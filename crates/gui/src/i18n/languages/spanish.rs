@@ -422,6 +422,8 @@ translation! {
     EditedByHand => "editado a mano";
     Custom => "Personalizado";
     Density => "Densidad";
+    Icons => "Iconos";
+    IconsHint => "Cambian la próxima vez que se inicie Velo.";
     MessageTextSize => "Tamaño del texto de los mensajes";
     MessageSizeSample => "¡Nos vemos mañana a las 10! 👋";
     BaseFontSize => "Tamaño de letra base";

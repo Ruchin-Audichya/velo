@@ -56,6 +56,7 @@ fn entries() -> Vec<(S, &'static str, &'static str)> {
             "colour color dark light mode theme",
         ),
         (S::Appearance, tr!(AccentColour), "color highlight tint"),
+        (S::Appearance, tr!(Icons), "symbols style shapes whatsapp"),
         (
             S::Appearance,
             tr!(ChatWallpaper),

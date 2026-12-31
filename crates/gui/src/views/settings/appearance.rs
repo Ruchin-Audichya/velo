@@ -64,6 +64,7 @@ pub fn render(
             metrics,
             cx,
         ))
+        .child(render_icon_styles(settings, entity.clone(), metrics, cx))
         .child(render_wallpapers(settings, entity, metrics, cx))
 }
 
@@ -115,6 +116,48 @@ fn render_winter(
     group(
         label(crate::tr!(Winter), metrics, cx),
         setting_card(rows, metrics, cx),
+        metrics,
+    )
+}
+
+/// The icon styles there are. See [`IconStyle`] for adding one.
+///
+/// [`IconStyle`]: crate::theme::icon_style::IconStyle
+fn render_icon_styles(
+    settings: &SettingsState,
+    entity: Entity<WhatsAppApp>,
+    metrics: Metrics,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let active = settings.draft.icon_style;
+    group(
+        label(crate::tr!(Icons), metrics, cx),
+        div()
+            .flex()
+            .flex_col()
+            .gap(metrics.space_md())
+            .child(div().flex().flex_wrap().gap(metrics.space_md()).children(
+                crate::theme::icon_style::IconStyle::ALL.map(|style| {
+                    let entity = entity.clone();
+                    Button::new(SharedString::from(format!("icons-{}", style.id())))
+                        .label(style.label())
+                        .map(|b| super::panes::chosen(b, style == active))
+                        .px(metrics.space_xl())
+                        .py(metrics.space_md())
+                        .rounded(metrics.radius_md())
+                        .text_size(metrics.text_small())
+                        .cursor_pointer()
+                        .on_click(move |_, window, cx| {
+                            entity.update(cx, |app, cx| app.set_icon_style(style, window, cx));
+                        })
+                }),
+            ))
+            .child(
+                div()
+                    .text_size(metrics.text_small())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(crate::tr!(IconsHint)),
+            ),
         metrics,
     )
 }

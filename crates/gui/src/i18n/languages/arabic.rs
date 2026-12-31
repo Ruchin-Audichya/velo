@@ -586,6 +586,8 @@ translation! {
     EditedByHand => "معدّل يدويًا";
     Custom => "مخصص";
     Density => "الكثافة";
+    Icons => "الأيقونات";
+    IconsHint => "تتغير عند تشغيل Velo في المرة القادمة.";
     MessageTextSize => "حجم نص الرسائل";
     MessageSizeSample => "أراك غدًا في العاشرة! 👋";
     BaseFontSize => "حجم الخط الأساسي";

@@ -43,6 +43,7 @@
 //! VELO_REVIEW_WAITING puts invented files at the message box: `one`,
 //! `rotated`, `cropped`, `several`, `many`, `file`, `reply`, `offline`,
 //! `large`, `large-several` or `crop`. VELO_REVIEW_CLIP adds an MP4 file.
+//! VELO_REVIEW_ICONS takes the id of an icon style.
 use super::*;
 use crate::components::{BubbleText, message_bubble::BubbleProps};
 use crate::theme::{self, Preset, ThemeSettings};
@@ -120,6 +121,8 @@ fn review_settings() -> ThemeSettings {
             |_| ThemeSettings::default().font_size,
             |v| v.parse().unwrap(),
         ),
+        icon_style: std::env::var("VELO_REVIEW_ICONS")
+            .map_or_else(|_| Default::default(), |id| id.parse().unwrap()),
         reduce_transparency: std::env::var_os("VELO_REVIEW_OPAQUE").is_some(),
         // VELO_REVIEW_MATERIAL and VELO_REVIEW_SEE_THROUGH take theme.json's ids.
         window_material: std::env::var("VELO_REVIEW_MATERIAL")
@@ -2098,7 +2101,9 @@ fn synthetic_desktop() {
         std::env::var("VELO_VISUAL_REVIEW").as_deref(),
         Ok("synthetic")
     );
-    let application = crate::platform::application().with_assets(crate::assets::Assets);
+    let application = crate::platform::application().with_assets(crate::assets::StyledAssets {
+        icons: review_settings().icon_style,
+    });
     crate::platform::run(application, |cx| {
         crate::platform::fonts(cx);
         gpui_component::init(cx);

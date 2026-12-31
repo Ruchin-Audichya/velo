@@ -585,6 +585,8 @@ catalog! {
     EditedByHand => ("edited by hand", "editado manualmente");
     Custom => ("Custom", "Personalizado");
     Density => ("Density", "Densidade");
+    Icons => ("Icons", "Ícones");
+    IconsHint => ("They change the next time Velo starts.", "Eles mudam na próxima vez que o Velo iniciar.");
     MessageTextSize => ("Message text size", "Tamanho do texto das mensagens");
     MessageSizeSample => ("See you tomorrow at 10! 👋", "Até amanhã às 10h! 👋");
     BaseFontSize => ("Base font size", "Tamanho base da fonte");

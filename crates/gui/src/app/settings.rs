@@ -210,6 +210,7 @@ impl SettingsState {
             || self.draft.reduce_transparency != self.original.reduce_transparency
             || self.draft.window_material != self.original.window_material
             || self.draft.see_through != self.original.see_through
+            || self.draft.icon_style != self.original.icon_style
             || self.draft.follow_system != self.original.follow_system
             || self.draft.light_theme != self.original.light_theme
             || self.draft.dark_theme != self.original.dark_theme
@@ -567,6 +568,22 @@ impl Settings {
             settings.draft.see_through = reach;
             settings.save_choice(
                 |saved, draft| saved.see_through = draft.see_through,
+                crate::theme::config::save,
+            );
+        }
+        self.apply_draft(window, cx);
+    }
+
+    pub(super) fn set_icon_style(
+        &mut self,
+        style: crate::theme::icon_style::IconStyle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(settings) = &mut self.open {
+            settings.draft.icon_style = style;
+            settings.save_choice(
+                |saved, draft| saved.icon_style = draft.icon_style,
                 crate::theme::config::save,
             );
         }
@@ -1224,6 +1241,9 @@ mod tests {
             },
             |s: &mut SettingsState| {
                 s.draft.see_through = crate::theme::window_material::SeeThrough::Frame
+            },
+            |s: &mut SettingsState| {
+                s.draft.icon_style = crate::theme::icon_style::IconStyle::WhatsApp
             },
             |s: &mut SettingsState| s.draft.message_scale = 110,
             |s: &mut SettingsState| s.draft.language = crate::i18n::Language::Portuguese,
