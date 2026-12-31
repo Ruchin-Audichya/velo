@@ -3,6 +3,12 @@
 Every release, newest first. The full notes, with downloads, are on the
 [releases page](https://github.com/Ruchin-Audichya/velo/releases).
 
+## [2.0.1](https://github.com/Ruchin-Audichya/velo/releases/tag/v2.0.1) · Twelve Grapes · Candidate
+
+- Suppress desktop alerts for view-once content, including captioned photos. Inspired by @wachi35676 in #195.
+- Update dependencies and add advisory CI (@piotrkowski, #206 and #207). Test offline own-device duplicates (@jrsimog, #225).
+- Include #202's index repair, receipt isolation, Windows bitmap copy, Linux Devanagari fallback, forwarded labels and update changes. Respect changed download preferences and bound automatic retry bookkeeping.
+
 ## [2.0.0](https://github.com/Ruchin-Audichya/velo/releases/tag/v2.0.0) · Twelve Grapes · 31 December 2026
 
 Faster underneath. More refined everywhere. Velo goes from 1.8 to 2.0.
