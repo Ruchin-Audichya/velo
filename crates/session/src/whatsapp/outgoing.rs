@@ -1581,6 +1581,7 @@ mod tests {
             sender_name: "quem quer que seja".to_string(),
             preview: "a linha citada".to_string(),
             kind: None,
+            media: Default::default(),
             from_status: false,
             from_chat: None,
         };

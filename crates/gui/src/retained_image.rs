@@ -52,6 +52,8 @@ enum DecodeKind {
     SoftPreview,
     Timeline,
     Gallery,
+    /// The picture beside a quoted message.
+    Quote,
     /// The top of a document's first page, in a box this many thousandths as
     /// wide as it is high.
     Page(u32),
@@ -77,7 +79,8 @@ impl DecodeKind {
             Self::Timeline => 1 << 3,
             Self::Gallery => 1 << 4,
             Self::Emoji(_) => 1 << 5,
-            Self::Page(_) => 1 << 6,
+            Self::Quote => 1 << 6,
+            Self::Page(_) => 1 << 7,
         }
     }
 }
@@ -181,6 +184,35 @@ fn scaled_photo(bytes: &[u8], edge: u32) -> image::ImageResult<Arc<RenderImage>>
     ])))
 }
 
+/// The longest side a quote's picture keeps. It is painted at 60 at most.
+const QUOTE_EDGE: u32 = 192;
+
+/// A picture of a few kilobytes can declare a great many pixels, so what it
+/// may take to decode is bounded; past that it is refused like a broken one.
+/// The bound lets an ordinary photo through, for a quote that uses the one
+/// already in the chat.
+fn quote_picture(bytes: &[u8]) -> image::ImageResult<Arc<RenderImage>> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(16 * 1024);
+    limits.max_image_height = Some(16 * 1024);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    let picture = reader.decode()?;
+    let mut pixels = if picture.width().max(picture.height()) > QUOTE_EDGE {
+        picture.thumbnail(QUOTE_EDGE, QUOTE_EDGE)
+    } else {
+        picture
+    }
+    .into_rgba8();
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    Ok(Arc::new(RenderImage::new(smallvec::smallvec![
+        image::Frame::new(pixels)
+    ])))
+}
+
 /// An emoji strike is 136 pixels wide. The GPU samples four of them per
 /// painted pixel, so at text size it skips most of the picture and the emoji
 /// looks ragged. This averages all of it down to the size it is painted.
@@ -233,6 +265,8 @@ impl Asset for Decoder {
                 .map_err(Into::into)
             } else if let DecodeKind::Emoji(edge) = source.kind {
                 scaled_emoji(&source.image.bytes, edge).map_err(Into::into)
+            } else if source.kind == DecodeKind::Quote {
+                quote_picture(&source.image.bytes).map_err(Into::into)
             } else if let DecodeKind::Page(shape) = source.kind {
                 page_top(&source.image.bytes, shape).map_err(Into::into)
             } else if source.kind == DecodeKind::SoftPreview {
@@ -313,6 +347,17 @@ impl RetainedImage {
     /// chose its dimensions, and few bytes can declare a great many pixels.
     pub(crate) fn card_source(&self) -> ImageSource {
         self.render_source(DecodeKind::Gallery)
+    }
+
+    /// A link's picture over the width of its bubble, reduced like a photo.
+    pub(crate) fn link_source(&self) -> ImageSource {
+        self.render_source(DecodeKind::Timeline)
+    }
+
+    /// The picture beside a quoted message: one still, reduced, and refused
+    /// where it asks for too much memory.
+    pub(crate) fn quote_source(&self) -> ImageSource {
+        self.render_source(DecodeKind::Quote)
     }
 
     /// The top of a document's page, cut for a box of this size.
@@ -401,6 +446,8 @@ impl RetainedImage {
                         "gallery-photo"
                     } else if kind == DecodeKind::SoftPreview {
                         "soft-preview-asset"
+                    } else if kind == DecodeKind::Quote {
+                        "quote-asset"
                     } else if kind == DecodeKind::Sticker {
                         "sticker-asset"
                     } else if matches!(kind, DecodeKind::Emoji(_)) {
@@ -527,6 +574,34 @@ mod tests {
             source
         );
         assert!(soft_preview(b"invalid").is_err());
+    }
+
+    #[test]
+    fn a_quote_picture_is_reduced_and_a_bad_one_is_refused() {
+        let encode = |width, height| {
+            let mut data = std::io::Cursor::new(Vec::new());
+            image::RgbImage::new(width, height)
+                .write_to(&mut data, image::ImageFormat::Jpeg)
+                .unwrap();
+            data.into_inner()
+        };
+        let size = |bytes: &[u8]| {
+            let size = quote_picture(bytes).unwrap().size(0);
+            (u32::from(size.width), u32::from(size.height))
+        };
+        assert_eq!(size(&encode(1920, 960)), (192, 96));
+        assert_eq!(size(&encode(72, 40)), (72, 40), "never enlarged");
+
+        let mut huge = encode(72, 40);
+        // The size in the frame header, made 60000 by 60000.
+        let at = huge
+            .windows(2)
+            .position(|pair| pair == [0xff, 0xc0])
+            .unwrap();
+        huge[at + 5..at + 9].copy_from_slice(&[0xea, 0x60, 0xea, 0x60]);
+        assert!(quote_picture(&huge).is_err());
+        assert!(quote_picture(&[0xff, 0xd8, 0xff, 0xe0, 1, 2]).is_err());
+        assert!(quote_picture(b"").is_err());
     }
 
     #[test]

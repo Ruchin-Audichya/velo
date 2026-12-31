@@ -1523,6 +1523,7 @@ fn hydrate_quotes(
 ) -> std::result::Result<(), wacore::store::error::StoreError> {
     use crate::storage_proto::{
         decode_storage_proto, inject_quoted, pick_quote_parent, quote_link, quote_snapshot,
+        without_picture,
     };
 
     struct Need {
@@ -1621,7 +1622,7 @@ fn hydrate_quotes(
             ) else {
                 continue;
             };
-            let parent_msg = match parent.proto.as_deref() {
+            let mut parent_msg = match parent.proto.as_deref() {
                 Some(bytes) => match decode_storage_proto(bytes, parent.codec) {
                     Ok(message) => message,
                     Err(_) => continue,
@@ -1630,6 +1631,9 @@ fn hydrate_quotes(
                 None if parent.revoked => crate::storage_proto::deleted_original(),
                 None => continue,
             };
+            if parent.revoked {
+                parent_msg = without_picture(&parent_msg);
+            }
             if let Some(message) = messages
                 .get_mut(need.idx)
                 .and_then(|message| message.message.as_deref_mut())

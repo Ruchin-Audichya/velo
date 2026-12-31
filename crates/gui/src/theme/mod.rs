@@ -111,6 +111,8 @@ pub struct ProductTheme {
     pub ticks: Ticks,
     /// Links and mentions on a sent bubble, precomputed like the ticks.
     pub sent_link: Rgb,
+    /// The same on a received one.
+    pub received_link: Rgb,
     /// The scale in force: the base font the user asked for, fitted to the
     /// window. Everything drawn reads this one.
     pub metrics: Metrics,
@@ -191,7 +193,14 @@ impl ProductTheme {
             material::Glass::resolve(drawn.preset, drawn.palette, settings.wallpaper)
         };
         let ticks = Ticks::resolve(drawn.palette, glass.as_ref());
-        let sent_link = drawn.palette.sent_link(
+        let received_link = drawn.palette.bubble_link(
+            glass
+                .as_ref()
+                .map_or(drawn.palette.message_received, |glass| {
+                    glass.received_ground
+                }),
+        );
+        let sent_link = drawn.palette.bubble_link(
             glass
                 .as_ref()
                 .map_or(drawn.palette.message_sent, |glass| glass.sent_ground),
@@ -210,6 +219,7 @@ impl ProductTheme {
             glass,
             ticks,
             sent_link,
+            received_link,
             preset: drawn.preset,
             favourites: settings.favourites,
             recent: settings.recent,
@@ -275,6 +285,17 @@ impl ProductTheme {
     /// A palette colour as gpui's colour type.
     pub fn hsla(&self, colour: Rgb) -> Hsla {
         rgb(colour.0).into()
+    }
+
+    /// The tile that quotes `sender` in a bubble of ours or of someone else.
+    pub fn quote_tile(&self, outgoing: bool, sender: &str) -> palette::QuoteTile {
+        let ground = match &self.glass {
+            Some(glass) => glass.ground(outgoing),
+            None if outgoing => self.palette.message_sent,
+            None => self.palette.message_received,
+        };
+        self.palette
+            .quote_tile(ground, self.palette.speaker(sender))
     }
 
     /// The hue standing for an identity — a group sender, an avatar, a

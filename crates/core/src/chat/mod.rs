@@ -504,6 +504,23 @@ impl Chat {
             quoted.preview = preview;
             quoted.kind = kind;
         }
+        if let Some(link) = self.quoted_link(quoted) {
+            quoted.media.fill_from(link);
+        }
+    }
+
+    /// What the loaded original says of its link, for a quote of a text that
+    /// came without it.
+    fn quoted_link(&self, quoted: &QuotedMessage) -> Option<crate::QuotedMedia> {
+        if quoted.kind.is_some() || quoted.media.link_title.is_some() {
+            return None;
+        }
+        let original = self
+            .messages
+            .iter()
+            .find(|message| message.id == quoted.message_id && !message.revoked)?;
+        let preview = original.link_preview.as_ref()?;
+        Some(crate::QuotedMedia::of_link(preview, &original.content))
     }
 
     /// Some apps name the group in every quote inside it. Only another chat
@@ -549,12 +566,12 @@ impl Chat {
                     .is_empty()
                     .then(|| self.quoted_author(quoted))
                     .flatten();
-                Some((name, self.quoted_original(quoted)))
+                Some((name, self.quoted_original(quoted), self.quoted_link(quoted)))
             })
             .collect();
         for (message, resolved) in self.messages.iter_mut().zip(resolved) {
             if let Some(quoted) = message.quoted.as_mut()
-                && let Some((name, original)) = resolved
+                && let Some((name, original, link)) = resolved
             {
                 if let Some(name) = name {
                     quoted.sender_name = name;
@@ -562,6 +579,9 @@ impl Chat {
                 if let Some((preview, kind)) = original {
                     quoted.preview = preview;
                     quoted.kind = kind;
+                }
+                if let Some(link) = link {
+                    quoted.media.fill_from(link);
                 }
             }
         }
@@ -685,6 +705,7 @@ mod tests {
             sender_name: String::new(),
             preview: "ping".into(),
             kind: None,
+            media: Default::default(),
             from_status: false,
             from_chat: None,
         });
@@ -715,6 +736,7 @@ mod tests {
                 sender_name: "Ana".into(),
                 preview: String::new(),
                 kind,
+                media: Default::default(),
                 from_status: false,
                 from_chat: None,
             });
@@ -755,6 +777,7 @@ mod tests {
             sender_name: String::new(),
             preview: "ping".into(),
             kind: None,
+            media: Default::default(),
             from_status: false,
             from_chat: None,
         });
@@ -782,6 +805,7 @@ mod tests {
                     sender_name: String::new(),
                     preview: "ping".into(),
                     kind: None,
+                    media: Default::default(),
                     from_status: false,
                     from_chat: None,
                 });

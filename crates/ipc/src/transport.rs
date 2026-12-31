@@ -367,7 +367,15 @@ use std::path::PathBuf;
 ///
 /// 72 adds `MarkAudioPlayed.silent`. An older daemon would ignore it and send
 /// a played receipt that the user switched off.
-pub const PROTOCOL_VERSION: u32 = 72;
+///
+/// 73 adds `QuotedMessage.media` (a small picture, its size, a length and a
+/// file name) and `MediaContent.view_once`. A v72 daemon would send quotes
+/// without either.
+///
+/// 74 adds `QuotedMedia.link_title`, `LinkPreview.picture_size` and
+/// `LinkPreview.video`. A v73 daemon would send none of them, so a window could
+/// not keep the place of a link's picture free before it is here.
+pub const PROTOCOL_VERSION: u32 = 74;
 
 /// Where the daemon's web bridge listens when nobody says otherwise.
 ///

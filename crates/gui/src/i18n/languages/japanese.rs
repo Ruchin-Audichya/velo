@@ -913,6 +913,7 @@ translation! {
     MenuQuitVelo => "Veloを終了";
     MenuWindow => "ウインドウ";
     MenuMinimize => "しまう";
+    OpenLink => "リンクを開く";
 }
 
 sentences! {

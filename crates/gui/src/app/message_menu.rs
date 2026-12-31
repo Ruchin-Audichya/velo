@@ -78,10 +78,6 @@ impl Command {
     fn fits_the_row(self) -> bool {
         self <= Self::Select
     }
-
-    fn is_link(self) -> bool {
-        matches!(self, Self::OpenLink | Self::CopyLink)
-    }
 }
 
 enum Run {
@@ -92,6 +88,8 @@ enum Run {
 
 pub struct MenuEntry {
     pub command: Command,
+    /// Written over the entry in small letters, whole: a link's address.
+    heading: Option<SharedString>,
     label: SharedString,
     icon: Icon,
     run: Run,
@@ -106,6 +104,7 @@ impl MenuEntry {
     ) -> Self {
         Self {
             command,
+            heading: None,
             label: label.into(),
             icon: icon.into(),
             run: Run::Now(Box::new(action)),
@@ -120,6 +119,7 @@ impl MenuEntry {
     ) -> Self {
         Self {
             command,
+            heading: None,
             label: label.into(),
             icon: icon.into(),
             run: Run::Choose(
@@ -129,6 +129,12 @@ impl MenuEntry {
                     .collect(),
             ),
         }
+    }
+
+    /// Put it under a line that says what it is about.
+    pub fn under(mut self, heading: SharedString) -> Self {
+        self.heading = Some(heading);
+        self
     }
 
     fn choice_count(&self) -> usize {
@@ -387,6 +393,14 @@ impl WhatsAppApp {
             window.focus(&focus, cx);
         }
         cx.notify();
+    }
+
+    /// The message whose menu is open.
+    #[cfg(test)]
+    pub(crate) fn message_menu_for(&self) -> Option<&str> {
+        self.message_menu
+            .as_ref()
+            .map(|menu| menu.message_id.as_str())
     }
 
     /// The Escape path: true when there was a menu to close.
@@ -686,17 +700,10 @@ impl MenuPieces {
         let entry = &self.entries.entries[ix];
         let selected = self.selected == Some(ix);
         let danger = entry.command == Command::Delete;
-        let label = entry.label.clone();
         row_frame(self.entry(ix, cx), metrics)
             .relative()
             .when(danger, |el| el.text_color(cx.theme().danger))
             .when(selected, |el| el.bg(mark(cx)))
-            // An address can be longer than the row.
-            .when(entry.command.is_link(), |el| {
-                el.tooltip(move |window, cx| {
-                    gpui_component::tooltip::Tooltip::new(label.clone()).build(window, cx)
-                })
-            })
             .child(
                 entry
                     .icon
@@ -855,7 +862,28 @@ impl Render for MenuPieces {
         let rows: Vec<_> = self
             .entries
             .list()
-            .map(|ix| self.row(ix, metrics, window, cx))
+            .map(|ix| {
+                let row = self.row(ix, metrics, window, cx);
+                let Some(heading) = self.entries.entries[ix].heading.clone() else {
+                    return row.into_any_element();
+                };
+                v_flex()
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .px(metrics.scaled(10.))
+                            .pt(metrics.space_xs())
+                            .pb(metrics.space_xxs())
+                            .line_clamp(8)
+                            .whitespace_normal()
+                            .text_size(metrics.text_small())
+                            .line_height(metrics.scaled(17.))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(heading),
+                    )
+                    .child(row)
+                    .into_any_element()
+            })
             .collect();
         let list = piece(width, metrics, cx)
             .pb(gap)

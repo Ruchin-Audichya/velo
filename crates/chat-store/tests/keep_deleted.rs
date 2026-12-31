@@ -68,3 +68,53 @@ async fn kept_when_asked_and_only_for_other_people() {
         assert_eq!(row.message.is_some(), kept, "own={target_own}");
     }
 }
+
+/// The words of a kept deletion may still be read, but a reply to it does not
+/// show its picture.
+#[tokio::test]
+async fn a_reply_to_a_kept_deletion_has_no_picture() {
+    velo_chat_store::set_keep_deleted_probe(|| true);
+    let (store, chat_store) = test_store().await;
+    own_identities(&store).await;
+    let mut photo = wa::message::ImageMessage::default();
+    photo.caption = Some("look".into());
+    photo.jpeg_thumbnail = Some(vec![0xff, 0xd8, 0xff, 1]);
+    let mut target = wa::Message::default();
+    target.image_message = MessageField::some(photo);
+
+    let mut context = wa::ContextInfo::default();
+    context.stanza_id = Some("TARGET".into());
+    context.participant = Some(PEER.into());
+    context.quoted_message = MessageField::some(target.clone());
+    let mut text = wa::message::ExtendedTextMessage::default();
+    text.text = Some("nice".into());
+    text.context_info = MessageField::some(context);
+    let mut reply = wa::Message::default();
+    reply.extended_text_message = MessageField::some(text);
+
+    feed(
+        &chat_store,
+        [
+            message_event(target, incoming_info(PEER, PEER, "TARGET", 1_700_000_000)),
+            message_event(reply, incoming_info(PEER, PEER, "REPLY", 1_700_000_010)),
+        ],
+    )
+    .await;
+    for deleted in [false, true] {
+        if deleted {
+            feed(&chat_store, [relay(PEER, false, true, None)]).await;
+        }
+        let page = chat_store.messages(&jid(PEER), None, 10).await.unwrap();
+        let reply = page.iter().find(|row| row.id == "REPLY").unwrap();
+        let quoted = reply
+            .message
+            .as_deref()
+            .and_then(|message| message.extended_text_message.as_option())
+            .and_then(|text| text.context_info.as_option())
+            .and_then(|context| context.quoted_message.as_option())
+            .and_then(|quoted| quoted.image_message.as_option())
+            .expect("the quoted photo");
+        assert_eq!(quoted.caption.as_deref(), Some("look"));
+        assert_eq!(quoted.jpeg_thumbnail.is_none(), deleted);
+    }
+}

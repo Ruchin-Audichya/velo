@@ -2655,7 +2655,7 @@ impl WhatsAppApp {
             .map(|place| &place.thumbnail)
             .or_else(|| message.link_preview.as_ref().map(|link| &link.thumbnail))
             .filter(|bytes| !bytes.is_empty())?;
-        self.held_card_image(&message.id, bytes, |_| true)
+        Some(small_picture(&self.card_images, &message.id, bytes))
     }
 
     /// The picture made from `bytes` once, where `usable` says they are one.
@@ -2665,27 +2665,80 @@ impl WhatsAppApp {
         bytes: &Arc<Vec<u8>>,
         usable: impl FnOnce(&[u8]) -> bool,
     ) -> Option<RetainedImage> {
-        /// Each is a few kilobytes, so the count is the whole bound.
-        const MAX_CARD_IMAGES: usize = 64;
-        let mut cache = self.card_images.borrow_mut();
-        if let Some((seen, image)) = cache.get(id)
-            && (Arc::ptr_eq(seen, bytes) || seen == bytes)
-        {
-            return Some(image.clone());
+        let held = self
+            .card_images
+            .borrow()
+            .get(id)
+            .is_some_and(|(seen, _)| Arc::ptr_eq(seen, bytes) || seen == bytes);
+        (held || usable(bytes)).then(|| small_picture(&self.card_images, id, bytes))
+    }
+
+    /// The picture in the quote `message` carries: the one its sender put
+    /// there, or that of the original where it is among the `earlier` messages.
+    ///
+    /// None for an original that was deleted or was to be seen once.
+    pub(crate) fn quote_image(
+        &self,
+        message: &ChatMessage,
+        earlier: &[Arc<ChatMessage>],
+        cx: &App,
+    ) -> Option<QuotePicture> {
+        let quoted = message.quoted.as_ref()?;
+        if quoted.kind.is_none() {
+            return self.quoted_link_picture(message, quoted, earlier);
         }
-        if !usable(bytes) {
+        let kind = quoted.kind.filter(|kind| kind.has_picture())?;
+        // From the end: people answer what was just said.
+        let original = earlier.iter().rev().find(|m| m.id == quoted.message_id);
+        let media = original.and_then(|original| original.media.as_ref());
+        if original.is_some_and(|original| original.revoked)
+            || media.is_some_and(|media| media.view_once)
+        {
             return None;
         }
-        let image = RetainedImage::new(Image::from_bytes(
-            gpui::ImageFormat::Jpeg,
-            bytes.as_ref().clone(),
-        ));
-        cache.shift_remove(id);
-        if cache.len() >= MAX_CARD_IMAGES {
-            cache.shift_remove_index(0);
+        let size = quoted
+            .media
+            .width
+            .zip(quoted.media.height)
+            .or_else(|| media.and_then(|media| media.width.zip(media.height)));
+        let thumbnail = &quoted.media.thumbnail;
+        let image = if !has_a_size(thumbnail) {
+            let media = media.filter(|media| {
+                !media.data.is_empty() && velo_core::QuotedKind::of(&media.media_type) == Some(kind)
+            })?;
+            self.get_decoded_image(&quoted.message_id, media, cx)?
+        } else {
+            small_picture(&self.quote_images, &message.id, thumbnail)
+        };
+        Some(QuotePicture { image, size })
+    }
+
+    /// The picture of the link in the text that `message` answers, the larger
+    /// one where the original has it on screen or had it before.
+    fn quoted_link_picture(
+        &self,
+        message: &ChatMessage,
+        quoted: &velo_core::QuotedMessage,
+        earlier: &[Arc<ChatMessage>],
+    ) -> Option<QuotePicture> {
+        quoted.media.link_title.as_ref()?;
+        let original = earlier.iter().rev().find(|m| m.id == quoted.message_id);
+        if original.is_some_and(|original| original.revoked) {
+            return None;
         }
-        cache.insert(id.to_owned(), (Arc::clone(bytes), image.clone()));
-        Some(image)
+        let preview = original.and_then(|original| original.link_preview.as_ref());
+        let large = preview
+            .and_then(|preview| self.link_picture(preview))
+            .and_then(|picture| match picture {
+                link_pictures::LinkPicture::Here(image) => Some(image),
+                _ => None,
+            });
+        let thumbnail = &quoted.media.thumbnail;
+        let image = large.or_else(|| {
+            has_a_size(thumbnail).then(|| small_picture(&self.quote_images, &message.id, thumbnail))
+        })?;
+        let size = quoted.media.width.zip(quoted.media.height);
+        Some(QuotePicture { image, size })
     }
 
     /// Whether a sticker's bytes are safe to hand to the image decoder:
@@ -3323,6 +3376,29 @@ pub(super) fn retained_picture(bytes: &[u8]) -> RetainedImage {
         gpui::ImageFormat::Jpeg
     };
     RetainedImage::new(Image::from_bytes(format, bytes.to_vec()))
+}
+
+/// A picture a message carried in itself, made once and kept in `cache`.
+fn small_picture(
+    cache: &RefCell<IndexMap<String, CardImage>>,
+    message_id: &str,
+    bytes: &Arc<Vec<u8>>,
+) -> RetainedImage {
+    /// Each is a few kilobytes, so the count is the whole bound.
+    const MAX_SMALL_PICTURES: usize = 64;
+    let mut cache = cache.borrow_mut();
+    if let Some((seen, image)) = cache.get(message_id)
+        && (Arc::ptr_eq(seen, bytes) || seen == bytes)
+    {
+        return image.clone();
+    }
+    let image = retained_picture(bytes);
+    cache.shift_remove(message_id);
+    if cache.len() >= MAX_SMALL_PICTURES {
+        cache.shift_remove_index(0);
+    }
+    cache.insert(message_id.to_owned(), (Arc::clone(bytes), image.clone()));
+    image
 }
 
 #[cfg(test)]

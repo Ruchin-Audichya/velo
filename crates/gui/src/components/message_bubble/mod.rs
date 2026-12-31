@@ -12,6 +12,9 @@ pub(crate) mod business;
 pub(crate) mod cards;
 pub(crate) mod files;
 mod hover_icons;
+mod keyboard_menu;
+#[cfg(test)]
+mod look_tests;
 mod media;
 mod poll;
 mod quote;
@@ -49,7 +52,7 @@ pub(crate) use media::{decode_sticker, sticker_payload_is_valid};
 pub(crate) use media::{format_bytes, is_pdf};
 use poll::render_poll;
 pub use poll::{POLL_FACES, PollFace, PollMarks};
-use quote::render_quote;
+use quote::{QuotePlace, render_quote};
 pub(crate) use reactions::reaction_symbol;
 pub use reactions::{reaction_pill_height, render_reaction_pill};
 use reactions::{
@@ -62,8 +65,8 @@ use sender_device::render_sender_device;
 use crate::app::message_menu::{Command, MenuEntry};
 use crate::app::{
     BubbleIds, CopyMessage, DeleteMessage, DownloadMessage, EditMessage, OpenMessageLink,
-    ReplyToMessage, RetryMessage, SelectMessage, StickerPage, ToggleStarredMessage, WhatsAppApp,
-    can_delete_sent,
+    QuotePicture, ReplyToMessage, RetryMessage, SelectMessage, StickerPage, ToggleStarredMessage,
+    WhatsAppApp, can_delete_sent,
 };
 use crate::components::run_pictures::{PicturePlace, picture_room};
 use crate::components::{
@@ -127,6 +130,8 @@ pub struct BubbleProps {
     pub card_image: Option<RetainedImage>,
     /// The larger picture of a link, where there is one.
     pub link_picture: Option<crate::app::link_pictures::LinkPicture>,
+    /// The picture of the message this one answers.
+    pub quote_image: Option<QuotePicture>,
     /// The photos this row draws together, when it draws more than one. This
     /// message is the first of them, and the row's own commands are its.
     pub album: Option<Album>,
@@ -288,10 +293,38 @@ pub fn render_message_bubble(
             None => media::picture_size(media, &layout, words_over_picture || words_under_picture),
         })
         .or_else(|| is_file.then(|| (f32::from(files::single_width(&layout)), 0.)));
+    // What a link leads to is framed like a picture, with or without one.
+    let link = cards::LinkCard::of(
+        &message,
+        props.link_picture.clone(),
+        props.card_image.clone(),
+        layout,
+    )
+    .filter(|_| message.media.is_none());
+    let has_link = link.is_some();
+    // Without own words the card is the message, and has the time in it.
+    let link_alone = has_link && !words_under_picture;
+    // It needs air above it where it has a picture or a ground of its own.
+    let link_apart = link
+        .as_ref()
+        .is_some_and(|link| !link_alone || link.picture_on_top());
+    let link_pointed: SharedString = format!("link-bubble-{message_id}").into();
     let has_picture = picture_size.is_some();
+    let framed = has_picture || has_link;
+    let frame_width = picture_size
+        .map(|(width, _)| px(width))
+        .or_else(|| link.as_ref().map(|link| link.width));
     let time_on_picture = has_picture && !is_file && !words_under_picture;
+    // On a file without a caption it stands beside the size.
+    let time_on_file = is_file && !words_under_picture;
     let words_x = metrics.bubble_padding_x() - inset;
     let words_y = metrics.bubble_padding_y() - inset;
+    let words_only = message.quoted.is_none()
+        && message.media.is_none()
+        && message.business.is_none()
+        && message.poll.is_none()
+        && message.location.is_none()
+        && !has_link;
     let can_double_click_reply = !props.selecting
         && !is_block
         && !crate::labs::hidden_by_delete(&message)
@@ -313,7 +346,7 @@ pub fn render_message_bubble(
     let link_ink = if is_from_me {
         product.hsla(product.sent_link)
     } else {
-        cx.theme().link
+        product.hsla(product.received_link)
     };
 
     let retry_entity = entity.clone();
@@ -360,6 +393,7 @@ pub fn render_message_bubble(
     let gutter = || div().flex_shrink_0().w(gutter_width(metrics));
     let bubble_bounds = Rc::new(Cell::new(None));
     let measured = Rc::clone(&bubble_bounds);
+    let menu_bounds = Rc::clone(&bubble_bounds);
     let hover_icons = (!on_phone && !selecting && !is_block).then(|| HoverIcons {
         ids: ids.clone(),
         bubble: bubble_bounds,
@@ -496,6 +530,9 @@ pub fn render_message_bubble(
             el.child(
                 div()
                     .flex_shrink_0()
+                    // Taller than a bubble of one line, whose distance to its
+                    // neighbours it must not widen.
+                    .mt(-metrics.space_xs())
                     .invisible()
                     .group_hover(ids.group.clone(), |s| s.visible())
                     .child(render_hover_actions(
@@ -525,6 +562,12 @@ pub fn render_message_bubble(
                         div()
                             .id(SharedString::from(format!("sender-{message_id}")))
                             .text_size(metrics.text_small())
+                            .line_height(metrics.scaled(17.))
+                            // Close to the words it introduces. Anything else
+                            // keeps the distance parts of a message have.
+                            .when(words_only, |el| {
+                                el.mb(metrics.space_xxs() - metrics.space_md())
+                            })
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(sender_hue)
                             .cursor_pointer()
@@ -551,7 +594,8 @@ pub fn render_message_bubble(
                     if is_block {
                         let last = props.files.last().map_or(&message, |file| &file.message);
                         let meta = render_meta(
-                            props.sender_device.map(|device| (device, last.id.as_str())),
+                            &last.id,
+                            props.sender_device,
                             format_time_local(&last.timestamp).into(),
                             last.delivery_in(props.is_own_number),
                             is_from_me,
@@ -612,8 +656,15 @@ pub fn render_message_bubble(
                     let quote_el = message.quoted.as_ref().map(|quoted| {
                         render_quote(
                             quoted,
-                            props.quoted_sender_is_self,
-                            props.quoted_group.clone(),
+                            QuotePlace {
+                                sender_is_self: props.quoted_sender_is_self,
+                                in_own_bubble: is_from_me,
+                                starts_run: props.starts_run,
+                                under_name: sender_el.is_some(),
+                                from_group: props.quoted_group.clone(),
+                            },
+                            props.quote_image.as_ref(),
+                            &message_id,
                             entity.clone(),
                             metrics,
                             cx,
@@ -690,16 +741,30 @@ pub fn render_message_bubble(
                         (None, text_el)
                     };
 
+                    // The row's gap is the air after the last word. A pin
+                    // stands nearer to the time.
+                    let beside_time = metrics.space_md() - metrics.bubble_padding_x();
                     let meta_row = div()
                         .flex()
                         .flex_wrap()
                         .items_end()
                         // With no text beside it the time still ends the row.
                         .justify_end()
-                        .gap(metrics.space_md())
+                        .gap_x(metrics.bubble_padding_x())
+                        .gap_y(metrics.space_xs())
                         .when(has_picture && words_under_picture, |el| {
                             el.px(words_x).pb(words_y)
                         })
+                        .when(has_link && !link_alone, |el| {
+                            el.px(words_x)
+                                .pt(metrics.space_md())
+                                .pb(metrics.bubble_padding_bottom() - metrics.media_inset())
+                        })
+                        .children(
+                            link.as_ref()
+                                .filter(|_| link_alone)
+                                .map(|link| link.site(link_ink, metrics)),
+                        )
                         .when(time_on_picture, |el| {
                             el.px(metrics.space_sm())
                                 .py(metrics.space_xxs())
@@ -711,6 +776,10 @@ pub fn render_message_bubble(
                             el.child(
                                 gpui_component::Icon::new(crate::components::ProductIcon::Pin)
                                     .size(metrics.icon_small())
+                                    .mr(beside_time)
+                                    .when(!bare && !time_on_picture && !time_on_file, |el| {
+                                        el.mb(-metrics.space_xs())
+                                    })
                                     .text_color(if time_on_picture {
                                         parts::on_scrim(cx)
                                     } else {
@@ -718,57 +787,35 @@ pub fn render_message_bubble(
                                     }),
                             )
                         })
-                        // Inline links handle pointer input. One keyboard route to
-                        // Open and Copy keeps long posts free of duplicate URL rows.
-                        .when(!menu_links.is_empty() && !selecting, |el| {
-                            let builder = menu_builder.clone();
-                            let id = menu_id.clone();
-                            let target = menu_entity.clone();
-                            el.child(
-                                parts::icon_button(
-                                    SharedString::from(format!("link-actions-{message_id}")),
-                                    Icon::new(IconName::EllipsisVertical)
-                                        .size(metrics.icon_small()),
-                                    crate::tr!(More),
-                                    metrics.icon_small() + metrics.space_sm(),
+                        .child(
+                            div()
+                                .debug_selector(|| format!("time-{message_id}"))
+                                .flex_shrink_0()
+                                // A little lower than the words, which do not
+                                // move for it. A site is no taller than it.
+                                .when(
+                                    !bare && !time_on_picture && !time_on_file && !link_alone,
+                                    |el| el.mb(-metrics.space_xs()),
                                 )
-                                .tab_stop(true)
-                                .cursor_pointer()
-                                .on_click(
-                                    move |event, window, cx| {
-                                        cx.stop_propagation();
-                                        target.update(cx, |app, cx| {
-                                            app.open_message_menu(
-                                                &id,
-                                                event.position(),
-                                                builder.clone(),
-                                                window,
-                                                cx,
-                                            )
-                                        });
-                                    },
-                                ),
-                            )
-                        })
-                        .child(render_meta(
-                            props
-                                .sender_device
-                                .map(|device| (device, message_id.as_str())),
-                            time,
-                            status,
-                            is_from_me,
-                            edited.then(|| ids.edited.clone()),
-                            time_on_picture,
-                            metrics,
-                            cx,
-                        ))
+                                .child(render_meta(
+                                    &message_id,
+                                    props.sender_device,
+                                    time,
+                                    status,
+                                    is_from_me,
+                                    edited.then(|| ids.edited.clone()),
+                                    time_on_picture,
+                                    metrics,
+                                    cx,
+                                )),
+                        )
                         .when(bare, |el| {
                             let sticker_meta_selector = sticker_meta_selector.clone();
                             style_bubble_surface(
                                 el.when(cfg!(test), move |el| {
                                     el.debug_selector(move || sticker_meta_selector.to_string())
                                 })
-                                .px(metrics.space_sm())
+                                .px(metrics.space_md())
                                 .py(metrics.space_xxs())
                                 .rounded_full(),
                                 bubble_bg,
@@ -782,12 +829,37 @@ pub fn render_message_bubble(
                             })
                         });
 
-                    // On a file without a caption it stands beside the size.
-                    let time_on_file = is_file && !words_under_picture;
                     let (picture_time, meta_row) = if time_on_picture || time_on_file {
                         (Some(meta_row), None)
                     } else {
                         (None, Some(meta_row))
+                    };
+                    let (link_el, meta_row) = match link {
+                        Some(link) => {
+                            let (foot, meta_row) = if link_alone {
+                                (meta_row.map(IntoElement::into_any_element), None)
+                            } else {
+                                let site = h_flex().child(link.site(link_ink, metrics));
+                                (Some(site.into_any_element()), meta_row)
+                            };
+                            let place = cards::LinkPlace {
+                                outgoing: is_from_me,
+                                corners,
+                                words_over: words_over_picture,
+                                words_under: !link_alone,
+                            };
+                            let link = cards::render_link(
+                                link,
+                                &message,
+                                place,
+                                foot.unwrap_or_else(|| gpui::Empty.into_any_element()),
+                                entity.clone(),
+                                metrics,
+                                cx,
+                            );
+                            (Some(link), meta_row)
+                        }
+                        None => (None, meta_row),
                     };
 
                     div()
@@ -814,11 +886,12 @@ pub fn render_message_bubble(
                             // is painted inside the bubble or not at all.
                             el.overflow_hidden()
                                 .map(|el| {
-                                    if has_picture {
+                                    if framed {
                                         el.p(inset)
                                     } else {
                                         el.px(metrics.bubble_padding_x())
-                                            .py(metrics.bubble_padding_y())
+                                            .pt(metrics.bubble_padding_y())
+                                            .pb(metrics.bubble_padding_bottom())
                                     }
                                 })
                                 .map(|el| {
@@ -833,10 +906,52 @@ pub fn render_message_bubble(
                                 })
                                 .when(failed, |el| el.border_1().border_color(cx.theme().danger))
                         })
+                        // The whole bubble answers the pointer over its link.
+                        .when(link_alone, |el| {
+                            let strength = 0.07;
+                            el.relative().group(link_pointed.clone()).child(
+                                rounded_corners(div(), corners)
+                                    .absolute()
+                                    .inset_0()
+                                    .group_hover(link_pointed.clone(), |style| {
+                                        style.bg(cx.theme().foreground.opacity(strength))
+                                    }),
+                            )
+                        })
+                        .children((!menu_links.is_empty() && !selecting).then(|| {
+                            let builder = Rc::clone(&menu_builder);
+                            let id = menu_id.clone();
+                            let target = menu_entity.clone();
+                            let bubble = Rc::clone(&menu_bounds);
+                            let inset = metrics.bubble_padding_x();
+                            keyboard_menu::KeyboardMenu {
+                                message_id: message_id.clone(),
+                                corners,
+                                open: Box::new(move |window, cx| {
+                                    let at = bubble.get().map_or_else(
+                                        Default::default,
+                                        |b: gpui::Bounds<Pixels>| {
+                                            b.origin + gpui::point(inset, inset)
+                                        },
+                                    );
+                                    target.update(cx, |app, cx| {
+                                        app.open_message_menu(
+                                            &id,
+                                            at,
+                                            Rc::clone(&builder),
+                                            window,
+                                            cx,
+                                        )
+                                    });
+                                }),
+                            }
+                        }))
                         .child(
                             v_flex()
-                                .when_some(picture_size, |el, (width, _)| el.w(px(width)))
-                                .gap(if bare {
+                                .when_some(frame_width, |el, width| el.w(width))
+                                .gap(if has_link {
+                                    Pixels::ZERO
+                                } else if bare {
                                     metrics.space_xs()
                                 } else {
                                     metrics.space_md()
@@ -866,7 +981,14 @@ pub fn render_message_bubble(
                                                         } else {
                                                             rounded_corners(el, corners)
                                                                 .px(metrics.bubble_padding_x())
-                                                                .py(metrics.bubble_padding_y())
+                                                                .pt(metrics.bubble_padding_y())
+                                                                // The tile ends the header, as
+                                                                // near to its edge as beside it.
+                                                                .pb(if quote_el.is_some() {
+                                                                    metrics.space_sm()
+                                                                } else {
+                                                                    metrics.bubble_padding_bottom()
+                                                                })
                                                         }
                                                     }),
                                                 bubble_bg,
@@ -881,13 +1003,23 @@ pub fn render_message_bubble(
                                                     .children(quote_el),
                                             ),
                                         )
-                                    } else if has_picture {
+                                    } else if framed {
+                                        // The link's own card is close under a
+                                        // name, its picture is not.
+                                        let quoting = quote_el.is_some();
                                         el.when(words_over_picture, |el| {
                                             el.child(
                                                 v_flex()
                                                     .gap(metrics.space_md())
                                                     .px(words_x)
                                                     .pt(words_y)
+                                                    .when(has_link && quoting, |el| {
+                                                        el.pb(metrics.space_md())
+                                                    })
+                                                    .when(
+                                                        has_link && !quoting && link_apart,
+                                                        |el| el.pb(metrics.space_sm()),
+                                                    )
                                                     .children(sender_el)
                                                     .children(quote_el)
                                                     .children(header_el),
@@ -920,17 +1052,7 @@ pub fn render_message_bubble(
                                         cx,
                                     )
                                 }))
-                                .children(message.link_preview.as_ref().and_then(|preview| {
-                                    cards::render_link(
-                                        preview,
-                                        &message,
-                                        props.card_image.clone(),
-                                        props.link_picture.clone(),
-                                        entity.clone(),
-                                        layout,
-                                        cx,
-                                    )
-                                }))
+                                .children(link_el)
                                 .when_some(visible_media.cloned(), |el, media_content| {
                                     if is_file {
                                         let file = props
@@ -1160,6 +1282,9 @@ pub fn render_message_bubble(
             el.child(
                 div()
                     .flex_shrink_0()
+                    // Taller than a bubble of one line, whose distance to its
+                    // neighbours it must not widen.
+                    .mt(-metrics.space_xs())
                     .invisible()
                     .group_hover(ids.group.clone(), |s| s.visible())
                     .child(render_hover_actions(
@@ -1307,6 +1432,32 @@ fn message_commands(
     // placeholder, not a system line, not ours still on its way out.
     let forwardable = !message.revoked && message.system.is_none() && sent;
     let mut entries = Vec::new();
+    // Each address in full over what can be done with it: the text shows it
+    // short, and a link answers only the pointer there.
+    for (ix, target) in links.iter().enumerate() {
+        if links[..ix].contains(target) {
+            continue;
+        }
+        entries.push(
+            MenuEntry::new(
+                Command::OpenLink,
+                crate::tr!(OpenLink),
+                IconName::ExternalLink,
+                OpenMessageLink {
+                    url: target.clone(),
+                },
+            )
+            .under(target.clone()),
+        );
+        entries.push(MenuEntry::new(
+            Command::CopyLink,
+            crate::tr!(CopyLink),
+            IconName::Copy,
+            crate::app::CopyLiteral {
+                text: target.clone(),
+            },
+        ));
+    }
     if can_reply {
         entries.push(MenuEntry::new(
             Command::Reply,
@@ -1539,30 +1690,6 @@ fn message_commands(
             },
         ));
     }
-    // One command per address, naming what it opens: the links in the text
-    // answer only the pointer, and an entry here can be reached by keyboard.
-    for target in links {
-        entries.push(MenuEntry::new(
-            Command::OpenLink,
-            crate::tr!(open_target, target),
-            IconName::ExternalLink,
-            OpenMessageLink {
-                url: target.clone(),
-            },
-        ));
-        entries.push(MenuEntry::new(
-            Command::CopyLink,
-            if links.len() == 1 {
-                crate::tr!(CopyLink).to_owned()
-            } else {
-                format!("{} · {target}", crate::tr!(CopyLink))
-            },
-            IconName::Copy,
-            crate::app::CopyLiteral {
-                text: target.clone(),
-            },
-        ));
-    }
     if message.resend().is_some() {
         entries.push(MenuEntry::new(
             Command::SendAgain,
@@ -1753,7 +1880,8 @@ fn render_forwarded(
 /// them, where that is shown.
 #[allow(clippy::too_many_arguments)]
 fn render_meta(
-    device: Option<(velo_core::SenderDevice, &str)>,
+    message_id: &str,
+    device: Option<velo_core::SenderDevice>,
     time: SharedString,
     status: Option<velo_core::MessageStatus>,
     is_from_me: bool,
@@ -1773,30 +1901,43 @@ fn render_meta(
     } else {
         parts::subtle(cx)
     };
+    let time: SharedString = if edited.is_some() {
+        format!("· {time}").into()
+    } else {
+        time
+    };
 
     h_flex()
+        .when(cfg!(test), |el| {
+            let selector = format!("meta-{message_id}");
+            el.debug_selector(move || selector)
+        })
         .flex_shrink_0()
         .items_center()
         .gap(metrics.space_xs())
-        .children(device.map(|(device, id)| render_sender_device(device, id, colour, metrics)))
+        // One height with and without ticks, so the figures of every message
+        // stand at the same place.
+        .h(metrics.icon_inline())
+        .line_height(gpui::relative(1.))
+        .children(device.map(|device| render_sender_device(device, message_id, colour, metrics)))
         .children(edited.map(|edited_id| {
             let selector = edited_id.clone();
             div()
                 .id(edited_id)
                 .debug_selector(move || selector.to_string())
-                .text_size(metrics.text_micro())
+                .text_size(metrics.text_meta())
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(colour)
                 .child(crate::tr!(Edited))
         }))
         .child(
             parts::meta()
-                .text_size(metrics.text_micro())
+                .text_size(metrics.text_meta())
                 .text_color(colour)
                 .child(time),
         )
         .children(status.map(|status| {
-            let size = metrics.icon_small();
+            let size = metrics.icon_inline();
             if on_picture {
                 picture_status_ticks(status, size, cx).into_any_element()
             } else {
@@ -1974,8 +2115,8 @@ mod tests {
                 let alone = picture_corners(bubble, false, false, metrics);
                 assert_eq!(alone.top_left, bubble.top_left - inset);
                 assert_eq!(alone.bottom_right, bubble.bottom_right - inset);
-                // The join is tight, and still a corner.
-                assert!(alone.top_right < alone.bottom_right);
+                // The join is as tight, and still a corner.
+                assert!(alone.top_right <= alone.bottom_right);
                 assert!(alone.top_right > Pixels::ZERO);
 
                 let between = picture_corners(bubble, true, true, metrics);

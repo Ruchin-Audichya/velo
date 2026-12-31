@@ -219,6 +219,16 @@ impl WhatsAppApp {
             sender_is_self: message.is_from_me,
             preview,
             kind,
+            media: message
+                .media
+                .as_ref()
+                .filter(|_| !message.revoked)
+                .map(velo_core::QuotedMedia::of)
+                .or_else(|| {
+                    let preview = message.link_preview.as_ref().filter(|_| !message.revoked)?;
+                    Some(velo_core::QuotedMedia::of_link(preview, &message.content))
+                })
+                .unwrap_or_default(),
             from_chat: None,
         })
     }

@@ -207,6 +207,7 @@ fn an_omitted_field_comes_back_as_what_it_was() {
             "file_sha256":vec![9;32], "static_url":null, "is_thumbnail":false,
             "file_length":0, "mime_type":"audio/ogg", "duration_secs":3, "download_type":"audio"
         })).unwrap()),
+        view_once: true,
     });
     let line = serde_json::to_string(&full).expect("serializes");
     assert_eq!(

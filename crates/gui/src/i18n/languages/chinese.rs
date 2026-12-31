@@ -913,6 +913,7 @@ translation! {
     MenuQuitVelo => "退出 Velo";
     MenuWindow => "窗口";
     MenuMinimize => "最小化";
+    OpenLink => "打开链接";
 }
 
 sentences! {

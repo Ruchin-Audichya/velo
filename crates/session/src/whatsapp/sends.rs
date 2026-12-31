@@ -493,6 +493,14 @@ pub(super) async fn quoted_for_reply(
 
 /// A quote of a stored message, in the words a received quote of it has.
 pub(super) fn quote_of(stored: velo_chat_store::StoredMessage) -> velo_core::QuotedMessage {
+    // A deletion this account chose to keep readable still has its picture,
+    // which is not passed on.
+    let media = stored
+        .message
+        .as_deref()
+        .filter(|_| !stored.revoked)
+        .map(|message| crate::quoting::Original::of(message).media)
+        .unwrap_or_default();
     let (body, kind) = match stored.message.as_deref() {
         Some(message) => crate::quoting::quoted_body(message),
         None if stored.revoked => (velo_core::DELETED_PLACEHOLDER.to_owned(), None),
@@ -513,9 +521,36 @@ pub(super) fn quote_of(stored: velo_chat_store::StoredMessage) -> velo_core::Quo
             .filter(|text| !text.trim().is_empty())
             .unwrap_or(body),
         kind,
+        media,
         from_status: false,
         from_chat: None,
     }
+}
+
+/// Add to a quote the picture and the facts its original was stored with.
+///
+/// A front end quotes what it has in hand, which is often the whole photo and
+/// not a thumbnail. Only a quote that lacks something waits for the store.
+pub(super) async fn complete_quote(
+    store: &velo_chat_store::ChatStore,
+    chat: &Jid,
+    mut quoted: Option<velo_core::QuotedMessage>,
+) -> Option<velo_core::QuotedMessage> {
+    use velo_core::QuotedKind;
+    let quote = quoted.as_mut()?;
+    let lacks = match quote.kind {
+        Some(QuotedKind::Audio) => quote.media.duration_secs.is_none(),
+        Some(QuotedKind::Document) => quote.media.file_name.is_none(),
+        Some(kind) => kind.has_picture() && quote.media.thumbnail.is_empty(),
+        None => false,
+    };
+    if lacks
+        && let Ok(stored) = quoted_for_reply(store, chat, &quote.message_id).await
+        && stored.kind == quote.kind
+    {
+        quote.media.fill_from(stored.media);
+    }
+    quoted
 }
 
 /// What the quote bar says about a non-text original.
@@ -617,6 +652,68 @@ mod announcement_tests {
     use super::*;
     use velo_chat_store::ChatStore;
     use whatsapp_rust::store::SqliteStore;
+
+    /// The window quotes a photo it holds in full; the thumbnail that goes out
+    /// is the one the photo was stored with.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_quote_takes_what_it_lacks_from_the_stored_original() {
+        use velo_core::{QuotedKind, QuotedMedia, QuotedMessage};
+        use whatsapp_rust::waproto::protobuf::MessageField;
+        const JPEG: &[u8] = &[0xff, 0xd8, 0xff, 0xe0, 1];
+        let backend = SqliteStore::open(&format!(
+            "file:complete-quote-{}?mode=memory&cache=shared",
+            std::process::id()
+        ))
+        .await
+        .unwrap();
+        backend
+            .database()
+            .provision_device(backend.device_id())
+            .await
+            .unwrap();
+        let store = ChatStore::new(&backend).await.unwrap();
+        let chat: Jid = "559900000001@s.whatsapp.net".parse().unwrap();
+        for (id, view_once) in [("PHOTO", None), ("ONCE", Some(true))] {
+            let mut photo = wa::message::ImageMessage::default();
+            photo.jpeg_thumbnail = Some(JPEG.to_vec());
+            photo.width = Some(1600);
+            photo.height = Some(1000);
+            photo.view_once = view_once;
+            let mut message = wa::Message::default();
+            message.image_message = MessageField::some(photo);
+            store
+                .record_outgoing(&chat, id.to_string(), &message, velo_core::clock::now_utc())
+                .unwrap();
+        }
+        store.flush().await.unwrap();
+
+        let quote = |id: &str, kind| QuotedMessage {
+            message_id: id.into(),
+            sender: String::new(),
+            sender_name: String::new(),
+            preview: String::new(),
+            kind,
+            media: QuotedMedia::default(),
+            from_status: false,
+            from_chat: None,
+        };
+        let image = Some(QuotedKind::Image);
+        let done = complete_quote(&store, &chat, Some(quote("PHOTO", image)))
+            .await
+            .unwrap();
+        assert_eq!(*done.media.thumbnail, JPEG);
+        assert_eq!(done.media.width, Some(1600));
+        let once = complete_quote(&store, &chat, Some(quote("ONCE", image)))
+            .await
+            .unwrap();
+        assert!(once.media.thumbnail.is_empty());
+        for untouched in [quote("UNKNOWN", image), quote("PHOTO", None)] {
+            let done = complete_quote(&store, &chat, Some(untouched.clone())).await;
+            assert_eq!(done, Some(untouched));
+        }
+        assert_eq!(complete_quote(&store, &chat, None).await, None);
+        store.close().await.unwrap();
+    }
 
     #[tokio::test(flavor = "current_thread")]
     async fn wire_id_announcement_requires_successful_outgoing_admission() {

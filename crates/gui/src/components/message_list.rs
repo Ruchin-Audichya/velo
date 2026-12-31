@@ -649,6 +649,7 @@ fn render_row(
                     .link_preview
                     .as_ref()
                     .and_then(|preview| app.link_picture(preview)),
+                quote_image: app.quote_image(msg, &messages[..*ix], cx),
                 album: (!album.is_empty() && file_tiles.is_empty()).then(|| {
                     Album(
                         photos()
@@ -1036,7 +1037,8 @@ fn render_typing(
             div()
                 .debug_selector(|| "typing-bubble".into())
                 .px(metrics.bubble_padding_x())
-                .py(metrics.bubble_padding_y())
+                .pt(metrics.bubble_padding_y())
+                .pb(metrics.bubble_padding_bottom())
                 .map(|el| {
                     let corners = bubble_corners(false, !meets_above, true, metrics);
                     let received = cx.product().hsla(cx.product().palette.message_received);

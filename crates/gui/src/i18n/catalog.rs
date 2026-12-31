@@ -280,6 +280,7 @@ catalog! {
     CopyImage => ("Copy image", "Copiar imagem");
     CopySelection => ("Copy selection", "Copiar seleção");
     CopyCaption => ("Copy caption", "Copiar legenda");
+    OpenLink => ("Open link", "Abrir link");
     CopyLink => ("Copy link", "Copiar link");
     ThisFileCannotBeShownHere => ("This file cannot be shown here.", "Não é possível exibir este arquivo aqui.");
     NoMessagesYet => ("No messages yet", "Ainda não há mensagens");

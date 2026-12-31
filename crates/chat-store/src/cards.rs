@@ -58,15 +58,20 @@ pub fn link_preview(message: &wa::Message) -> Option<LinkPreview> {
     let text = crate::normalized_message(message)
         .extended_text_message
         .as_option()?;
-    let preview = LinkPreview::new(
+    let mut preview = LinkPreview::new(
         text.matched_text.as_deref()?,
         text.title.as_deref().unwrap_or_default(),
         text.description.as_deref().unwrap_or_default(),
     )?;
+    preview.video =
+        text.preview_type == Some(wa::message::extended_text_message::PreviewType::VIDEO);
     Some(
         preview
             .with_thumbnail(text.jpeg_thumbnail.as_deref())
-            .with_picture(link_picture(text)),
+            .with_picture(
+                link_picture(text),
+                text.thumbnail_width.zip(text.thumbnail_height),
+            ),
     )
 }
 
@@ -224,6 +229,8 @@ mod tests {
         text.thumbnail_sha256 = Some(vec![1; 32]);
         text.thumbnail_enc_sha256 = Some(vec![2; 32]);
         text.media_key = Some(vec![3; 32]);
+        text.thumbnail_width = Some(1200);
+        text.thumbnail_height = Some(628);
         text
     }
 
@@ -234,22 +241,26 @@ mod tests {
     }
 
     #[test]
-    fn a_large_picture_is_named_with_its_key() {
+    fn a_large_picture_is_named_with_its_key_and_its_size() {
         let preview = preview_of(link_with_picture());
         let picture = preview.picture.unwrap();
         assert!(picture.is_link_picture());
         assert_eq!(picture.content_hash(), [2; 32]);
         assert_eq!(picture.media_key, [3; 32]);
+        assert_eq!(preview.picture_size, Some((1200, 628)));
+        assert!(!preview.video);
     }
 
     #[test]
     fn a_large_picture_without_a_key_is_checked_by_its_own_hash() {
         let mut text = link_with_picture();
         text.media_key = None;
+        text.preview_type = Some(wa::message::extended_text_message::PreviewType::VIDEO);
         let preview = preview_of(text.clone());
         let picture = preview.picture.unwrap();
         assert_eq!(picture.content_hash(), [1; 32]);
         assert!(picture.media_key.is_empty() && picture.file_enc_sha256.is_empty());
+        assert!(preview.video);
         text.thumbnail_sha256 = None;
         assert!(preview_of(text).picture.is_none(), "nothing to check it by");
     }
@@ -259,7 +270,8 @@ mod tests {
         for path in ["https://example.com/a.jpg", "@example.com/a.jpg", ""] {
             let mut text = link_with_picture();
             text.thumbnail_direct_path = Some(path.into());
-            assert_eq!(preview_of(text).picture, None);
+            let preview = preview_of(text);
+            assert_eq!((preview.picture, preview.picture_size), (None, None));
         }
     }
 

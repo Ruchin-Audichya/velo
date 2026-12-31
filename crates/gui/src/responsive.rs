@@ -372,6 +372,11 @@ impl ResponsiveLayout {
         (row.min(self.max_bubble_width()) - edges).max(Pixels::ZERO)
     }
 
+    /// How wide the picture of a link is, given the width it was drawn for.
+    pub(crate) fn link_picture_width(&self, design_px: f32) -> Pixels {
+        self.metrics.scaled(design_px).min(self.picture_room())
+    }
+
     /// Inline video uses the conversation bubble, not the smaller photo tile.
     ///
     /// Photos stay at [`Self::max_media_size`]. A clip is the message, so it

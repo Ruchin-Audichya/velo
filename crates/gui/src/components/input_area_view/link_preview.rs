@@ -5,11 +5,13 @@
 
 use std::time::Duration;
 
-use gpui::{App, Context, Entity, Task, div, img, prelude::*};
-use gpui_component::{IconName, Sizable as _, button::Button, button::ButtonVariants as _};
+use gpui::{App, Context, Entity, SharedString, Task, div, img, prelude::*};
+use gpui_component::{
+    ActiveTheme as _, IconName, Sizable as _, button::Button, button::ButtonVariants as _,
+};
 
 use super::{InputAreaEvent, InputAreaView};
-use crate::components::message_bubble::cards::link_words;
+use crate::components::parts;
 use crate::retained_image::RetainedImage;
 use crate::theme::Metrics;
 use velo_core::{LinkPreview, link_host};
@@ -156,7 +158,7 @@ impl InputAreaView {
                         .rounded(metrics.radius_sm())
                         .object_fit(gpui::ObjectFit::Cover)
                 }))
-                .child(link_words(preview, host, 1, metrics, cx))
+                .child(link_words(preview, host, metrics, cx))
                 .child(
                     Button::new("remove-link-preview")
                         .icon(IconName::Close)
@@ -170,6 +172,42 @@ impl InputAreaView {
                 ),
         )
     }
+}
+
+/// A preview's title, description and site, one line each.
+fn link_words(preview: &LinkPreview, host: String, metrics: Metrics, cx: &App) -> gpui::Div {
+    let title = if preview.title.is_empty() {
+        host.clone()
+    } else {
+        preview.title.clone()
+    };
+    parts::detail_stack()
+        .gap(metrics.space_xxs())
+        .child(
+            div()
+                .line_clamp(1)
+                .text_ellipsis()
+                .text_size(metrics.text_secondary())
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(cx.theme().foreground)
+                .child(SharedString::from(title)),
+        )
+        .when(!preview.description.is_empty(), |el| {
+            el.child(
+                div()
+                    .line_clamp(1)
+                    .text_ellipsis()
+                    .text_size(metrics.text_small())
+                    .text_color(cx.theme().muted_foreground)
+                    .child(SharedString::from(preview.description.clone())),
+            )
+        })
+        .child(
+            parts::one_line()
+                .text_size(metrics.text_small())
+                .text_color(parts::subtle(cx))
+                .child(SharedString::from(host)),
+        )
 }
 
 #[cfg(test)]

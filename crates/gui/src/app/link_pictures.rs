@@ -223,6 +223,17 @@ pub(crate) mod tests {
         bytes.into_inner()
     }
 
+    /// Put a picture where the review wants to see it.
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    pub(crate) fn place(app: &mut WhatsAppApp, hash: u8, picture: LinkPicture) {
+        let place = match picture {
+            LinkPicture::Loading => Place::Waiting,
+            LinkPicture::Here(image) => Place::Here(image),
+            LinkPicture::Failed => Place::Failed { gone: false },
+        };
+        app.link_pictures.put(key_of(&stored(hash)).unwrap(), place);
+    }
+
     pub(crate) fn stored(hash: u8) -> DownloadableMedia {
         DownloadableMedia {
             direct_path: "/v/link-picture".into(),
@@ -254,7 +265,7 @@ pub(crate) mod tests {
         let url = "https://harbourwalk.example/routes";
         let mut message = ChatMessage::new_incoming("L".into(), "p@lid".into(), url.into());
         message.link_preview = LinkPreview::new(url, "The harbour walk", "")
-            .map(|preview| preview.with_picture(Some(stored(hash))));
+            .map(|preview| preview.with_picture(Some(stored(hash)), Some((1200, 628))));
         message
     }
 
