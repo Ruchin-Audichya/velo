@@ -6,8 +6,8 @@
 # exists is never touched.
 #
 # Started by hand it is a practice run, unless "publish" is ticked. By the
-# clock it publishes the version named in SCHEDULED, once: 1 January 2027 at
-# 00:00 in India. To call that off, disable this workflow or empty PUBLISH_AT.
+# clock it publishes the version named in SCHEDULED, once: 31 December 2026
+# at 23:00 in India. To call that off, disable this workflow or empty PUBLISH_AT.
 name: Publish
 
 on:
@@ -24,6 +24,9 @@ on:
   schedule:
     # GitHub can be late, so it is started early and waits. The later ones
     # find the release there and stop.
+    - cron: "50 16 31 12 *"
+    - cron: "10 17 31 12 *"
+    - cron: "35 17 31 12 *"
     - cron: "5 18 31 12 *"
     - cron: "35 18 31 12 *"
     - cron: "20 19 31 12 *"
