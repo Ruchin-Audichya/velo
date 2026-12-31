@@ -16,6 +16,12 @@ use gpui_component::Icon;
 pub enum ProductIcon {
     Phone,
     PhoneOff,
+    /// The arrows of the call list, 28 by 24. Straight: they talked.
+    CallOut,
+    CallIn,
+    /// Bent: nobody picked up, there or here.
+    CallNoAnswer,
+    CallMissed,
     Video,
     VideoOff,
     Mic,
@@ -95,6 +101,11 @@ pub enum ProductIcon {
     DeviceAndroid,
     DeviceApple,
     DeviceComputer,
+    /// The title row's own buttons.
+    WindowMinimize,
+    WindowMaximize,
+    WindowRestore,
+    WindowClose,
     Heart,
     Coffee,
     Snowflake,
@@ -113,9 +124,13 @@ pub enum ProductIcon {
 
 impl ProductIcon {
     /// Every icon, so a test can prove each one actually loads.
-    pub const ALL: [Self; 80] = [
+    pub const ALL: [Self; 88] = [
         Self::Phone,
         Self::PhoneOff,
+        Self::CallOut,
+        Self::CallIn,
+        Self::CallNoAnswer,
+        Self::CallMissed,
         Self::Video,
         Self::VideoOff,
         Self::Mic,
@@ -180,6 +195,10 @@ impl ProductIcon {
         Self::DeviceAndroid,
         Self::DeviceApple,
         Self::DeviceComputer,
+        Self::WindowMinimize,
+        Self::WindowMaximize,
+        Self::WindowRestore,
+        Self::WindowClose,
         Self::Heart,
         Self::Coffee,
         Self::Snowflake,
@@ -201,6 +220,10 @@ impl ProductIcon {
         match self {
             Self::Phone => "icons/phone.svg",
             Self::PhoneOff => "icons/phone-off.svg",
+            Self::CallOut => "icons/call-out.svg",
+            Self::CallIn => "icons/call-in.svg",
+            Self::CallNoAnswer => "icons/call-no-answer.svg",
+            Self::CallMissed => "icons/call-missed.svg",
             Self::Video => "icons/video.svg",
             Self::VideoOff => "icons/video-off.svg",
             Self::Mic => "icons/mic.svg",
@@ -265,6 +288,10 @@ impl ProductIcon {
             Self::DeviceAndroid => "icons/device-android.svg",
             Self::DeviceApple => "icons/device-apple.svg",
             Self::DeviceComputer => "icons/device-computer.svg",
+            Self::WindowMinimize => "icons/window-minimize.svg",
+            Self::WindowMaximize => "icons/window-maximize.svg",
+            Self::WindowRestore => "icons/window-restore.svg",
+            Self::WindowClose => "icons/window-close.svg",
             Self::Heart => "icons/heart.svg",
             Self::Coffee => "icons/coffee.svg",
             Self::Snowflake => "icons/snowflake.svg",

@@ -369,6 +369,8 @@ tokens! {
     /// Gap between rows: rows read as cards, not as a ruled table.
     chat_row_gap = dense(4.0);
     chat_row_padding_x = dense(12.0);
+    /// A row under the pointer or selected, rounded like the rest of the frame.
+    list_row_radius = dense(26.0);
     /// The teal bar that marks the selected row.
     selection_bar_width = scaled(3.0);
     /// The check circle in front of a message while messages are being chosen.
@@ -390,8 +392,41 @@ tokens! {
     )]
     presence_dot = scaled(12.0);
 
+    // ---- call list ----------------------------------------------------
+
+    call_row_height = dense(76.0);
+    call_row_padding = dense(14.0);
+    call_row_radius = scaled(26.0);
+    /// Between the picture and the name.
+    call_name_gap = dense(13.0);
+    text_call_name = scaled(15.0);
+    /// Times, lengths and results.
+    text_call = scaled(13.5);
+    /// One call of an opened entry, and how far the second line of a closed
+    /// one is below its name.
+    call_line = scaled(22.0);
+    call_arrow_width = scaled(18.0);
+    call_arrow_height = scaled(15.5);
+    /// The round button: where it can be pressed, and what is drawn of it.
+    call_button = dense(40.0);
+    call_button_disc = dense(36.0);
+
     // ---- chrome -------------------------------------------------------
 
+    /// The window's title row: the logo with half its own height above and
+    /// below it.
+    title_row_height = scaled(56.0);
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    title_logo = scaled(28.0);
+    /// The same on a phone's width, where the row is only a strip.
+    title_row_height_compact = scaled(40.0);
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    title_logo_compact = scaled(20.0);
+    /// The round target of minimise, maximise and close, and its glyph.
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    window_button = scaled(36.0);
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    window_button_glyph = scaled(22.0);
     /// The sidebar's own header, which holds the title and its actions.
     sidebar_header_height = dense(56.0);
     /// The conversation header: taller than the sidebar's, because it carries
@@ -410,6 +445,7 @@ tokens! {
         reason = "a step nothing draws today is still the step between the ones that do"
     )]
     search_field_height = dense(38.0);
+    filter_chip_height = dense(26.0);
     /// A quiet icon button in a header or toolbar.
     icon_button = dense(34.0);
     /// One of the two icons beside the message under the pointer, lower than
@@ -419,7 +455,13 @@ tokens! {
     /// the rail is how every screen is reached.
     rail_target = dense(44.0);
     rail_icon = scaled(22.0);
-    rail_expanded_width = scaled(208.0);
+    /// The number on one, and how far above and to the right of the middle of
+    /// the icon its edges are. That is half way to the edge of the rail.
+    rail_badge = scaled(18.0);
+    rail_badge_rise = dense(24.0);
+    rail_badge_reach = dense(26.0);
+    /// The capsule the rail stands in, once it shows its labels.
+    rail_expanded_width = scaled(216.0);
     /// The glyph inside an icon button.
     icon = scaled(17.0);
     icon_small = scaled(14.0);
@@ -600,7 +642,7 @@ tokens! {
     /// the actions move into the overflow menu.
     breakpoint_header_actions = scaled(400.0);
 
-    sidebar_width = scaled(380.0);
+    sidebar_width = scaled(372.0);
     sidebar_width_compact = scaled(280.0);
     sidebar_width_min = scaled(240.0);
 

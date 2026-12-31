@@ -909,6 +909,23 @@ translation! {
     MenuQuitVelo => "Veloを終了";
     MenuWindow => "ウインドウ";
     MenuMinimize => "しまう";
+    CallResultMissed => "不在着信";
+    CallResultNoAnswer => "応答なし";
+    CallResultDeclined => "拒否";
+    CallResultCancelled => "キャンセル";
+    CallResultUnavailable => "利用できません";
+    CallResultFailed => "失敗";
+    CallResultEnded => "終了";
+    CallResultOtherDevice => "別のデバイス";
+    CallSaidTalked => "通話済み";
+    CallSaidOtherDevice => "別のデバイスで応答";
+    CallSaidUnknown => "通話";
+    CallOutgoingVoice => "音声通話の発信";
+    CallOutgoingVideo => "ビデオ通話の発信";
+    CallIncomingVoice => "音声通話の着信";
+    CallIncomingVideo => "ビデオ通話の着信";
+    CallMissedVoice => "音声通話の不在着信";
+    CallMissedVideo => "ビデオ通話の不在着信";
 }
 
 sentences! {
@@ -1006,4 +1023,10 @@ sentences! {
     range_of => "{first}–{last} / {total}";
     updates_count => "投稿 {count} 件";
     files_count => "ファイル {count} 件";
+    call_back_voice => "{name} に発信";
+    call_back_video => "{name} にビデオ通話";
+    calls_earlier => "以前の {count} 件";
+    calls_show_earlier => "以前の通話 {count} 件を表示";
+    call_at => "{time} {what}";
+    calls_in_all => "合計 {length}";
 }

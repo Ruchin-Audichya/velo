@@ -270,12 +270,155 @@ fn selected_over_material(p: &Palette) -> Rgb {
         .unwrap_or(p.list_active)
 }
 
+/// The solid colours of the window's frame, a step away from the panels'.
+///
+/// The palettes give the sidebar and the conversation one colour, which is
+/// right for panes side by side and leaves nothing for a capsule or a window
+/// to float on. So the ground is the sidebar's colour taken a little back,
+/// never so far that an ink on it stops being readable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Frame {
+    pub ground: Rgb,
+    pub capsule: Rgb,
+    pub selected: Rgb,
+}
+
+impl Frame {
+    pub(super) fn of(p: &Palette) -> Self {
+        let inks = [
+            p.foreground,
+            p.muted_foreground,
+            p.subtle_foreground,
+            p.primary,
+            p.danger,
+        ];
+        // What a custom palette never had is not asked of its ground either.
+        let keeps = |surface: Rgb| {
+            inks.iter()
+                .all(|ink| ink.contrast(surface) >= ink.contrast(p.sidebar).min(4.5))
+        };
+        let dark = p.foreground.luminance() > p.sidebar.luminance();
+        let (back, furthest) = if dark {
+            (Rgb(0), 28)
+        } else {
+            (p.foreground, 7)
+        };
+        let ground = (1..=furthest)
+            .rev()
+            .map(|step| p.sidebar.mix(back, step as f32 / 100.0))
+            .find(|&ground| keeps(ground))
+            .unwrap_or(p.sidebar);
+        let capsule = if dark {
+            p.sidebar.mix(p.foreground, 0.03).mix(p.primary, 0.05)
+        } else {
+            p.elevated
+        };
+        Self {
+            ground,
+            capsule: if keeps(capsule) { capsule } else { p.sidebar },
+            // A light theme's selected grey is the ground's own.
+            selected: if p.list_active.contrast(ground) < 1.1 {
+                p.elevated
+            } else {
+                p.list_active
+            },
+        }
+    }
+}
+
 /// The ground of the selected row in a list, which is solid in any window.
 pub fn selected_row(cx: &App) -> Hsla {
-    match &cx.product().window {
+    let product = cx.product();
+    match &product.window {
         Some(window) if window.shows(Area::Lists) => ink(window.selected),
-        _ => ink(cx.product().palette.list_active),
+        _ if product.glass.is_some() => ink(product.palette.list_active),
+        _ => ink(product.frame.selected),
     }
+}
+
+/// A row under the pointer, half way to the selected one. The palettes' own
+/// colour for it belongs to the panels, and on the light ground it is lost.
+pub fn hovered_row(cx: &App) -> Hsla {
+    if cx.product().glass.is_some() {
+        ink(cx.product().palette.list_hover)
+    } else {
+        selected_row(cx).opacity(0.5)
+    }
+}
+
+/// The colour a list's rows stand on, for what is ringed in it.
+pub fn list_ground(cx: &App) -> Hsla {
+    let product = cx.product();
+    ink(if product.glass.is_some() {
+        product.palette.sidebar
+    } else {
+        product.frame.ground
+    })
+}
+
+/// The ground of the whole window, title row included.
+pub fn window_ground(cx: &App) -> Background {
+    panel_in(Area::Frame, cx, ink(cx.product().frame.ground))
+}
+
+/// What the lists need under them where the material is to show in the frame
+/// alone. In every other window they stand on its ground.
+pub fn list_backing(cx: &App) -> Option<Hsla> {
+    let window = cx.product().window.as_ref()?;
+    (!window.shows(Area::Lists)).then(|| list_ground(cx))
+}
+
+/// The surface of the rail's capsule.
+pub fn rail_surface(cx: &App) -> Background {
+    let product = cx.product();
+    match (&product.glass, &product.window) {
+        (Some(glass), _) => glass.panel(),
+        (None, Some(_)) => ink(product.palette.primary).opacity(0.07).into(),
+        (None, None) => ink(product.frame.capsule).into(),
+    }
+}
+
+/// The colour that comes to, for what has to be readable on it.
+pub fn rail_colour(cx: &App) -> Rgb {
+    let product = cx.product();
+    match (&product.glass, &product.window) {
+        (Some(_), _) => product.palette.sidebar,
+        (None, Some(window)) => window.tint.colour,
+        (None, None) => product.frame.capsule,
+    }
+}
+
+/// What cuts a number out of the icon under it.
+///
+/// A rail that lets something show has no colour of its own to repeat, so
+/// there the ring is a second, nearly solid coat of the same material: enough
+/// to hide the icon, and close enough to the rail not to be seen beside it.
+pub fn rail_ring(cx: &App) -> Background {
+    const COAT: f32 = 0.92;
+    let product = cx.product();
+    match (&product.glass, &product.window) {
+        (Some(glass), _) if glass.native => {
+            let reflection = product.wallpaper.reflection(&product.palette);
+            ink(BACKING.mix(reflection, 0.1)).opacity(COAT).into()
+        }
+        (Some(glass), _) => glass.panel(),
+        (None, Some(window)) => ink(window.tint.colour.mix(product.palette.primary, 0.07))
+            .opacity(COAT)
+            .into(),
+        (None, None) => ink(product.frame.capsule).into(),
+    }
+}
+
+/// Behind the item of the rail that is on screen, whose icon has the accent.
+pub fn rail_selected(cx: &App) -> Hsla {
+    let p = &cx.product().palette;
+    let dark = p.foreground.luminance() > p.sidebar.luminance();
+    ink(p.primary).opacity(if dark { 0.2 } else { 0.14 })
+}
+
+/// Behind the one under the pointer.
+pub fn rail_hovered(cx: &App) -> Hsla {
+    ink(cx.product().palette.foreground).opacity(0.08)
 }
 
 impl Window {
@@ -404,6 +547,29 @@ mod tests {
                 );
             }
         });
+    }
+
+    #[test]
+    fn the_frame_stands_apart_and_keeps_its_text_readable() {
+        for preset in Preset::ALL {
+            let p = preset.palette();
+            let frame = Frame::of(&p);
+            for surface in [frame.ground, frame.capsule] {
+                for ink in [p.foreground, p.muted_foreground, p.subtle_foreground] {
+                    assert!(
+                        ink.contrast(surface) >= ink.contrast(p.sidebar).min(4.5),
+                        "{preset:?}: {ink} on {surface}"
+                    );
+                }
+            }
+        }
+        let dark = Frame::of(&Preset::ClassicDark.palette());
+        assert_eq!(dark.ground, Rgb(0x101111));
+        assert_eq!(dark.selected, Preset::ClassicDark.palette().list_active);
+        let light = Frame::of(&Preset::ClassicLight.palette());
+        assert_ne!(light.ground, light.capsule);
+        assert_eq!(light.capsule, Rgb(0xffffff));
+        assert_eq!(light.selected, Rgb(0xffffff));
     }
 
     #[test]

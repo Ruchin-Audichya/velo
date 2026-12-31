@@ -1324,6 +1324,23 @@ translation! {
     MicrophoneHelp => "تحقق من توصيل ميكروفون وأنه غير مكتوم، أو اختر ميكروفونًا في الإعدادات ← الصوت والفيديو.";
     DeletedWithText => "⊘ محذوفة · ";
     LanguageAutomatic => "مثل هذا الكمبيوتر";
+    CallResultMissed => "فائتة";
+    CallResultNoAnswer => "لا إجابة";
+    CallResultDeclined => "مرفوضة";
+    CallResultCancelled => "ملغاة";
+    CallResultUnavailable => "غير متاح";
+    CallResultFailed => "فشلت";
+    CallResultEnded => "انتهت";
+    CallResultOtherDevice => "جهاز آخر";
+    CallSaidTalked => "تم الرد";
+    CallSaidOtherDevice => "أُجيب عليها من جهاز آخر";
+    CallSaidUnknown => "مكالمة";
+    CallOutgoingVoice => "مكالمة صوتية صادرة";
+    CallOutgoingVideo => "مكالمة فيديو صادرة";
+    CallIncomingVoice => "مكالمة صوتية واردة";
+    CallIncomingVideo => "مكالمة فيديو واردة";
+    CallMissedVoice => "مكالمة صوتية فائتة";
+    CallMissedVideo => "مكالمة فيديو فائتة";
 }
 
 sentences! {
@@ -1498,4 +1515,10 @@ sentences! {
     range_of => "{first}–{last} من {total}";
     updates_count => "التحديثات: {count}";
     files_count => "الملفات: {count}";
+    call_back_voice => "الاتصال بـ {name}";
+    call_back_video => "مكالمة فيديو مع {name}";
+    calls_earlier => "{count} أقدم";
+    calls_show_earlier => "عرض المكالمات الأقدم: {count}";
+    call_at => "{what} في {time}";
+    calls_in_all => "{length} إجمالًا";
 }

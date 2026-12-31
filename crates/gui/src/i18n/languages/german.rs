@@ -909,6 +909,23 @@ translation! {
     MenuQuitVelo => "Velo beenden";
     MenuWindow => "Fenster";
     MenuMinimize => "Im Dock ablegen";
+    CallResultMissed => "Verpasst";
+    CallResultNoAnswer => "Keine Antwort";
+    CallResultDeclined => "Abgelehnt";
+    CallResultCancelled => "Abgebrochen";
+    CallResultUnavailable => "Nicht verfügbar";
+    CallResultFailed => "Fehlgeschlagen";
+    CallResultEnded => "Beendet";
+    CallResultOtherDevice => "Anderes Gerät";
+    CallSaidTalked => "gesprochen";
+    CallSaidOtherDevice => "auf einem anderen Gerät angenommen";
+    CallSaidUnknown => "Anruf";
+    CallOutgoingVoice => "Ausgehender Sprachanruf";
+    CallOutgoingVideo => "Ausgehender Videoanruf";
+    CallIncomingVoice => "Eingehender Sprachanruf";
+    CallIncomingVideo => "Eingehender Videoanruf";
+    CallMissedVoice => "Verpasster Sprachanruf";
+    CallMissedVideo => "Verpasster Videoanruf";
 }
 
 sentences! {
@@ -1006,4 +1023,10 @@ sentences! {
     range_of => "{first}–{last} von {total}";
     updates_count => "{count} Status";
     files_count => "{count} Dateien";
+    call_back_voice => "{name} anrufen";
+    call_back_video => "{name} per Video anrufen";
+    calls_earlier => "{count} frühere";
+    calls_show_earlier => "{count} frühere Anrufe anzeigen";
+    call_at => "{what} um {time}";
+    calls_in_all => "{length} insgesamt";
 }

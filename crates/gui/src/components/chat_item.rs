@@ -60,7 +60,7 @@ pub fn render_chat_item(
     let ground = if is_selected {
         crate::theme::material::selected_row(cx)
     } else {
-        cx.theme().sidebar
+        crate::theme::material::list_ground(cx)
     };
     // The tick inks for this row's own ground (selected or not), resolved
     // once with the theme so the preview matches the surface it sits on.
@@ -82,12 +82,12 @@ pub fn render_chat_item(
         .items_center()
         .gap(metrics.space_lg())
         .px(metrics.chat_row_padding_x())
-        .rounded(metrics.radius_lg())
+        .rounded(metrics.list_row_radius())
         .relative()
         .cursor_pointer()
         .when(is_selected, |el| el.bg(ground))
         .when(!is_selected, |el| {
-            let hover = cx.theme().list_hover;
+            let hover = crate::theme::material::hovered_row(cx);
             el.hover(move |s| s.bg(hover))
         })
         .when(row.tree_depth > 0, |el| {
@@ -338,7 +338,8 @@ fn render_name_row(
                     div()
                         .flex_shrink_0()
                         .rounded(metrics.radius_sm())
-                        .bg(cx.theme().secondary)
+                        // A tint, because the ground is one or another colour.
+                        .bg(cx.theme().muted_foreground.opacity(0.09))
                         .px(metrics.space_xs())
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_size(metrics.text_micro())

@@ -909,6 +909,23 @@ translation! {
     MenuQuitVelo => "退出 Velo";
     MenuWindow => "窗口";
     MenuMinimize => "最小化";
+    CallResultMissed => "未接";
+    CallResultNoAnswer => "无人接听";
+    CallResultDeclined => "已拒绝";
+    CallResultCancelled => "已取消";
+    CallResultUnavailable => "无法接通";
+    CallResultFailed => "失败";
+    CallResultEnded => "已结束";
+    CallResultOtherDevice => "其他设备";
+    CallSaidTalked => "已接通";
+    CallSaidOtherDevice => "已在其他设备接听";
+    CallSaidUnknown => "通话";
+    CallOutgoingVoice => "拨出的语音通话";
+    CallOutgoingVideo => "拨出的视频通话";
+    CallIncomingVoice => "接到的语音通话";
+    CallIncomingVideo => "接到的视频通话";
+    CallMissedVoice => "未接语音通话";
+    CallMissedVideo => "未接视频通话";
 }
 
 sentences! {
@@ -1006,4 +1023,10 @@ sentences! {
     range_of => "{first}–{last} / {total}";
     updates_count => "{count} 条动态";
     files_count => "{count} 个文件";
+    call_back_voice => "呼叫 {name}";
+    call_back_video => "与 {name} 视频通话";
+    calls_earlier => "更早的 {count} 个";
+    calls_show_earlier => "显示更早的 {count} 个通话";
+    call_at => "{time} {what}";
+    calls_in_all => "共 {length}";
 }

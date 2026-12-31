@@ -235,10 +235,12 @@ impl ResponsiveLayout {
             Breakpoint::Mobile => return self.viewport.width,
         };
         let minimum = self.metrics.sidebar_width_min();
-        let maximum =
-            (self.viewport.width - self.rail_width() - self.metrics.breakpoint_header_actions())
-                .min(self.metrics.sidebar_width() * 1.45)
-                .max(minimum);
+        let maximum = (self.viewport.width
+            - self.rail_width()
+            - self.window_edges()
+            - self.metrics.breakpoint_header_actions())
+        .min(self.metrics.sidebar_width() * 1.45)
+        .max(minimum);
         self.sidebar_preference_rem
             .map(|width| gpui::px(width * self.metrics.rem_size()))
             .unwrap_or(default)
@@ -255,18 +257,143 @@ impl ResponsiveLayout {
         f32::from(drawn.sidebar_width()) / rem
     }
 
+    /// What the side rail takes from the window's width: its capsule and the
+    /// gap before it.
     pub fn rail_width(&self) -> Pixels {
         if self.is_mobile() {
             Pixels::ZERO
         } else {
-            let compact = self.metrics.rail_target() + self.metrics.space_lg();
-            compact + (self.metrics.rail_expanded_width() - compact) * self.rail_fraction
+            self.frame_gap() + self.rail_capsule_width()
         }
+    }
+
+    /// The capsule while it shows icons alone.
+    fn rail_capsule_compact(&self) -> Pixels {
+        self.metrics.rail_target() + self.metrics.space_sm() * 2. + self.metrics.hairline() * 2.
+    }
+
+    pub fn rail_capsule_width(&self) -> Pixels {
+        let compact = self.rail_capsule_compact();
+        compact + (self.metrics.rail_expanded_width() - compact) * self.rail_fraction
+    }
+
+    /// The rail itself, inside the capsule's outline.
+    pub fn rail_strip_width(&self) -> Pixels {
+        self.rail_capsule_width() - self.metrics.hairline() * 2.
+    }
+
+    /// Between a phone's tabs, and beside the first and the last.
+    pub fn tab_gap(&self) -> Pixels {
+        self.metrics.space_xs()
+    }
+
+    /// How wide each of a phone's `items` tabs is, so that all of them fit.
+    pub fn tab_target(&self, items: usize) -> Pixels {
+        let count = items.max(1) as f32;
+        self.metrics
+            .touch_target()
+            .min((self.viewport.width - self.tab_gap() * (count + 1.)) / count)
+    }
+
+    /// Between the rail's items, of which there are `items`. A window too low
+    /// for all of them has them closer together, and below that the places
+    /// scroll.
+    pub fn rail_gap(&self, items: usize) -> Pixels {
+        let gap = self.metrics.space_md();
+        let room = self.viewport.height
+            - self.title_row_height()
+            - self.frame_top()
+            - self.frame_gap()
+            - self.metrics.hairline() * 2.;
+        let needed = self.metrics.rail_target() * items as f32
+            + gap * items.saturating_sub(1) as f32
+            + self.metrics.space_sm() * 2.;
+        if needed <= room {
+            gap
+        } else {
+            self.metrics.space_xxs()
+        }
+    }
+
+    /// Round ends when it is narrow, and the same corners when it is not.
+    pub fn rail_radius(&self) -> Pixels {
+        self.rail_capsule_compact() / 2.
+    }
+
+    /// Between the window's edge and what floats on its ground.
+    pub fn frame_gap(&self) -> Pixels {
+        if self.is_mobile() {
+            Pixels::ZERO
+        } else {
+            self.metrics.space_md()
+        }
+    }
+
+    /// The same at the top, where the title row already keeps the distance.
+    pub fn frame_top(&self) -> Pixels {
+        if self.title_row_height() > Pixels::ZERO {
+            Pixels::ZERO
+        } else {
+            self.frame_gap()
+        }
+    }
+
+    /// The corners of the window a conversation is in: around the corners of
+    /// the message box that floats inside it.
+    pub fn window_radius(&self) -> Pixels {
+        self.metrics.composer_radius() + self.metrics.space_md()
+    }
+
+    /// What that window spends of the width on its margins and its outline.
+    fn window_edges(&self) -> Pixels {
+        if self.is_mobile() {
+            Pixels::ZERO
+        } else {
+            (self.frame_gap() + self.metrics.hairline()) * 2.
+        }
+    }
+
+    /// The title row, which a browser draws for itself.
+    pub fn title_row_height(&self) -> Pixels {
+        if cfg!(target_family = "wasm") {
+            Pixels::ZERO
+        } else if self.is_mobile() {
+            self.metrics.title_row_height_compact()
+        } else {
+            self.metrics.title_row_height()
+        }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn title_logo_size(&self) -> Pixels {
+        if self.is_mobile() {
+            self.metrics.title_logo_compact()
+        } else {
+            self.metrics.title_logo()
+        }
+    }
+
+    /// Before the logo: what centres it over the rail's icons.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn title_logo_inset(&self) -> Pixels {
+        if self.is_mobile() {
+            self.metrics.space_lg()
+        } else {
+            self.frame_gap() + (self.rail_capsule_compact() - self.title_logo_size()) / 2.
+        }
+    }
+
+    /// Where a card floating in the top right corner starts: below the title
+    /// row, whose buttons stay in reach.
+    pub fn card_top(&self) -> Pixels {
+        self.metrics
+            .space_xxl()
+            .max(self.title_row_height() + self.metrics.space_md())
     }
 
     pub fn can_show_details(&self) -> bool {
         !self.is_mobile()
-            && self.viewport.width - self.rail_width() - self.sidebar_width()
+            && self.viewport.width - self.rail_width() - self.sidebar_width() - self.window_edges()
                 >= self.metrics.details_width() + self.metrics.breakpoint_header_actions()
     }
 
@@ -279,7 +406,11 @@ impl ResponsiveLayout {
         } else {
             Pixels::ZERO
         };
-        self.viewport.width - self.sidebar_width() - self.rail_width() - details
+        self.viewport.width
+            - self.sidebar_width()
+            - self.rail_width()
+            - self.window_edges()
+            - details
     }
 
     /// The conversation header. Taller than the sidebar's own header because
@@ -493,6 +624,7 @@ mod sticker_tests {
                     let layout = base.with_rail(expanded).with_rail_fraction(fraction);
                     let occupied = layout.sidebar_width()
                         + layout.rail_width()
+                        + layout.window_edges()
                         + px(layout.message_list_width())
                         + layout.padding() * 2.
                         + layout.gap();
@@ -509,6 +641,40 @@ mod sticker_tests {
     }
 
     #[test]
+    fn every_tab_of_a_phone_fits() {
+        for width in [320., 390., 444., 700.] {
+            for items in [8, 9, 11] {
+                let layout = ResponsiveLayout::new(
+                    size(px(width), px(800.)),
+                    MobilePanel::ChatList,
+                    Metrics::default(),
+                );
+                let used =
+                    layout.tab_target(items) * items as f32 + layout.tab_gap() * (items + 1) as f32;
+                assert!(
+                    used <= px(width + 0.5),
+                    "{items} tabs take {used:?} of {width}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_rail_closes_up_in_a_low_window() {
+        let metrics = Metrics::default();
+        let step = |height: f32, items| {
+            let layout =
+                ResponsiveLayout::new(size(px(1000.), px(height)), MobilePanel::ChatList, metrics);
+            metrics.rail_target() + layout.rail_gap(items)
+        };
+        assert_eq!(step(860., 10), metrics.scaled(52.));
+        assert_eq!(step(650., 10), metrics.scaled(52.));
+        assert_eq!(step(480., 10), metrics.scaled(46.));
+        // One more item needs one more step.
+        assert_eq!(step(650., 12), metrics.scaled(46.));
+    }
+
+    #[test]
     fn snapped_layout_preserves_the_conversation_and_hides_details_before_it_clips() {
         let metrics = Metrics::default();
         let wide = ResponsiveLayout::new(size(px(1440.0), px(850.0)), MobilePanel::Chat, metrics)
@@ -519,6 +685,7 @@ mod sticker_tests {
             px(wide.chat_area_width())
                 + wide.sidebar_width()
                 + wide.rail_width()
+                + wide.window_edges()
                 + metrics.details_width(),
             wide.viewport().width
         );
