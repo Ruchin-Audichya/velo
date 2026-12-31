@@ -41,8 +41,11 @@ const FILLS: f32 = 1.5;
 const CLEARS: f32 = 3.;
 /// How often the flakes move. Every second refresh of most screens.
 const FRAMES: f32 = 30.;
-/// A flake too small for arms: soft at its edge, like one out of focus.
-const DOT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><defs><radialGradient id="g"><stop offset="0.45"/><stop offset="1" stop-opacity="0"/></radialGradient></defs><circle cx="8" cy="8" r="8" fill="url(#g)"/></svg>"#;
+/// A flake too small for arms: soft at its edge, like one out of focus. It
+/// is not in the middle of its picture, so turning the picture sways it.
+const DOT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><defs><radialGradient id="g"><stop offset="0.45"/><stop offset="1" stop-opacity="0"/></radialGradient></defs><circle cx="40" cy="24" r="8" fill="url(#g)"/></svg>"#;
+/// How much larger that picture is than its flake.
+const ROOM: f32 = 3.;
 
 #[derive(Default)]
 struct Sky {
@@ -367,10 +370,13 @@ struct Flake {
     /// How much of the way is behind it when the clock of the flakes is at 0.
     phase: f32,
     seconds: f32,
+    /// Of its picture.
     size: f32,
     alpha: f32,
-    /// With its six arms, and how far it turns on the way.
-    arms: Option<f32>,
+    /// With its six arms.
+    arms: bool,
+    /// How far the picture turns on the way.
+    turn: f32,
 }
 
 impl Flake {
@@ -379,7 +385,7 @@ impl Flake {
         (
             self.from.0 + self.way.0 * part,
             self.from.1 + self.way.1 * part,
-            self.arms.unwrap_or(0.) * part,
+            self.turn * part,
         )
     }
 }
@@ -401,10 +407,11 @@ fn flakes(width: f32, height: f32) -> impl Iterator<Item = Flake> {
         let arms = i % 6 == 3;
         // In whole steps: GPUI keeps a picture of every size.
         let size = if arms {
-            10. + (near * 4.).round() * 2.
+            10. + (near * 3.).round() * 2.
         } else {
-            3. + (near * 4.).round()
+            (3. + (near * 5.).round()) * ROOM
         };
+        let side = if of(6) < 0.5 { -1. } else { 1. };
         // One wind for all of them, stronger on what is near.
         let aside = height * (0.05 + 0.1 * near + 0.08 * (of(3) - 0.5));
         let down = height + size;
@@ -414,8 +421,14 @@ fn flakes(width: f32, height: f32) -> impl Iterator<Item = Flake> {
             phase: of(1),
             seconds: down / (42. + 58. * near + 16. * of(4)),
             size,
-            alpha: 0.3 + 0.45 * near,
-            arms: arms.then(|| (of(5) - 0.5) * 5.),
+            alpha: 0.25 + 0.5 * near,
+            arms,
+            // The small ones once or twice around, to sway from side to side.
+            turn: if arms {
+                (of(5) - 0.5) * 5.
+            } else {
+                side * std::f32::consts::TAU * (1. + of(5))
+            },
         }
     })
 }
@@ -453,7 +466,7 @@ fn flakes_in(
                 let at: Point<Pixels> = bounds.origin + point(px(x), px(y));
                 Transformation::translate(at - corner).with_rotation(radians(turned))
             };
-            let picture = if flake.arms.is_some() {
+            let picture = if flake.arms {
                 svg().path("icons/snowflake.svg")
             } else {
                 svg().data(DOT)
@@ -584,10 +597,7 @@ pub(crate) mod tests {
                 assert!(flake.seconds > 1. && (0. ..=0.75).contains(&flake.alpha));
             }
             // Every size is a picture that is kept.
-            let mut sizes: Vec<_> = all
-                .iter()
-                .map(|f| (f.size as u32, f.arms.is_some()))
-                .collect();
+            let mut sizes: Vec<_> = all.iter().map(|f| (f.size as u32, f.arms)).collect();
             sizes.sort_unstable();
             sizes.dedup();
             assert!(sizes.len() <= 10, "{sizes:?}");
