@@ -5,7 +5,7 @@ use gpui::{AppContext as _, Context, Window};
 use velo_core::{ChatMessage, ForMe, MediaType, MessageStatus};
 use velo_ipc::ChatAction;
 
-use super::{WhatsAppApp, newest_shared_message, notification_tag};
+use super::{WhatsAppApp, newest_shown_message, notification_tag};
 use crate::own_notification::{FACE_PIXELS, PHOTO_SHAPE, POSTER_PIXELS, Person, Photo, Words};
 use crate::retained_image::RetainedImage;
 
@@ -239,7 +239,7 @@ impl WhatsAppApp {
         if !self.can_send() {
             return false;
         }
-        let Some(through) = self.find_chat(chat).map(|chat| newest_shared_message(chat)) else {
+        let Some(through) = self.find_chat(chat).map(|chat| newest_shown_message(chat)) else {
             return false;
         };
         let Some(client) = &self.client else {
