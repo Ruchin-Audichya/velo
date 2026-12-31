@@ -51,6 +51,8 @@
 #[cfg(any(target_family = "wasm", test))]
 mod on_demand;
 
+use crate::theme::typeface::Typeface;
+
 /// Give the text system something to resolve, where the platform hands it
 /// nothing.
 ///
@@ -138,7 +140,26 @@ static DOWNLOADED: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
 #[cfg(any(target_family = "wasm", test))]
 const EMOJI: &str = "NotoEmoji-Regular.ttf";
 
-/// The family the interface is set in: the operating system's own.
+/// The faces that can be chosen here. Naming every installed family is slow,
+/// so it is done once, and not at all while nobody asks.
+pub fn offered(cx: &gpui::App) -> &'static [Typeface] {
+    static OFFERED: std::sync::OnceLock<Vec<Typeface>> = std::sync::OnceLock::new();
+    OFFERED.get_or_init(|| Typeface::offered(&cx.text_system().all_font_names()))
+}
+
+/// Who wants the look of WhatsApp Web finds it here; see
+/// `assets/fonts/roboto/README.md`.
+#[cfg(not(target_family = "wasm"))]
+const ROBOTO: [&[u8]; 5] = [
+    include_bytes!("../../assets/fonts/roboto/Roboto-Regular.ttf"),
+    include_bytes!("../../assets/fonts/roboto/Roboto-Italic.ttf"),
+    include_bytes!("../../assets/fonts/roboto/Roboto-Medium.ttf"),
+    include_bytes!("../../assets/fonts/roboto/Roboto-Bold.ttf"),
+    include_bytes!("../../assets/fonts/roboto/Roboto-BoldItalic.ttf"),
+];
+
+/// The family the interface is set in: the operating system's own, unless
+/// another one was chosen.
 ///
 /// The way the Mac and Windows messengers do it — San Francisco on macOS,
 /// Segoe UI on Windows — so Velo's text renders, hints and scales exactly
@@ -151,32 +172,33 @@ const EMOJI: &str = "NotoEmoji-Regular.ttf";
 ///
 /// Apple's San Francisco may only be used on Apple platforms, which is why
 /// this is "the system's font" rather than one face shipped everywhere.
-pub fn ui_family(cx: &mut gpui::App) -> gpui::SharedString {
+///
+/// Another one is used only where the computer has it, or Velo brings it.
+pub fn ui_family(typeface: Typeface, cx: &gpui::App) -> &'static str {
+    match typeface.family() {
+        Some(family) if offered(cx).contains(&typeface) => family,
+        _ => system_family(cx),
+    }
+}
+
+fn system_family(cx: &gpui::App) -> &'static str {
+    const SYSTEM: &str = ".SystemUIFont";
     if !cfg!(windows) {
-        return ".SystemUIFont".into();
+        return SYSTEM;
     }
 
     // GPUI enumerates, sorts and deduplicates every installed family on each
-    // query. Theme installs also happen on resize. Resolve once per app.
-    struct UiFamily(gpui::SharedString);
-    impl gpui::Global for UiFamily {}
-
-    if let Some(family) = cx.try_global::<UiFamily>() {
-        return family.0.clone();
-    }
+    // query. Theme installs also happen on resize. Resolve once.
+    static FAMILY: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
     const SEGOE_VARIABLE: &str = "Segoe UI Variable Text";
-    let family = if cx
-        .text_system()
-        .all_font_names()
-        .iter()
-        .any(|name| name == SEGOE_VARIABLE)
-    {
-        SEGOE_VARIABLE
-    } else {
-        ".SystemUIFont"
-    };
-    cx.set_global(UiFamily(family.into()));
-    family.into()
+    FAMILY.get_or_init(|| {
+        let families = cx.text_system().all_font_names();
+        if families.iter().any(|name| name == SEGOE_VARIABLE) {
+            SEGOE_VARIABLE
+        } else {
+            SYSTEM
+        }
+    })
 }
 
 /// Hindi, for a Linux without a font for it. The text engine asks for this
@@ -194,8 +216,16 @@ mod imp {
     /// Windows is given one more: its emoji are as old as it is, and a
     /// newer one would be an empty box in the message box, in a message and
     /// in the chat list. What it has it still draws itself. Linux is given
-    /// one for Hindi, if it has none.
+    /// one for Hindi, if it has none. Roboto is there to be chosen.
     pub(super) fn fonts(cx: &mut gpui::App) {
+        // Its bytes stay where they are in the program, so an unused one costs
+        // no memory of its own.
+        if let Err(error) = cx
+            .text_system()
+            .add_fonts(super::ROBOTO.iter().map(|face| (*face).into()).collect())
+        {
+            log::warn!("Roboto could not be loaded: {error:#}");
+        }
         #[cfg(target_os = "linux")]
         {
             let (family, face) = super::DEVANAGARI;
@@ -399,6 +429,27 @@ mod tests {
                 .any(|name| name == family)
         );
         assert!(!glyphs(&text_system, "आज की बैठक").contains(&0));
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn roboto_has_a_name_of_its_own_and_draws_other_letters_than_the_page() {
+        let text_system = a_page_with_its_fonts();
+        text_system
+            .add_fonts(ROBOTO.iter().map(|face| Cow::Borrowed(*face)).collect())
+            .expect("Roboto loads");
+        assert!(
+            text_system
+                .all_font_names()
+                .iter()
+                .any(|name| Some(name.as_str()) == Typeface::Roboto.family())
+        );
+        let regular = gpui::font(Typeface::Roboto.family().unwrap());
+        let bold = regular.clone().bold();
+        assert_ne!(
+            text_system.resolve_font(&regular),
+            text_system.resolve_font(&bold)
+        );
     }
 
     /// What a line of chat shapes to: the glyph ids, in order.

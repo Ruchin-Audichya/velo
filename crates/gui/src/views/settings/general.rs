@@ -161,6 +161,11 @@ pub fn language(
             metrics,
             cx,
         ))
+        // A page has one face, and nothing to choose from.
+        .children(
+            (crate::platform::fonts::offered(cx).len() > 1)
+                .then(|| appearance::render_typeface(settings, entity.clone(), metrics, cx)),
+        )
         .child(appearance::render_font_size(
             settings,
             entity.clone(),

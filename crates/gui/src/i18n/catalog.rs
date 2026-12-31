@@ -589,6 +589,7 @@ catalog! {
     Density => ("Density", "Densidade");
     MessageTextSize => ("Message text size", "Tamanho do texto das mensagens");
     MessageSizeSample => ("See you tomorrow at 10! 👋", "Até amanhã às 10h! 👋");
+    TypefaceTitle => ("Font", "Fonte");
     BaseFontSize => ("Base font size", "Tamanho base da fonte");
     Smaller => ("Smaller", "Diminuir");
     Larger => ("Larger", "Aumentar");

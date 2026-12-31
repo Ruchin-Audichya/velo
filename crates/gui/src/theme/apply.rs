@@ -34,7 +34,7 @@ pub fn apply(settings: &ThemeSettings, rem_size: f32, cx: &mut App) {
     Theme::change(mode, None, cx);
 
     let palette = &settings.palette;
-    let family = crate::platform::fonts::ui_family(cx);
+    let family = crate::platform::fonts::ui_family(settings.typeface, cx);
     let theme = cx.global_mut::<Theme>();
 
     // The rem `Metrics` resolved — the base the *window* can carry, already
@@ -45,7 +45,7 @@ pub fn apply(settings: &ThemeSettings, rem_size: f32, cx: &mut App) {
     theme.font_size = px(rem_size);
     // `Theme::change` resets the family; name the one the interface is set
     // in. See `platform::fonts::ui_family`.
-    theme.font_family = family;
+    theme.font_family = family.into();
     // Radii the library resolves for its own controls. Ours come from
     // `Metrics`, which scales them with the base font; these two are the
     // library's equivalents of `radius_md` and `radius_xl` at that base.

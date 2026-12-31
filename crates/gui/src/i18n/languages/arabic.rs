@@ -590,6 +590,7 @@ translation! {
     Density => "الكثافة";
     MessageTextSize => "حجم نص الرسائل";
     MessageSizeSample => "أراك غدًا في العاشرة! 👋";
+    TypefaceTitle => "الخط";
     BaseFontSize => "حجم الخط الأساسي";
     Smaller => "أصغر";
     Larger => "أكبر";

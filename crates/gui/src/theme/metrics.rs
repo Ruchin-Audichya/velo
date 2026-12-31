@@ -25,6 +25,8 @@ use std::str::FromStr;
 
 use gpui::{Pixels, Size, px};
 
+use super::typeface::Typeface;
+
 /// The base font the design was measured against.
 const REFERENCE_REM: f32 = 16.0;
 
@@ -175,6 +177,9 @@ pub struct Metrics {
     rem_size: f32,
     density: Density,
     pub(super) message_scale: u16,
+    /// Another face breaks the same words into other lines, so whatever was
+    /// measured with these metrics is stale once it changes.
+    pub(super) typeface: Typeface,
 }
 
 impl Default for Metrics {
@@ -200,11 +205,17 @@ impl Metrics {
             },
             density,
             message_scale: 100,
+            typeface: Typeface::default(),
         }
     }
 
     pub(crate) fn with_message_scale(mut self, percent: u16) -> Self {
         self.message_scale = percent;
+        self
+    }
+
+    pub(crate) fn with_typeface(mut self, typeface: Typeface) -> Self {
+        self.typeface = typeface;
         self
     }
 
@@ -340,7 +351,7 @@ tokens! {
     // ---- type ---------------------------------------------------------
     //
     // Steps around the base rather than absolute sizes, so hierarchy survives
-    // zoom. Set in the system face (see `platform::fonts::ui_family`):
+    // zoom. Set in the system face or Roboto (see `platform::fonts::ui_family`):
     // body at 14.5, and nothing below 11, where metadata stops holding up on
     // a 100%-scaled screen.
 

@@ -860,6 +860,18 @@ impl WhatsAppApp {
         });
     }
 
+    /// The face the interface is set in.
+    pub fn set_typeface(
+        &mut self,
+        typeface: crate::theme::typeface::Typeface,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.update(cx, |settings, cx| {
+            settings.set_typeface(typeface, window, cx)
+        });
+    }
+
     pub fn set_message_scale(&mut self, scale: u16, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.update(cx, |settings, cx| {
             settings.set_message_scale(scale, window, cx)

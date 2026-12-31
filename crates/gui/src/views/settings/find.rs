@@ -71,6 +71,12 @@ fn entries() -> Vec<(S, &'static str, &'static str)> {
             tr!(Language),
             "hindi arabic french spanish translate locale",
         ),
+        #[cfg(not(target_family = "wasm"))]
+        (
+            S::Language,
+            tr!(TypefaceTitle),
+            "font roboto typeface letters",
+        ),
         (
             S::Language,
             tr!(BaseFontSize),

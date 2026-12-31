@@ -426,6 +426,7 @@ translation! {
     Density => "紧凑程度";
     MessageTextSize => "消息文字大小";
     MessageSizeSample => "明天 10 点见！👋";
+    TypefaceTitle => "字体";
     BaseFontSize => "基础字号";
     Smaller => "更小";
     Larger => "更大";

@@ -555,6 +555,7 @@ translation! {
     Density => "घनत्व";
     MessageTextSize => "संदेश के अक्षरों का आकार";
     MessageSizeSample => "कल 10 बजे मिलते हैं! 👋";
+    TypefaceTitle => "फ़ॉन्ट";
     BaseFontSize => "अक्षरों का आकार";
     Smaller => "छोटा";
     Larger => "बड़ा";
