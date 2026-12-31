@@ -44,9 +44,10 @@ Rejected protocol requests and personal application logs are excluded.
 
 ### Offline QA
 
-The optional `--gui` flag allows a separate synthetic test window. On Windows
-the client can request an image of that window. Launch the desktop app with
-`--developer-mode` to reveal the setup page. The flag grants no MCP permissions.
+The optional `--gui` flag adds a separate synthetic test window and also
+enables the layout check. On Windows the client can request an image of that
+window. Launch the desktop app with `--developer-mode` to reveal the setup
+page. The flag grants no MCP permissions and normal launches hide the page.
 
 Each process starts with a synthetic account, a conversation and an empty
 group. The messages use the CLI wire types. The image is metadata only.

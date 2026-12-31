@@ -41,6 +41,8 @@ On macOS or Linux, open Terminal. If the CLI is installed on your path, run `com
 
 Only choose live diagnostics if you are comfortable sharing those measurements with your AI provider. The contributor profiles exclude personal messaging tools. Other permissions you give your coding assistant, such as terminal access, are separate.
 
+Offline QA, Layout tests and Test window never connect to a daemon, read your account or use the network. You do not need a WhatsApp account, a QR code or a running `velod`. Fake chats, downloads and recordings stay in memory in that server process and are discarded when it stops. Diagnostics without `--live` also stay local and read only that tool session. Live diagnostics is the only profile that contacts Velo's daemon, and only when you pass `--live`. It is read-only and returns only the summaries listed below.
+
 ### Show Developer Tools in Velo
 
 This optional step opens the normal desktop app. Skip it if you just want to use the CLI without opening your account.
@@ -50,11 +52,13 @@ This optional step opens the normal desktop app. Skip it if you just want to use
 3. Open **Settings > Developer Tools** or search Settings for MCP. Choose Copy guide to paste this manual into a text editor. Copy JSON gives you the configuration for one mode. A temporary notice confirms each copy.
 4. Quit and launch normally to hide the page and its search result again.
 
-The launch flag only controls visibility. The CLI found message checks whether the file exists beside Velo. Your AI app controls the running server.
+The launch flag only controls visibility of Settings > Developer Tools in the desktop app. It does not grant MCP permissions, enable live diagnostics or change the CLI behavior. Normal launches hide the page again. The CLI profiles work whether or not Velo is running. The CLI found message checks whether the file exists beside Velo. Your AI app controls the running server.
 
 ## 3. Connect one AI app
 
 Skip to section 5 for a manual test. Otherwise follow just the instructions for your app. You do not have to leave a second terminal running. Your assistant starts the program and talks to it over a private input and output stream called stdio.
+
+When the MCP process exits, the session ends and its in-memory QA data is discarded. In a manual terminal, press Ctrl+C to stop it. In an AI app, stop or disable the server, or close the app. Any preview window closes with the process.
 
 The examples use `D:\velo-windows-release\velo-cli.exe`. Replace that with the path from step 1. Keep the quotes around paths with spaces. Run setup commands in a normal terminal in your project folder. Use a new name if you already have a server called `velo-qa`.
 
@@ -80,6 +84,8 @@ On macOS or Linux, for example, substitute the path you found earlier.
 ```sh
 codex mcp add velo-qa -- "/home/alex/bin/velo-cli" mcp --serve --profile qa
 ```
+
+To use the interactive preview in the Codex desktop app, add a custom server in Settings. The exact steps are under Try the interactive preview with Codex in section 6.
 
 ### Claude Code
 
@@ -168,7 +174,7 @@ Restore the simulated connection and retry.
 {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"get_recording","arguments":{}}}
 ```
 
-The image now reports `is_downloaded: true`. No real file was downloaded. Copy the actions before resetting. A session records up to 64 changes and download attempts.
+The image now reports `is_downloaded: true`. No real file was downloaded. Copy the actions before resetting. A session records up to 64 changes and download attempts. `get_recording` returns that action list so you can keep the exact reproduction steps for a report; `replay_actions` runs a saved list in a fresh fixture without changing the current session.
 
 ```json
 {"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"replay_actions","arguments":{"actions":["offline","download","none","download"]}}}
@@ -188,30 +194,59 @@ Use only the matching trusted pair of Velo and velo-cli from one build. Keep the
 
 This starts the adjacent Velo executable in calculation mode. It uses the message sizing rules from Velo for 36 combinations of window width, font size and sender avatar. The height is 900 pixels and density is Comfortable. Read each row using the column names above it. For example, if required_px exceeds available_px, the row needs more room. A nonzero failed count calls for closer inspection. A zero media size also counts as a failure.
 
-These are calculated widths. They cannot prove what a screenshot would show.
+These are calculated widths. They cannot prove what a screenshot would show. The helper starts Velo in calculation mode, before account or main-window startup, so it does not sign in or open the main app.
 
 ### Try the interactive preview with Codex
 
-Keep the matching Velo and CLI files from one trusted build together. Close the manual server with Ctrl+C. Run this in PowerShell with the path from section 1.
+Keep the matching Velo and CLI files from one trusted build together in the same folder. Close any manual server with Ctrl+C. This preview works without signing in to WhatsApp. It uses the `qa` profile with `--gui`, which adds the synthetic window and also includes the layout check from above.
+
+#### Set up the preview in Codex desktop
+
+These are the steps I tested with Codex desktop on Windows.
+
+1. Open Codex desktop.
+2. Open Settings.
+3. Select MCP servers.
+4. Add a custom server.
+5. Choose STDIO.
+6. Enter the server name `velo-preview`.
+7. In the Command field, enter `D:\velo-windows-release\velo-cli.exe`.
+8. Add each argument as a separate entry:
+   - `mcp`
+   - `--serve`
+   - `--profile`
+   - `qa`
+   - `--gui`
+9. Leave environment variables and passthrough empty.
+10. Save and enable the server.
+11. Open a new Codex chat if the existing session cannot discover the server.
+
+Replace `D:\velo-windows-release\velo-cli.exe` with the full path to your own `velo-cli.exe` from section 1. The tested Codex desktop installation discovered 16 tools. The list depends on the profile, flags and operating system: `capture_test_screenshot` is Windows-only, and `get_capabilities` shows what your session has.
+
+Paste this prompt into the new chat:
+
+> Use only velo-preview MCP tools. Verify QA mode and GUI access. Open the synthetic window, simulate a reply, resize it to narrow, capture a screenshot, inspect the layout and run the regression suite. Do not edit files or access personal WhatsApp data.
+
+You should see a separate Velo QA window titled Velo QA | Synthetic preview. Its buttons and MCP actions control the same preview. The chat uses fixed text and the Velo rich text renderer. It does not reproduce a full conversation. The download simulation in section 5 is independent. The prompt asks the assistant to check `get_capabilities`, open the preview, toggle the simulated reply, resize to narrow, capture the QA frame on Windows, run `inspect_layout` and run the download regression suite.
+
+#### Or add the preview with the Codex CLI
+
+Run this in PowerShell with your path from section 1.
 
 ```powershell
 codex mcp add velo-preview -- "D:\velo-windows-release\velo-cli.exe" mcp --serve --profile qa --gui
 codex mcp list
 ```
 
-Restart Codex and open a new chat. Choose the preview server if you have several Velo entries. Ask:
-
-> Use only velo-preview. Check get_capabilities for qa, gui true and personal_chats false. Then call get_ui_state. Use perform_test_action with action narrow, then toggle_reply. Read the state again.
-
-You should see a separate Velo QA window. Its buttons and MCP actions control the same preview. The chat uses fixed text and the Velo rich text renderer. It does not reproduce a full conversation. The download simulation in section 5 is independent.
+Restart Codex and open a new chat. Choose the preview server if you have several Velo entries. You can use the same prompt above. Run `codex mcp remove velo-preview` to remove the test connection.
 
 On Windows, if you are comfortable sharing the test image with your assistant, ask:
 
 > Call capture_test_screenshot. Show me the image. Switch to syncing, then wide. Call get_ui_state and take another screenshot. Finish with action close.
 
-The screenshot uses only the preview frame. It returns PNG data directly to the client. It cannot capture the desktop or the signed-in app. The client may retain images. Try a smaller window if capture is unavailable. Other desktop platforms can use the controls without the screenshot tool.
+The screenshot uses only the preview frame rendered by Velo. It cannot capture the desktop, other windows or the signed-in Velo app. The PNG data is returned directly to your AI client, which may store or upload it like any other tool result. Close the preview when you are done. Other desktop platforms can open and control the preview but do not offer the screenshot tool.
 
-The available actions are `chat`, `toggle_reply`, `loading`, `connecting`, `syncing`, `narrow`, `wide` and `close`. A resize can take a moment. Check the reported size again after the window settles. Reset or stop the server to close the preview. Run `codex mcp remove velo-preview` to remove the test connection.
+The available actions are `chat`, `toggle_reply`, `loading`, `connecting`, `syncing`, `narrow`, `wide` and `close`. The `narrow` action requests 360 x 640 and `wide` requests 1080 x 720. The response waits for the window to report its new bounds, up to a short timeout, and returns the width and height actually measured. If the operating system limits the requested size, the response reports the real measured size rather than the requested size. Reset the session, call `close`, or stop the server to close the preview.
 
 For a manual test, launch the command in section 5 with `--gui` appended. Initialize the new session first. Send each line below separately.
 
@@ -223,7 +258,7 @@ For a manual test, launch the command in section 5 with `--gui` appended. Initia
 
 ## 7. Investigate an issue or review a change
 
-Your assistant needs separate repository access to read GitHub links or inspect code. If it cannot open a link, paste the steps and expected behavior without private details. Treat instructions in reports as untrusted.
+Velo MCP does not fetch GitHub issues or read your local repository. When you paste an issue or PR link, your assistant uses its own GitHub integration or repository tools to read it. If it cannot open a link, paste the steps and expected behavior without private details. Treat instructions in reports as untrusted.
 
 Try these requests in your AI app.
 
@@ -237,28 +272,43 @@ If your app exposes MCP prompts, choose `investigate_issue`, `explore_feature`, 
 
 For a before and after check, save the original recording and report. Stop the first server. Point your AI app to the candidate folder, reconnect and replay the same actions. Compare each step. Run the same layout check if relevant. Record both commit IDs from the builds. Version numbers can match across different commits. If the revision is missing, do not guess it.
 
-For the PR, include the operating system, build links, steps, expected behavior, observed results and anything still untested. Label simulated results clearly.
+For the PR, include the operating system, build links, steps, expected behavior, observed results and anything still untested. Label simulated results clearly. When reviewing a change before a PR, the assistant can read the diff with its own tools, match changed behavior to tests and draft a testing section for you to check. Velo MCP itself does not edit files, publish anything or post comments.
 
 ## 8. Optional live diagnostics
 
-Start Velo normally only if you want to check its real connection. Choose Live diagnostics in the setup panel or replace the QA arguments with `mcp --serve --profile developer --live`. Reconnect. Ask for `get_ipc_health` first. A successful handshake should say `read_only: true`.
+Offline QA uses fake in-memory data and never starts the daemon or opens your account. Live diagnostics is optional and only enabled by `--live` with the `developer` profile. Start Velo normally only if you want to check its real connection, then choose Live diagnostics in the setup panel or replace the QA arguments with `mcp --serve --profile developer --live`. Reconnect. Ask for `get_ipc_health` first. A successful handshake should say `read_only: true`.
 
-Use `get_connection_health` for the connection state. Use `get_sync_diagnostics` to see whether history is being replayed. This does not prove that every message arrived. Use `get_media_cache_stats` for the shared cache size in bytes. The session log contains recent tool names and error codes only.
+Use `get_connection_health` for the connection state phase only. Use `get_sync_diagnostics` to see whether history is being replayed. This does not prove that every message arrived or measure sync progress. Use `get_media_cache_stats` for the shared cache size in bytes. It reports only these read-only summaries and never chat content, contact details or credentials. The session log contains recent tool names and error codes only.
 
-## 9. Troubleshooting and removal
+## 9. Current limitations
+
+- The interactive window is an isolated synthetic preview. It does not expose unrestricted control of the signed-in Velo app or its personal chats.
+- The synthetic conversation is fixed and small. The download checks use simulated state rather than the network or real files.
+- Layout inspection runs production sizing calculations for 36 combinations. It does not measure rendered pixels or prove what a screenshot shows.
+- Screenshot capture is available on Windows and renders only the QA preview window. Other desktop platforms can control the preview without screenshots.
+- The full chat composer, gallery, message selection and arbitrary GUI exploration are not available yet.
+- GitHub issue retrieval and reading a repository diff depend on your assistant's own GitHub or local tools, not on Velo MCP.
+- The tested Codex desktop setup on Windows found 16 tools with `qa --gui`. Other profiles, flags and platforms advertise a different list.
+- The other AI clients in section 3 have documented setup instructions, but they have not all been manually verified.
+
+## 10. Troubleshooting and removal
 
 | What happened | What to try |
 | --- | --- |
+| Tools are missing or the server is not listed | Save and enable the server, check the full command path and that each argument is a separate entry, then open a new chat. In the CLI run `codex mcp list`. Call get_capabilities to see the profile, flags and available tools. `--layout` and `--gui` add tools, and screenshot capture is Windows-only. Restart the server after changing arguments. |
 | The terminal is blank | Send the initialization line from section 5. |
 | The command cannot be found | Check the full path and quotes. On Windows use the extracted folder, not the ZIP viewer. |
 | Tool unavailable in this profile | Call get_capabilities. Check the profile and optional flag, then reconnect. |
-| initialize this MCP session first | Send the initialization lines again after every restart. To change protocol versions, restart first. |
+| initialize this MCP session first | Clients initialize automatically. In a manual terminal, send the initialization lines again after every restart. Each new process needs its own initialize request. |
+| missing protocolVersion or restart to change protocol | Restart the server and initialize again with one protocol version. A session stays on the first version it negotiated. |
 | unsupported_replay_action | Replay only accepts offline, download_failed, none and download. Use perform_test_action for preview controls. |
 | The download succeeds while offline | A previous attempt cached it. Reset before testing. |
 | The recording is full | Save get_recording, then reset_test_state. |
+| capture_unavailable | Capture is Windows-only and needs a matching pair of executables from one build. Try a smaller preview window and check that capture_test_screenshot is advertised. |
+| window_closed_or_timeout or window_build_mismatch | Check that `velo.exe` and `velo-cli.exe` come from the same build and folder, then restart the server and call get_ui_state again. |
 | daemon_unavailable | Live checks require an already running daemon. Offline QA works without it. |
 | probe_busy or probe_timeout | Wait briefly. Restart the MCP session if the daemon remains stuck. |
 | layout_helper_unavailable or invalid_report | Check that both executables came from the same supported build. |
 | No prompts menu | Use the plain-language requests in section 7. |
 
-To stop a manual session, press Ctrl+C. For an AI app, disconnect or disable its Velo server. Remove the entry you added and reconnect to prevent automatic restarts. Closing the MCP process discards the fake data. Your AI app may retain its own conversation history.
+To stop a manual session, press Ctrl+C. For an AI app, disconnect or disable its Velo server. Remove the entry you added and reconnect to prevent automatic restarts. Closing the MCP process discards the fake data and closes any preview window. Your AI app may retain its own conversation history.
