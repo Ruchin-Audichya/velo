@@ -1119,6 +1119,14 @@ pub(super) fn render_motion(
                         }),
                 )
             })
+            .when(crate::platform::title_bar::SETTLED_AT_OPENING, |column| {
+                column.child(
+                    div()
+                        .text_size(metrics.text_small())
+                        .text_color(cx.theme().muted_foreground)
+                        .child(crate::tr!(SystemTitleBarHint)),
+                )
+            })
             .child(label(crate::tr!(MotionTitle), metrics, cx))
             .child(div().flex().flex_wrap().gap(metrics.space_md()).children(
                 crate::motion::MotionLevel::ALL.into_iter().map(|level| {

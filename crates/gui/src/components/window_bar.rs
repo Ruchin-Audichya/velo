@@ -11,8 +11,8 @@
 //! Not drawn on the web, where the browser owns the frame.
 
 use gpui::{
-    App, Decorations, Entity, InteractiveElement as _, IntoElement, ParentElement, Styled, Window,
-    div, prelude::FluentBuilder as _,
+    App, Entity, InteractiveElement as _, IntoElement, ParentElement, Styled, Window, div,
+    prelude::FluentBuilder as _,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Icon, Sizable as _, TitleBar, h_flex};
@@ -23,14 +23,8 @@ use crate::components::{ProductIcon, parts};
 use crate::theme::{ActiveProductTheme as _, material};
 
 /// Whether Velo draws the strip itself.
-///
-/// Leaving it to the window manager needs one that decorates windows. Where
-/// the desktop expects the app to do it, the strip stays whatever was chosen,
-/// or the window would have no buttons and nothing to drag it by.
 pub fn draws_window_bar(window: &Window, cx: &App) -> bool {
-    let left_to_system =
-        crate::platform::title_bar::OFFERED_BY_SYSTEM && cx.product().system_title_bar;
-    !(left_to_system && matches!(window.window_decorations(), Decorations::Server))
+    !crate::platform::title_bar::drawn_by_system(cx.product().system_title_bar, window)
 }
 
 pub fn render_window_bar(

@@ -216,6 +216,7 @@ translation! {
     GraphicsMotion => "ग्राफ़िक्स और गति";
     ReduceTransparency => "पारदर्शिता कम करें";
     SystemTitleBar => "सिस्टम की टाइटल बार इस्तेमाल करें";
+    SystemTitleBarHint => "यह Velo के अगली बार शुरू होने पर बदलेगी।";
     WindowMaterialTitle => "विंडो की पारदर्शिता";
     MaterialOff => "बंद";
     MaterialAcrylic => "ऐक्रेलिक";

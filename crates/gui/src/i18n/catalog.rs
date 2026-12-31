@@ -217,6 +217,7 @@ catalog! {
     GraphicsMotion => ("Graphics & Motion", "Gráficos e movimento");
     ReduceTransparency => ("Reduce transparency", "Reduzir transparência");
     SystemTitleBar => ("Use the system title bar", "Usar a barra de título do sistema");
+    SystemTitleBarHint => ("It changes the next time Velo starts.", "Ela muda na próxima vez que o Velo iniciar.");
     WindowMaterialTitle => ("Window transparency", "Transparência da janela");
     MaterialOff => ("Off", "Desligada");
     MaterialAcrylic => ("Acrylic", "Acrílico");

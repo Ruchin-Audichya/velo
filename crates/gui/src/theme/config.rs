@@ -81,7 +81,7 @@ pub struct ThemeFile {
     pub motion: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reduce_transparency: Option<bool>,
-    /// Leave the title bar to the window manager. Linux only.
+    /// Leave the title bar to the system.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub system_title_bar: Option<bool>,
     /// What an ordinary theme's window is made of, by the ids in

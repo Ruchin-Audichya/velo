@@ -2114,7 +2114,7 @@ fn synthetic_desktop() {
         );
         let width = std::env::var("VELO_REVIEW_WIDTH").map_or(1140., |v| v.parse().unwrap());
         let passive = std::env::var_os("VELO_REVIEW_PASSIVE").is_some();
-        let options = WindowOptions {
+        let mut options = WindowOptions {
             window_background: theme::material::appearance(cx),
             // The passive harness deliberately never takes desktop focus.
             // Model active scrolling without changing power or thermal limits.
@@ -2136,6 +2136,7 @@ fn synthetic_desktop() {
             }),
             ..Default::default()
         };
+        crate::platform::title_bar::apply(&mut options, cx.product().system_title_bar);
         let opening = cx.open_window(options, move |window, cx| {
             // Fitting the viewport reinstalls the theme, including its family.
             // Resolve it first so the first render keeps the requested face.

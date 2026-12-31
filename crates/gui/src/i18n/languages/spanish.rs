@@ -131,6 +131,7 @@ translation! {
     GraphicsMotion => "Gráficos y movimiento";
     ReduceTransparency => "Reducir transparencia";
     SystemTitleBar => "Usar la barra de título del sistema";
+    SystemTitleBarHint => "Cambia la próxima vez que se inicie Velo.";
     WindowMaterialTitle => "Transparencia de la ventana";
     MaterialOff => "Desactivado";
     MaterialAcrylic => "Acrílico";

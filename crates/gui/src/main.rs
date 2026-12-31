@@ -155,6 +155,10 @@ fn open_the_window() {
             app_owns_titlebar_drag: true,
             ..Default::default()
         };
+        crate::platform::title_bar::apply(
+            &mut options,
+            theme::ActiveProductTheme::product(cx).system_title_bar,
+        );
         crate::platform::window_identity::apply(&mut options, cx);
         let opening = cx.open_window(options, move |window, cx| {
             crate::platform::window_placement::keep_title_bar_on_screen(window);
