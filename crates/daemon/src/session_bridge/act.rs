@@ -2613,11 +2613,12 @@ impl Bridge {
                 question,
                 options,
                 multiple,
+                local_id,
             }) => {
                 let Some(permit) = self.permit() else {
                     return too_busy();
                 };
-                let task = client.send_poll(jid, question, options, multiple);
+                let task = client.send_poll(jid, question, options, multiple, local_id);
                 hold(
                     permit,
                     [velo_session::spawn(async move {

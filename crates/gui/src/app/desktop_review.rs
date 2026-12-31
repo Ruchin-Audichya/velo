@@ -941,8 +941,63 @@ fn review_chat_polish(
                 app.earlier_votes_unanswered("review-poll@g.us", "review-poll-several");
             }
             if mode != "poll" {
-                app.open_poll_votes("review-poll@g.us", "review-poll-several", cx);
+                app.open_poll_votes(
+                    "review-poll@g.us",
+                    "review-poll-several",
+                    None,
+                    false,
+                    window,
+                    cx,
+                );
             }
+        }
+        // Message info of our own poll.
+        "poll-info" => {
+            seed_votes_panel(app, mode, true);
+            let (jid, id) = ("review-votes@g.us", "review-votes-poll");
+            app.select_chat(jid.into(), ChatOpen::ToCompose, window, cx);
+            app.open_message_info(jid, id, cx);
+            app.review_message_info_answer(velo_core::MessageInfo {
+                chat_jid: jid.into(),
+                message_id: id.into(),
+                recipients: Vec::new(),
+            });
+        }
+        // The panel beside the chat: everybody, one answer, enough people to
+        // search, nobody yet, and who has not voted.
+        "votes" | "votes-chosen" | "votes-many" | "votes-nobody" | "votes-waiting" => {
+            seed_votes_panel(app, mode, false);
+            let jid = "review-votes@g.us";
+            app.select_chat(jid.into(), ChatOpen::ToCompose, window, cx);
+            let answer = match mode {
+                "votes-chosen" => Some(1),
+                "votes-many" => Some(5),
+                _ => None,
+            };
+            app.open_poll_votes(jid, "review-votes-poll", answer, false, window, cx);
+            if mode == "votes-waiting" {
+                app.review_not_voted(cx);
+            }
+        }
+        // A poll that was not sent, under one that was.
+        "poll-unsent" => {
+            seed_votes_panel(app, mode, true);
+            let jid = "review-votes@g.us";
+            app.select_chat(jid.into(), ChatOpen::ToCompose, window, cx);
+            app.send_new_poll(
+                jid,
+                velo_core::PollContent {
+                    question: "Pizza after?".into(),
+                    options: vec!["Yes".into(), "No".into()],
+                    selectable_count: 1,
+                    votes: Vec::new(),
+                },
+                cx,
+            );
+        }
+        "polls" | "polls-several" | "polls-long" => {
+            seed_poll_states(app, mode);
+            app.select_chat("review-polls@g.us".into(), ChatOpen::ToCompose, window, cx);
         }
         "files" | "files-types" | "files-busy" | "files-group" => {
             let jid = seed_files_review_chat(app, mode, cx);
@@ -1367,6 +1422,318 @@ fn seed_poll_review_chat(app: &mut WhatsAppApp) {
     }
     app.chats.push(Arc::new(group));
     app.invalidate_chat_cache();
+}
+
+/// One poll in a group whose members are known, for the panel of its votes.
+fn seed_votes_panel(app: &mut WhatsAppApp, mode: &str, ours: bool) {
+    const PEOPLE: [&str; 10] = [
+        "Us", "Mira", "Kai", "Noor", "Lea", "Omar", "Jonas", "Priya", "Arun", "Ines",
+    ];
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    let jid = "review-votes@g.us";
+    let person = |place: usize| format!("sample{place}@example.invalid");
+    for place in [1, 3, 6] {
+        review_member_picture(app, &person(place));
+    }
+    let name = |place: usize| match PEOPLE.get(place) {
+        Some(name) => (*name).to_owned(),
+        None => format!("Walker {place:02}"),
+    };
+    // Who chose what, by person. Person 0 is us.
+    let (question, options, members, votes): (_, &[&str], _, Vec<(usize, u32)>) = match mode {
+        "votes-many" => (
+            "Best month for the trip?",
+            &MONTHS,
+            34,
+            (0..30)
+                .map(|place| (place, if place % 3 == 0 { 5 } else { place as u32 % 12 }))
+                .collect(),
+        ),
+        "votes-nobody" => (
+            "Eat there or bring food?",
+            &["Eat there", "Bring food"],
+            4,
+            Vec::new(),
+        ),
+        _ => (
+            "Which day?",
+            &["Friday", "Saturday", "Sunday"],
+            5,
+            vec![(1, 0), (2, 0), (0, 1)],
+        ),
+    };
+    let now = velo_core::clock::now_utc();
+    let ago = |minutes| now - chrono::TimeDelta::minutes(minutes);
+    let mut group = Chat::new(jid.into());
+    group.is_group = true;
+    group.name = "Weekend walks".into();
+    let id = "review-votes-poll".to_string();
+    let mut message = if ours {
+        let mut message = ChatMessage::new_outgoing(id, String::new());
+        message.status = MessageStatus::Read;
+        message
+    } else {
+        let mut message = ChatMessage::new_incoming(id, person(2), String::new());
+        message.sender_name = Some(name(2));
+        message
+    };
+    message.timestamp = ago(70);
+    message.poll = Some(velo_core::PollContent {
+        question: question.into(),
+        options: options.iter().map(|option| option.to_string()).collect(),
+        selectable_count: 1,
+        votes: votes
+            .into_iter()
+            .enumerate()
+            .map(|(age, (place, option))| velo_core::PollVote {
+                voter: if place == 0 {
+                    String::new()
+                } else {
+                    person(place)
+                },
+                name: (place != 0).then(|| name(place)),
+                from_me: place == 0,
+                options: vec![option],
+                at: Some(ago(2 + 2 * age as i64)),
+            })
+            .collect(),
+    });
+    group.messages.push(message);
+    app.chats.push(Arc::new(group));
+    app.group_rosters.insert(
+        jid.into(),
+        velo_core::GroupRoster {
+            jid: jid.into(),
+            members: (0..members)
+                .map(|place| velo_core::GroupMember {
+                    jid: person(place),
+                    name: Some(name(place)),
+                    phone: None,
+                    is_self: place == 0,
+                    is_admin: false,
+                })
+                .collect(),
+            posting_blocked: None,
+            details: None,
+            posting_known: true,
+        },
+    );
+    app.account_name.get_or_insert_with(|| "Sam".into());
+    app.invalidate_chat_cache();
+}
+
+/// Every state of a poll in the conversation, a screen at a time: `polls` has
+/// one answer to give and what happens to a vote, `polls-several` several
+/// answers and votes that may be missing, `polls-long` long texts and the
+/// most answers there can be. Some of the people have pictures.
+fn seed_poll_states(app: &mut WhatsAppApp, mode: &str) {
+    struct Sample {
+        id: &'static str,
+        from_me: bool,
+        question: &'static str,
+        options: Vec<&'static str>,
+        limit: u32,
+        /// Who voted for what. Person 0 is us.
+        votes: Vec<(usize, Vec<u32>)>,
+    }
+    let jid = "review-polls@g.us";
+    const PEOPLE: [&str; 8] = [
+        "Us", "Mira", "Kai", "Arun", "Noor", "Jonas", "Priya", "Leela",
+    ];
+    let person = |place: usize| format!("sample{place}@example.invalid");
+    for place in [1, 4, 6] {
+        review_member_picture(app, &person(place));
+    }
+    let sample = |id, from_me, question, options: &[&'static str], limit, votes| Sample {
+        id,
+        from_me,
+        question,
+        options: options.to_vec(),
+        limit,
+        votes,
+    };
+    let samples = match mode {
+        "polls" => vec![
+            sample(
+                "open",
+                false,
+                "Lunch today?",
+                &["Noodles", "Pizza"],
+                1,
+                vec![],
+            ),
+            sample(
+                "voted",
+                true,
+                "Which day?",
+                &["Friday", "Saturday", "Sunday"],
+                1,
+                vec![
+                    (0, vec![1]),
+                    (1, vec![0]),
+                    (2, vec![0]),
+                    (3, vec![1]),
+                    (4, vec![0]),
+                    (5, vec![0]),
+                    (6, vec![0]),
+                ],
+            ),
+            sample(
+                "sending",
+                false,
+                "Film or games after?",
+                &["Film", "Games"],
+                1,
+                vec![(2, vec![0]), (4, vec![1])],
+            ),
+            sample(
+                "failed",
+                false,
+                "Tea or coffee?",
+                &["Tea", "Coffee"],
+                1,
+                vec![(3, vec![0]), (4, vec![1])],
+            ),
+        ],
+        "polls-several" => vec![
+            sample(
+                "several",
+                true,
+                "What should I bring?",
+                &["Salad", "Bread", "Juice"],
+                0,
+                vec![
+                    (0, vec![1, 2]),
+                    (1, vec![0, 1]),
+                    (2, vec![0]),
+                    (3, vec![0]),
+                    (4, vec![2]),
+                ],
+            ),
+            sample(
+                "limited",
+                false,
+                "How do we get there?",
+                &["Train", "Car", "Bike"],
+                2,
+                vec![(0, vec![0]), (5, vec![0, 2])],
+            ),
+            sample(
+                "missing",
+                false,
+                "Train or car?",
+                &["Train", "Car"],
+                1,
+                vec![(1, vec![0]), (4, vec![0]), (3, vec![1])],
+            ),
+        ],
+        _ => vec![
+            sample(
+                "many",
+                true,
+                "Best month for the trip?",
+                &[
+                    "January",
+                    "February",
+                    "March",
+                    "April",
+                    "May",
+                    "June",
+                    "July",
+                    "August",
+                    "September",
+                    "October",
+                    "November",
+                    "December",
+                ],
+                1,
+                vec![
+                    (0, vec![5]),
+                    (1, vec![5]),
+                    (2, vec![4]),
+                    (3, vec![5]),
+                    (4, vec![6]),
+                    (5, vec![5]),
+                    (6, vec![5]),
+                ],
+            ),
+            sample(
+                "long",
+                false,
+                "Who can help on moving day, and when would it suit you best?",
+                &[
+                    "Early in the morning, before it gets hot",
+                    "Donaudampfschifffahrtsgesellschaft",
+                    "Evening",
+                ],
+                0,
+                vec![
+                    (0, vec![0, 2]),
+                    (1, vec![0]),
+                    (2, vec![0, 1]),
+                    (3, vec![0]),
+                    (5, vec![0]),
+                ],
+            ),
+        ],
+    };
+    let mut group = Chat::new(jid.into());
+    group.is_group = true;
+    group.name = "Weekend walks".into();
+    let now = velo_core::clock::now_utc();
+    let ago = |minutes| now - chrono::TimeDelta::minutes(minutes);
+    for (place, sample) in samples.into_iter().enumerate() {
+        let id = format!("review-polls-{}", sample.id);
+        // Two people ask in turn, so that each poll starts a run of its own.
+        let asker = 1 + place % 2;
+        let mut message = if sample.from_me {
+            ChatMessage::new_outgoing(id, String::new())
+        } else {
+            let mut message = ChatMessage::new_incoming(id, person(asker), String::new());
+            message.sender_name = Some(PEOPLE[asker].into());
+            message
+        };
+        message.timestamp = ago(30 - place as i64);
+        message.poll = Some(velo_core::PollContent {
+            question: sample.question.into(),
+            options: sample.options.iter().map(|text| text.to_string()).collect(),
+            selectable_count: sample.limit,
+            votes: sample
+                .votes
+                .into_iter()
+                .map(|(place, options)| velo_core::PollVote {
+                    voter: if place == 0 {
+                        String::new()
+                    } else {
+                        person(place)
+                    },
+                    name: (place != 0).then(|| PEOPLE[place].into()),
+                    from_me: place == 0,
+                    options,
+                    at: Some(ago(5 + place as i64)),
+                })
+                .collect(),
+        });
+        group.messages.push(message);
+    }
+    app.chats.push(Arc::new(group));
+    app.invalidate_chat_cache();
+    app.account_name.get_or_insert_with(|| "Sam".into());
+    app.review_ballots(jid, "review-polls-sending", "review-polls-failed");
+    app.earlier_votes_unanswered(jid, "review-polls-missing");
 }
 
 /// Runs of three and more on both sides. The rows carry the addresses real

@@ -1794,15 +1794,30 @@ impl SessionHandle {
         rx
     }
 
-    /// Send a poll to `jid`. Accepted when the daemon takes it; the poll
-    /// appears in the chat once it has been sent and stored.
-    pub fn send_poll(&self, jid: &str, question: String, options: Vec<String>, multiple: bool) {
-        self.tell(ClientRequest::SendPoll(velo_ipc::SendPoll {
-            jid: jid.to_string(),
-            question,
-            options,
-            multiple,
-        }));
+    /// Send a poll to `jid`. What becomes of it is told of `local_id`, the id
+    /// it was drawn under, as for any message.
+    pub fn send_poll(
+        &self,
+        jid: &str,
+        question: String,
+        options: Vec<String>,
+        multiple: bool,
+        local_id: String,
+    ) {
+        self.ask(
+            ClientRequest::SendPoll(Box::new(velo_ipc::SendPoll {
+                jid: jid.to_string(),
+                question,
+                options,
+                multiple,
+                local_id: Some(local_id.clone()),
+            })),
+            Awaiting::Send {
+                chat_jid: jid.to_string(),
+                local_id,
+                staged: None,
+            },
+        );
     }
 
     /// Send a contact card for `number` (digits only) named `name` to `jid`.

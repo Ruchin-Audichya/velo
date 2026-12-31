@@ -109,11 +109,15 @@ pub enum ProductIcon {
     LinkOut,
     Translate,
     Question,
+    /// Inside the mark of a poll's answer: a vote on its way, and one that
+    /// was not sent.
+    ClockHands,
+    Exclamation,
 }
 
 impl ProductIcon {
     /// Every icon, so a test can prove each one actually loads.
-    pub const ALL: [Self; 80] = [
+    pub const ALL: [Self; 82] = [
         Self::Phone,
         Self::PhoneOff,
         Self::Video,
@@ -194,6 +198,8 @@ impl ProductIcon {
         Self::LinkOut,
         Self::Translate,
         Self::Question,
+        Self::ClockHands,
+        Self::Exclamation,
     ];
 
     /// Path inside the embedded asset bundle.
@@ -279,6 +285,8 @@ impl ProductIcon {
             Self::LinkOut => "icons/link-out.svg",
             Self::Translate => "icons/translate.svg",
             Self::Question => "icons/question.svg",
+            Self::ClockHands => "icons/clock-hands.svg",
+            Self::Exclamation => "icons/exclamation.svg",
         }
     }
 }

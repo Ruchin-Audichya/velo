@@ -78,6 +78,10 @@ pub struct ResponsiveLayout {
     metrics: Metrics,
     sidebar_preference_rem: Option<f32>,
     show_details: bool,
+    /// The panel beside the conversation is a poll's votes, which is wider
+    /// and stands clear of the conversation.
+    votes_panel: bool,
+    details_fraction: f32,
     rail_expanded: bool,
     rail_fraction: f32,
     /// Room kept free beside every bubble, while messages are being chosen.
@@ -103,6 +107,8 @@ impl ResponsiveLayout {
             metrics,
             sidebar_preference_rem: None,
             show_details: false,
+            votes_panel: false,
+            details_fraction: 1.,
             rail_expanded: false,
             rail_fraction: 0.,
             bubble_inset: Pixels::ZERO,
@@ -143,6 +149,33 @@ impl ResponsiveLayout {
     pub fn with_selection_marks(mut self) -> Self {
         self.bubble_inset = self.metrics.selection_mark() + self.metrics.space_md();
         self
+    }
+
+    /// A poll's votes stand beside the conversation.
+    pub fn with_votes_panel(mut self, shown: bool) -> Self {
+        self.votes_panel = shown;
+        self.show_details |= shown;
+        self
+    }
+
+    /// How far the panel beside the conversation is open.
+    pub fn with_details_fraction(mut self, fraction: f32) -> Self {
+        self.details_fraction = fraction.clamp(0., 1.);
+        self
+    }
+
+    pub fn details_fraction(&self) -> f32 {
+        self.details_fraction
+    }
+
+    /// The room the panel beside the conversation takes once it is open.
+    pub fn details_width(&self) -> Pixels {
+        let width = self.metrics.details_width();
+        if self.votes_panel {
+            width * 1.25 + self.metrics.scaled(7.) * 2.
+        } else {
+            width
+        }
     }
 
     /// The window this layout describes.
@@ -267,7 +300,7 @@ impl ResponsiveLayout {
     pub fn can_show_details(&self) -> bool {
         !self.is_mobile()
             && self.viewport.width - self.rail_width() - self.sidebar_width()
-                >= self.metrics.details_width() + self.metrics.breakpoint_header_actions()
+                >= self.details_width() + self.metrics.breakpoint_header_actions()
     }
 
     fn conversation_width(&self) -> Pixels {
@@ -275,7 +308,7 @@ impl ResponsiveLayout {
             return self.viewport.width;
         }
         let details = if self.show_details && self.can_show_details() {
-            self.metrics.details_width()
+            self.details_width() * self.details_fraction
         } else {
             Pixels::ZERO
         };
@@ -533,6 +566,15 @@ mod sticker_tests {
             .with_panes(Some(28.0), true);
         assert!(narrow.show_back_button());
         assert!(!narrow.show_sidebar());
+
+        // The votes of a poll make the conversation narrower as they come.
+        let votes = |open| wide.with_votes_panel(true).with_details_fraction(open);
+        assert_eq!(
+            votes(0.).chat_area_width(),
+            wide.with_panes(Some(28.0), false).chat_area_width()
+        );
+        assert!(votes(0.5).chat_area_width() > votes(1.).chat_area_width());
+        assert!(votes(1.).chat_area_width() < wide.chat_area_width());
         assert_eq!(narrow.chat_area_width(), 320.0);
         assert!(narrow.max_media_size() <= narrow.message_list_width());
         assert!(narrow.max_video_size() >= narrow.max_media_size());

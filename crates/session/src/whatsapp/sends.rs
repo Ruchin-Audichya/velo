@@ -174,41 +174,65 @@ impl WhatsAppClient {
     /// The library builds, encrypts and sends the creation with its secret;
     /// the row is written afterwards from what was sent, so the bubble votes
     /// exactly as one received from another device would.
+    ///
+    /// A window that drew the poll before it was sent named it `local_id`,
+    /// and is told the id it was sent under or that it was not sent.
     pub fn send_poll(
         &self,
         to: String,
         question: String,
         options: Vec<String>,
         multiple: bool,
+        local_id: Option<String>,
     ) -> Task<Result<SentReceipt, String>> {
         let session = self.session.clone();
         let reload = self.reload.clone();
+        let ui_sender = self.ui_sender.clone();
         self.exec.spawn(async move {
-            let chat: Jid = to.parse().map_err(|_| "not a chat address".to_string())?;
-            let question = question.trim().to_string();
-            let options: Vec<String> = options
-                .into_iter()
-                .map(|option| option.trim().to_string())
-                .filter(|option| !option.is_empty())
-                .collect();
-            if question.is_empty() {
-                return Err("a poll needs a question".to_string());
-            }
-            if options.len() < 2 {
-                return Err("a poll needs at least two options".to_string());
-            }
-            let Some(live) = session.lock().await.clone() else {
-                return Err("no session yet".to_string());
+            let creating = async {
+                let chat: Jid = to.parse().map_err(|_| "not a chat address".to_string())?;
+                let question = question.trim().to_string();
+                let options: Vec<String> = options
+                    .into_iter()
+                    .map(|option| option.trim().to_string())
+                    .filter(|option| !option.is_empty())
+                    .collect();
+                if question.is_empty() {
+                    return Err("a poll needs a question".to_string());
+                }
+                if options.len() < 2 {
+                    return Err("a poll needs at least two options".to_string());
+                }
+                let Some(live) = session.lock().await.clone() else {
+                    return Err("no session yet".to_string());
+                };
+                let selectable = selectable_answers(options.len(), multiple);
+                let created = live
+                    .client
+                    .polls()
+                    .create(&chat, &question, &options, selectable)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                Ok((chat, live, created))
             };
-            let selectable = selectable_answers(options.len(), multiple);
-            let created = live
-                .client
-                .polls()
-                .create(&chat, &question, &options, selectable)
-                .await
-                .map_err(|error| error.to_string())?;
+            let (chat, live, created) = match creating.await {
+                Ok(created) => created,
+                Err(reason) => {
+                    if let Some(local_id) = local_id {
+                        super::notify_send_failed(&ui_sender, &to, &local_id, reason.clone());
+                    }
+                    return Err(reason);
+                }
+            };
             let sent = created.send_result();
             let message_id = sent.message_id.as_str().to_string();
+            // From here on the poll is out, so nothing below may call it
+            // unsent: a second try would ask everyone twice. The id goes
+            // before the reload, which would otherwise bring the stored row
+            // in beside the drawn one.
+            if let Some(local_id) = local_id {
+                super::notify_message_id(&ui_sender, &to, local_id, &message_id);
+            }
             super::record_outgoing(
                 &live.chat_store,
                 &chat,

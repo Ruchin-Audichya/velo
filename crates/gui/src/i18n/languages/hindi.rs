@@ -429,7 +429,9 @@ translation! {
     ReplyNotSent => "आपका जवाब नहीं भेजा गया। वह अब भी बॉक्स में है, इसलिए फिर कोशिश कर सकते हैं।";
     PollVotesTitle => "वोट";
     NoVotesYet => "अभी तक कोई वोट नहीं";
-    OnePersonVoted => "1 व्यक्ति ने वोट दिया";
+    PollNotSentRetry => "नहीं भेजा गया, फिर कोशिश के लिए टैप करें";
+    OneVoted => "1 ने वोट दिया";
+    NotVoted => "वोट नहीं दिया";
     Download => "डाउनलोड";
     Preparing => "तैयार हो रहा है…";
     Unavailable => "उपलब्ध नहीं";
@@ -955,7 +957,6 @@ translation! {
     ThisMonth => "इस महीने";
     MessageDeletedMark => "[संदेश मिटाया गया]";
     AskQuestion => "सवाल पूछें";
-    PollSent => "पोल भेजा गया।";
     CreatePoll => "पोल बनाएँ";
     QuestionWord => "सवाल";
     OptionsWord => "विकल्प";
@@ -1115,7 +1116,6 @@ sentences! {
     to_chat => "{name} को";
     remove_file => "{name} हटाएँ";
     select_up_to => "ज़्यादा से ज़्यादा {count} चुनें";
-    people_voted => "{count} लोगों ने वोट दिया";
     forward_chat_limit => "अधिकतम {limit} चैट चुनें। किसी और को भेजने के लिए एक चैट हटाएँ।";
     unread_messages => "{count} अपठित संदेश";
     mentioned_you => "{name} ने आपका ज़िक्र किया: {text}";
@@ -1156,7 +1156,6 @@ sentences! {
     retry_in => "{secs} से॰ में फिर कोशिश";
     also_calling => "{name} का भी कॉल आ रहा है";
     react_emoji => "{emoji} से प्रतिक्रिया दें";
-    vote_for => "{option} को वोट दें";
     open_target => "{target} खोलें";
     files => "{count} फ़ाइलें";
     messages_selected => "{count} चुने गए";
@@ -1216,4 +1215,9 @@ sentences! {
     range_of => "{total} में से {first}–{last}";
     updates_count => "{count} अपडेट";
     files_count => "{count} फ़ाइलें";
+    option_votes => "{option}, {count} वोट";
+    option_one_vote => "{option}, 1 वोट";
+    voted => "{count} ने वोट दिया";
+    poll_max => "अधिकतम {count}";
+    who_voted_for => "{option} को किसने वोट दिया";
 }

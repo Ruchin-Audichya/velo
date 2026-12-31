@@ -314,7 +314,6 @@ translation! {
     WriteAReply => "返信を書く";
     PollVotesTitle => "投票";
     NoVotesYet => "まだ投票はありません";
-    OnePersonVoted => "1 人が投票";
     NotSent => "未送信";
     NotificationNow => "今";
     OneMoreMessage => "ほか 1 件のメッセージ";
@@ -771,7 +770,6 @@ translation! {
     ThisMonth => "今月";
     MessageDeletedMark => "[削除されたメッセージ]";
     AskQuestion => "質問を入力";
-    PollSent => "アンケートを送信しました。";
     CreatePoll => "アンケートを作成";
     QuestionWord => "質問";
     OptionsWord => "選択肢";
@@ -913,6 +911,9 @@ translation! {
     MenuQuitVelo => "Veloを終了";
     MenuWindow => "ウインドウ";
     MenuMinimize => "しまう";
+    PollNotSentRetry => "未送信。タップして再試行";
+    OneVoted => "1 人が投票";
+    NotVoted => "未投票";
 }
 
 sentences! {
@@ -926,13 +927,11 @@ sentences! {
     retry_in => "{secs} 秒後に再試行";
     also_calling => "{name} からも着信中";
     react_emoji => "{emoji} でリアクション";
-    vote_for => "{option} に投票";
     select_up_to => "最大 {count} 個まで選択";
     confirm_block => "{name} をブロックしますか？";
     reply_to_name => "{name} に返信";
     reply_sent_to => "{name} に返信を送りました";
     replies_count => "返信 {count} 件";
-    people_voted => "{count} 人が投票";
     open_target => "{target} を開く";
     files => "ファイル {count} 件";
     messages_selected => "{count} 件選択中";
@@ -1011,4 +1010,9 @@ sentences! {
     range_of => "{first}–{last} / {total}";
     updates_count => "投稿 {count} 件";
     files_count => "ファイル {count} 件";
+    option_votes => "{option}、{count} 票";
+    option_one_vote => "{option}、1 票";
+    voted => "{count} 人が投票";
+    poll_max => "最大 {count}";
+    who_voted_for => "{option} に投票した人";
 }

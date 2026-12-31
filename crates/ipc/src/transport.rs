@@ -367,7 +367,11 @@ use std::path::PathBuf;
 ///
 /// 72 adds `MarkAudioPlayed.silent`. An older daemon would ignore it and send
 /// a played receipt that the user switched off.
-pub const PROTOCOL_VERSION: u32 = 72;
+///
+/// 73 adds `SendPoll.local_id`, under which a window draws a poll before it is
+/// sent. An older daemon would never say what became of it, so the poll would
+/// stay pending for good.
+pub const PROTOCOL_VERSION: u32 = 73;
 
 /// Where the daemon's web bridge listens when nobody says otherwise.
 ///

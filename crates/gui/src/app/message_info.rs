@@ -347,6 +347,76 @@ fn note(text: impl Into<SharedString>, metrics: Metrics, cx: &App) -> gpui::Div 
         .child(text.into())
 }
 
+/// A poll first shows how it stands, and opens who voted.
+fn render_poll_line(
+    panel: &MessageInfoPanel,
+    state: &WhatsAppApp,
+    app: &Entity<WhatsAppApp>,
+    metrics: Metrics,
+    cx: &App,
+) -> Option<Button> {
+    use crate::components::poll_row::{PollInks, render_small_bars, shares, voted_text};
+    let poll = state.poll_shown(&panel.jid, &panel.message_id)?;
+    let more = state.earlier_votes_missing(&panel.jid, &panel.message_id);
+    let voted =
+        voted_text(poll.votes.len(), more).unwrap_or_else(|| crate::tr!(NoVotesYet).to_string());
+    let app = app.clone();
+    let (jid, id) = (panel.jid.clone(), panel.message_id.clone());
+    Some(
+        Button::new("message-info-poll")
+            .custom(PollInks::on_bubble(false, cx).button(cx))
+            .bg(PollInks::on_bubble(false, cx).row)
+            .debug_selector(|| "message-info-poll".into())
+            .flex_shrink_0()
+            .w_full()
+            .h(metrics.scaled(54.))
+            .p_0()
+            .rounded(metrics.radius_md())
+            .cursor_pointer()
+            .accessibility_label(format!(
+                "{}: {}, {voted}",
+                crate::tr!(PollVotesTitle),
+                poll.question
+            ))
+            .on_click(move |event, window, cx| {
+                let by_key = event.is_keyboard();
+                app.update(cx, |app, cx| {
+                    app.open_poll_votes(&jid, &id, None, by_key, window, cx);
+                });
+            })
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(metrics.space_lg())
+                    .px(metrics.space_lg())
+                    .child(render_small_bars(&shares(&poll), metrics.scaled(32.), cx))
+                    .child(
+                        parts::detail_stack()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(metrics.text_body())
+                                    .child(poll.question.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(metrics.text_small())
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(voted),
+                            ),
+                    )
+                    .child(
+                        gpui_component::Icon::new(gpui_component::IconName::ChevronRight)
+                            .size(metrics.icon_small())
+                            .text_color(cx.theme().muted_foreground),
+                    ),
+            ),
+    )
+}
+
 /// The message itself, as the bubble it is in the conversation.
 fn render_preview(
     panel: &MessageInfoPanel,
@@ -839,6 +909,7 @@ pub(super) fn render_message_info(
             render_direct(panel, info, status, name, metrics, cx)
         }
     };
+    let poll_line = render_poll_line(panel, state, &app, metrics, cx);
     let close = app.clone();
     let dismiss = app;
     let width = metrics.details_width() * 1.25;
@@ -897,7 +968,10 @@ pub(super) fn render_message_info(
                 .gap(metrics.space_xl())
                 .px(metrics.space_xl())
                 .pt(metrics.space_xl())
-                .child(render_preview(panel, status, metrics, cx))
+                .map(|el| match poll_line {
+                    Some(line) => el.child(line),
+                    None => el.child(render_preview(panel, status, metrics, cx)),
+                })
                 .child(body),
         );
     div()

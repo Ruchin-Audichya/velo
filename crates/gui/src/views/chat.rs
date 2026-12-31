@@ -56,6 +56,14 @@ pub fn render_connected_view(
     let layout = app.responsive_layout(window, cx);
     let fraction = app.rail_motion.sample(layout.rail_expanded(), window, cx);
     let layout = layout.with_rail_fraction(fraction);
+    let votes = app.sample_poll_votes(!layout.can_show_details(), window, cx);
+    let layout = if app.poll_votes_shown() {
+        layout.with_details_fraction(votes)
+    } else {
+        // It has just gone, and the conversation has its room back.
+        app.responsive_layout(window, cx)
+            .with_rail_fraction(fraction)
+    };
     let entity = cx.entity().clone();
     // Built here, where the app is still reachable: a header component takes
     // neither the app nor a `Context`, and drawing a plugin's widget needs
@@ -101,7 +109,8 @@ pub fn render_connected_view(
         && selected_jid.as_deref().is_some_and(|jid| app.has_chat(jid));
     let info_open = details && app.contact_info_open;
     let files_open = details && !info_open && app.shared_files_open;
-    let compact_details = (info_open || files_open) && !layout.can_show_details();
+    let votes_open = details && !info_open && !files_open && app.poll_votes_shown();
+    let compact_details = (info_open || files_open || votes_open) && !layout.can_show_details();
     // Cloned rather than borrowed: building the timeline's rows below needs
     // the app mutably, and these are handles — a clone is a refcount.
     let chat_list_scroll = app.chat_list_scroll().clone();
@@ -658,6 +667,16 @@ pub fn render_connected_view(
                 layout.metrics().space_xxl(),
             )
         }))
+    });
+
+    let panes = panes.when(votes_open, |el| {
+        el.children(crate::app::poll_votes::render_poll_votes(
+            app,
+            &entity,
+            layout,
+            compact_details,
+            cx,
+        ))
     });
 
     // A strip down the side where there is width for one, a bar across the

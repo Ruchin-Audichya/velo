@@ -3368,6 +3368,39 @@ async fn a_send_before_the_session_is_up_still_fails_its_bubble() {
     crate::exec::let_go(client).await;
 }
 
+/// The same for a poll. It was only written to the log, while the window said
+/// that the poll was sent.
+#[tokio::test]
+async fn a_poll_before_the_session_is_up_fails_what_was_drawn() {
+    let mut client = WhatsAppClient::new().expect("an executor");
+    let mut events = client.take_events().expect("the event stream");
+
+    let sent = client
+        .send_poll(
+            TEST_PEER.to_string(),
+            "Which day?".to_string(),
+            vec!["Friday".to_string(), "Saturday".to_string()],
+            false,
+            Some("local-1".to_string()),
+        )
+        .await
+        .expect("the send task runs");
+    assert!(sent.is_err());
+
+    match events.try_recv() {
+        Ok(velo_core::UiEvent::SendFailed {
+            chat_jid,
+            message_id,
+            ..
+        }) => {
+            assert_eq!(chat_jid, TEST_PEER);
+            assert_eq!(message_id, "local-1");
+        }
+        other => panic!("the poll was left pending: {other:?}"),
+    }
+    crate::exec::let_go(client).await;
+}
+
 /// The event stream is handed out once. It used to be a `bool` beside four
 /// handles; now the receiver is the token, so "already started" cannot
 /// disagree with whether anybody is listening.

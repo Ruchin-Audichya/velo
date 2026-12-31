@@ -444,7 +444,6 @@ translation! {
     ReplyNotSent => "لم يتم إرسال ردك. لا يزال في المربع، فيمكنك المحاولة مرة أخرى.";
     PollVotesTitle => "الأصوات";
     NoVotesYet => "لا توجد أصوات بعد";
-    OnePersonVoted => "صوت شخص واحد";
     EarlierVotesMayBeMissing => "قد تكون الأصوات السابقة ناقصة";
     Requested => "تم الطلب";
     NotSent => "لم يتم الإرسال";
@@ -1114,7 +1113,6 @@ translation! {
     ClosedBeforeAnswer => "انتهى الاتصال قبل أن يرد WhatsApp.";
     GroupMessage => "رسالة في مجموعة";
     AskQuestion => "اطرح سؤالًا";
-    PollSent => "تم إرسال الاستطلاع.";
     CreatePoll => "إنشاء استطلاع";
     QuestionWord => "السؤال";
     OptionsWord => "الخيارات";
@@ -1328,6 +1326,9 @@ translation! {
     MicrophoneHelp => "تحقق من توصيل ميكروفون وأنه غير مكتوم، أو اختر ميكروفونًا في الإعدادات ← الصوت والفيديو.";
     DeletedWithText => "⊘ محذوفة · ";
     LanguageAutomatic => "مثل هذا الكمبيوتر";
+    PollNotSentRetry => "لم يُرسل، اضغط للمحاولة مرة أخرى";
+    OneVoted => "صوّت شخص واحد";
+    NotVoted => "لم يصوّتوا";
 }
 
 sentences! {
@@ -1351,13 +1352,11 @@ sentences! {
     retry_in => "إعادة المحاولة بعد {secs} ث";
     also_calling => "اتصال آخر من {name}";
     react_emoji => "التفاعل بـ {emoji}";
-    vote_for => "التصويت لصالح {option}";
     select_up_to => "الحد الأقصى للاختيار: {count}";
     confirm_block => "حظر {name}؟";
     reply_to_name => "الرد على {name}";
     reply_sent_to => "تم إرسال الرد إلى {name}";
     replies_count => "الردود: {count}";
-    people_voted => "عدد المصوتين: {count}";
     open_target => "فتح {target}";
     allowed_to => "المسموح: {capabilities}";
     wants_to => "يطلب الإذن بـ: {capabilities}";
@@ -1503,4 +1502,9 @@ sentences! {
     range_of => "{first}–{last} من {total}";
     updates_count => "التحديثات: {count}";
     files_count => "الملفات: {count}";
+    option_votes => "{option}، الأصوات: {count}";
+    option_one_vote => "{option}، صوت واحد";
+    voted => "صوّتوا: {count}";
+    poll_max => "{count} كحد أقصى";
+    who_voted_for => "من صوّت لـ {option}";
 }
