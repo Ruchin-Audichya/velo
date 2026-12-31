@@ -38,7 +38,10 @@ Faster underneath. More refined everywhere. Velo goes from 1.8 to 2.0.
 ### Fixed
 
 - One item that could not be saved no longer stops everything after it. It could leave Velo unable to save new messages, and then unable to send any, with "writer queue full". Velo now gives up that one item, keeps the rest and carries on. (#143, and perhaps #38)
+- If Velo's search index is damaged, for example after a power cut, Velo builds it again from your messages. Before, that alone kept every new message from being saved, in every chat, even after a new installation. (perhaps #143 and #38)
 - While a large sync is running, your own messages have room of their own and still go out. (#143)
+- On Windows, a picture you copy can be pasted into Paint, Word and other programs that only take a bitmap. Thanks to @yugdabgar21 for the report. (#181)
+- On Linux without a font for Hindi, Velo brings its own. Hindi is no longer empty boxes, and a long draft no longer makes every key slow. Thanks to @agustux and @Trippy3 for measuring it. (#118)
 - The connecting screen drew the whole window again on every refresh of the screen. It no longer does, and uses much less of the processor.
 - A tall photo stays inside the window when you open it.
 - The snow falls for its full twenty seconds. It stood still halfway, and each flurry took a little more memory.
