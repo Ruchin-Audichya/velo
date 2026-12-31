@@ -19,7 +19,8 @@
 //! - **Linux, unpacked from the .tar.gz:** the three programs replaced in
 //!   their folder.
 //!
-//! A page is updated by its server, and other systems not at all.
+//! A page is updated by its server, a copy in the Nix store by Nix, and other
+//! systems not at all.
 #![cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 
 /// Where releases are published.
@@ -426,7 +427,16 @@ mod imp {
         }
     }
 
+    /// Whether Nix installed this copy. Its store is read-only, so an update
+    /// offered here could only fail.
+    pub(super) fn kept_by_nix(exe: &Path) -> bool {
+        exe.starts_with("/nix/store")
+    }
+
     pub(super) fn check() -> Result<Option<Release>, String> {
+        if std::env::current_exe().is_ok_and(|exe| kept_by_nix(&exe)) {
+            return Ok(None);
+        }
         let mut text = String::new();
         get(super::RELEASES_API)?
             .into_body()
@@ -972,6 +982,15 @@ mod tests {
         std::fs::write(&path, b"swapped").unwrap();
         assert!(install(&downloaded).unwrap_err().contains("changed"));
         assert!(!path.exists());
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn a_copy_in_the_nix_store_is_left_to_nix() {
+        let kept = |exe: &str| imp::kept_by_nix(std::path::Path::new(exe));
+        assert!(kept("/nix/store/abc-velo-2.0.0/bin/.velo-wrapped"));
+        assert!(!kept("/usr/bin/velo"));
+        assert!(!kept("/home/someone/velo/velo"));
     }
 
     #[cfg(any(windows, target_os = "linux"))]

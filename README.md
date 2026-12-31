@@ -93,9 +93,14 @@ sudo dnf install ./velo-1.8.1-1.x86_64.rpm
 
 # Arch Linux
 sudo pacman -U ./velo-1.8.1-1-x86_64.pkg.tar.zst
+
+# Nix, built from the current source
+nix run github:Ruchin-Audichya/velo
 ```
 
 For the tarball, extract the archive and run `./velo` from its directory. Run `./install-desktop.sh` to add a desktop entry.
+
+On NixOS, add `github:Ruchin-Audichya/velo` to your flake inputs and `velo.packages.${system}.default` to `environment.systemPackages`. Update it with `nix flake update velo`. Velo doesn't offer its own updates there.
 
 The [Scoop bucket](https://github.com/Ruchin-Audichya/scoop-velo) and [Homebrew tap](https://github.com/Ruchin-Audichya/homebrew-velo) can lag GitHub releases. Check the manifest version before installing. [WinGet validation](https://github.com/microsoft/winget-pkgs/pull/483644) is pending.
 
