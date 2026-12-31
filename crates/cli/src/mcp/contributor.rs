@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 use super::{PROTOCOL, ServeOptions, answer, failure, serve_stdio};
 
 mod health;
+mod layout;
+mod prompts;
 mod sandbox;
 
 type Result = std::result::Result<Value, &'static str>;
@@ -18,8 +20,8 @@ pub fn developer(options: &ServeOptions, live: bool) -> ExitCode {
     ))
 }
 
-pub fn qa() -> ExitCode {
-    run(Profile::Qa(sandbox::Session::default()))
+pub fn qa(layout: bool) -> ExitCode {
+    run(Profile::Qa(sandbox::Session::new(layout)))
 }
 
 enum Profile {
@@ -59,10 +61,16 @@ impl Profile {
                 add("get_media_cache_stats", "Shared media cache size in bytes.");
             }
             Self::Developer(None) => {}
-            Self::Qa(_) => {
+            Self::Qa(session) => {
+                if session.layout {
+                    add("inspect_layout", "Check 36 message row sizes in Velo.");
+                }
+                add("get_recording", "Read the replayable QA action list.");
+                add("run_regression_suite", "Test download recovery.");
                 add("get_test_state", "Inspect synthetic chats and media.");
                 add("reset_test_state", "Restore the initial offline fixture.");
                 add("simulate_download", "Try a synthetic media download.");
+                tools.push(sandbox::replay_schema());
                 tools.push(json!({
                     "name":"set_test_fault",
                     "description":"Set the simulated network or media fault.",
@@ -106,12 +114,17 @@ fn run(mut profile: Profile) -> ExitCode {
                     _ => PROTOCOL,
                 };
                 json!({
-                    "protocolVersion":protocol,"capabilities":{"tools":{}},
+                    "protocolVersion":protocol,"capabilities":{"tools":{},"prompts":{}},
                     "serverInfo":{"name":"velo-contributor","version":env!("CARGO_PKG_VERSION")},
                     "instructions":format!("Velo {} profile. No personal chat tools.", profile.name())
                 })
             }
             Some("ping") => json!({}),
+            Some("prompts/list") => prompts::list(),
+            Some("prompts/get") => match prompts::get(params) {
+                Some(prompt) => prompt,
+                None => return Some(failure(id, -32602, "unknown prompt or invalid target")),
+            },
             Some("tools/list") => json!({"tools":tools}),
             Some("tools/call") => {
                 let name = params["name"].as_str().unwrap_or_default();
@@ -120,7 +133,7 @@ fn run(mut profile: Profile) -> ExitCode {
                 }
                 let empty = json!({});
                 let args = params.get("arguments").unwrap_or(&empty);
-                let expected = usize::from(name == "set_test_fault");
+                let expected = usize::from(matches!(name, "set_test_fault" | "replay_actions"));
                 if args.as_object().is_none_or(|obj| obj.len() != expected) {
                     return Some(failure(id, -32602, "invalid tool arguments"));
                 }
@@ -128,7 +141,8 @@ fn run(mut profile: Profile) -> ExitCode {
                     "get_runtime_info" => Ok(json!({
                         "profile":profile.name(),"version":env!("CARGO_PKG_VERSION"),
                         "os":std::env::consts::OS,"arch":std::env::consts::ARCH,
-                        "debug":cfg!(debug_assertions),"protocol":protocol
+                        "debug":cfg!(debug_assertions),"protocol":protocol,
+                        "revision":option_env!("VELO_BUILD_REVISION")
                     })),
                     "get_capabilities" => Ok(json!({
                         "profile":profile.name(),"tools":names,

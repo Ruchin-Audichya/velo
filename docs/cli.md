@@ -20,6 +20,9 @@ think about it, not a second copy of it.
 
 ## Contributor MCP profiles
 
+See the [step-by-step setup guide](developer-mcp.md) for client configuration,
+recording and replay, and the optional `--layout` check.
+
 Run one of these commands as the stdio server in your MCP client.
 
 ```sh

@@ -47,6 +47,35 @@ fn exchange(profile: &str, calls: &[(&str, Value)]) -> Vec<Value> {
 }
 
 #[test]
+fn replay_and_regression_checks_do_not_change_the_original_recording() {
+    let actions = json!(["offline", "download", "none", "download"]);
+    let frames = exchange(
+        "qa",
+        &[
+            ("set_test_fault", json!({"fault":"download_failed"})),
+            ("simulate_download", json!({})),
+            ("replay_actions", json!({"actions":actions})),
+            ("run_regression_suite", json!({})),
+            ("get_recording", json!({})),
+            ("get_test_state", json!({})),
+            ("replay_actions", json!({"actions":["send_message"]})),
+            ("inspect_layout", json!({})),
+            ("reset_test_state", json!({})),
+            ("get_recording", json!({})),
+        ],
+    );
+    let data = |index: usize| &frames[index]["result"]["structuredContent"];
+    assert_eq!(data(3)["steps"][1]["error"], "offline");
+    assert_eq!(data(3)["steps"][3]["downloaded"], true);
+    assert_eq!(data(4)["passed"], true);
+    assert_eq!(data(5)["actions"], json!(["download_failed", "download"]));
+    assert_eq!(data(6)["fault"], "download_failed");
+    assert_eq!(data(7)["error"], "invalid_fault");
+    assert_eq!(frames[8]["error"]["code"], -32602);
+    assert_eq!(data(10)["actions"], json!([]));
+}
+
+#[test]
 fn contributor_profiles_refuse_personal_tools_even_by_direct_call() {
     for profile in ["developer", "qa"] {
         let frames = exchange(

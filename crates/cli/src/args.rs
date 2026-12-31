@@ -964,4 +964,8 @@ pub struct McpArgs {
     /// Allow developer health checks against an already running daemon
     #[usage(long)]
     pub live: bool,
+
+    /// Let QA run the matching sibling Velo executable for offline layout checks
+    #[usage(long)]
+    pub layout: bool,
 }

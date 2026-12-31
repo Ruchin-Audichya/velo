@@ -107,6 +107,12 @@ fn entries() -> Vec<(S, &'static str, &'static str)> {
             "diagnostics report problem crash telemetry",
         ),
         (S::Notifications, tr!(SoundVolume), "loud quiet chime"),
+        #[cfg(not(target_family = "wasm"))]
+        (
+            S::Privacy,
+            "Developer tools (MCP)",
+            "qa testing assistant codex claude opencode",
+        ),
         (
             S::Notifications,
             tr!(SoundVoice),

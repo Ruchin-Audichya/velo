@@ -216,12 +216,12 @@ fn main() -> ExitCode {
             local_account,
             socket: cli.socket,
         };
-        return match (mcp.profile.as_deref(), mcp.live) {
-            (None, false) => mcp::serve(&options),
-            (Some("developer"), live) => mcp::developer(&options, live),
-            (Some("qa"), false) => mcp::qa(),
+        return match (mcp.profile.as_deref(), mcp.live, mcp.layout) {
+            (None, false, false) => mcp::serve(&options),
+            (Some("developer"), live, false) => mcp::developer(&options, live),
+            (Some("qa"), false, layout) => mcp::qa(layout),
             _ => {
-                eprintln!("Use --profile developer [--live] or --profile qa");
+                eprintln!("Use --profile developer [--live] or --profile qa [--layout]");
                 ExitCode::from(2)
             }
         };

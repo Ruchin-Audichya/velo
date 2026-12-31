@@ -51,6 +51,12 @@ use crate::app::{WhatsAppApp, init_app_bindings};
 /// function — which is why the platform differences below are `cfg`s inside
 /// it rather than two entry points that would drift.
 fn main() {
+    #[cfg(not(target_family = "wasm"))]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--qa-layout")) {
+        // Before migration, settings, network, single-instance handling or account access.
+        responsive::report_layout();
+        return;
+    }
     if crate::platform::pdf::worker() || velo_speech::worker() {
         return;
     }

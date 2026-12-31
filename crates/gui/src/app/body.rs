@@ -740,6 +740,7 @@ pub(super) mod tests {
                     app.update(cx, |app, cx| {
                         app.close_settings(cx);
                         app.open_settings(window, cx);
+                        app.show_mcp_setup = true;
                         // Show Revert with an unsaved edit. Selecting a preset
                         // saves immediately and would also change the locale on disk.
                         app.toggle_theme_favourite(
@@ -763,6 +764,7 @@ pub(super) mod tests {
                         SettingsSection::Advanced,
                         &["settings-theme-file-header", "settings-theme-file-actions"][..],
                     ),
+                    (SettingsSection::Privacy, &["mcp-guide-control"][..]),
                 ] {
                     visual.update(|_, cx| {
                         app.update(cx, |app, cx| app.set_settings_section(section, cx));

@@ -1406,6 +1406,7 @@ pub struct WhatsAppApp {
     /// The Labs search box and PIN field, built when Labs opens.
     /// The field that searches Settings.
     pub(crate) settings_search: Option<Entity<gpui_component::input::InputState>>,
+    pub(crate) show_mcp_setup: bool,
     pub(crate) pin_input: Option<Entity<gpui_component::input::InputState>>,
     /// Whether the hidden-chats list has been unlocked with its PIN.
     pub(crate) hidden_unlocked: bool,
@@ -2257,6 +2258,7 @@ impl WhatsAppApp {
             command_palette: None,
             quick_reply_form: None,
             settings_search: None,
+            show_mcp_setup: false,
             pin_input: None,
             hidden_unlocked: false,
             unfocused_at: None,
