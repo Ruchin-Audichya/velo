@@ -74,9 +74,11 @@ pub(super) fn album_size(album: &Album, layout: &ResponsiveLayout) -> (f32, f32)
     (side, height)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn render_album(
     album: &Album,
     chat_jid: &SharedString,
+    posting_blocked: Option<velo_core::PostingBlock>,
     selecting: bool,
     corners: Corners<Pixels>,
     entity: Entity<WhatsAppApp>,
@@ -148,6 +150,7 @@ pub(super) fn render_album(
                             Arc::default(),
                             tile.saved,
                             tile.pinned,
+                            super::answers(&tile.message, chat_jid, posting_blocked).reply,
                         );
                         let entity = entity.clone();
                         // Before the row hears it, which would offer the

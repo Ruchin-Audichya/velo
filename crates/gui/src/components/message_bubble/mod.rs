@@ -42,8 +42,8 @@ pub use system::render_encryption_notice;
 use album::render_album;
 pub use album::{Album, AlbumTile};
 pub use files::FileTile;
-pub(crate) use hover_icons::gutter_width;
-use hover_icons::{HoverIcons, Measured, answers};
+use hover_icons::{HoverIcons, Measured};
+pub(crate) use hover_icons::{answers, gutter_width};
 use media::{MediaProps, render_media_content};
 pub(crate) use media::{decode_sticker, sticker_payload_is_valid};
 pub(crate) use media::{format_bytes, is_pdf};
@@ -294,7 +294,8 @@ pub fn render_message_bubble(
     let can_double_click_reply = !props.selecting
         && !is_block
         && !crate::labs::hidden_by_delete(&message)
-        && !props.chat_jid.ends_with("@newsletter");
+        && !props.chat_jid.ends_with("@newsletter")
+        && props.posting_blocked.is_none();
     let double_click_reply_entity = entity.clone();
     let double_click_reply_id = message_id.clone();
     // The sender's own hue, so a group reads as a conversation between people
@@ -333,12 +334,14 @@ pub fn render_message_bubble(
     let menu_entity = entity.clone();
     let saved = props.saved_document_path.is_some();
     let menu_can_copy = can_copy(&message, saved);
+    let answers = answers(&message, &props.chat_jid, props.posting_blocked);
     let menu_builder = menu_for(
         &message,
         &props.chat_jid,
         menu_links.clone(),
         saved,
         props.pinned,
+        answers.reply,
         props.transcript.is_some(),
     );
 
@@ -361,7 +364,7 @@ pub fn render_message_bubble(
         bubble: bubble_bounds,
         in_sight: props.in_sight,
         from_me: is_from_me,
-        answers: answers(&message, &props.chat_jid, props.posting_blocked),
+        answers,
         held: props.reaction_picker_for.is_some()
             // Several at once, for a picture of them.
             || (cfg!(test)
@@ -586,6 +589,7 @@ pub fn render_message_bubble(
                                     is_from_me,
                                     bubble_bg,
                                     selecting,
+                                    posting_blocked: props.posting_blocked,
                                 },
                                 cx,
                             ))
@@ -930,6 +934,7 @@ pub fn render_message_bubble(
                                                 is_from_me,
                                                 bubble_bg,
                                                 selecting,
+                                                posting_blocked: props.posting_blocked,
                                             },
                                             cx,
                                         ));
@@ -954,6 +959,7 @@ pub fn render_message_bubble(
                                         el.child(render_album(
                                             album,
                                             &props.chat_jid,
+                                            props.posting_blocked,
                                             selecting,
                                             corners,
                                             entity.clone(),
@@ -1224,8 +1230,9 @@ fn message_menu(
     links: Arc<[SharedString]>,
     saved: bool,
     pinned: bool,
+    can_reply: bool,
 ) -> crate::app::message_menu::MenuBuilder {
-    menu_for(message, chat_jid, links, saved, pinned, false)
+    menu_for(message, chat_jid, links, saved, pinned, can_reply, false)
 }
 
 /// The same, for a row that may have the words of its voice message under it,
@@ -1236,6 +1243,7 @@ pub(crate) fn menu_for(
     links: Arc<[SharedString]>,
     saved: bool,
     pinned: bool,
+    can_reply: bool,
     transcribed: bool,
 ) -> crate::app::message_menu::MenuBuilder {
     let message = Arc::clone(message);
@@ -1248,6 +1256,7 @@ pub(crate) fn menu_for(
             &links,
             saved,
             pinned,
+            can_reply,
             transcribed,
             selection,
         )
@@ -1256,12 +1265,14 @@ pub(crate) fn menu_for(
 
 /// Every command `message` has now, in the order the list shows them. Which
 /// of them go in the row of icons is `message_menu::Sorted`'s to say.
+#[expect(clippy::too_many_arguments, reason = "one call, and each is a fact")]
 fn message_commands(
     message: &ChatMessage,
     jid: &SharedString,
     links: &[SharedString],
     saved: bool,
     pinned: bool,
+    can_reply: bool,
     transcribed: bool,
     selection: String,
 ) -> Vec<MenuEntry> {
@@ -1274,12 +1285,15 @@ fn message_commands(
     // Anything with content that has reached the store: not a deleted
     // placeholder, not a system line, not ours still on its way out.
     let forwardable = !message.revoked && message.system.is_none() && sent;
-    let mut entries = vec![MenuEntry::new(
-        Command::Reply,
-        crate::tr!(Reply),
-        ProductIcon::Reply,
-        ReplyToMessage { id: id.clone() },
-    )];
+    let mut entries = Vec::new();
+    if can_reply {
+        entries.push(MenuEntry::new(
+            Command::Reply,
+            crate::tr!(Reply),
+            ProductIcon::Reply,
+            ReplyToMessage { id: id.clone() },
+        ));
+    }
     if jid.ends_with("@g.us") && !message.is_from_me && forwardable {
         entries.push(MenuEntry::new(
             Command::ReplyPrivately,
@@ -1745,7 +1759,8 @@ mod tests {
     /// The commands of the icon row, then those of the list.
     fn sorted(message: &ChatMessage, jid: &str, saved: bool) -> (Vec<Command>, Vec<Command>) {
         let jid = SharedString::from(jid.to_owned());
-        let entries = message_commands(message, &jid, &[], saved, false, false, String::new());
+        let entries =
+            message_commands(message, &jid, &[], saved, false, true, false, String::new());
         let mut all: Vec<Command> = entries.iter().map(|entry| entry.command).collect();
         let sorted = crate::app::message_menu::Sorted::new(entries);
         let quick = sorted.commands(sorted.quick());
