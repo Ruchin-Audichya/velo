@@ -136,70 +136,76 @@ pub fn render_chat_list(
         .h_full()
         .bg(crate::theme::material::panel(cx, cx.theme().sidebar))
         // The invisible trailing resize handle remains in views/chat.
-        .child(render_title_bar(
-            props.destination,
-            entity.clone(),
-            metrics,
-            cx,
-        ))
-        .children(
-            props
-                .search_input
-                .cloned()
-                .map(|input| render_search(input, metrics, cx)),
-        )
-        .when_some(props.wrapped_year, |el, year| {
-            el.child(crate::app::wrapped::banner(year, entity.clone()))
-        })
-        .when(props.destination == Destination::Channels, |el| {
-            el.children(props.channel_follow.cloned().map(|input| {
-                let follow = entity.clone();
-                div()
-                    .flex_shrink_0()
-                    .px(metrics.space_lg())
-                    .pb(metrics.space_md())
-                    .flex()
-                    .items_center()
-                    .gap(metrics.space_sm())
-                    .child(
-                        div()
-                            .flex_1()
-                            .child(crate::components::text_field(&input).rounded_full()),
-                    )
-                    .child(
-                        Button::new("channel-follow")
-                            .outline()
-                            .rounded_full()
-                            .label(crate::tr!(FollowChannel))
-                            .tab_stop(true)
-                            .on_click(move |_, _window, cx| {
-                                let jid = input.read(cx).value().to_string();
-                                follow.update(cx, |app, cx| app.follow_channel(jid, cx));
-                            }),
-                    )
-            }))
-        })
-        .when(props.destination == Destination::Chats, |el| {
-            el.child(render_filters(
-                props.filter,
-                props.unread_count,
+        .map(|el| {
+            if layout.is_list_folded() {
+                return el.child(render_unfold(metrics));
+            }
+            el.child(render_title_bar(
+                props.destination,
                 entity.clone(),
                 metrics,
                 cx,
             ))
-        })
-        .when(
-            props.is_searching && (props.message_hits_loading || !props.message_hits.is_empty()),
-            |el| {
-                el.child(render_message_hits(
-                    &props.message_hits,
-                    props.message_hits_loading,
+            .children(
+                props
+                    .search_input
+                    .cloned()
+                    .map(|input| render_search(input, metrics, cx)),
+            )
+            .when_some(props.wrapped_year, |el, year| {
+                el.child(crate::app::wrapped::banner(year, entity.clone()))
+            })
+            .when(props.destination == Destination::Channels, |el| {
+                el.children(props.channel_follow.cloned().map(|input| {
+                    let follow = entity.clone();
+                    div()
+                        .flex_shrink_0()
+                        .px(metrics.space_lg())
+                        .pb(metrics.space_md())
+                        .flex()
+                        .items_center()
+                        .gap(metrics.space_sm())
+                        .child(
+                            div()
+                                .flex_1()
+                                .child(crate::components::text_field(&input).rounded_full()),
+                        )
+                        .child(
+                            Button::new("channel-follow")
+                                .outline()
+                                .rounded_full()
+                                .label(crate::tr!(FollowChannel))
+                                .tab_stop(true)
+                                .on_click(move |_, _window, cx| {
+                                    let jid = input.read(cx).value().to_string();
+                                    follow.update(cx, |app, cx| app.follow_channel(jid, cx));
+                                }),
+                        )
+                }))
+            })
+            .when(props.destination == Destination::Chats, |el| {
+                el.child(render_filters(
+                    props.filter,
+                    props.unread_count,
                     entity.clone(),
                     metrics,
                     cx,
                 ))
-            },
-        )
+            })
+            .when(
+                props.is_searching
+                    && (props.message_hits_loading || !props.message_hits.is_empty()),
+                |el| {
+                    el.child(render_message_hits(
+                        &props.message_hits,
+                        props.message_hits_loading,
+                        entity.clone(),
+                        metrics,
+                        cx,
+                    ))
+                },
+            )
+        })
         .child(render_rows(
             &props,
             scroll_handle,
@@ -208,6 +214,34 @@ pub fn render_chat_list(
             metrics,
             cx,
         ))
+}
+
+/// What stands above the pictures of a folded list: the way to the whole list and its search.
+fn render_unfold(metrics: Metrics) -> impl IntoElement {
+    div()
+        .flex_shrink_0()
+        .h(metrics.sidebar_header_height())
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            Button::new("unfold-chats")
+                .accessibility_label(crate::tr!(SearchChats))
+                .ghost()
+                .tooltip(crate::tr!(SearchChats))
+                .cursor_pointer()
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(Box::new(crate::app::FocusSearch), cx);
+                })
+                .map(|button| CommandButton {
+                    id: "unfold-chats-press",
+                    primary: false,
+                    button,
+                    icon: Icon::new(IconName::Search),
+                    frame: metrics.icon_button(),
+                    enabled: true,
+                }),
+        )
 }
 
 fn render_title_bar(
@@ -352,7 +386,9 @@ fn render_rows(
         props.destination, props.filter
     ));
     let list = div().size_full().overflow_hidden().relative().map(|el| {
-        if rows.is_empty() {
+        if rows.is_empty() && layout.is_list_folded() {
+            el
+        } else if rows.is_empty() {
             el.child(render_empty(props, entity, metrics, cx))
         } else {
             el.child(

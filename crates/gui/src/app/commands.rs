@@ -62,6 +62,7 @@ impl WhatsAppApp {
         if self.mobile_panel.is_chat() {
             self.mobile_panel = MobilePanel::ChatList;
         }
+        self.list_unfolded = true;
         self.ensure_chat_search_input(window, cx);
         self.search
             .update(cx, |search, cx| search.focus_list_input(window, cx));
