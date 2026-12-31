@@ -856,10 +856,9 @@ fn developer_setup(
             .map(|exe| exe.with_file_name(&cli))
             .ok()
             .filter(|path| path.is_file());
-        let command = path.as_ref().map_or_else(
-            || cli.clone(),
-            |path| path.to_string_lossy().into_owned(),
-        );
+        let command = path
+            .as_ref()
+            .map_or_else(|| cli.clone(), |path| path.to_string_lossy().into_owned());
         let status = if path.is_some() {
             "CLI found beside Velo. Your AI app starts and stops the connection."
         } else {
@@ -868,20 +867,18 @@ fn developer_setup(
         rows.push(setting_row(
             "Setup guide",
             Some(status),
-            div()
-                .debug_selector(|| "mcp-guide-control".into())
-                .child(
-                    on_card(Button::new("mcp-guide"), cx)
-                        .small()
-                        .label("Copy guide")
-                        .on_click(|_, _, cx| {
-                            let guide = include_str!(concat!(
-                                env!("CARGO_MANIFEST_DIR"),
-                                "/../../docs/developer-mcp.md"
-                            ));
-                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(guide.into()));
-                        }),
-                ),
+            div().debug_selector(|| "mcp-guide-control".into()).child(
+                on_card(Button::new("mcp-guide"), cx)
+                    .small()
+                    .label("Copy guide")
+                    .on_click(|_, _, cx| {
+                        let guide = include_str!(concat!(
+                            env!("CARGO_MANIFEST_DIR"),
+                            "/../../docs/developer-mcp.md"
+                        ));
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(guide.into()));
+                    }),
+            ),
             metrics,
             cx,
         ));
@@ -991,9 +988,10 @@ fn privacy(
         .children(
             (!cfg!(target_family = "wasm")).then(|| help_improve(entity.clone(), metrics, cx)),
         )
-        .children((!cfg!(target_family = "wasm")).then(|| {
-            developer_setup(app.show_mcp_setup, entity.clone(), metrics, cx)
-        }))
+        .children(
+            (!cfg!(target_family = "wasm"))
+                .then(|| developer_setup(app.show_mcp_setup, entity.clone(), metrics, cx)),
+        )
         .child(group(
             label(crate::tr!(StartOver), metrics, cx),
             div()

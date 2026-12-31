@@ -503,7 +503,13 @@ pub(crate) fn report_layout() {
                 let row = bubble + avatar + metrics.space_md() + layout.hover_actions_width();
                 let fits = media > 0. && bubble <= layout.max_bubble_width() && row <= room;
                 rows.push(serde_json::json!([
-                    width, font, group, f32::from(room), f32::from(row), media, fits
+                    width,
+                    font,
+                    group,
+                    f32::from(room),
+                    f32::from(row),
+                    media,
+                    fits
                 ]));
             }
         }
