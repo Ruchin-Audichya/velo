@@ -45,7 +45,6 @@ bench-support = [
 ]
 headless-renderer = [
     "gpui/headless-renderer",
-    "dep:image",
 ]
 test-support = [
     "gpui/test-support",
@@ -91,7 +90,6 @@ features = [
     "tiff",
     "webp",
 ]
-optional = true
 default-features = false
 
 [target.'cfg(target_os = "windows")'.dependencies.itertools]

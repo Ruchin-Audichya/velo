@@ -23,7 +23,7 @@ name = "gpui_renderer_d3d11"
 [features]
 bench-support = ["gpui/bench-support", "headless-renderer"]
 test-support = ["gpui/test-support", "headless-renderer"]
-headless-renderer = ["gpui/headless-renderer", "dep:image"]
+headless-renderer = ["gpui/headless-renderer"]
 
 [target."cfg(target_os = \"windows\")".dependencies.anyhow]
 version = "1.0.86"
@@ -45,7 +45,6 @@ version = "=0.3.0"
 version = "0.25.1"
 default-features = false
 features = ["bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "rayon", "tga", "tiff", "webp"]
-optional = true
 
 [target."cfg(target_os = \"windows\")".dependencies.itertools]
 version = "0.14.0"
