@@ -329,6 +329,7 @@ pub(super) fn hierarchical_group_rows(
             header.group_hierarchy = Some(GroupHierarchy::Community);
             header.hierarchy_label = None;
             header.preview = crate::app::chat_row::Preview::Empty;
+            header.detail = crate::app::chat_row::PreviewDetail::None;
             header.unread = crate::app::chat_row::Unread::None;
             header.for_me = false;
             header.timestamp = None;

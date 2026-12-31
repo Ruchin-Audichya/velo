@@ -8,6 +8,12 @@
 //! VELO_REVIEW_LINK_PICTURES gives the links of "link" their larger pictures.
 //! VELO_REVIEW_DEVICES marks what messages were sent from: `group`, `direct`,
 //! `info` for Message info, or with VELO_REVIEW_LABS the switch itself.
+//! VELO_REVIEW_CHAT=numbers puts every kind of number on the side rail, and
+//! VELO_REVIEW_RAIL opens the rail.
+//! VELO_REVIEW_CHAT=list is the list of Chats with a row of every kind,
+//! list-search the same with "ar" searched for, list-none with a word that
+//! is nowhere, and list-many has thousands of chats, ten of them pinned.
+//! VELO_REVIEW_WIDTH sets the window's width for each.
 //! VELO_REVIEW_CHAT=mentions shows tags of long names, sent and received.
 //! VELO_REVIEW_CHAT=files shows files as pages, files-types those without a
 //! page picture, files-busy transfers, and files-group a group's.
@@ -861,6 +867,30 @@ fn review_chat_polish(
                 app.show_thread_replies(ANNOUNCEMENTS_CHAT, "review-post-0", Ok(replies), cx);
             }
         }
+        "list" | "list-search" | "list-none" | "list-many" => {
+            seed_list_review(app, mode == "list-many");
+            let open = "list3@example.invalid".to_owned();
+            app.select_chat(open, ChatOpen::ToPreview, window, cx);
+            // The list, also where there is no room for a chat beside it.
+            app.mobile_panel = MobilePanel::ChatList;
+            let query = match mode {
+                "list-search" => "ar",
+                "list-none" => "opera",
+                _ => return,
+            };
+            app.focus_search(window, cx);
+            if let Some(input) = app.chat_search_input(cx).cloned() {
+                input.update(cx, |input, cx| input.set_value(query, window, cx));
+            }
+            app.set_chat_search(query.to_owned(), cx);
+            if mode == "list-search" {
+                app.global_search.hits = list_review_hits();
+            }
+        }
+        "numbers" => {
+            seed_numbers_review(app);
+            app.set_destination(Destination::Status, window, cx);
+        }
         "status" => {
             let author = seed_status_review(app);
             app.destination = Destination::Status;
@@ -1528,6 +1558,218 @@ fn seed_runs_review_chat(app: &mut WhatsAppApp, mode: &str) {
         group.messages.push(msg);
     }
     app.chats.push(Arc::new(group));
+    app.invalidate_chat_cache();
+}
+
+/// Every state a row can be in, pinned and not.
+fn seed_list_review(app: &mut WhatsAppApp, many: bool) {
+    use chrono::TimeDelta;
+    use velo_core::{CallOutcome, CallRecord, SystemNotice};
+    app.chats.clear();
+    let now = velo_core::clock::now_utc();
+    // Name, what it says, how long ago, unread, pinned, muted.
+    let rows = [
+        ("Lea", "[photo]", TimeDelta::minutes(5), 2, true, false),
+        (
+            "Neighbours of the old harbour",
+            "New bins on Tuesday, please move your bikes",
+            TimeDelta::days(1),
+            128,
+            true,
+            false,
+        ),
+        (
+            "Arun",
+            "I have the keys",
+            TimeDelta::hours(2),
+            0,
+            true,
+            false,
+        ),
+        (
+            "Mira",
+            "When do you come?",
+            TimeDelta::minutes(1),
+            0,
+            false,
+            false,
+        ),
+        (
+            "North Loop",
+            "The map is ready",
+            TimeDelta::days(400),
+            4_312,
+            true,
+            false,
+        ),
+        ("Kai", "[voice]", TimeDelta::days(3), 1, false, false),
+        (
+            "Bike repair",
+            "Saturday at ten",
+            TimeDelta::days(40),
+            5,
+            false,
+            true,
+        ),
+        (
+            "Studio Eight",
+            "New sketches are ready",
+            TimeDelta::days(2),
+            12,
+            true,
+            true,
+        ),
+        (
+            "Sana",
+            "See you there",
+            TimeDelta::hours(3),
+            0,
+            false,
+            false,
+        ),
+        (
+            "Weekend hikes",
+            "[poll]",
+            TimeDelta::days(1),
+            0,
+            false,
+            false,
+        ),
+        ("Theo", "[missed]", TimeDelta::days(2), 0, false, false),
+    ];
+    let mut seen = 0;
+    for (at, (name, says, ago, unread, pinned, muted)) in rows.into_iter().enumerate() {
+        let jid = format!("list{at}@example.invalid");
+        let mut chat = Chat::with_name(jid.clone(), name.into());
+        let mut message = ChatMessage::new_incoming(format!("list-{at}"), jid, says.into());
+        message.timestamp = now - ago;
+        message.media = match says {
+            "[photo]" => {
+                message.content = "This morning".into();
+                let photo = review_images().swap_remove(5);
+                Some(velo_core::MediaContent::image(
+                    photo,
+                    "image/jpeg".into(),
+                    false,
+                ))
+            }
+            "[voice]" => {
+                message.content.clear();
+                let wave = (0..64u8).map(|n| 20 + n.wrapping_mul(37) % 80).collect();
+                Some(velo_core::MediaContent::audio(
+                    Arc::default(),
+                    "audio/ogg".into(),
+                    Some(14),
+                    Some(Arc::new(wave)),
+                ))
+            }
+            _ => None,
+        };
+        match says {
+            "[poll]" => {
+                message.content.clear();
+                message.sender_name = Some("Theo".into());
+                message.poll = Some(velo_core::PollContent {
+                    question: "Which trail on Sunday?".into(),
+                    options: vec!["The sea".into(), "The hills".into()],
+                    selectable_count: 1,
+                    votes: Vec::new(),
+                });
+            }
+            "[missed]" => {
+                message.content.clear();
+                message.system = Some(SystemNotice::Call(CallRecord {
+                    is_video: false,
+                    is_outgoing: false,
+                    outcome: CallOutcome::Missed,
+                }));
+            }
+            _ => {}
+        }
+        chat.last_message_time = Some(message.timestamp);
+        chat.messages.push(message);
+        chat.unread_count = unread;
+        chat.unread_for_me = matches!(at, 1 | 4);
+        chat.is_group = matches!(at, 1 | 4 | 6 | 7 | 9);
+        chat.muted_until = muted.then_some(chrono::DateTime::<chrono::Utc>::MAX_UTC);
+        chat.pinned_at = pinned.then(|| now - TimeDelta::minutes(at as i64));
+        app.chats.push(Arc::new(chat));
+        seen += 1;
+    }
+    let all = if many { 5_000 } else { seen };
+    for n in seen..all {
+        let name = format!("Guest {n}");
+        let mut chat = Chat::with_name(format!("list{n}@example.invalid"), name);
+        chat.last_message_time = Some(now - TimeDelta::hours(5 + n as i64));
+        chat.last_message = Some("See you soon".into());
+        chat.pinned_at = (n < seen + 5).then(|| now - TimeDelta::hours(n as i64));
+        app.chats.push(Arc::new(chat));
+    }
+    app.chats.sort_by(|a, b| chats::chat_list_order(a, b));
+    app.invalidate_chat_cache();
+}
+
+fn list_review_hits() -> Vec<global_search::GlobalHit> {
+    let now = velo_core::clock::now_utc();
+    [
+        (4, "North Loop", Some("Kai"), "The market opens at ten"),
+        (8, "Sana", None, "I parked by the gate"),
+        (
+            9,
+            "Weekend hikes",
+            Some("Theo"),
+            "We could take the early train and then walk along the harbour",
+        ),
+    ]
+    .into_iter()
+    .map(|(at, name, sender, says)| global_search::GlobalHit {
+        chat_jid: format!("list{at}@example.invalid"),
+        chat_name: name.into(),
+        message_id: format!("found-{at}"),
+        sender: sender.map(str::to_owned),
+        snippet: says.into(),
+        when: String::new(),
+        at: now - chrono::TimeDelta::days(at),
+    })
+    .collect()
+}
+
+/// Every kind of number on the side rail: 12 chats, 2 status updates on the
+/// item that is selected, more than 99 muted channels and one community.
+fn seed_numbers_review(app: &mut WhatsAppApp) {
+    for chat in &mut app.chats {
+        if chat.unread_count > 0 || chat.manually_unread {
+            let chat = Arc::make_mut(chat);
+            chat.unread_count = 0;
+            chat.manually_unread = false;
+        }
+    }
+    let mut unread = |jid: String, name: String, muted: bool, community: bool| {
+        let mut chat = Chat::with_name(jid, name);
+        chat.unread_count = 1;
+        chat.muted_until = muted.then_some(chrono::DateTime::<chrono::Utc>::MAX_UTC);
+        chat.group_hierarchy = community.then_some(velo_core::GroupHierarchy::Community);
+        app.chats.push(Arc::new(chat));
+    };
+    for n in 0..12 {
+        let name = format!("Guest {n}");
+        unread(format!("number{n}@example.invalid"), name, false, false);
+    }
+    for n in 0..120 {
+        let name = format!("Channel {n}");
+        unread(format!("number{n}@newsletter"), name, true, false);
+    }
+    unread("numbers@g.us".into(), "Neighbours".into(), false, true);
+    let mut status = Chat::new("status@broadcast".into());
+    status.is_status = true;
+    for n in 0..2 {
+        status.messages.push(ChatMessage::new_incoming(
+            format!("number-status-{n}"),
+            format!("fixture{n}@example.invalid"),
+            "Good morning".into(),
+        ));
+    }
+    app.chats.push(Arc::new(status));
     app.invalidate_chat_cache();
 }
 
@@ -2305,6 +2547,7 @@ fn synthetic_desktop() {
                         .map(|message| message.id.clone())
                         .collect();
                 }
+                app.rail_expanded |= std::env::var_os("VELO_REVIEW_RAIL").is_some();
                 if let Ok(mode) = std::env::var("VELO_REVIEW_CHAT") {
                     review_chat_polish(app, window, cx, &mode);
                 }

@@ -63,6 +63,7 @@ impl WhatsAppApp {
             self.mobile_panel = MobilePanel::ChatList;
         }
         self.ensure_chat_search_input(window, cx);
+        self.open_chat_search();
         self.search
             .update(cx, |search, cx| search.focus_list_input(window, cx));
         cx.notify();
@@ -296,6 +297,7 @@ impl WhatsAppApp {
     pub fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search
             .update(cx, |search, cx| search.clear_list_query(window, cx));
+        self.chat_search_changed(cx);
         self.invalidate_chat_cache();
         self.refresh_global_search(cx);
         cx.notify();
@@ -536,6 +538,10 @@ impl WhatsAppApp {
             return;
         }
         if self.close_conversation_search(cx) {
+            return;
+        }
+        if self.chat_search_open() {
+            self.close_chat_search(window, cx);
             return;
         }
         if self.is_searching(cx) {

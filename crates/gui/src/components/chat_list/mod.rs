@@ -1,6 +1,13 @@
-//! The conversation sidebar: title, search, filters, list, account.
+//! The conversation sidebar: title, search, list, account.
+//!
+//! Chats has a top and rows of its own, in [`top`], [`chats`] and [`row`].
+//! Channels and Communities share what is in this file.
 
+mod chats;
 mod filters;
+mod model;
+mod row;
+mod top;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -20,12 +27,13 @@ use crate::app::{
     ChatFilter, ChatListCache, Destination, SelectDown, SelectUp, ToggleSelectedCommunity,
     WhatsAppApp,
 };
+use crate::components::controls::search_field;
 use crate::components::{EmptyState, render_chat_item};
 use crate::components::{command_button::CommandButton, parts};
 use crate::responsive::ResponsiveLayout;
-use crate::theme::Metrics;
+use crate::theme::{Metrics, material};
 
-use filters::render_filters;
+pub(crate) use model::ListModel;
 
 const CHAT_LIST_CONTEXT: &str = "ChatList";
 
@@ -62,6 +70,18 @@ pub struct ChatListProps<'a> {
     /// Messages from every chat that match the search, when one is running.
     pub message_hits: Vec<crate::app::global_search::GlobalHit>,
     pub message_hits_loading: bool,
+    pub search: ChatSearch,
+}
+
+/// The search in the list of Chats.
+pub struct ChatSearch {
+    /// Its line is in the title's place.
+    pub open: bool,
+    /// In lower case.
+    pub query: gpui::SharedString,
+    pub magnifier: FocusHandle,
+    /// Which of the messages found the keyboard is on.
+    pub hit: Option<usize>,
 }
 
 /// The linked-device row at the foot of the sidebar.
@@ -119,7 +139,8 @@ pub fn render_chat_list(
         div().w(layout.sidebar_width())
     };
 
-    base.id("chat-list-container")
+    let sidebar = base
+        .id("chat-list-container")
         .key_context(CHAT_LIST_CONTEXT)
         .track_focus(focus_handle)
         .on_action(move |_: &SelectUp, window, cx| {
@@ -133,8 +154,42 @@ pub fn render_chat_list(
         })
         .flex()
         .flex_col()
-        .h_full()
-        .bg(crate::theme::material::panel(cx, cx.theme().sidebar))
+        .h_full();
+
+    if props.destination == Destination::Chats {
+        let entity_for_enter = entity.clone();
+        let list_focus = focus_handle.clone();
+        return sidebar
+            .on_key_down(move |event, window, cx| {
+                // Not for a button in the top, which have their own.
+                if event.keystroke.key == "enter" && list_focus.is_focused(window) {
+                    entity_for_enter.update(cx, |app, cx| app.open_chosen_in_list(window, cx));
+                    cx.stop_propagation();
+                }
+            })
+            .child(top::render_top(
+                top::TopProps {
+                    filter: props.filter,
+                    unread: props.unread_count,
+                    input: props.search_input,
+                    search_open: props.search.open,
+                    magnifier: &props.search.magnifier,
+                },
+                entity.clone(),
+                layout,
+                cx,
+            ))
+            .child(chats::render_list(
+                &props,
+                scroll_handle,
+                focus_handle,
+                entity,
+                layout,
+                cx,
+            ));
+    }
+
+    sidebar
         // The invisible trailing resize handle remains in views/chat.
         .child(render_title_bar(
             props.destination,
@@ -178,15 +233,6 @@ pub fn render_chat_list(
                             }),
                     )
             }))
-        })
-        .when(props.destination == Destination::Chats, |el| {
-            el.child(render_filters(
-                props.filter,
-                props.unread_count,
-                entity.clone(),
-                metrics,
-                cx,
-            ))
         })
         .when(
             props.is_searching && (props.message_hits_loading || !props.message_hits.is_empty()),
@@ -300,26 +346,22 @@ fn render_search(
             // The field keeps its own surface. `appearance(false)` used to
             // strip it, which left a search box that looked like a label until
             // the caret appeared in it.
-            crate::components::text_field(&input)
-                .rounded_full()
-                .prefix(Icon::new(IconName::Search).text_color(cx.theme().muted_foreground))
-                .suffix(
-                    div()
-                        .mr(metrics.space_md())
-                        .px(metrics.space_xs())
-                        .rounded(metrics.radius_md())
-                        .bg(cx.theme().muted_foreground.opacity(0.09))
-                        .font_features(crate::components::parts::tabular())
-                        .text_size(metrics.text_meta())
-                        .text_color(parts::faint(cx))
-                        // Naming the shortcut is how anyone finds out it exists.
-                        .child(if cfg!(target_os = "macos") {
-                            "⌘K"
-                        } else {
-                            "Ctrl K"
-                        }),
-                )
-                .cleanable(true),
+            search_field(&input, cx).suffix(
+                div()
+                    .mr(metrics.space_md())
+                    .px(metrics.space_xs())
+                    .rounded(metrics.radius_md())
+                    .bg(cx.theme().muted_foreground.opacity(0.09))
+                    .font_features(crate::components::parts::tabular())
+                    .text_size(metrics.text_meta())
+                    .text_color(parts::faint(cx))
+                    // Naming the shortcut is how anyone finds out it exists.
+                    .child(if cfg!(target_os = "macos") {
+                        "⌘K"
+                    } else {
+                        "Ctrl K"
+                    }),
+            ),
         )
 }
 
@@ -510,7 +552,7 @@ fn render_message_hits(
             .py(metrics.space_sm())
             .rounded(metrics.radius_md())
             .cursor_pointer()
-            .hover(|row| row.bg(cx.theme().list_hover))
+            .hover(|row| row.bg(material::hovered_row(cx)))
             .on_click(move |_, window, cx| {
                 let (jid, id) = (jid.clone(), id.clone());
                 entity.update(cx, |app, cx| app.open_search_hit(jid, id, window, cx));

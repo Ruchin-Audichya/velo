@@ -127,7 +127,7 @@ impl WhatsAppApp {
             self.open_system_notification(&notification_tag(jid), window, cx);
             return;
         }
-        self.accounts.opening = Some((account, jid.to_owned()));
+        self.accounts.opening = Some((account, jid.to_owned(), ChatOpen::ToPreview));
         self.request_account(account, window, cx);
     }
 
@@ -419,24 +419,6 @@ mod tests {
 
     const GROUP: &str = "1@g.us";
 
-    /// Two accounts, the second with `chats`, and nothing asked of a daemon.
-    fn list_sample_accounts(
-        app: &mut WhatsAppApp,
-        chats: Vec<Chat>,
-        cx: &mut Context<WhatsAppApp>,
-    ) {
-        let other = OtherAccount {
-            chats: chats.into_iter().map(Arc::new).collect(),
-            follow: Some(Task::ready(())),
-            ..Default::default()
-        };
-        app.account_selection.all = true;
-        app.accounts.list = sample_accounts().accounts;
-        app.accounts.others = HashMap::from([(AccountId::new(2).unwrap(), other)]);
-        app.invalidate_chat_cache();
-        cx.notify();
-    }
-
     /// A call to another account rings here until that account says it is
     /// over, and pressing accept waits for the account to be the shown one.
     #[gpui::test]
@@ -446,7 +428,7 @@ mod tests {
             let work = AccountId::new(2).unwrap();
             let caller = "9@s.whatsapp.net";
             let chat = Chat::with_name(caller.into(), "Mira".into());
-            list_sample_accounts(app, vec![chat], cx);
+            app.list_sample_accounts(vec![chat], cx);
             let mut calls = CallState::default();
             calls.set_incoming(velo_core::IncomingCall {
                 call_id: "one".into(),
@@ -495,7 +477,7 @@ mod tests {
                 chat.avatar_cache_key = Some(picture.into());
                 chat
             };
-            list_sample_accounts(app, vec![chat(3, "work")], cx);
+            app.list_sample_accounts(vec![chat(3, "work")], cx);
             app.chats = vec![Arc::new(chat(0, "own"))];
             // As if it was being read already: a test has no disk to wait for.
             let mut asked = app.accounts.pictures_asked.borrow_mut();
@@ -530,7 +512,7 @@ mod tests {
         let (mut cx, app) = crate::app::body::tests::connected_app_fixture(cx);
         app.update_in(&mut cx, |app, _, cx| {
             let work = AccountId::new(2).unwrap();
-            list_sample_accounts(app, Vec::new(), cx);
+            app.list_sample_accounts(Vec::new(), cx);
             let card = place(work, GROUP);
             let sent = vec![("one".to_owned(), false), ("two".to_owned(), false)];
             app.accounts.notified.insert(
@@ -559,7 +541,7 @@ mod tests {
         app.update_in(&mut cx, |app, window, cx| {
             let work = AccountId::new(2).unwrap();
             let chat = Chat::with_name(GROUP.into(), "Tea".into());
-            list_sample_accounts(app, vec![chat], cx);
+            app.list_sample_accounts(vec![chat], cx);
             app.open_notified_chat(&place(work, GROUP), window, cx);
             assert_eq!(app.account_selection.active, work);
             assert_eq!(app.selected_chat.as_deref(), Some(GROUP));

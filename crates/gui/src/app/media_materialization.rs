@@ -476,6 +476,10 @@ mod tests {
             true
         }
         fn read_deferred(&self, _: &str, most: usize) -> Result<Arc<Vec<u8>>, String> {
+            // The chat list asks for its small picture too, not counted here.
+            if most == super::super::row_pictures::MOST_BYTES {
+                return Err("missing".into());
+            }
             assert_eq!(most, MAX_READ_BYTES);
             self.reads.fetch_add(1, Ordering::Relaxed);
             if self.fail.load(Ordering::Relaxed) {

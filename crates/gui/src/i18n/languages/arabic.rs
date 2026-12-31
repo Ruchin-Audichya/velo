@@ -905,6 +905,10 @@ translation! {
     ChatIsEncrypted => "الرسائل والمكالمات مشفرة تمامًا بين الطرفين. لا يمكن لأحد خارج هذه الدردشة قراءتها أو الاستماع إليها.";
     DeletedWithText => "⊘ محذوفة · ";
     LanguageAutomatic => "مثل هذا الكمبيوتر";
+    YesterdayShort => "أمس";
+    Messages => "الرسائل";
+    ArchiveThisChat => "أرشفة الدردشة";
+    UnarchiveThisChat => "إلغاء أرشفة الدردشة";
 }
 
 sentences! {

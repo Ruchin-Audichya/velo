@@ -615,6 +615,10 @@ translation! {
     Compact => "सघन";
     Comfortable => "आरामदायक";
     Yesterday => "कल";
+    YesterdayShort => "कल";
+    Messages => "संदेश";
+    ArchiveThisChat => "चैट आर्काइव करें";
+    UnarchiveThisChat => "चैट आर्काइव से निकालें";
     Today => "आज";
     YesterdayText => "कल";
     TodayAtHM => "आज %H:%M बजे";

@@ -28,6 +28,7 @@ pub(crate) struct GlobalHit {
     pub sender: Option<String>,
     pub snippet: String,
     pub when: String,
+    pub at: chrono::DateTime<chrono::Utc>,
 }
 
 #[derive(Default)]
@@ -110,6 +111,16 @@ impl WhatsAppApp {
         cx.notify();
     }
 
+    /// Whether messages may still turn up for what the field says, the pause
+    /// before they are asked for included.
+    pub(crate) fn message_hits_pending(&self, cx: &gpui::App) -> bool {
+        let query = self.search.read(cx).list_query();
+        self.global_search.loading
+            || (self.client.is_some()
+                && query.chars().count() >= MIN_QUERY_CHARS
+                && query != self.global_search.query)
+    }
+
     fn global_hit(&self, chat_jid: String, message: ChatMessage) -> GlobalHit {
         let chat = self.find_chat(&chat_jid);
         let chat_name = chat
@@ -135,6 +146,7 @@ impl WhatsAppApp {
             sender,
             snippet,
             when: crate::utils::format_list_time(&message.timestamp),
+            at: message.timestamp,
         }
     }
 
@@ -203,6 +215,7 @@ mod tests {
                 sender: None,
                 snippet: "preview".into(),
                 when: "now".into(),
+                at: velo_core::clock::now_utc(),
             });
         }
         let labs = crate::labs::Labs {

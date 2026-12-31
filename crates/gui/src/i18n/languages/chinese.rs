@@ -909,6 +909,10 @@ translation! {
     MenuQuitVelo => "退出 Velo";
     MenuWindow => "窗口";
     MenuMinimize => "最小化";
+    YesterdayShort => "昨天";
+    Messages => "消息";
+    ArchiveThisChat => "归档聊天";
+    UnarchiveThisChat => "取消归档聊天";
 }
 
 sentences! {

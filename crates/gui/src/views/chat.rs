@@ -2,7 +2,7 @@
 
 use crate::theme::liquid_glass;
 use gpui::{
-    AnyElement, App, AppContext, Axis, Context, DragMoveEvent, Entity, InteractiveElement,
+    AnyElement, App, AppContext, Axis, Context, Div, DragMoveEvent, Entity, InteractiveElement,
     IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled,
     Window, div, prelude::FluentBuilder as _,
 };
@@ -12,10 +12,11 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{Icon, IconName};
 
 use crate::app::{Destination, MessageListCache, OfflineRecovery, WhatsAppApp};
+use crate::components::window_frame::{back_lists, page_window};
 use crate::components::{
-    ChatListProps, EmptyState, InputAreaView, PluginContext, ProductIcon, StatusListProps,
-    StatusSelection, StatusViewProps, ViewerProps, ViewerThumbnail, WaitingFiles, parts, plugin_ui,
-    render_call_card, render_chat_backdrop, render_chat_header, render_chat_list,
+    ChatListProps, ChatSearch, EmptyState, InputAreaView, PluginContext, ProductIcon,
+    StatusListProps, StatusSelection, StatusViewProps, ViewerProps, ViewerThumbnail, WaitingFiles,
+    parts, plugin_ui, render_call_card, render_chat_backdrop, render_chat_header, render_chat_list,
     render_conversation_search, render_media_viewer, render_message_list, render_nav_rail,
     render_picture_view, render_status_list, render_status_view, render_waiting_files,
     waiting_height,
@@ -166,7 +167,17 @@ pub fn render_connected_view(
         } else {
             app.global_search.visible_hits(&crate::labs::current())
         },
-        message_hits_loading: app.global_search.loading,
+        message_hits_loading: if app.destination() == Destination::Chats {
+            app.message_hits_pending(cx)
+        } else {
+            app.global_search.loading
+        },
+        search: ChatSearch {
+            open: app.chat_search_open(),
+            query: app.chat_search_query(cx),
+            magnifier: app.chat_search_magnifier().clone(),
+            hit: app.chat_list_hit(),
+        },
     };
     // A filter that matches none of the chats this window holds is not the
     // same as one that matches nothing: the rest of the list has not been
@@ -435,15 +446,11 @@ pub fn render_connected_view(
     // The two panes, whichever destination they belong to.
     let show_list = layout.show_sidebar() && (!wrapped || !layout.is_mobile());
     let show_main = wrapped || (layout.show_chat_area() && !compact_details);
-    let panes = div()
+    let panes = back_lists(div(), layout, cx)
         .flex()
         .flex_1()
         .min_h_0()
         .min_w_0()
-        .when(
-            !crate::theme::material::native_enabled(cx) && !liquid_glass::active(cx),
-            |el| el.bg(material::ground(material::Area::Lists, cx, cx.theme().sidebar)),
-        )
         .when(show_list, |el| {
             let sidebar = match status_list {
                 Some(props) => {
@@ -536,57 +543,60 @@ pub fn render_connected_view(
                             )
                     }),
             )
-        })
-        .when(show_main, |el| {
-            if wrapped {
-                el.child(app.wrapped.viewer(entity.clone()))
-            } else if destination == Destination::Status {
-                el.child(render_status_view(status_view, entity.clone(), layout, cx))
-            } else if let Some(picture) = app.picture_view_props() {
-                el.child(render_picture_view(picture, &entity, layout, cx))
-            } else {
-                el.child(render_chat_area(
-                    ChatAreaProps {
-                        selected_chat,
-                        message_cache,
-                        banner,
-                        typing: typing.as_ref(),
-                        availability: availability.as_ref(),
-                        members,
-                        channel_subscribers: selected_chat
-                            .and_then(|chat| app.channel_info(&chat.jid))
-                            .map(|info| info.subscriber_count),
-                        search_bar,
-                        input_area,
-                        waiting: app.waiting_here(),
-                        // Not greyed for the moment a switch takes.
-                        can_send: can_send || app.arriving(),
-                        composer_access,
-                        offline_recovery,
-                        is_own_number,
-                        chosen_messages: selected_chat.map_or(0, |chat| {
-                            app.message_selection()
-                                .iter()
-                                .filter(|(jid, _)| *jid == chat.jid)
-                                .count()
-                        }),
-                        plugin_actions,
-                        media: media.clone(),
-                        away_from_latest,
-                        jump_count,
-                        for_me_waiting,
-                        scheduled: {
-                            let here = app.scheduled_here();
-                            here.first().map(|first| (here.len(), first.at_ms))
-                        },
-                    },
-                    &message_list,
-                    entity.clone(),
-                    layout,
-                    cx,
-                ))
-            }
         });
+
+    // The conversation, and beside it what it has to say about itself, in
+    // the one rounded window.
+    let page = page_window(layout, cx).when(show_main, |el| {
+        if wrapped {
+            el.child(app.wrapped.viewer(entity.clone()))
+        } else if destination == Destination::Status {
+            el.child(render_status_view(status_view, entity.clone(), layout, cx))
+        } else if let Some(picture) = app.picture_view_props() {
+            el.child(render_picture_view(picture, &entity, layout, cx))
+        } else {
+            el.child(render_chat_area(
+                ChatAreaProps {
+                    selected_chat,
+                    message_cache,
+                    banner,
+                    typing: typing.as_ref(),
+                    availability: availability.as_ref(),
+                    members,
+                    channel_subscribers: selected_chat
+                        .and_then(|chat| app.channel_info(&chat.jid))
+                        .map(|info| info.subscriber_count),
+                    search_bar,
+                    input_area,
+                    waiting: app.waiting_here(),
+                    // Not greyed for the moment a switch takes.
+                    can_send: can_send || app.arriving(),
+                    composer_access,
+                    offline_recovery,
+                    is_own_number,
+                    chosen_messages: selected_chat.map_or(0, |chat| {
+                        app.message_selection()
+                            .iter()
+                            .filter(|(jid, _)| *jid == chat.jid)
+                            .count()
+                    }),
+                    plugin_actions,
+                    media: media.clone(),
+                    away_from_latest,
+                    jump_count,
+                    for_me_waiting,
+                    scheduled: {
+                        let here = app.scheduled_here();
+                        here.first().map(|first| (here.len(), first.at_ms))
+                    },
+                },
+                &message_list,
+                entity.clone(),
+                layout,
+                cx,
+            ))
+        }
+    });
 
     let details_frame = || {
         div()
@@ -597,7 +607,7 @@ pub fn render_connected_view(
                 el.flex_shrink_0().w(layout.metrics().details_width())
             })
     };
-    let panes = panes.when(info_open, |el| {
+    let page = page.when(info_open, |el| {
         el.children(selected_chat.map(|chat| {
             crate::motion::slide_in_right(
                 details_frame().child(super::contact_info::render(
@@ -641,7 +651,7 @@ pub fn render_connected_view(
             )
         }))
     });
-    let panes = panes.when(files_open, |el| {
+    let page = page.when(files_open, |el| {
         el.children(selected_chat.map(|chat| {
             // Slides in from the edge it lives on when opened.
             crate::motion::slide_in_right(
@@ -660,21 +670,28 @@ pub fn render_connected_view(
         }))
     });
 
-    // A strip down the side where there is width for one, a bar across the
-    // foot where there is not — and on a phone only while the list is on
-    // screen, because a conversation there is the whole window.
-    let shell = if layout.is_mobile() {
-        div()
-            .flex()
-            .flex_col()
-            .size_full()
-            .child(panes)
-            .when(layout.show_sidebar(), |el| el.child(rail))
-    } else {
-        div().flex().size_full().child(rail).child(panes)
-    };
+    let panes = panes.when(wrapped || layout.show_chat_area(), |el| el.child(page));
+
+    // On a phone only while the list is on screen, because a conversation
+    // there is the whole window.
+    let shell = beside_rail(show_list.then_some(rail), panes, layout);
 
     div().relative().size_full().child(shell).children(viewer)
+}
+
+/// A screen and the rail: a strip down the side where there is width for one,
+/// a bar across the foot where there is not.
+pub fn beside_rail(
+    rail: Option<impl IntoElement>,
+    screen: impl IntoElement,
+    layout: ResponsiveLayout,
+) -> Div {
+    let shell = div().flex().size_full();
+    if layout.is_mobile() {
+        shell.flex_col().child(screen).children(rail)
+    } else {
+        shell.children(rail).child(screen)
+    }
 }
 
 /// The floating call card, for whichever screen the window is on.
@@ -706,10 +723,13 @@ pub fn render_rail(
         app.destination(),
         screen,
         [
-            app.unread_chat_count(),
-            app.status_unseen(),
-            app.unread_destination_count(Destination::Channels),
-            app.unread_destination_count(Destination::Communities),
+            app.waiting_in(Destination::Chats),
+            crate::components::count_badge::Waiting {
+                count: app.status_unseen(),
+                muted: false,
+            },
+            app.waiting_in(Destination::Channels),
+            app.waiting_in(Destination::Communities),
         ],
         app.account_summary(),
         app.switchable_accounts(),

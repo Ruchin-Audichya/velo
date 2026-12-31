@@ -73,7 +73,7 @@ pub(super) struct Accounts {
     /// The other accounts' chat lists, while the list shows all of them.
     others: HashMap<AccountId, OtherAccount>,
     /// The chat a switch is on its way to.
-    opening: Option<(AccountId, String)>,
+    opening: Option<(AccountId, String, ChatOpen)>,
     /// An account asked for before the list naming it arrived.
     wanted: Option<AccountId>,
     /// A switch whose chats are already on screen, so its moment of
@@ -553,6 +553,36 @@ impl WhatsAppApp {
         });
     }
 
+    /// The chat a row stands for, as its own account has it.
+    pub(super) fn chat_of_row(&self, row: &ChatRow) -> Option<&Arc<Chat>> {
+        match row.account.as_ref().filter(|account| !account.shown) {
+            Some(account) => self
+                .accounts
+                .others
+                .get(&account.id)?
+                .chats
+                .iter()
+                .find(|chat| chat.jid == row.jid),
+            None => self.find_chat(&row.jid),
+        }
+    }
+
+    /// The sample accounts listed together, the second with `chats`, and
+    /// nothing asked of a daemon.
+    #[cfg(test)]
+    pub(super) fn list_sample_accounts(&mut self, chats: Vec<Chat>, cx: &mut Context<Self>) {
+        let other = OtherAccount {
+            chats: chats.into_iter().map(Arc::new).collect(),
+            follow: Some(Task::ready(())),
+            ..Default::default()
+        };
+        self.account_selection.all = true;
+        self.accounts.list = sample_accounts().accounts;
+        self.accounts.others = HashMap::from([(AccountId::new(2).unwrap(), other)]);
+        self.invalidate_chat_cache();
+        cx.notify();
+    }
+
     /// Open the chat a row stands for, in the account it belongs to.
     pub fn open_row(
         &mut self,
@@ -563,7 +593,7 @@ impl WhatsAppApp {
     ) {
         match row.account.as_ref().filter(|account| !account.shown) {
             Some(account) => {
-                self.accounts.opening = Some((account.id, row.jid.clone()));
+                self.accounts.opening = Some((account.id, row.jid.clone(), open));
                 self.request_account(account.id, window, cx);
             }
             None => self.select_chat(row.jid.clone(), open, window, cx),
@@ -959,11 +989,11 @@ impl WhatsAppApp {
             self.accounts.arriving = true;
         }
         self.invalidate_chat_cache();
-        if let Some((account, jid)) = self.accounts.opening.take()
+        if let Some((account, jid, open)) = self.accounts.opening.take()
             && account == id
         {
             if self.find_chat(&jid).is_some() {
-                self.select_chat(jid, ChatOpen::ToCompose, window, cx);
+                self.select_chat(jid, open, window, cx);
             } else {
                 // Not in the list yet: it opens as soon as it is.
                 self.open_system_notification(&notification_tag(&jid), window, cx);
@@ -1728,6 +1758,47 @@ mod tests {
                         app.select_next_unread_chat(window, cx);
                         assert_eq!(app.account_selection.active, id(2));
                         assert_eq!(app.selected_chat.as_deref(), Some(jid));
+                    });
+                })
+                .unwrap();
+        });
+    }
+
+    /// Down the list and over into the other account, and from a search,
+    /// which ends with the account it was made in.
+    #[test]
+    fn the_keyboard_walks_on_through_the_chats_of_every_account() {
+        with_window(|cx, window, app| {
+            window
+                .update(cx, |_, window, cx| {
+                    app.update(cx, |app, cx| {
+                        let chat = |n: i64| {
+                            let mut chat = Chat::new(format!("99900{n}@s.whatsapp.net"));
+                            chat.name = format!("Mira {n}");
+                            chat.last_message_time = chrono::DateTime::from_timestamp(100 - n, 0);
+                            Arc::new(chat)
+                        };
+                        app.chats = vec![chat(1), chat(3)];
+                        app.set_destination(Destination::Chats, window, cx);
+                        app.list_sample_accounts(vec![(*chat(2)).clone()], cx);
+
+                        let at = |app: &WhatsAppApp| {
+                            let chat = app.selected_chat.clone().unwrap();
+                            (app.account_selection.active, chat)
+                        };
+                        app.select_next_chat(window, cx);
+                        assert_eq!(at(app), (id(1), "999001@s.whatsapp.net".into()));
+                        app.select_next_chat(window, cx);
+                        assert_eq!(at(app), (id(2), "999002@s.whatsapp.net".into()));
+                        app.select_next_chat(window, cx);
+                        assert_eq!(at(app), (id(1), "999003@s.whatsapp.net".into()));
+
+                        app.set_chat_search("mira 2".into(), cx);
+                        assert!(app.is_searching(cx) && app.chat_search_open());
+                        app.chat_search_to_list(window, cx);
+                        assert_eq!(at(app), (id(2), "999002@s.whatsapp.net".into()));
+                        assert!(!app.is_searching(cx) && !app.chat_search_open());
+                        assert_eq!(app.get_chat_list_cache(cx).rows.len(), 3);
                     });
                 })
                 .unwrap();

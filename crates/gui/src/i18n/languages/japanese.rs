@@ -909,6 +909,10 @@ translation! {
     MenuQuitVelo => "Veloを終了";
     MenuWindow => "ウインドウ";
     MenuMinimize => "しまう";
+    YesterdayShort => "昨日";
+    Messages => "メッセージ";
+    ArchiveThisChat => "チャットをアーカイブ";
+    UnarchiveThisChat => "チャットのアーカイブを解除";
 }
 
 sentences! {
