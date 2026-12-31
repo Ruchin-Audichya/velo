@@ -29,6 +29,21 @@ pub(crate) fn ensure_fts(conn: &mut SqliteConnection) -> QueryResult<()> {
     conn.transaction(ensure_fts_inner)
 }
 
+/// Throw the index away and build it from the messages.
+pub(crate) fn rebuild_fts(conn: &mut SqliteConnection) -> QueryResult<()> {
+    conn.transaction(|conn| {
+        for statement in [
+            "DROP TRIGGER IF EXISTS messages_fts_ai",
+            "DROP TRIGGER IF EXISTS messages_fts_ad",
+            "DROP TRIGGER IF EXISTS messages_fts_au",
+            "DROP TABLE IF EXISTS messages_fts",
+        ] {
+            diesel::sql_query(statement).execute(conn)?;
+        }
+        ensure_fts_inner(conn)
+    })
+}
+
 fn ensure_fts_inner(conn: &mut SqliteConnection) -> QueryResult<()> {
     #[derive(QueryableByName)]
     struct CountRow {
@@ -184,6 +199,28 @@ impl ChatStore {
     }
 
     async fn search(
+        &self,
+        query: &str,
+        chat: Option<String>,
+        has_media: bool,
+        limit: i64,
+    ) -> Result<Vec<StoredMessage>> {
+        let found = self
+            .search_once(query, chat.clone(), has_media, limit)
+            .await;
+        match found {
+            Err(error) if crate::error::is_damage(&format!("{error:?}")) => {
+                log::warn!("chat-store: the search index is damaged; building it again");
+                self.db()
+                    .run(|conn| rebuild_fts(conn).map_err(db_err))
+                    .await?;
+                self.search_once(query, chat, has_media, limit).await
+            }
+            found => found,
+        }
+    }
+
+    async fn search_once(
         &self,
         query: &str,
         chat: Option<String>,
