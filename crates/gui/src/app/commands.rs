@@ -568,10 +568,7 @@ impl WhatsAppApp {
             cx.notify();
             return;
         }
-        let composer_focused = self
-            .input_area
-            .as_ref()
-            .is_some_and(|input| input.read(cx).focus_handle(cx).is_focused(window));
+        let composer_focused = self.composer_focused(window, cx);
         if self.keyboard_owner == Some(KeyboardOwner::Composer) || composer_focused {
             self.keyboard_intent = ChatOpen::ToPreview;
             self.keyboard_owner = Some(KeyboardOwner::Root);

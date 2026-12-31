@@ -16,6 +16,15 @@
 use gpui::{Context, Entity, Task, WeakEntity};
 
 use super::*;
+use crate::components::{RecordingView, Rehearsal};
+
+/// The name the player knows the unsent note by. No message has it, so
+/// hearing it is no receipt to anybody.
+pub(super) const REHEARSAL: &str = "recording#rehearsal";
+
+/// How many bars a paused recording is measured in. The strip draws as many
+/// of them as it has room for.
+const PAUSED_BARS: usize = 240;
 
 /// How often the recording panel is repainted while capture runs.
 ///
@@ -52,6 +61,25 @@ pub(super) enum Stopped {
     },
 }
 
+/// A paused recording, as something to listen to.
+enum Sound {
+    /// Nothing to listen to: nothing was heard, or it could not be encoded.
+    /// It can still be sent, where the same failure has a sentence for it.
+    None,
+    /// Being encoded, and whether play was pressed meanwhile.
+    Making {
+        play: bool,
+    },
+    Ready(Arc<Vec<u8>>),
+}
+
+/// What was recorded so far, while the microphone is closed.
+struct Take {
+    length: std::time::Duration,
+    bars: Option<Arc<[u8]>>,
+    sound: Sound,
+}
+
 /// The microphone, and what it is being held open for.
 pub(super) struct Recorder {
     device: AudioRecorder,
@@ -66,6 +94,10 @@ pub(super) struct Recorder {
     /// its result. Bumped by [`Self::cancel`]; a completion whose epoch no
     /// longer matches is dropped rather than sent.
     epoch: usize,
+    /// Set while paused.
+    take: Option<Take>,
+    /// Which pause the encode of a [`Take`] in flight belongs to.
+    pauses: usize,
     /// Repaints the recording panel's clock and level meter. Only alive while
     /// the microphone is.
     tick: Option<Task<()>>,
@@ -78,6 +110,8 @@ impl Recorder {
             state: RecordingState::default(),
             target: None,
             epoch: 0,
+            take: None,
+            pauses: 0,
             tick: None,
         }
     }
@@ -145,6 +179,151 @@ impl Recorder {
         Ok(())
     }
 
+    /// Close the microphone for a moment, and make what it heard something to
+    /// listen to.
+    ///
+    /// The `Err` is a microphone that never heard anything, which on a page
+    /// is only known by now. Already cancelled.
+    pub(super) fn pause(
+        &mut self,
+        effect: crate::components::voice_effects::VoiceEffect,
+        composer: Option<Entity<InputAreaView>>,
+        app: WeakEntity<WhatsAppApp>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if !self.is_recording() {
+            return Ok(());
+        }
+        if let Err(e) = self.device.pause() {
+            error!("Failed to pause recording: {e}");
+            self.cancel(composer, cx);
+            return Err(crate::tr!(TheMicrophoneCouldNotBeOpened).to_string());
+        }
+        self.state = RecordingState::Paused;
+        self.pauses = self.pauses.wrapping_add(1);
+        let held = self
+            .device
+            .held()
+            .filter(|held| !held.samples.is_empty() && held.sample_rate > 0);
+        self.take = Some(Take {
+            length: held.as_ref().map(|held| held.length()).unwrap_or_default(),
+            bars: None,
+            sound: if held.is_some() {
+                Sound::Making { play: false }
+            } else {
+                Sound::None
+            },
+        });
+        self.show(&composer, cx);
+        if let Some(held) = held {
+            self.rehearse(held, effect, app, cx);
+        }
+        Ok(())
+    }
+
+    /// Encode what was recorded so far, away from the window.
+    ///
+    /// At the pause and not at the press of play, so the press has something
+    /// to play. The effect is applied, because this is for hearing what the
+    /// other side will.
+    fn rehearse(
+        &self,
+        held: Arc<velo_audio::RecordedAudio>,
+        effect: crate::components::voice_effects::VoiceEffect,
+        app: WeakEntity<WhatsAppApp>,
+        cx: &mut Context<Self>,
+    ) {
+        use gpui::AppContext as _;
+
+        let pause = self.pauses;
+        let work = cx.background_spawn(async move {
+            let note = prepare_voice((*held).clone(), effect);
+            let bars: Arc<[u8]> = velo_audio::envelope(&note.samples, PAUSED_BARS).into();
+            let length = std::time::Duration::from_secs_f64(
+                note.samples.len() as f64 / f64::from(velo_audio::TARGET_SAMPLE_RATE),
+            );
+            (velo_audio::encode_preview(&note), bars, length)
+        });
+        cx.spawn(async move |me: WeakEntity<Self>, cx| {
+            let (sound, bars, length) = work.await;
+            let play = me.update(cx, |recorder, _| {
+                recorder.rehearsed(pause, sound.map_err(|e| e.to_string()), bars, length)
+            });
+            // Pressed while it was being made: the press is answered now.
+            let _ = app.update(cx, |app, cx| {
+                let composer = app.input_area.clone();
+                app.recorder
+                    .update(cx, |recorder, cx| recorder.show(&composer, cx));
+                if let Ok(Some(sound)) = play {
+                    app.toggle_audio(REHEARSAL.to_owned(), (*sound).clone(), cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Take in what [`Self::rehearse`] made, unless the recording has moved
+    /// on. Answers the sound when play is waiting for it.
+    fn rehearsed(
+        &mut self,
+        pause: usize,
+        sound: Result<Vec<u8>, String>,
+        bars: Arc<[u8]>,
+        length: std::time::Duration,
+    ) -> Option<Arc<Vec<u8>>> {
+        let take = self.take.as_mut().filter(|_| self.pauses == pause)?;
+        take.bars = Some(bars);
+        take.length = length;
+        let waiting = matches!(take.sound, Sound::Making { play: true });
+        match sound {
+            Ok(sound) => {
+                let sound = Arc::new(sound);
+                take.sound = Sound::Ready(Arc::clone(&sound));
+                waiting.then_some(sound)
+            }
+            Err(error) => {
+                error!("Failed to encode what was recorded so far: {error}");
+                take.sound = Sound::None;
+                None
+            }
+        }
+    }
+
+    /// What play plays. While it is still being made, the press is kept, and
+    /// a second one takes it back.
+    fn press_play(&mut self) -> Option<Arc<Vec<u8>>> {
+        match &mut self.take.as_mut()?.sound {
+            Sound::None => None,
+            Sound::Making { play } => {
+                *play = !*play;
+                None
+            }
+            Sound::Ready(sound) => Some(Arc::clone(sound)),
+        }
+    }
+
+    /// Open the microphone again and carry on with the same recording. What
+    /// was recorded is kept when it will not open.
+    pub(super) fn resume(
+        &mut self,
+        composer: Option<Entity<InputAreaView>>,
+        app: WeakEntity<WhatsAppApp>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if self.state != RecordingState::Paused {
+            return Ok(());
+        }
+        if let Err(e) = self.device.resume() {
+            error!("Failed to carry on recording: {e}");
+            return Err(crate::tr!(TheMicrophoneCouldNotBeOpened).to_string());
+        }
+        self.state = RecordingState::Recording;
+        self.take = None;
+        self.show(&composer, cx);
+        self.ensure_tick(app, cx);
+        Ok(())
+    }
+
     /// Close the microphone and hand back what it captured.
     pub(super) fn stop(
         &mut self,
@@ -158,6 +337,7 @@ impl Recorder {
         };
 
         self.state = RecordingState::Processing;
+        self.take = None;
         self.show(&composer, cx);
 
         match self.device.stop() {
@@ -223,6 +403,7 @@ impl Recorder {
     /// half that decides.
     fn disown(&mut self) {
         self.device.cancel();
+        self.take = None;
         self.idle();
         self.target = None;
         self.epoch = self.epoch.wrapping_add(1);
@@ -231,8 +412,27 @@ impl Recorder {
     /// Tell the composer whether it is drawing a recording panel.
     fn show(&self, composer: &Option<Entity<InputAreaView>>, cx: &mut Context<Self>) {
         if let Some(composer) = composer {
-            let is_recording = self.is_recording();
-            composer.update(cx, |view, cx| view.set_recording(is_recording, cx));
+            let shown = self.view();
+            composer.update(cx, |view, cx| view.set_recording(shown, cx));
+        }
+    }
+
+    fn view(&self) -> RecordingView {
+        match (self.state, &self.take) {
+            (RecordingState::Recording, _) => RecordingView::Live {
+                before: self
+                    .device
+                    .held()
+                    .map(|held| held.length())
+                    .unwrap_or_default(),
+            },
+            (RecordingState::Paused, Some(take)) => RecordingView::Paused {
+                length: take.length,
+                bars: take.bars.clone(),
+                can_play: !matches!(take.sound, Sound::None),
+                waiting: matches!(take.sound, Sound::Making { play: true }),
+            },
+            _ => RecordingView::Off,
         }
     }
 
@@ -314,6 +514,71 @@ impl WhatsAppApp {
         }
     }
 
+    /// Close the microphone for a moment and keep the recording.
+    pub fn pause_recording(&mut self, cx: &mut Context<Self>) {
+        let composer = self.input_area.clone();
+        let app = cx.entity().downgrade();
+        let effect = crate::labs::current().voice_effect;
+        if let Err(reason) = self
+            .recorder
+            .update(cx, |recorder, cx| recorder.pause(effect, composer, app, cx))
+        {
+            self.notify_user(reason, crate::app::notices::Tone::Problem, cx);
+        }
+    }
+
+    /// Carry on with a paused recording.
+    pub fn resume_recording(&mut self, cx: &mut Context<Self>) {
+        // Before the microphone opens, or it records its own beginning.
+        self.stop_rehearsal();
+        let composer = self.input_area.clone();
+        let app = cx.entity().downgrade();
+        if let Err(reason) = self
+            .recorder
+            .update(cx, |recorder, cx| recorder.resume(composer, app, cx))
+        {
+            self.notify_user(reason, crate::app::notices::Tone::Problem, cx);
+        }
+        cx.notify();
+    }
+
+    /// Listen to a paused recording, or stop listening for a moment.
+    pub fn toggle_rehearsal(&mut self, cx: &mut Context<Self>) {
+        // In the press: a browser lets a page make sound only from one, and
+        // the recording may still be on its way.
+        self.audio_player.unlock();
+        let composer = self.input_area.clone();
+        let sound = self.recorder.update(cx, |recorder, cx| {
+            let sound = recorder.press_play();
+            recorder.show(&composer, cx);
+            sound
+        });
+        if let Some(sound) = sound {
+            self.toggle_audio(REHEARSAL.to_owned(), (*sound).clone(), cx);
+        }
+    }
+
+    /// Move to another place in it, once it has been played.
+    pub fn seek_rehearsal(&mut self, fraction: f32, cx: &mut Context<Self>) {
+        self.seek_audio(REHEARSAL, fraction, cx);
+    }
+
+    /// How far a paused recording has been listened to, for the composer.
+    pub fn rehearsal(&self) -> Option<Rehearsal> {
+        let progress = self.audio_progress_of(REHEARSAL)?;
+        Some(Rehearsal {
+            fraction: progress.fraction,
+            playing: self.playing_message_id() == Some(REHEARSAL),
+        })
+    }
+
+    /// The recording it plays is about to change or to go.
+    fn stop_rehearsal(&mut self) {
+        if self.audio_owner() == Some(REHEARSAL) {
+            self.stop_user_media();
+        }
+    }
+
     /// Stop recording and send the audio message
     pub fn stop_recording_and_send(&mut self, cx: &mut Context<Self>) {
         // Check if connected before attempting to send
@@ -332,10 +597,11 @@ impl WhatsAppApp {
             return;
         }
 
-        if !self.recorder.read(cx).is_recording() {
+        if !self.recorder.read(cx).state().is_open() {
             warn!("Not recording");
             return;
         }
+        self.stop_rehearsal();
 
         let composer = self.input_area.clone();
         let (RecordingTarget { jid, reply }, recording, epoch) = match self
@@ -572,6 +838,7 @@ impl WhatsAppApp {
 
     /// Cancel recording without sending
     pub fn cancel_recording(&mut self, cx: &mut Context<Self>) {
+        self.stop_rehearsal();
         let composer = self.input_area.clone();
         self.recorder
             .update(cx, |recorder, cx| recorder.cancel(composer, cx));
@@ -628,6 +895,92 @@ mod tests {
         // was drawing has to go with it.
         recorder.state = RecordingState::Processing;
         assert!(!recorder.is_recording());
+        assert!(!recorder.state().is_open());
+
+        // Paused, it is shut as well, and the recording is still there.
+        recorder.state = RecordingState::Paused;
+        assert!(!recorder.is_recording());
+        assert!(recorder.state().is_open());
+    }
+
+    fn paused(sound: Sound) -> Recorder {
+        let mut recorder = recorder();
+        recorder.state = RecordingState::Paused;
+        recorder.pauses = 1;
+        recorder.take = Some(Take {
+            length: std::time::Duration::from_secs(4),
+            bars: None,
+            sound,
+        });
+        recorder
+    }
+
+    fn made(recorder: &mut Recorder, pause: usize) -> Option<Arc<Vec<u8>>> {
+        let length = std::time::Duration::from_secs(4);
+        recorder.rehearsed(pause, Ok(vec![1, 2, 3]), Arc::from([10u8, 90]), length)
+    }
+
+    /// Play is pressed before there is anything to play: the press is kept,
+    /// and taken back by a second one.
+    #[test]
+    fn a_press_of_play_waits_for_the_recording_to_be_encoded() {
+        let mut recorder = paused(Sound::Making { play: false });
+        assert!(recorder.press_play().is_none());
+        assert!(matches!(
+            recorder.view(),
+            RecordingView::Paused { waiting: true, .. }
+        ));
+        assert!(made(&mut recorder, 1).is_some(), "it starts by itself");
+        assert!(recorder.press_play().is_some(), "and then on every press");
+
+        let mut recorder = paused(Sound::Making { play: false });
+        recorder.press_play();
+        recorder.press_play();
+        assert!(made(&mut recorder, 1).is_none(), "taken back");
+        assert!(matches!(
+            recorder.view(),
+            RecordingView::Paused {
+                waiting: false,
+                can_play: true,
+                bars: Some(_),
+                ..
+            }
+        ));
+    }
+
+    /// Recording on makes the encode of the shorter one worthless, however
+    /// late it arrives.
+    #[test]
+    fn what_was_encoded_before_it_carried_on_is_dropped() {
+        let mut recorder = paused(Sound::Making { play: true });
+        assert!(made(&mut recorder, 0).is_none(), "an earlier pause's");
+        assert!(matches!(
+            recorder.view(),
+            RecordingView::Paused { bars: None, .. }
+        ));
+
+        recorder.state = RecordingState::Recording;
+        recorder.take = None;
+        assert!(made(&mut recorder, 1).is_none(), "it is recording again");
+        assert!(matches!(recorder.view(), RecordingView::Live { .. }));
+
+        recorder.disown();
+        assert_eq!(recorder.view(), RecordingView::Off);
+    }
+
+    /// A pause with nothing in it has nothing to play, and says so.
+    #[test]
+    fn a_recording_that_heard_nothing_cannot_be_played() {
+        let mut recorder = paused(Sound::None);
+        assert!(recorder.press_play().is_none());
+        assert!(matches!(
+            recorder.view(),
+            RecordingView::Paused {
+                can_play: false,
+                waiting: false,
+                ..
+            }
+        ));
     }
 
     /// Cancelling disowns the encode that is still running, because nothing

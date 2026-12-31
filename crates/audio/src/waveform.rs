@@ -5,21 +5,26 @@ const MAX_AMPLITUDE: u8 = 100;
 
 /// Generate a 64-byte waveform from audio samples using RMS.
 pub fn generate_waveform(samples: &[f32]) -> Vec<u8> {
+    envelope(samples, WAVEFORM_SAMPLES)
+}
+
+/// The same with as many values as the drawing has room for.
+pub fn envelope(samples: &[f32], buckets: usize) -> Vec<u8> {
     if samples.is_empty() {
-        return vec![0u8; WAVEFORM_SAMPLES];
+        return vec![0u8; buckets];
     }
 
     // Every bucket gets a slice of the clip, so a message shorter than one
     // sample per bucket still renders across the full width. Chunking by a
-    // ceiling-divided size instead would emit fewer than WAVEFORM_SAMPLES
+    // ceiling-divided size instead would emit fewer than `buckets`
     // values and pad the rest with zeros, drawing the tail as silence.
     let len = samples.len();
-    let rms_values: Vec<f32> = (0..WAVEFORM_SAMPLES)
+    let rms_values: Vec<f32> = (0..buckets)
         .map(|i| {
-            let start = i * len / WAVEFORM_SAMPLES;
-            // At least one sample per bucket: with len < WAVEFORM_SAMPLES the
+            let start = i * len / buckets;
+            // At least one sample per bucket: with len < buckets the
             // proportional end would collapse onto the start.
-            let end = (((i + 1) * len).div_ceil(WAVEFORM_SAMPLES)).clamp(start + 1, len);
+            let end = (((i + 1) * len).div_ceil(buckets)).clamp(start + 1, len);
             let chunk = &samples[start..end];
             let sum_squares: f32 = chunk.iter().map(|s| s * s).sum();
             (sum_squares / chunk.len() as f32).sqrt()
@@ -28,7 +33,7 @@ pub fn generate_waveform(samples: &[f32]) -> Vec<u8> {
 
     let max_rms = rms_values.iter().copied().fold(f32::MIN, f32::max);
     if max_rms < f32::EPSILON {
-        return vec![0u8; WAVEFORM_SAMPLES];
+        return vec![0u8; buckets];
     }
 
     rms_values

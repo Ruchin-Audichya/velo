@@ -905,6 +905,11 @@ translation! {
     ChatIsEncrypted => "الرسائل والمكالمات مشفرة تمامًا بين الطرفين. لا يمكن لأحد خارج هذه الدردشة قراءتها أو الاستماع إليها.";
     DeletedWithText => "⊘ محذوفة · ";
     LanguageAutomatic => "مثل هذا الكمبيوتر";
+    PauseRecording => "إيقاف التسجيل مؤقتًا";
+    ContinueRecording => "متابعة التسجيل";
+    ListenBeforeSending => "الاستماع قبل الإرسال";
+    DeleteThisRecording => "حذف هذا التسجيل؟";
+    KeepRecording => "احتفاظ";
 }
 
 sentences! {

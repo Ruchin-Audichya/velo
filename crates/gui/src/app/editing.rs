@@ -36,7 +36,7 @@ impl WhatsAppApp {
         };
         if !self.can_send()
             || self.incoming_files_busy()
-            || self.recorder.read(cx).is_recording()
+            || self.recorder.read(cx).state().is_open()
             || self.edit_draft.is_some()
             || self.delete_confirmation.is_some()
             || self

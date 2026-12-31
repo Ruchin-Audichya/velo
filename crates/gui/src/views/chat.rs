@@ -114,6 +114,7 @@ pub fn render_connected_view(
     let jump_count = app.jump_badge_count();
     let for_me_waiting = app.next_for_me().is_some();
     let input_area = app.input_area();
+    let rehearsal = app.rehearsal();
     // The composer draws itself into the slot the layout gave it, and only
     // this side knows what that is: left to its own defaults it used the
     // desktop height and icon size on a phone.
@@ -122,6 +123,7 @@ pub fn render_connected_view(
         input.update(cx, |view, cx| {
             view.set_layout(layout.input_area_height(), layout.min_touch_target(), cx);
             view.set_waiting(app.arriving());
+            view.set_rehearsal(rehearsal, cx);
         });
     }
     // What this frame draws as the conversation, which is what decides

@@ -909,6 +909,11 @@ translation! {
     MenuQuitVelo => "Quitter Velo";
     MenuWindow => "Fenêtre";
     MenuMinimize => "Réduire";
+    PauseRecording => "Mettre l’enregistrement en pause";
+    ContinueRecording => "Reprendre l’enregistrement";
+    ListenBeforeSending => "Écouter avant d’envoyer";
+    DeleteThisRecording => "Supprimer cet enregistrement ?";
+    KeepRecording => "Garder";
 }
 
 sentences! {

@@ -581,6 +581,12 @@ tokens! {
     waveform_height = dense(28.0);
     waveform_bar_width = scaled(2.0);
     waveform_bar_gap = scaled(2.0);
+    /// The tallest bar of a voice note, inside that hit area.
+    waveform_bars = dense(22.0);
+    /// The dot that marks how far it has played.
+    waveform_knob = scaled(9.0);
+    /// Every icon of a voice note, in its bubble and while recording.
+    voice_icon = scaled(22.0);
 
     // ---- layout -------------------------------------------------------
     //
