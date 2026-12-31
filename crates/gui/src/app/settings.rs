@@ -200,6 +200,7 @@ impl SettingsState {
             || self.draft.preset != self.original.preset
             || self.draft.density != self.original.density
             || self.draft.font_size != self.original.font_size
+            || self.draft.typeface != self.original.typeface
             || self.draft.message_scale != self.original.message_scale
             || self.draft.language != self.original.language
             || self.draft.language_auto != self.original.language_auto
@@ -663,6 +664,22 @@ impl Settings {
             settings.draft.doodle_size = size;
             settings.save_choice(
                 |saved, draft| saved.doodle_size = draft.doodle_size,
+                crate::theme::config::save,
+            );
+        }
+        self.apply_draft(window, cx);
+    }
+
+    pub(super) fn set_typeface(
+        &mut self,
+        typeface: crate::theme::typeface::Typeface,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(settings) = &mut self.open {
+            settings.draft.typeface = typeface;
+            settings.save_choice(
+                |saved, draft| saved.typeface = draft.typeface,
                 crate::theme::config::save,
             );
         }
@@ -1226,6 +1243,9 @@ mod tests {
                 s.draft.see_through = crate::theme::window_material::SeeThrough::Frame
             },
             |s: &mut SettingsState| s.draft.message_scale = 110,
+            |s: &mut SettingsState| {
+                s.draft.typeface = crate::theme::typeface::Typeface::Roboto;
+            },
             |s: &mut SettingsState| s.draft.language = crate::i18n::Language::Portuguese,
             |s: &mut SettingsState| s.draft.preset = Preset::TokyoNightLight,
             |s: &mut SettingsState| s.draft.palette.primary = crate::theme::Rgb::new(0xff00ff),

@@ -239,7 +239,8 @@ pub struct KeyboardSurfaces {
 struct MeasuredAgainst {
     /// Translated labels can wrap differently at the same width and font size.
     language: crate::i18n::Language,
-    /// Density, fitted rem and independent message zoom all affect row height.
+    /// Density, fitted rem, the face and independent message zoom all affect
+    /// row height.
     metrics: crate::theme::Metrics,
     /// How wide the timeline had to lay text out in, which is what decides
     /// how many lines a message takes.
@@ -8415,6 +8416,23 @@ mod tests {
         };
         assert_eq!(
             timeline_sync(Some(&anchor), "peer@example.invalid", &rows, zoomed),
+            TimelineSync::Remeasure
+        );
+    }
+
+    #[test]
+    fn another_typeface_remeasures_without_losing_the_timeline_anchor() {
+        let rows = timeline_of(&["m1", "m2"]);
+        let layout = same_layout();
+        let anchor = anchored("peer@example.invalid", &rows, layout);
+        let roboto = MeasuredAgainst {
+            metrics: layout
+                .metrics
+                .with_typeface(crate::theme::typeface::Typeface::Roboto),
+            ..layout
+        };
+        assert_eq!(
+            timeline_sync(Some(&anchor), "peer@example.invalid", &rows, roboto),
             TimelineSync::Remeasure
         );
     }

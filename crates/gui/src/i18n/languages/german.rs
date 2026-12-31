@@ -426,6 +426,7 @@ translation! {
     Density => "Dichte";
     MessageTextSize => "Textgröße der Nachrichten";
     MessageSizeSample => "Bis morgen um 10! 👋";
+    TypefaceTitle => "Schriftart";
     BaseFontSize => "Grundschriftgröße";
     Smaller => "Kleiner";
     Larger => "Größer";

@@ -30,6 +30,7 @@ pub mod material;
 pub mod metrics;
 pub mod palette;
 pub mod quick_reactions;
+pub mod typeface;
 pub mod wallpaper;
 pub mod window_material;
 
@@ -252,6 +253,7 @@ impl ProductTheme {
             language_auto: self.language_auto,
             wallpaper: self.wallpaper,
             doodle_size: self.doodle_size,
+            typeface: self.metrics.typeface,
             quick_reactions: self.quick_reactions.clone(),
             motion: self.motion,
             reduce_transparency: self.reduce_transparency,
@@ -409,7 +411,8 @@ fn install_resolved(
         code => code,
     });
     let metrics = Metrics::new(settings.font_size * fit, settings.density)
-        .with_message_scale(settings.message_scale);
+        .with_message_scale(settings.message_scale)
+        .with_typeface(settings.typeface);
     if settings.wallpaper.doodle().is_none() {
         doodle::release(cx);
     }

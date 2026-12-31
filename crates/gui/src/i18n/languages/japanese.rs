@@ -426,6 +426,7 @@ translation! {
     Density => "表示密度";
     MessageTextSize => "メッセージの文字サイズ";
     MessageSizeSample => "明日 10 時に会いましょう！👋";
+    TypefaceTitle => "フォント";
     BaseFontSize => "基本の文字サイズ";
     Smaller => "小さく";
     Larger => "大きく";

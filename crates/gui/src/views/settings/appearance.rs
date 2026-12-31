@@ -17,6 +17,7 @@ use crate::theme::doodle::DoodleSize;
 use crate::theme::material::Glass;
 use crate::theme::metrics::Density;
 use crate::theme::quick_reactions;
+use crate::theme::typeface::Typeface;
 use crate::theme::{ActiveProductTheme as _, Metrics, Preset};
 
 use super::panes::{group, label, stack};
@@ -1122,6 +1123,87 @@ pub(super) fn render_motion(
             )),
         metrics,
     )
+}
+
+/// The face the interface is set in, each choice drawn in its own.
+pub(super) fn render_typeface(
+    settings: &SettingsState,
+    entity: Entity<WhatsAppApp>,
+    metrics: Metrics,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let active = settings.draft.typeface;
+    group(
+        label(crate::tr!(TypefaceTitle), metrics, cx),
+        div()
+            .debug_selector(|| "settings-typeface".into())
+            .flex()
+            .flex_wrap()
+            .gap(metrics.space_lg())
+            .children(crate::platform::fonts::offered(cx).iter().map(|&typeface| {
+                render_typeface_card(typeface, typeface == active, entity.clone(), metrics, cx)
+            })),
+        metrics,
+    )
+}
+
+fn render_typeface_card(
+    typeface: Typeface,
+    selected: bool,
+    entity: Entity<WhatsAppApp>,
+    metrics: Metrics,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let family = crate::platform::fonts::ui_family(typeface, cx);
+    Button::new(SharedString::from(format!("typeface-{}", typeface.id())))
+        .ghost()
+        .selected(selected)
+        .w(metrics.preset_card_width())
+        .h_auto()
+        .p(metrics.space_md())
+        .rounded(metrics.radius_lg())
+        .border_1()
+        .border_color(if selected {
+            cx.theme().primary
+        } else {
+            cx.theme().border
+        })
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(metrics.space_xs())
+                .font_family(family)
+                .text_color(cx.theme().foreground)
+                .child(
+                    div()
+                        .text_size(metrics.scaled(26.))
+                        .line_height(metrics.scaled(34.))
+                        .child("Aa"),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(metrics.space_sm())
+                        .text_size(metrics.text_small())
+                        .child(div().min_w_0().truncate().child(typeface.label()))
+                        .when(selected, |el| {
+                            el.child(
+                                Icon::new(IconName::Check)
+                                    .size(metrics.icon_small())
+                                    .text_color(cx.theme().primary),
+                            )
+                        }),
+                ),
+        )
+        .cursor_pointer()
+        .on_click(move |_, window, cx| {
+            entity.update(cx, |app, cx| app.set_typeface(typeface, window, cx));
+        })
 }
 
 /// The base font, which is the application's zoom control.

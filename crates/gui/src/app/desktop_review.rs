@@ -122,6 +122,9 @@ fn review_settings() -> ThemeSettings {
             |_| ThemeSettings::default().font_size,
             |v| v.parse().unwrap(),
         ),
+        // VELO_REVIEW_TYPEFACE takes theme.json's ids.
+        typeface: std::env::var("VELO_REVIEW_TYPEFACE")
+            .map_or_else(|_| Default::default(), |id| id.parse().unwrap()),
         reduce_transparency: std::env::var_os("VELO_REVIEW_OPAQUE").is_some(),
         // VELO_REVIEW_MATERIAL and VELO_REVIEW_SEE_THROUGH take theme.json's ids.
         window_material: std::env::var("VELO_REVIEW_MATERIAL")

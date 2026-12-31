@@ -22,6 +22,7 @@ use super::doodle::{DoodleSize, UnknownDoodleSizeError};
 use super::metrics::Density;
 use super::palette::{Palette, Preset, Rgb};
 use super::quick_reactions;
+use super::typeface::Typeface;
 use super::window_material::{SeeThrough, WindowMaterial};
 
 /// Base font size in logical pixels, which `Root` turns into the window's
@@ -63,6 +64,10 @@ pub struct ThemeFile {
     pub density: Option<String>,
     /// Base font size in pixels; the whole rem scale follows it.
     pub font_size: Option<f32>,
+    /// The face the interface is set in, by the ids in
+    /// [`super::typeface::Typeface`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub typeface: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message_scale: Option<u16>,
     /// UI language tag. Missing means the language of the computer, and so
@@ -125,6 +130,7 @@ pub struct ThemeSettings {
     pub follow_accent: bool,
     pub density: Density,
     pub font_size: f32,
+    pub typeface: Typeface,
     pub message_scale: u16,
     pub language: crate::i18n::Language,
     /// Whether `language` follows the computer rather than a choice.
@@ -162,6 +168,7 @@ impl Default for ThemeSettings {
             follow_accent: false,
             density: Density::default(),
             font_size: DEFAULT_FONT_SIZE,
+            typeface: Typeface::default(),
             message_scale: 100,
             language: crate::i18n::Language::of_system(),
             language_auto: true,
@@ -374,6 +381,7 @@ impl ThemeSettings {
 
         let window_material = choice(file.window_material.as_deref(), &mut problems);
         let see_through = choice(file.see_through.as_deref(), &mut problems);
+        let typeface = choice(file.typeface.as_deref(), &mut problems);
 
         let font_size = match file.font_size {
             None => DEFAULT_FONT_SIZE,
@@ -392,6 +400,7 @@ impl ThemeSettings {
             follow_accent,
             density,
             font_size,
+            typeface,
             message_scale: match file.message_scale {
                 Some(value) if MESSAGE_SCALES.contains(&value) => value,
                 Some(value) => {
@@ -498,6 +507,9 @@ impl ThemeSettings {
             brand: diff(BRAND_KEYS),
             density: Some(self.density.id().to_string()),
             font_size: Some(self.font_size),
+            // Older readers reject a document with a key they do not know.
+            typeface: (self.typeface != Typeface::default())
+                .then(|| self.typeface.id().to_string()),
             // Preserve compatibility with older readers when left at the default.
             message_scale: (self.message_scale != 100).then_some(self.message_scale),
             language: Some(
@@ -811,6 +823,18 @@ mod tests {
     }
 
     #[test]
+    fn the_typeface_is_absent_by_default_and_falls_back_alone() {
+        let old = resolve(r#"{ "font_size": 18 }"#);
+        assert_eq!(old.typeface, Typeface::System);
+        assert!(!preview(&old).contains("typeface"));
+
+        let odd = resolve(r#"{ "font_size": 18, "typeface": "papyrus" }"#);
+        assert_eq!(odd.typeface, Typeface::System);
+        assert_eq!(odd.font_size, 18.0);
+        assert_eq!(odd.problems.len(), 1);
+    }
+
+    #[test]
     fn settings_round_trip_through_the_file() {
         let mut settings = ThemeSettings {
             preset: Preset::TokyoNightStorm,
@@ -818,6 +842,7 @@ mod tests {
             follow_accent: false,
             density: Density::Compact,
             font_size: 18.0,
+            typeface: Typeface::Roboto,
             message_scale: 125,
             language: crate::i18n::Language::Portuguese,
             language_auto: false,
@@ -856,6 +881,7 @@ mod tests {
         assert_eq!(reloaded.language, settings.language);
         assert_eq!(reloaded.wallpaper, settings.wallpaper);
         assert_eq!(reloaded.doodle_size, settings.doodle_size);
+        assert_eq!(reloaded.typeface, settings.typeface);
         assert_eq!(reloaded.quick_reactions, settings.quick_reactions);
         assert_eq!(reloaded.chat_list_width, settings.chat_list_width);
     }
