@@ -21,6 +21,10 @@ Velo has been accepted for [Winter of Code Social 2026](https://woc.codesocial.t
 - For eligible PRs from registered WOCS participants, a maintainer or mentor assigns the exact label `wocs` plus one of `level 1` (small, 2 points), `level 2` (moderate, 5 points), or `level 3` (complex, 11 points). Check both labels before merging. Issue labels are guidance; the actual PR level is based on the contribution.
 - The contribution guide and normal review, test, and privacy requirements still apply. Leaderboard credit depends on the program's tracking system; acceptance alone does not guarantee credit.
 
+## Social Winter of Code (SWoC)
+
+Velo also takes part in [Social Winter of Code](https://www.swoc.in/), from 1 January to 30 March 2027. The same rules hold, for AI tools too. Say in your pull request that you are in SWoC, and a maintainer adds `SWoC27` plus one of `Easy`, `Medium` or `Hard`, by how hard the change is.
+
 ## Set up
 
 Read [the build guide](docs/building.md) for platform requirements and the separate web toolchain. For native development you need
@@ -56,19 +60,6 @@ Then:
 2. **Keep it focused.** One fix or feature per pull request is far easier to review than five.
 3. **Explain why**, not just what, in the description. For anything visible, add a before/after screenshot.
 4. **Add a test** when you fix a bug, so it stays fixed.
-
-## Using AI tools
-
-AI tools are fine here, and Velo itself is made with their help. You are still the author of what you send:
-
-- Understand it, run it, and be ready to explain it in the review.
-- Say in the description what you tested yourself.
-- Open one pull request that you care about, not many generated ones. Mass-made or untested pull requests are closed.
-- Never give an AI tool real chats, phone numbers or session files.
-
-## Winter of Code
-
-Velo takes part in Winter of Code Social and Social Winter of Code. Say in your pull request which one you are in. The maintainer adds the labels before merging: `wocs` with `level 1`, `level 2` or `level 3`, or `SWoC27` with `Easy`, `Medium` or `Hard`. The label follows how hard the change is, not how long it is. A person looks at every pull request before it is merged.
 
 ## How the code is laid out
 
