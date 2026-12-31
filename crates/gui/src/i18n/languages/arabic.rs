@@ -1328,6 +1328,10 @@ translation! {
     MicrophoneHelp => "تحقق من توصيل ميكروفون وأنه غير مكتوم، أو اختر ميكروفونًا في الإعدادات ← الصوت والفيديو.";
     DeletedWithText => "⊘ محذوفة · ";
     LanguageAutomatic => "مثل هذا الكمبيوتر";
+    MenuHideVelo => "إخفاء Velo";
+    MenuQuitVelo => "إنهاء Velo";
+    MenuWindow => "نافذة";
+    MenuMinimize => "تصغير";
 }
 
 sentences! {
