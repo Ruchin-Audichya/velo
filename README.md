@@ -18,6 +18,10 @@
 </p>
 
 <p align="center">
+  <a href="https://rookieenough.github.io/Orion-Data/app/?id=velo"><img src="https://raw.githubusercontent.com/RookieEnough/Orion-Store/main/assets/orion-badge.png" alt="Get it on Orion Store" width="160"></a>
+</p>
+
+<p align="center">
   <a href="#install"><b>Download</b></a> ·
   <a href="#what-you-can-do">Features</a> ·
   <a href="#new-in-181">New in 1.8.1</a> ·
