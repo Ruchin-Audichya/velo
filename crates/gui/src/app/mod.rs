@@ -2530,6 +2530,7 @@ impl WhatsAppApp {
             .filter(|chat| Destination::Chats.matches(chat) && ChatFilter::Unread.matches(chat))
             .filter(|chat| chat.muted_until.is_none_or(|until| until <= now))
             .count()
+            + self.unmuted_elsewhere(now)
     }
 
     /// The chats that are conversations.
