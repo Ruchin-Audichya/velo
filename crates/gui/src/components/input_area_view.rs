@@ -5,6 +5,7 @@
 
 mod dictation;
 mod emoji_names;
+mod format_bar;
 mod giphy;
 mod link_preview;
 mod mentions;
@@ -303,6 +304,7 @@ impl InputAreaView {
     pub fn init_bindings(cx: &mut App) {
         emoji_names::init_bindings(cx);
         mentions::init_bindings(cx);
+        format_bar::init_bindings(cx);
         // Only this textarea treats Control+Enter as a newline. Other fields
         // retain the component library's secondary-confirm shortcut.
         cx.bind_keys([gpui::KeyBinding::new(
@@ -330,6 +332,16 @@ impl InputAreaView {
         // Subscribe to input events (for Enter key to send, etc.)
         cx.subscribe_in(&input, window, Self::handle_input_event)
             .detach();
+        // The format bar follows the selection, which raises no input event.
+        let mut had_selection = false;
+        cx.observe(&input, move |_, input, cx| {
+            let selecting = !input.read(cx).selected_range().is_empty();
+            if selecting != had_selection {
+                had_selection = selecting;
+                cx.notify();
+            }
+        })
+        .detach();
 
         let emoji_search =
             cx.new(|cx| InputState::new(window, cx).placeholder(super::emoji_grid::placeholder()));
@@ -393,6 +405,7 @@ impl InputAreaView {
         cx: &mut Context<Self>,
     ) {
         match event {
+            InputEvent::PressEnter { shift: true, .. } => self.continue_list(window, cx),
             InputEvent::PressEnter { shift: false, .. } => {
                 if self.mentions.visible() {
                     self.accept_mention(window, cx);
@@ -937,6 +950,7 @@ impl Render for InputAreaView {
                 self.with_emoji_names(el, metrics, cx)
             })
             .children(self.render_dictation(metrics, cx))
+            .children(self.render_format_bar(metrics, cx))
             .child(self.render_composer(control, metrics, cx))
             .into_any_element()
     }
@@ -1003,6 +1017,33 @@ impl InputAreaView {
             } else {
                 "MessageComposer"
             })
+            .on_action(cx.listener(|view, _: &format_bar::Bold, window, cx| {
+                view.apply_format(format_bar::Format::Bold, window, cx);
+            }))
+            .on_action(cx.listener(|view, _: &format_bar::Italic, window, cx| {
+                view.apply_format(format_bar::Format::Italic, window, cx);
+            }))
+            .on_action(cx.listener(|view, _: &format_bar::Strike, window, cx| {
+                view.apply_format(format_bar::Format::Strike, window, cx);
+            }))
+            .on_action(cx.listener(|view, _: &format_bar::InlineCode, window, cx| {
+                view.apply_format(format_bar::Format::Code, window, cx);
+                cx.stop_propagation();
+                cx.stop_propagation();
+            }))
+            .on_action(
+                cx.listener(|view, _: &format_bar::NumberedList, window, cx| {
+                    view.apply_format(format_bar::Format::Numbered, window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|view, _: &format_bar::BulletedList, window, cx| {
+                    view.apply_format(format_bar::Format::Bulleted, window, cx);
+                }),
+            )
+            .on_action(cx.listener(|view, _: &format_bar::Quote, window, cx| {
+                view.apply_format(format_bar::Format::Quote, window, cx);
+            }))
             .on_action(cx.listener(|view, action: &Enter, _, cx| {
                 // A read-only field leaves its keys to whoever is around it.
                 view.finish_dictation(cx);

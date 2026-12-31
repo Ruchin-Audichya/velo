@@ -481,6 +481,13 @@ catalog! {
     RemindMe => ("Remind me", "Lembrar-me");
     DeleteForEveryone => ("Delete for everyone", "Apagar para todos");
     DeleteForMe => ("Delete for me", "Apagar para mim");
+    Bold => ("Bold", "Negrito");
+    Italic => ("Italic", "Itálico");
+    Strikethrough => ("Strikethrough", "Tachado");
+    Monospace => ("Monospace", "Monoespaçado");
+    NumberedList => ("Numbered list", "Lista numerada");
+    BulletedList => ("Bulleted list", "Lista com marcadores");
+    Quote => ("Quote", "Citação");
     Delete => ("Delete", "Excluir");
     Star => ("Star", "Favoritar");
     Unstar => ("Unstar", "Desfavoritar");
@@ -875,7 +882,7 @@ catalog! {
     Startup => ("Startup", "Inicialização");
     WindowLayout => ("Window", "Janela");
     SidebarLabels => ("Show names in the sidebar", "Mostrar nomes na barra lateral");
-    SidebarLabelsHint => ("The name beside each icon. Ctrl+B switches it from anywhere.", "O nome ao lado de cada ícone. Ctrl+B alterna de qualquer lugar.");
+    SidebarLabelsHint => ("The name beside each icon. Ctrl+Shift+B switches it from anywhere.", "O nome ao lado de cada ícone. Ctrl+Shift+B alterna de qualquer lugar.");
     AccentColour => ("Accent colour", "Cor de destaque");
     ChatWallpaper => ("Chat wallpaper", "Papel de parede das conversas");
     ReadingComfort => ("Reading", "Leitura");
@@ -964,8 +971,8 @@ catalog! {
     KeyPhotos => ("Previous or next photo", "Foto anterior ou próxima");
     KeyClose => ("Close what is on top", "Fechar o que está na frente");
     WritingTools => ("Writing and scheduling", "Escrita e agendamento");
-    CollapseSidebar => ("Hide sidebar names (Ctrl+B)", "Ocultar nomes na barra lateral (Ctrl+B)");
-    ExpandSidebar => ("Show sidebar names (Ctrl+B)", "Mostrar nomes na barra lateral (Ctrl+B)");
+    CollapseSidebar => ("Hide sidebar names (Ctrl+Shift+B)", "Ocultar nomes na barra lateral (Ctrl+Shift+B)");
+    ExpandSidebar => ("Show sidebar names (Ctrl+Shift+B)", "Mostrar nomes na barra lateral (Ctrl+Shift+B)");
     NavFiles => ("Files", "Arquivos");
     NavUpdate => ("Update", "Atualizar");
     NavVerifying => ("Verifying", "Verificando");

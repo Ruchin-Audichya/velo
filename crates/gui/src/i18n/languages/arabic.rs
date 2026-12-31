@@ -611,7 +611,7 @@ translation! {
     Startup => "بدء التشغيل";
     WindowLayout => "النافذة";
     SidebarLabels => "إظهار الأسماء في الشريط الجانبي";
-    SidebarLabelsHint => "الاسم بجانب كل أيقونة. يبدّله Ctrl+B من أي مكان.";
+    SidebarLabelsHint => "الاسم بجانب كل أيقونة. يبدّله Ctrl+Shift+B من أي مكان.";
     AccentColour => "لون التمييز";
     ChatWallpaper => "خلفية الدردشة";
     ReadingComfort => "القراءة";
@@ -685,8 +685,8 @@ translation! {
     KeyPhotos => "الصورة السابقة أو التالية";
     KeyClose => "إغلاق ما في الأعلى";
     WritingTools => "الكتابة والجدولة";
-    CollapseSidebar => "إخفاء أسماء الشريط الجانبي (Ctrl+B)";
-    ExpandSidebar => "إظهار أسماء الشريط الجانبي (Ctrl+B)";
+    CollapseSidebar => "إخفاء أسماء الشريط الجانبي (Ctrl+Shift+B)";
+    ExpandSidebar => "إظهار أسماء الشريط الجانبي (Ctrl+Shift+B)";
     NavFiles => "الملفات";
     NavUpdate => "تحديث";
     NavVerifying => "جارٍ التحقق";

@@ -769,7 +769,7 @@ pub fn init_app_bindings(cx: &mut gpui::App) {
         window_binding("secondary-k", FocusSearch, cx),
         // WhatsApp Desktop's own shortcut for a new chat.
         window_binding("secondary-n", forward::NewChat, cx),
-        window_binding("secondary-b", ToggleRail, cx),
+        window_binding("secondary-shift-b", ToggleRail, cx),
         window_binding("secondary-shift-p", command_palette::OpenCommandPalette, cx),
         window_binding(
             crate::platform::keyboard::conversation_search_key(),
@@ -802,7 +802,7 @@ pub fn init_app_bindings(cx: &mut gpui::App) {
         KeyBinding::new("alt-down", NextChat, None),
         KeyBinding::new("alt-up", PreviousChat, None),
         KeyBinding::new("alt-shift-down", NextUnreadChat, None),
-        window_binding("secondary-shift-i", ToggleContactInfo, cx),
+        window_binding("secondary-shift-a", ToggleContactInfo, cx),
         window_binding("secondary-shift-d", ToggleSharedFiles, cx),
         window_binding("secondary-o", AttachDocument, cx),
         // The two keys every desktop opens a context menu with.

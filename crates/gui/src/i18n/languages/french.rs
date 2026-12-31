@@ -611,7 +611,7 @@ translation! {
     Startup => "Démarrage";
     WindowLayout => "Fenêtre";
     SidebarLabels => "Afficher les noms dans la barre latérale";
-    SidebarLabelsHint => "Le nom à côté de chaque icône. Ctrl+B le bascule de n’importe où.";
+    SidebarLabelsHint => "Le nom à côté de chaque icône. Ctrl+Shift+B le bascule de n’importe où.";
     AccentColour => "Couleur d’accentuation";
     ChatWallpaper => "Fond de la discussion";
     ReadingComfort => "Lecture";
@@ -685,8 +685,8 @@ translation! {
     KeyPhotos => "Photo précédente ou suivante";
     KeyClose => "Fermer ce qui est au-dessus";
     WritingTools => "Écriture et programmation";
-    CollapseSidebar => "Masquer les noms de la barre latérale (Ctrl+B)";
-    ExpandSidebar => "Afficher les noms de la barre latérale (Ctrl+B)";
+    CollapseSidebar => "Masquer les noms de la barre latérale (Ctrl+Shift+B)";
+    ExpandSidebar => "Afficher les noms de la barre latérale (Ctrl+Shift+B)";
     NavFiles => "Fichiers";
     NavUpdate => "Mettre à jour";
     NavVerifying => "Vérification";

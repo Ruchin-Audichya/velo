@@ -14,6 +14,13 @@ use gpui_component::Icon;
 /// An icon this product ships itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProductIcon {
+    FormatBold,
+    FormatItalic,
+    FormatStrike,
+    FormatCode,
+    FormatNumbered,
+    FormatBulleted,
+    FormatQuote,
     Phone,
     PhoneOff,
     Video,
@@ -113,7 +120,14 @@ pub enum ProductIcon {
 
 impl ProductIcon {
     /// Every icon, so a test can prove each one actually loads.
-    pub const ALL: [Self; 80] = [
+    pub const ALL: [Self; 87] = [
+        Self::FormatBold,
+        Self::FormatItalic,
+        Self::FormatStrike,
+        Self::FormatCode,
+        Self::FormatNumbered,
+        Self::FormatBulleted,
+        Self::FormatQuote,
         Self::Phone,
         Self::PhoneOff,
         Self::Video,
@@ -200,6 +214,13 @@ impl ProductIcon {
     pub fn path(self) -> &'static str {
         match self {
             Self::Phone => "icons/phone.svg",
+            Self::FormatBold => "icons/format-bold.svg",
+            Self::FormatItalic => "icons/format-italic.svg",
+            Self::FormatStrike => "icons/format-strikethrough.svg",
+            Self::FormatCode => "icons/format-code.svg",
+            Self::FormatNumbered => "icons/format-list-ordered.svg",
+            Self::FormatBulleted => "icons/format-list.svg",
+            Self::FormatQuote => "icons/format-text-quote.svg",
             Self::PhoneOff => "icons/phone-off.svg",
             Self::Video => "icons/video.svg",
             Self::VideoOff => "icons/video-off.svg",

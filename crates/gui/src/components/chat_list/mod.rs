@@ -183,6 +183,7 @@ pub fn render_chat_list(
             el.child(render_filters(
                 props.filter,
                 props.unread_count,
+                layout.sidebar_width(),
                 entity.clone(),
                 metrics,
                 cx,

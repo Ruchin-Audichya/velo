@@ -64,6 +64,8 @@ pub struct BubbleText {
     mentions: Arc<[Range<usize>]>,
     /// The pictures of a message that is only emoji and has no bubble.
     emoji: Option<Arc<[EmojiPicture]>>,
+    /// The whole message is a quote, drawn with a bar in place of `>`.
+    quoted: bool,
     business: Option<Arc<super::message_bubble::business::BusinessText>>,
 }
 
@@ -76,6 +78,12 @@ impl BubbleText {
     /// [`Self::of`], given where `source` tags somebody. `None` is a text that
     /// does not say, where anything that looks like a tag is taken for one.
     fn with_mentions(source: &str, mentions: Option<&[Range<usize>]>) -> Self {
+        let unquoted = unquote(source, mentions);
+        let quoted = unquoted.is_some();
+        let (source, mentions) = match &unquoted {
+            Some((text, spans)) => (text.as_str(), spans.as_deref()),
+            None => (source, mentions),
+        };
         let rich = parse_rich_text(source);
         // Against the parsed text, not the source: the ranges describe what
         // the reader sees, and the span edges count as boundaries where a
@@ -102,6 +110,7 @@ impl BubbleText {
                 link_targets,
                 mentions,
                 emoji: None,
+                quoted,
                 business: None,
             };
         }
@@ -114,6 +123,7 @@ impl BubbleText {
             link_targets,
             mentions,
             emoji: None,
+            quoted,
             business: None,
         }
     }
@@ -190,6 +200,30 @@ impl BubbleText {
     }
 }
 
+/// `source` without its `> ` prefixes, if every line has one, with the
+/// mention spans moved to match.
+fn unquote(
+    source: &str,
+    mentions: Option<&[Range<usize>]>,
+) -> Option<(String, Option<Vec<Range<usize>>>)> {
+    if !source.split('\n').all(|line| line.starts_with("> ")) {
+        return None;
+    }
+    let text = source
+        .split('\n')
+        .map(|line| &line[2..])
+        .collect::<Vec<_>>()
+        .join("\n");
+    let moved = |at: usize| at.saturating_sub(2 * (source[..at].matches('\n').count() + 1));
+    let spans = mentions.map(|spans| {
+        spans
+            .iter()
+            .map(|span| moved(span.start)..moved(span.end))
+            .collect()
+    });
+    Some((text, spans))
+}
+
 /// Message text with its markup applied.
 ///
 /// Returns an element either way: the caller styles size and colour on the
@@ -212,7 +246,16 @@ pub(crate) fn render_message_segment(
     link_ink: gpui::Hsla,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    let content = message_segment(parsed, selection_key, document_order, link_ink, cx);
+    let mut content = message_segment(parsed, selection_key, document_order, link_ink, cx);
+    if parsed.quoted {
+        use gpui::{ParentElement as _, Styled as _, div, px};
+        content = div()
+            .pl(px(10.))
+            .border_l_4()
+            .border_color(cx.theme().muted_foreground)
+            .child(content)
+            .into_any_element();
+    }
     if !gpui::reads_right_to_left(&parsed.text) {
         if !gpui::right_to_left() {
             return content;
@@ -321,6 +364,8 @@ fn message_segment(
 /// against none of them.
 fn style_for(emphasis: Emphasis, metrics: crate::theme::Metrics) -> HighlightStyle {
     HighlightStyle {
+        // A shade, so it reads on sent and received bubbles alike.
+        background_color: emphasis.code.then(|| gpui::black().opacity(0.25)),
         font_weight: emphasis.bold.then_some(FontWeight::BOLD),
         font_style: emphasis.italic.then_some(FontStyle::Italic),
         strikethrough: emphasis.strikethrough.then(|| StrikethroughStyle {

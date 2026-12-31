@@ -402,11 +402,18 @@ pub fn shortcuts(metrics: Metrics, cx: &App) -> AnyElement {
                 (crate::tr!(KeyNextChat), vec![alt, "↓"]),
                 (crate::tr!(KeyPreviousChat), vec![alt, "↑"]),
                 (crate::tr!(KeyNextUnread), vec![alt, shift, "↓"]),
-                (crate::tr!(KeyContactInfo), vec![ctrl, shift, "I"]),
+                (crate::tr!(KeyContactInfo), vec![ctrl, shift, "A"]),
                 (crate::tr!(KeySharedFiles), vec![ctrl, shift, "D"]),
                 (crate::tr!(QuickDocument), vec![ctrl, "O"]),
                 (crate::tr!(KeyMessageMenu), vec![shift, "F10"]),
                 (crate::tr!(KeyMenuNextMessage), vec!["Page ↑", "Page ↓"]),
+                (crate::tr!(Bold), vec![ctrl, "B"]),
+                (crate::tr!(Italic), vec![ctrl, "I"]),
+                (crate::tr!(Strikethrough), vec![ctrl, shift, "X"]),
+                (crate::tr!(Monospace), vec![ctrl, shift, "I"]),
+                (crate::tr!(NumberedList), vec![ctrl, shift, "7"]),
+                (crate::tr!(BulletedList), vec![ctrl, shift, "8"]),
+                (crate::tr!(Quote), vec![ctrl, shift, "."]),
             ],
         ))
         .child(table(
@@ -414,7 +421,7 @@ pub fn shortcuts(metrics: Metrics, cx: &App) -> AnyElement {
             vec![
                 (crate::tr!(QuickPalette), vec![ctrl, shift, "P"]),
                 (crate::tr!(Settings), vec![ctrl, ","]),
-                (crate::tr!(KeySidebar), vec![ctrl, "B"]),
+                (crate::tr!(KeySidebar), vec![ctrl, shift, "B"]),
                 (crate::tr!(SwitchAccount), vec![ctrl, "1 – 9"]),
                 (crate::tr!(KeyClose), vec!["Esc"]),
             ],

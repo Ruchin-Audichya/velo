@@ -611,7 +611,7 @@ translation! {
     Startup => "Avvio";
     WindowLayout => "Finestra";
     SidebarLabels => "Mostra i nomi nella barra laterale";
-    SidebarLabelsHint => "Il nome accanto a ogni icona. Ctrl+B lo cambia ovunque.";
+    SidebarLabelsHint => "Il nome accanto a ogni icona. Ctrl+Shift+B lo cambia ovunque.";
     AccentColour => "Colore principale";
     ChatWallpaper => "Sfondo della chat";
     ReadingComfort => "Lettura";
@@ -685,8 +685,8 @@ translation! {
     KeyPhotos => "Foto precedente o successiva";
     KeyClose => "Chiudi ciò che è in primo piano";
     WritingTools => "Scrittura e programmazione";
-    CollapseSidebar => "Nascondi i nomi della barra laterale (Ctrl+B)";
-    ExpandSidebar => "Mostra i nomi della barra laterale (Ctrl+B)";
+    CollapseSidebar => "Nascondi i nomi della barra laterale (Ctrl+Shift+B)";
+    ExpandSidebar => "Mostra i nomi della barra laterale (Ctrl+Shift+B)";
     NavFiles => "File";
     NavUpdate => "Aggiorna";
     NavVerifying => "Verifica";

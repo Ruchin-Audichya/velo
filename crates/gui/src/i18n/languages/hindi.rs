@@ -795,7 +795,7 @@ translation! {
     Startup => "शुरुआत";
     WindowLayout => "विंडो";
     SidebarLabels => "साइडबार में नाम दिखाएँ";
-    SidebarLabelsHint => "हर आइकन के साथ उसका नाम। Ctrl+B से इसे कहीं से भी बदलें।";
+    SidebarLabelsHint => "हर आइकन के साथ उसका नाम। Ctrl+Shift+B से इसे कहीं से भी बदलें।";
     AccentColour => "मुख्य रंग";
     ChatWallpaper => "चैट का वॉलपेपर";
     ReadingComfort => "पढ़ना";
@@ -869,8 +869,8 @@ translation! {
     KeyPhotos => "पिछली या अगली फ़ोटो";
     KeyClose => "सबसे ऊपर वाली चीज़ बंद करें";
     WritingTools => "लिखना और शेड्यूल करना";
-    CollapseSidebar => "साइडबार के नाम छिपाएँ (Ctrl+B)";
-    ExpandSidebar => "साइडबार के नाम दिखाएँ (Ctrl+B)";
+    CollapseSidebar => "साइडबार के नाम छिपाएँ (Ctrl+Shift+B)";
+    ExpandSidebar => "साइडबार के नाम दिखाएँ (Ctrl+Shift+B)";
     NavFiles => "फ़ाइलें";
     NavUpdate => "अपडेट";
     NavVerifying => "जाँच हो रही है";

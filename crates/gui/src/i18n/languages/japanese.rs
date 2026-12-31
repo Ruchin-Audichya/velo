@@ -611,7 +611,7 @@ translation! {
     Startup => "起動";
     WindowLayout => "ウィンドウ";
     SidebarLabels => "サイドバーに名前を表示";
-    SidebarLabelsHint => "各アイコンの横の名前。Ctrl+B でどこからでも切り替えられます。";
+    SidebarLabelsHint => "各アイコンの横の名前。Ctrl+Shift+B でどこからでも切り替えられます。";
     AccentColour => "アクセントカラー";
     ChatWallpaper => "チャットの壁紙";
     ReadingComfort => "読みやすさ";
@@ -685,8 +685,8 @@ translation! {
     KeyPhotos => "前または次の写真";
     KeyClose => "いちばん上のものを閉じる";
     WritingTools => "入力と予約";
-    CollapseSidebar => "サイドバーの名前を隠す (Ctrl+B)";
-    ExpandSidebar => "サイドバーの名前を表示 (Ctrl+B)";
+    CollapseSidebar => "サイドバーの名前を隠す (Ctrl+Shift+B)";
+    ExpandSidebar => "サイドバーの名前を表示 (Ctrl+Shift+B)";
     NavFiles => "ファイル";
     NavUpdate => "アップデート";
     NavVerifying => "確認中";

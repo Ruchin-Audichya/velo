@@ -611,7 +611,7 @@ translation! {
     Startup => "启动";
     WindowLayout => "窗口";
     SidebarLabels => "在侧边栏显示名称";
-    SidebarLabelsHint => "每个图标旁的名称。随时可用 Ctrl+B 切换。";
+    SidebarLabelsHint => "每个图标旁的名称。随时可用 Ctrl+Shift+B 切换。";
     AccentColour => "强调色";
     ChatWallpaper => "聊天壁纸";
     ReadingComfort => "阅读";
@@ -685,8 +685,8 @@ translation! {
     KeyPhotos => "上一张或下一张照片";
     KeyClose => "关闭最上层内容";
     WritingTools => "书写与定时";
-    CollapseSidebar => "隐藏侧边栏名称 (Ctrl+B)";
-    ExpandSidebar => "显示侧边栏名称 (Ctrl+B)";
+    CollapseSidebar => "隐藏侧边栏名称 (Ctrl+Shift+B)";
+    ExpandSidebar => "显示侧边栏名称 (Ctrl+Shift+B)";
     NavFiles => "文件";
     NavUpdate => "更新";
     NavVerifying => "正在校验";
