@@ -7,7 +7,7 @@ Thanks for wanting to help. Velo is a native WhatsApp client for Windows, Linux 
 - **Report a bug.** [Open an issue](https://github.com/Ruchin-Audichya/velo/issues/new/choose) with a synthetic example, your operating system, package and reproduction steps.
 - **Bring Velo to your language.** It is one file of plain sentences, and you can check it without building Velo. [Here is how](docs/localization.md#add-your-language).
 - **Suggest a feature.** Use the feature request form. Say what problem it solves for you, not only what it should look like.
-- **Pick up an issue.** Anything labelled [`good first issue`](https://github.com/Ruchin-Audichya/velo/labels/good%20first%20issue) is a gentle way in. Comment on it first so two people don't do the same work.
+- **Pick up an issue.** Anything labelled [`good first issue`](https://github.com/Ruchin-Audichya/velo/labels/good%20first%20issue) is a gentle way in. Comment on it first and wait to be assigned, so two people don't do the same work. If you can't finish, say so, and somebody else can take it.
 - **Ask or share ideas** in [Discussions](https://github.com/Ruchin-Audichya/velo/discussions) or on the [Velo Discord](https://discord.gg/BaYD2g4WCP).
 
 For anything big (a new screen, a protocol change, a new dependency), open an issue to talk it through before writing code. That saves you from building something that can't be merged.
@@ -47,6 +47,19 @@ Then:
 2. **Keep it focused.** One fix or feature per pull request is far easier to review than five.
 3. **Explain why**, not just what, in the description. For anything visible, add a before/after screenshot.
 4. **Add a test** when you fix a bug, so it stays fixed.
+
+## Using AI tools
+
+AI tools are fine here, and Velo itself is made with their help. You are still the author of what you send:
+
+- Understand it, run it, and be ready to explain it in the review.
+- Say in the description what you tested yourself.
+- Open one pull request that you care about, not many generated ones. Mass-made or untested pull requests are closed.
+- Never give an AI tool real chats, phone numbers or session files.
+
+## Winter of Code
+
+Velo takes part in Winter of Code Social and Social Winter of Code. Say in your pull request which one you are in. The maintainer adds the labels before merging: `wocs` with `level 1`, `level 2` or `level 3`, or `SWoC27` with `Easy`, `Medium` or `Hard`. The label follows how hard the change is, not how long it is. A person looks at every pull request before it is merged.
 
 ## How the code is laid out
 
