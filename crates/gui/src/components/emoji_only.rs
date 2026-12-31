@@ -54,6 +54,7 @@ pub(super) fn of_message(message: &ChatMessage) -> Option<Vec<EmojiPicture>> {
         || message.system.is_some()
         || message.media.is_some()
         || message.quoted.is_some()
+        || !message.forwarded.is_no()
         || message.poll.is_some()
         || message.business.is_some()
         || message.location.is_some()

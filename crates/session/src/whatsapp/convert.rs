@@ -141,6 +141,9 @@ pub(super) fn stored_to_chat_message(stored: velo_chat_store::StoredMessage) -> 
         quoted,
         revoked: stored.revoked,
         edited: stored.edited_at.is_some(),
+        forwarded: base_message
+            .map(crate::quoting::forwarded)
+            .unwrap_or_default(),
         starred: stored.starred,
         system,
         poll,

@@ -477,6 +477,8 @@ catalog! {
     CopyText => ("Copy text", "Copiar texto");
     Forward => ("Forward", "Encaminhar");
     ForwardTo => ("Forward to", "Encaminhar para");
+    Forwarded => ("Forwarded", "Encaminhada");
+    ForwardedManyTimes => ("Forwarded many times", "Encaminhada com frequência");
     AddAMessage => ("Add a message", "Adicione uma mensagem");
     RemindMe => ("Remind me", "Lembrar-me");
     DeleteForEveryone => ("Delete for everyone", "Apagar para todos");

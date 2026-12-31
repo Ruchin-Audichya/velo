@@ -340,6 +340,8 @@ translation! {
     CopyText => "Copia testo";
     Forward => "Inoltra";
     ForwardTo => "Inoltra a";
+    Forwarded => "Inoltrato";
+    ForwardedManyTimes => "Inoltrato molte volte";
     AddAMessage => "Aggiungi un messaggio";
     RemindMe => "Ricordamelo";
     DeleteForEveryone => "Elimina per tutti";

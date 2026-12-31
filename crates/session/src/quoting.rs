@@ -48,6 +48,23 @@ pub fn quoted_from(message: &wa::Message) -> Option<QuotedMessage> {
     })
 }
 
+/// Whether `message` says it was passed on, and how far it has come. WhatsApp
+/// counts to five and then writes one large number for all that follow.
+pub fn forwarded(message: &wa::Message) -> velo_core::Forwarded {
+    use velo_core::Forwarded;
+
+    match message.context_info() {
+        Some(context) if context.is_forwarded == Some(true) => {
+            if context.forwarding_score.unwrap_or(0) >= 5 {
+                Forwarded::ManyTimes
+            } else {
+                Forwarded::Yes
+            }
+        }
+        _ => Forwarded::No,
+    }
+}
+
 /// What a quote says about its original: one text and its kind.
 ///
 /// The text is what the bubble and the chat list say of the same message. It
@@ -223,6 +240,31 @@ mod tests {
             constructed
         };
         assert!(quoted_from(&message).is_none());
+    }
+
+    #[test]
+    fn a_message_passed_on_says_so_and_how_often() {
+        use velo_core::Forwarded;
+
+        let mut written = wa::Message::default();
+        written.conversation = Some("Lunch at one?".into());
+        assert_eq!(forwarded(&written), Forwarded::No);
+        // What this client and WhatsApp's own send when a message is passed on.
+        let mut passed = written.prepare_for_forward();
+        assert_eq!(forwarded(&passed), Forwarded::Yes);
+        for _ in 0..4 {
+            passed = passed.prepare_for_forward();
+            assert_eq!(forwarded(&passed), Forwarded::Yes);
+        }
+        passed = passed.prepare_for_forward();
+        assert_eq!(forwarded(&passed), Forwarded::ManyTimes);
+
+        // A picture carries it too.
+        let mut photo = wa::Message::default();
+        photo.image_message =
+            waproto::protobuf::MessageField::some(wa::message::ImageMessage::default());
+        assert_eq!(forwarded(&photo), Forwarded::No);
+        assert_eq!(forwarded(&photo.prepare_for_forward()), Forwarded::Yes);
     }
 
     #[test]

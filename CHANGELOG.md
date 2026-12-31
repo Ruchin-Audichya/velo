@@ -14,6 +14,7 @@ Faster underneath. More refined everywhere. Velo goes from 1.8 to 2.0.
 - Velo speaks ten languages: English, Portuguese, Hindi, and now Arabic, French, Italian, Spanish, German, Japanese and Chinese. It follows your computer's language, or you choose one. In Arabic the whole window reads from the right. The new languages are drafts: the main screens are translated, rarer texts are still in English, and each one needs a native speaker. Arabic is already complete, translated and reviewed by @moamen-ui. Bengali has a first part, by @hamim7xa-eng. (#152, #126, #164, #170)
 - Read a voice message as text. It is written out on your computer with the voice typing model, and nothing is sent away. You ask for it, message by message.
 - A new message menu: reactions on top, then reply, copy, edit and forward, and the rest below. Emoji, GIFs and stickers share one panel with a search by mood. (#44, #139)
+- A message that was passed on says so: "Forwarded", or "Forwarded many times" once it has been through at least five chats.
 - Make stickers from your own pictures: whole, rounded or a circle, moved and zoomed as you like. (#139)
 - Four message chimes made for Velo, with a volume and a preview. Groups have a lower one.
 - On a Mac, the menu bar shows Velo's logo instead of a coloured dot. Thanks to @SVz for asking. (#136)

@@ -340,6 +340,8 @@ translation! {
     CopyText => "复制文字";
     Forward => "转发";
     ForwardTo => "转发给";
+    Forwarded => "已转发";
+    ForwardedManyTimes => "已多次转发";
     AddAMessage => "添加消息";
     RemindMe => "提醒我";
     DeleteForEveryone => "为所有人删除";

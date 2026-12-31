@@ -554,6 +554,7 @@ fn joins_files(
     held < FILES_IN_A_BLOCK
         && is_plain_file(first)
         && is_plain_file(message)
+        && first.forwarded == message.forwarded
         && previous.is_some_and(|previous| {
             (message.timestamp - previous.timestamp).abs() <= FILES_TOGETHER
         })

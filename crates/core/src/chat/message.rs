@@ -13,6 +13,23 @@ use crate::message_status::MessageStatus;
 use crate::quoted::{QuotedKind, QuotedMessage};
 use crate::system_notice::SystemNotice;
 
+/// Whether a message was passed on from another chat.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Forwarded {
+    #[default]
+    No,
+    Yes,
+    /// Through at least five chats before it came here.
+    ManyTimes,
+}
+
+impl Forwarded {
+    #[must_use]
+    pub fn is_no(&self) -> bool {
+        *self == Self::No
+    }
+}
+
 /// A chat message
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatMessage {
@@ -67,6 +84,9 @@ pub struct ChatMessage {
     /// The store has accepted at least one edit to this message.
     #[serde(default, skip_serializing_if = "is_false")]
     pub edited: bool,
+    /// Whether it was passed on, so nobody takes it for the sender's own words.
+    #[serde(default, skip_serializing_if = "Forwarded::is_no")]
+    pub forwarded: Forwarded,
     /// Whether this message is starred, as the store's `starred` column
     /// has it: a bookmark that syncs across linked devices.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -231,6 +251,7 @@ impl ChatMessage {
             quoted: None,
             revoked: self.revoked,
             edited: false,
+            forwarded: self.forwarded,
             starred: false,
             system: self.system.clone(),
             poll: None,
@@ -320,6 +341,7 @@ impl ChatMessage {
             quoted: None,
             revoked: false,
             edited: false,
+            forwarded: Forwarded::No,
             starred: false,
             system: None,
             poll: None,
@@ -361,6 +383,7 @@ impl ChatMessage {
             quoted: None,
             revoked: false,
             edited: false,
+            forwarded: Forwarded::No,
             starred: false,
             system: None,
             poll: None,

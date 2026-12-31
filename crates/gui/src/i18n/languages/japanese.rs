@@ -340,6 +340,8 @@ translation! {
     CopyText => "テキストをコピー";
     Forward => "転送";
     ForwardTo => "転送先";
+    Forwarded => "転送済み";
+    ForwardedManyTimes => "何度も転送されたメッセージ";
     AddAMessage => "メッセージを追加";
     RemindMe => "リマインド";
     DeleteForEveryone => "全員から削除";

@@ -478,6 +478,8 @@ translation! {
     CopyText => "نسخ النص";
     Forward => "إعادة توجيه";
     ForwardTo => "إعادة التوجيه إلى";
+    Forwarded => "تمت إعادة التوجيه";
+    ForwardedManyTimes => "تمت إعادة التوجيه مرات عديدة";
     AddAMessage => "أضف رسالة";
     RemindMe => "ذكرني";
     DeleteForEveryone => "حذف للجميع";

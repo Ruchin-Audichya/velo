@@ -340,6 +340,8 @@ translation! {
     CopyText => "Text kopieren";
     Forward => "Weiterleiten";
     ForwardTo => "Weiterleiten an";
+    Forwarded => "Weitergeleitet";
+    ForwardedManyTimes => "Oft weitergeleitet";
     AddAMessage => "Nachricht hinzufügen";
     RemindMe => "Erinnere mich";
     DeleteForEveryone => "Für alle löschen";

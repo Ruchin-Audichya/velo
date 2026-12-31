@@ -460,6 +460,8 @@ translation! {
     CopyText => "टेक्स्ट कॉपी करें";
     Forward => "फ़ॉरवर्ड करें";
     ForwardTo => "इन्हें फ़ॉरवर्ड करें";
+    Forwarded => "फ़ॉरवर्ड किया गया";
+    ForwardedManyTimes => "कई बार फ़ॉरवर्ड किया गया";
     AddAMessage => "संदेश जोड़ें";
     RemindMe => "याद दिलाएँ";
     DeleteForEveryone => "सबके लिए हटाएँ";
