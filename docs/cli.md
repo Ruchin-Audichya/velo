@@ -18,6 +18,52 @@ cargo build --release -p velo-cli
 `velo-cli --help` is the command authority; what follows is how to
 think about it, not a second copy of it.
 
+## Contributor MCP profiles
+
+Run one of these commands as the stdio server in your MCP client.
+
+```sh
+velo-cli mcp --serve --profile qa
+velo-cli mcp --serve --profile developer
+velo-cli mcp --serve --profile developer --live
+```
+
+Always specify the profile. Omitting it exposes the original WhatsApp tools,
+including real sends and read receipts. Both contributor profiles exclude those
+tools. Neither profile starts a daemon. Stop the server to discard its state.
+
+Use `get_capabilities` to inspect the active profile and `get_runtime_info` for
+the CLI version and platform. `run_mcp_self_test` checks the tool catalog.
+`get_redacted_logs` and `get_recent_errors` return up to 32 calls or failures
+from this MCP session. They record tool names and fixed error codes only.
+Rejected protocol requests and personal application logs are excluded.
+
+### Offline QA
+
+Each process starts with a synthetic account, a conversation and an empty
+group. The messages use the CLI wire types. The image is metadata only.
+This tests fixture transitions without a GUI or a real download.
+
+1. Call `get_test_state` and check that the image is unavailable locally.
+2. Call `set_test_fault` with `fault` set to `offline` or `download_failed`.
+3. Call `simulate_download` and check the error and unchanged media state.
+4. Set the fault to `none` and retry. The image should now report
+   `is_downloaded: true`. A cached image requires no simulated network access.
+5. Call `reset_test_state` to restore the original fixture and clear both logs.
+
+### Optional live diagnostics
+
+Only use `--live` with the developer profile and a trusted local daemon.
+It enables a read-only IPC handshake through `get_ipc_health`.
+`get_connection_health` and `get_sync_diagnostics` report the connection
+phase and whether the daemon is replaying history. They cannot measure
+sync progress. `get_media_cache_stats` reports bytes across all accounts
+sharing that cache. A connected AI host can receive these measurements.
+
+Each check opens a fresh connection and waits up to three seconds. If a
+timed-out worker is still blocked, subsequent probes return `probe_busy`.
+Restart the MCP server if the daemon never responds.
+
 ## Connect Claude (MCP)
 
 `velo-cli mcp --serve` runs Velo as an MCP server on stdin/stdout, the way

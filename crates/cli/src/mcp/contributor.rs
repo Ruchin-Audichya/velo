@@ -1,0 +1,177 @@
+//! Contributor sessions never construct a legacy tool or execute a CLI command.
+//! The advertised catalog is also the dispatch allowlist.
+use std::collections::VecDeque;
+use std::process::ExitCode;
+
+use serde_json::{Value, json};
+
+use super::{PROTOCOL, ServeOptions, answer, failure, serve_stdio};
+
+mod health;
+mod sandbox;
+
+type Result = std::result::Result<Value, &'static str>;
+
+pub fn developer(options: &ServeOptions, live: bool) -> ExitCode {
+    run(Profile::Developer(live.then(|| health::Probe::new(options))))
+}
+
+pub fn qa() -> ExitCode {
+    run(Profile::Qa(sandbox::Session::default()))
+}
+
+enum Profile {
+    Developer(Option<health::Probe>),
+    Qa(sandbox::Session),
+}
+
+impl Profile {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Developer(_) => "developer",
+            Self::Qa(_) => "qa",
+        }
+    }
+
+    fn catalog(&self) -> Vec<Value> {
+        let mut tools = Vec::new();
+        let mut add = |name: &str, description: &str| {
+            tools.push(json!({
+                "name": name, "description": description,
+                "inputSchema": {"type":"object","properties":{},"additionalProperties":false}
+            }));
+        };
+        add("get_runtime_info", "Identify this CLI build and platform.");
+        add("get_capabilities", "List enabled tools and isolation mode.");
+        add("get_recent_errors", "Last 32 MCP session failures.");
+        add("get_redacted_logs", "Last 32 MCP calls without arguments.");
+        add("run_mcp_self_test", "Check the local catalog and isolation.");
+        match self {
+            Self::Developer(Some(_)) => {
+                add("get_ipc_health", "Probe the running daemon read-only.");
+                add("get_connection_health", "Read the connection phase only.");
+                add("get_sync_diagnostics", "Check for history replay.");
+                add("get_media_cache_stats", "Shared media cache size in bytes.");
+            }
+            Self::Developer(None) => {}
+            Self::Qa(_) => {
+                add("get_test_state", "Inspect synthetic chats and media.");
+                add("reset_test_state", "Restore the initial offline fixture.");
+                add("simulate_download", "Try a synthetic media download.");
+                tools.push(json!({
+                    "name":"set_test_fault",
+                    "description":"Set the simulated network or media fault.",
+                    "inputSchema":{
+                        "type":"object","additionalProperties":false,"required":["fault"],
+                        "properties":{"fault":{"type":"string","enum":sandbox::FAULTS}}
+                    }
+                }));
+            }
+        }
+        tools
+    }
+
+    fn execute(&mut self, name: &str, args: &Value) -> Result {
+        match self {
+            Self::Developer(Some(probe)) => probe.read(name),
+            Self::Developer(None) => Err("live_access_disabled"),
+            Self::Qa(session) => session.call(name, args),
+        }
+    }
+}
+
+fn run(mut profile: Profile) -> ExitCode {
+    let tools = profile.catalog();
+    let names: Vec<_> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+    let mut history = VecDeque::new();
+    let mut errors = VecDeque::new();
+    let mut sequence = 0_u64;
+    let mut protocol = PROTOCOL;
+    serve_stdio(|request| {
+        let id = request.get("id")?;
+        let params = &request["params"];
+        if request["jsonrpc"] != "2.0" || !(id.is_string() || id.is_number()) {
+            return Some(failure(&Value::Null, -32600, "invalid request"));
+        }
+        let result = match request["method"].as_str() {
+            Some("initialize") => {
+                protocol = match params["protocolVersion"].as_str() {
+                    Some("2025-06-18") => "2025-06-18",
+                    Some("2025-03-26") => "2025-03-26",
+                    _ => PROTOCOL,
+                };
+                json!({
+                    "protocolVersion":protocol,"capabilities":{"tools":{}},
+                    "serverInfo":{"name":"velo-contributor","version":env!("CARGO_PKG_VERSION")},
+                    "instructions":format!("Velo {} profile. No personal chat tools.", profile.name())
+                })
+            }
+            Some("ping") => json!({}),
+            Some("tools/list") => json!({"tools":tools}),
+            Some("tools/call") => {
+                let name = params["name"].as_str().unwrap_or_default();
+                if !names.contains(&name) {
+                    return Some(failure(id, -32602, "tool unavailable in this profile"));
+                }
+                let empty = json!({});
+                let args = params.get("arguments").unwrap_or(&empty);
+                let expected = usize::from(name == "set_test_fault");
+                if args.as_object().is_none_or(|obj| obj.len() != expected) {
+                    return Some(failure(id, -32602, "invalid tool arguments"));
+                }
+                let outcome = match name {
+                    "get_runtime_info" => Ok(json!({
+                        "profile":profile.name(),"version":env!("CARGO_PKG_VERSION"),
+                        "os":std::env::consts::OS,"arch":std::env::consts::ARCH,
+                        "debug":cfg!(debug_assertions),"protocol":protocol
+                    })),
+                    "get_capabilities" => Ok(json!({
+                        "profile":profile.name(),"tools":names,
+                        "live":matches!(profile, Profile::Developer(Some(_))),
+                        "gui":false,"personal_chats":false
+                    })),
+                    "get_recent_errors" => Ok(json!({"scope":"mcp_session","errors":errors})),
+                    "get_redacted_logs" => Ok(json!({"scope":"mcp_session","calls":history})),
+                    "run_mcp_self_test" => {
+                        let safe = names.iter().enumerate().all(|(i, name)| {
+                            !names[..i].contains(name)
+                                && !matches!(*name, "send_message" | "mark_read" | "read_messages")
+                        });
+                        Ok(json!({"catalog_ok":safe,"tool_count":names.len()}))
+                    }
+                    _ => profile.execute(name, args),
+                };
+                sequence += 1;
+                let entry = json!({"sequence":sequence,"tool":name,"error":outcome.as_ref().err()});
+                if name == "reset_test_state" {
+                    history.clear();
+                    errors.clear();
+                    sequence = 0;
+                } else {
+                    if outcome.is_err() {
+                        append(&mut errors, entry.clone());
+                    }
+                    append(&mut history, entry);
+                }
+                let failed = outcome.is_err();
+                let data = outcome.unwrap_or_else(|code| json!({"error":code}));
+                let mut result = json!({
+                    "content":[{"type":"text","text":data.to_string()}],"isError":failed
+                });
+                if protocol == "2025-06-18" {
+                    result["structuredContent"] = data;
+                }
+                result
+            }
+            _ => return Some(failure(id, -32601, "unknown method")),
+        };
+        Some(answer(id, result))
+    })
+}
+
+fn append(log: &mut VecDeque<Value>, entry: Value) {
+    if log.len() == 32 {
+        log.pop_front();
+    }
+    log.push_back(entry);
+}

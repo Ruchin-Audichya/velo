@@ -1,0 +1,93 @@
+//! Exercise the installed protocol surface without starting a daemon.
+use std::io::Write as _;
+use std::process::{Command, Stdio};
+
+use serde_json::{Value, json};
+
+fn server(profile: &str) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_velo-cli"));
+    command
+        .env_remove("VELO_ACCOUNT")
+        .env_remove("VELO_LOCAL_ACCOUNT")
+        .env("VELO_SOCKET", "unused-qa-socket")
+        .args(["mcp", "--serve", "--profile", profile]);
+    command
+}
+
+fn exchange(profile: &str, calls: &[(&str, Value)]) -> Vec<Value> {
+    let mut child = server(profile)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let init = json!({
+        "jsonrpc":"2.0","id":0,"method":"initialize",
+        "params":{"protocolVersion":"2025-06-18"}
+    });
+    writeln!(input, "{init}").unwrap();
+    for (index, (name, args)) in calls.iter().enumerate() {
+        let request = json!({
+            "jsonrpc":"2.0","id":index+1,"method":"tools/call",
+            "params":{"name":name,"arguments":args}
+        });
+        writeln!(input, "{request}").unwrap();
+    }
+    drop(input);
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let frames: Vec<Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(frames.len(), calls.len() + 1);
+    assert_eq!(frames[0]["result"]["protocolVersion"], "2025-06-18");
+    frames
+}
+
+#[test]
+fn contributor_profiles_refuse_personal_tools_even_by_direct_call() {
+    for profile in ["developer", "qa"] {
+        let frames = exchange(
+            profile,
+            &[
+                ("read_messages", json!({})),
+                ("send_message", json!({})),
+                ("mark_read", json!({})),
+                ("get_connection_health", json!({})),
+                ("get_runtime_info", json!({"path":"private"})),
+            ],
+        );
+        for frame in &frames[1..] {
+            assert_eq!(frame["error"]["code"], -32602);
+        }
+    }
+    assert!(!server("qa").arg("--live").status().unwrap().success());
+    assert!(!server("typo").status().unwrap().success());
+}
+
+#[test]
+fn synthetic_download_failure_recovery_and_reset() {
+    let frames = exchange(
+        "qa",
+        &[
+            ("get_test_state", json!({})),
+            ("set_test_fault", json!({"fault":"offline"})),
+            ("simulate_download", json!({})),
+            ("get_recent_errors", json!({})),
+            ("set_test_fault", json!({"fault":"none"})),
+            ("simulate_download", json!({})),
+            ("reset_test_state", json!({})),
+            ("get_recent_errors", json!({})),
+        ],
+    );
+    let data = |index: usize| &frames[index]["result"]["structuredContent"];
+    assert_eq!(data(1)["synthetic"], true);
+    assert_eq!(data(1)["messages"][1]["media"]["is_downloaded"], false);
+    assert_eq!(frames[3]["result"]["isError"], true);
+    assert_eq!(data(4)["errors"][0]["error"], "offline");
+    assert_eq!(data(6)["messages"][1]["media"]["is_downloaded"], true);
+    assert_eq!(data(7), data(1));
+    assert_eq!(data(8)["errors"], json!([]));
+}

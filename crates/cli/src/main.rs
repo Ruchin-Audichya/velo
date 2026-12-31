@@ -210,12 +210,21 @@ fn main() -> ExitCode {
     if let Commands::Mcp(ref mcp) = command
         && mcp.serve
     {
-        return mcp::serve(&mcp::ServeOptions {
+        let options = mcp::ServeOptions {
             read_only: cli.read_only,
             account,
             local_account,
             socket: cli.socket,
-        });
+        };
+        return match (mcp.profile.as_deref(), mcp.live) {
+            (None, false) => mcp::serve(&options),
+            (Some("developer"), live) => mcp::developer(&options, live),
+            (Some("qa"), false) => mcp::qa(),
+            _ => {
+                eprintln!("Use --profile developer [--live] or --profile qa");
+                ExitCode::from(2)
+            }
+        };
     }
 
     // Connect, starting the daemon beside this binary when nothing is

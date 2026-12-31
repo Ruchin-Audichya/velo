@@ -953,7 +953,15 @@ pub struct McpArgs {
     /// Output raw usage specification JSON
     #[usage(long)]
     pub spec: bool,
-    /// Run as an MCP server on stdin/stdout, so Claude can use Velo
+    /// Run as an MCP server on stdin/stdout
     #[usage(long)]
     pub serve: bool,
+
+    /// Contributor tools only: developer or qa. Omit for the original WhatsApp tools.
+    #[usage(long)]
+    pub profile: Option<String>,
+
+    /// Allow developer health checks against an already running daemon
+    #[usage(long)]
+    pub live: bool,
 }
