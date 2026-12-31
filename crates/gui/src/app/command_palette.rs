@@ -156,6 +156,9 @@ impl WhatsAppApp {
                         );
                     } else {
                         crate::theme::install(theme, cx);
+                        if preset.is_winter() {
+                            crate::winter::show(cx);
+                        }
                         cx.refresh_windows();
                     }
                 }
@@ -291,7 +294,7 @@ impl WhatsAppApp {
                 PaletteCommand::Settings(section),
             ));
         }
-        for preset in Preset::ALL {
+        for preset in Preset::offered() {
             out.push((
                 crate::tr!(palette_theme, preset.label()),
                 crate::tr!(ThemeWord),

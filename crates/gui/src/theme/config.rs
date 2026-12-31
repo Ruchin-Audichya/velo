@@ -105,6 +105,10 @@ pub struct ThemeFile {
     /// Preset used while the system is dark. Must be a dark preset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dark_theme: Option<String>,
+    /// `dark` or `light`: the Winter theme, worn over all of the above while
+    /// it is the season. After it the key means nothing and is not kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub winter: Option<String>,
 }
 
 /// The widths in rems that can be a chat list's at all. The window narrows
@@ -148,6 +152,10 @@ pub struct ThemeSettings {
     pub follow_system: bool,
     pub light_theme: Preset,
     pub dark_theme: Preset,
+    /// The Winter theme, if it was chosen. `preset`, `palette` and the
+    /// follow-system choice stay what they were before it, so there is nothing
+    /// to bring back when the season ends. See [`ThemeSettings::worn`].
+    pub winter: Option<Preset>,
     /// What the file asked for that could not be honoured, in the order the
     /// keys appear. Empty means the file was fully applied — or absent.
     pub problems: Vec<String>,
@@ -179,6 +187,7 @@ impl Default for ThemeSettings {
             follow_system: false,
             light_theme: DEFAULT_LIGHT_THEME,
             dark_theme: DEFAULT_DARK_THEME,
+            winter: None,
             problems: Vec::new(),
         }
     }
@@ -196,6 +205,10 @@ fn slot(name: Option<&str>, dark: bool, problems: &mut Vec<String>) -> Preset {
         return fallback;
     };
     match name.parse::<Preset>() {
+        Ok(preset) if preset.is_winter() => {
+            problems.push(format!("{key} {name:?} is only there for a season"));
+            fallback
+        }
         Ok(preset) if preset.is_dark() == dark => preset,
         Ok(_) => {
             let kind = if dark { "dark" } else { "light" };
@@ -240,11 +253,27 @@ fn known_presets(ids: &[String], limit: usize) -> Vec<Preset> {
 impl ThemeSettings {
     /// Pick one preset to use from now on. Choosing a specific theme stops
     /// following the system, or the pick would have no visible effect.
+    ///
+    /// The Winter theme goes over what was chosen before and changes none of
+    /// it.
     pub fn choose_preset(&mut self, preset: Preset) {
+        self.winter = preset.is_winter().then_some(preset);
+        if self.winter.is_some() {
+            return;
+        }
         self.preset = preset;
         self.palette = preset.palette();
         self.follow_accent = false;
         self.follow_system = false;
+    }
+
+    /// The Winter theme, while it is chosen and it is the season.
+    pub fn worn(&self) -> Option<Preset> {
+        self.worn_in(crate::winter::season())
+    }
+
+    fn worn_in(&self, season: bool) -> Option<Preset> {
+        self.winter.filter(|_| season)
     }
 
     /// Wear `accent` from now on.
@@ -261,8 +290,9 @@ impl ThemeSettings {
     }
 
     pub fn remember_preset(&mut self) {
-        self.recent.retain(|preset| *preset != self.preset);
-        self.recent.insert(0, self.preset);
+        let chosen = self.winter.unwrap_or(self.preset);
+        self.recent.retain(|preset| *preset != chosen);
+        self.recent.insert(0, chosen);
         self.recent.truncate(5);
     }
 
@@ -270,11 +300,30 @@ impl ThemeSettings {
     /// apply. Pure, so the Settings editor can validate a draft the user has
     /// not saved yet.
     pub fn resolve(file: &ThemeFile) -> Self {
+        Self::resolve_in(file, crate::winter::season())
+    }
+
+    fn resolve_in(file: &ThemeFile, season: bool) -> Self {
         let mut problems = Vec::new();
+
+        let mut winter = match file.winter.as_deref() {
+            None => None,
+            Some("dark") => Some(Preset::WinterDark),
+            Some("light") => Some(Preset::WinterLight),
+            Some(other) => {
+                problems.push(format!("winter {other:?} is not dark or light"));
+                None
+            }
+        };
 
         let preset = match file.extends.as_deref() {
             None => Preset::default(),
             Some(name) => match name.parse::<Preset>() {
+                // Written by hand. It has no theme under it to go back to.
+                Ok(preset) if preset.is_winter() => {
+                    winter = Some(preset);
+                    Preset::default()
+                }
                 Ok(preset) => preset,
                 Err(err) => {
                     problems.push(err.to_string());
@@ -419,6 +468,7 @@ impl ThemeSettings {
             follow_system: file.follow_system.unwrap_or_default(),
             light_theme,
             dark_theme,
+            winter: winter.filter(|_| season),
             problems,
         }
     }
@@ -428,8 +478,19 @@ impl ThemeSettings {
     /// its own palette. Hand-edited `colors` are a diff against the manual
     /// preset and stay with it; the Classic accent travels between the two
     /// Classic presets exactly as picking one in Settings does.
+    ///
+    /// The Winter theme comes before both, in its season.
     pub fn effective(&self, system_dark: bool) -> ThemeSettings {
+        self.effective_in(system_dark, crate::winter::season())
+    }
+
+    fn effective_in(&self, system_dark: bool, season: bool) -> ThemeSettings {
         let mut out = self.clone();
+        if let Some(winter) = self.worn_in(season) {
+            out.preset = winter;
+            out.palette = winter.palette();
+            return out;
+        }
         if !self.follow_system {
             return out;
         }
@@ -530,6 +591,9 @@ impl ThemeSettings {
             dark_theme: (self.dark_theme != DEFAULT_DARK_THEME)
                 .then(|| self.dark_theme.id().to_string()),
             // Older readers reject a document with a key they do not know.
+            winter: self
+                .winter
+                .map(|preset| if preset.is_dark() { "dark" } else { "light" }.to_string()),
             chat_list_width: self.chat_list_width,
             rail: Some(
                 if self.rail_expanded {
@@ -835,6 +899,7 @@ mod tests {
             follow_system: false,
             light_theme: DEFAULT_LIGHT_THEME,
             dark_theme: DEFAULT_DARK_THEME,
+            winter: None,
             problems: Vec::new(),
         };
         settings.palette.primary = Rgb(0xff00ff);
@@ -1189,5 +1254,60 @@ mod tests {
         assert_eq!(file.extends.as_deref(), Some("classic-light"));
         assert_eq!(file.wallpaper.as_deref(), Some("ocean"));
         assert_eq!(file.follow_system, Some(true));
+    }
+
+    #[test]
+    fn winter_is_worn_in_its_season_and_leaves_the_theme_before_it() {
+        let raw = r##"{ "extends": "nord", "colors": { "danger": "#ff0000" },
+            "follow_system": true, "light_theme": "github-light", "winter": "dark" }"##;
+        let file: ThemeFile = serde_json::from_str(raw).unwrap();
+        let on = ThemeSettings::resolve_in(&file, true);
+        assert!(on.problems.is_empty(), "{:?}", on.problems);
+        let drawn = on.effective_in(false, true);
+        assert_eq!(drawn.preset, Preset::WinterDark);
+        assert_eq!(drawn.palette, Preset::WinterDark.palette());
+        // Midnight, with the window open: the theme from before, all of it.
+        assert_eq!(on.effective_in(false, false).preset, Preset::GitHubLight);
+        assert_eq!(
+            (on.preset, on.palette.danger),
+            (Preset::Nord, Rgb(0xff0000))
+        );
+        let saved = on.to_file();
+        assert_eq!(saved.extends.as_deref(), Some("nord"));
+        assert_eq!(saved.winter.as_deref(), Some("dark"));
+        assert_eq!(saved.follow_system, Some(true));
+        // Read again after it: nothing to report, and nothing kept.
+        let off = ThemeSettings::resolve_in(&saved, false);
+        assert!(off.problems.is_empty(), "{:?}", off.problems);
+        assert_eq!((off.preset, off.winter), (Preset::Nord, None));
+        assert_eq!(off.to_file().winter, None);
+    }
+
+    #[test]
+    fn choosing_winter_and_another_theme_after_it() {
+        let mut settings = ThemeSettings::default();
+        settings.choose_preset(Preset::Nord);
+        settings.choose_preset(Preset::WinterLight);
+        settings.remember_preset();
+        assert_eq!(settings.preset, Preset::Nord);
+        assert_eq!(settings.worn_in(true), Some(Preset::WinterLight));
+        assert_eq!(settings.worn_in(false), None);
+        assert_eq!(settings.recent.first(), Some(&Preset::WinterLight));
+        settings.choose_preset(Preset::Dracula);
+        assert_eq!(settings.worn_in(true), None);
+        assert_eq!(settings.effective_in(true, true).preset, Preset::Dracula);
+    }
+
+    #[test]
+    fn an_odd_winter_costs_nothing_else() {
+        let file = |raw| serde_json::from_str::<ThemeFile>(raw).unwrap();
+        let odd = ThemeSettings::resolve_in(&file(r#"{"extends":"nord","winter":"icy"}"#), true);
+        assert_eq!((odd.preset, odd.winter), (Preset::Nord, None));
+        assert_eq!(odd.problems.len(), 1);
+        let by_hand = file(r#"{"extends":"winter-light","dark_theme":"winter-dark"}"#);
+        let by_hand = ThemeSettings::resolve_in(&by_hand, true);
+        assert_eq!(by_hand.preset, Preset::default());
+        assert_eq!(by_hand.worn_in(true), Some(Preset::WinterLight));
+        assert_eq!(by_hand.dark_theme, DEFAULT_DARK_THEME);
     }
 }

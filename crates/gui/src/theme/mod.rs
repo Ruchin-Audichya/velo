@@ -139,6 +139,8 @@ pub struct ProductTheme {
     follow_system: bool,
     light_theme: Preset,
     dark_theme: Preset,
+    /// The Winter theme, over all of these in its season.
+    winter: Option<Preset>,
     /// What the conversation is drawn on.
     pub wallpaper: wallpaper::Wallpaper,
     pub doodle_size: doodle::DoodleSize,
@@ -216,6 +218,7 @@ impl ProductTheme {
             follow_system: settings.follow_system,
             light_theme: settings.light_theme,
             dark_theme: settings.dark_theme,
+            winter: settings.winter,
             wallpaper: settings.wallpaper,
             doodle_size: settings.doodle_size,
             quick_reactions: settings.quick_reactions,
@@ -243,6 +246,7 @@ impl ProductTheme {
             follow_system: self.follow_system,
             light_theme: self.light_theme,
             dark_theme: self.dark_theme,
+            winter: self.winter,
             palette: self.chosen_palette,
             follow_accent: self.follow_accent,
             density: self.metrics.density(),
@@ -438,12 +442,13 @@ pub fn system_is_dark(cx: &App) -> bool {
     )
 }
 
-/// Re-theme after the system switched light/dark, when following it.
+/// Re-theme after the system switched light/dark, when following it, and
+/// when the season of the Winter theme is over.
 ///
 /// Returns whether the theme was replaced, so the caller can refresh.
 pub fn follow_appearance(cx: &mut App) -> bool {
     let current = cx.global::<ProductTheme>();
-    if !current.follow_system {
+    if !current.follow_system && current.winter.is_none() {
         return false;
     }
     let (settings, fit, loaded_at) = (current.settings(), current.fit, current.loaded_at);

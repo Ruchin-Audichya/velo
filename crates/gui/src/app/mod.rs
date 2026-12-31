@@ -3336,6 +3336,7 @@ impl WhatsAppApp {
                 }
                 app.refresh_after_away();
             } else {
+                crate::winter::clear_up();
                 app.presence.forget_availability();
                 app.unfocused_at = Some(wacore::time::Instant::now());
             }

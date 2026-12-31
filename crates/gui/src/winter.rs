@@ -4,7 +4,10 @@
 //! seconds: when Velo opens, when somebody comes back after a while, and when
 //! they ask for one. After that only a little snow lies on the message box, and
 //! nothing is drawn again for it. The flakes fall behind the
-//! messages, so no word is ever crossed, and no click ever meets them.
+//! messages, so no word is ever crossed, and no click ever meets them. When
+//! another window comes to the front the sky clears.
+//!
+//! The Winter theme is worn for the same weeks: see [`Preset::is_winter`].
 //!
 //! None of it moves with reduced motion, during a call or in battery saver.
 //!
@@ -26,6 +29,8 @@ use gpui::{
 use wacore::time::Instant;
 
 use crate::theme::ActiveProductTheme as _;
+#[cfg(doc)]
+use crate::theme::Preset;
 
 /// From the first flake to the last one landing.
 const FLURRY: Duration = Duration::from_secs(20);
@@ -42,9 +47,23 @@ const DOT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 1
 #[derive(Default)]
 struct Sky {
     greeted: bool,
-    /// When the flurry began, and its number: a new one is a new animation.
-    flurry: Option<(Instant, u64)>,
+    flurry: Option<Flurry>,
     count: u64,
+}
+
+#[derive(Clone, Copy)]
+struct Flurry {
+    began: Instant,
+    /// What was left out of it, to clear the sky early.
+    skipped: Duration,
+    /// A new one is a new animation.
+    number: u64,
+}
+
+impl Flurry {
+    fn age(&self) -> Duration {
+        self.began.elapsed() + self.skipped
+    }
 }
 
 static SKY: Mutex<Sky> = Mutex::new(Sky {
@@ -99,11 +118,34 @@ pub fn snow(cx: &App) {
     let mut sky = sky();
     sky.greeted = true;
     sky.count += 1;
-    sky.flurry = Some((Instant::now(), sky.count));
+    sky.flurry = Some(Flurry {
+        began: Instant::now(),
+        skipped: Duration::ZERO,
+        number: sky.count,
+    });
     drop(sky);
     if !crate::labs::current().no_taskbar_snow {
         crate::platform::snow::fall();
     }
+}
+
+/// Show what was just chosen: a flurry from its first flake, or none.
+pub fn show(cx: &App) {
+    hush();
+    snow(cx);
+}
+
+/// Velo is not in front any more. What is in the air comes down and no more
+/// follows it.
+pub fn clear_up() {
+    if let Some(flurry) = &mut sky().flurry {
+        flurry.skipped += left_out(flurry.age());
+    }
+}
+
+/// How much of a flurry of this age to leave out, to come to its end.
+fn left_out(age: Duration) -> Duration {
+    (FLURRY - Duration::from_secs_f32(CLEARS)).saturating_sub(age)
 }
 
 /// Seconds until the day after this moment, and one to be past midnight.
@@ -130,7 +172,11 @@ fn watch_the_days(cx: &App) {
                 .await;
             if today().date_naive() != day {
                 day = today().date_naive();
-                cx.update(|cx| cx.refresh_windows());
+                cx.update(|cx| {
+                    // The Winter theme comes off with the last of the snow.
+                    crate::theme::follow_appearance(cx);
+                    cx.refresh_windows();
+                });
             }
         }
         WATCHING.store(false, Ordering::Release);
@@ -162,22 +208,22 @@ pub fn hush() {
 
 /// The snow of a conversation, for behind its messages.
 pub fn layer(id: &'static str, cx: &App) -> AnyElement {
-    let Some((at, number)) = falling() else {
+    let Some(flurry) = falling() else {
         return gpui::Empty.into_any_element();
     };
     let ink = ink(cx);
-    let t = at.elapsed().as_secs_f32();
+    let t = flurry.age().as_secs_f32();
     div()
         .absolute()
         .inset_0()
         .overflow_hidden()
         .with_animation(
-            gpui::SharedString::from(format!("{id}-{number}")),
+            gpui::SharedString::from(format!("{id}-{}", flurry.number)),
             // The end is in `falling`, by the clock. This one only says when
             // to look again.
             Animation::new(FLURRY + Duration::from_secs(1)).with_max_fps(1. / next_look(t)),
             move |ground, _| {
-                let ink = ink.opacity(sky_at(at.elapsed().as_secs_f32()));
+                let ink = ink.opacity(sky_at(flurry.age().as_secs_f32()));
                 ground.child(
                     canvas(
                         move |bounds, window, cx| flakes_in(bounds, ink, window, cx),
@@ -199,9 +245,9 @@ pub fn layer(id: &'static str, cx: &App) -> AnyElement {
 }
 
 /// The flurry that is in the air, if there is one.
-fn falling() -> Option<(Instant, u64)> {
+fn falling() -> Option<Flurry> {
     let flurry = sky().flurry;
-    flurry.filter(|(at, _)| on() && at.elapsed() < FLURRY)
+    flurry.filter(|flurry| on() && flurry.age() < FLURRY)
 }
 
 /// How full the sky is, from 0 to 1.
@@ -226,7 +272,9 @@ fn next_look(t: f32) -> f32 {
 /// The snow that has come to rest at the foot of an empty screen.
 pub fn drift(_: &'static str, cx: &App) -> AnyElement {
     let ink = ink(cx);
-    resting(move |bounds, lying, window| paint_drift(bounds, lying, ink, window))
+    resting(cx, move |bounds, lying, window| {
+        paint_drift(bounds, lying, ink, window)
+    })
 }
 
 /// The snow that has come to rest on something with round corners.
@@ -236,7 +284,9 @@ pub fn cap(_: &'static str, radius: Pixels, cx: &App) -> AnyElement {
     } else {
         gpui::hsla(0.58, 0.55, 0.88, 1.)
     };
-    resting(move |bounds, lying, window| paint_cap(bounds, radius.into(), lying, ink, window))
+    resting(cx, move |bounds, lying, window| {
+        paint_cap(bounds, radius.into(), lying, ink, window)
+    })
 }
 
 /// How much of what falls in a flurry is down. All of it, after one.
@@ -253,11 +303,14 @@ fn lying(t: Option<f32>) -> f32 {
 
 /// Snow that lies on its parent. It takes no click, and it asks for no frame:
 /// [`layer`] has the conversation drawn again while there is more to come.
-fn resting(paint: impl Fn(Bounds<Pixels>, f32, &mut Window) + 'static) -> AnyElement {
-    if !on() {
+///
+/// The Winter theme keeps it when the falling snow is switched off.
+fn resting(cx: &App, paint: impl Fn(Bounds<Pixels>, f32, &mut Window) + 'static) -> AnyElement {
+    let lies = on() || (season() && cx.product().preset.is_winter());
+    if !lies {
         return gpui::Empty.into_any_element();
     }
-    let lying = lying(falling().map(|(at, _)| at.elapsed().as_secs_f32()));
+    let lying = lying(falling().map(|flurry| flurry.age().as_secs_f32()));
     div()
         .absolute()
         .inset_0()
@@ -278,6 +331,30 @@ fn ink(cx: &App) -> Hsla {
     } else {
         gpui::hsla(0.58, 0.42, 0.62, 1.)
     }
+}
+
+/// The blue of light in ice.
+const ICE: u32 = 0xbae6fd;
+
+/// A thin line of frost around a message in the Winter theme. Drawn inside
+/// the bubble, so nothing in it moves by a pixel.
+pub fn frost_edge() -> gpui::BoxShadow {
+    gpui::BoxShadow::new(px(0.), px(0.), Hsla::from(gpui::rgb(ICE)).opacity(0.25))
+        .spread_radius(px(1.))
+        .inset()
+}
+
+/// Light on the upper edge of a bar in the Winter theme, and its own shadow.
+pub fn frost_rim(cx: &App) -> Vec<gpui::BoxShadow> {
+    let light = if cx.product().preset.is_dark() {
+        Hsla::from(gpui::rgb(ICE)).opacity(0.22)
+    } else {
+        gpui::white().opacity(0.9)
+    };
+    vec![
+        gpui::BoxShadow::new(px(0.), px(2.), gpui::black().opacity(0.12)).blur_radius(px(6.)),
+        gpui::BoxShadow::new(px(0.), px(1.), light).inset(),
+    ]
 }
 
 /// One flake's way down, over and over. Points are its top left corner.
@@ -526,6 +603,17 @@ pub(crate) mod tests {
         }
         // At thirty a second it was six hundred.
         assert!(drawn <= 110, "{drawn}");
+    }
+
+    #[test]
+    fn behind_another_window_the_sky_clears_softly() {
+        let after = |age: u64| {
+            let age = Duration::from_secs(age);
+            (age + left_out(age)).as_secs()
+        };
+        assert_eq!((after(0), after(5)), (17, 17));
+        // Already clearing, or over: not a moment longer.
+        assert_eq!((after(19), after(30)), (19, 30));
     }
 
     #[test]

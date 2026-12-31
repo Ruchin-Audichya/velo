@@ -1686,6 +1686,8 @@ pub(super) fn style_bubble_surface<E: Styled>(
         let styled = el.bg(bubble_bg);
         if selected {
             styled.bg(cx.theme().primary.opacity(0.18))
+        } else if is_from_me && product.preset.is_winter() {
+            styled.shadow(vec![crate::winter::frost_edge()])
         } else {
             styled
         }

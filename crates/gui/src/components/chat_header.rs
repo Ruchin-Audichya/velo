@@ -253,6 +253,9 @@ pub fn render_chat_header(
             !crate::theme::material::shows(crate::theme::material::Area::Page, cx),
             |el| el.shadow_sm(),
         )
+        .when(cx.product().preset.is_winter(), |el| {
+            el.shadow(crate::winter::frost_rim(cx))
+        })
         .child(render_identity(
             chat, name, subtitle, presence, &entity, layout, metrics, media, cx,
         ))

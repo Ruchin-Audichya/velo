@@ -795,6 +795,9 @@ impl Render for InputAreaView {
                 .rounded(metrics.composer_radius())
                 .bg(cx.theme().popover)
                 .when(!liquid_glass::active(cx), |el| el.shadow_md())
+                .when(cx.product().preset.is_winter(), |el| {
+                    el.shadow(crate::winter::frost_rim(cx))
+                })
                 .when(liquid_glass::active(cx), |el| {
                     liquid_glass::glass_panel(
                         liquid_glass::composer_glints(el, cx),
@@ -830,6 +833,9 @@ impl Render for InputAreaView {
             .rounded(metrics.composer_radius())
             .bg(cx.theme().popover)
             .when(!liquid_glass::active(cx), |el| el.shadow_md())
+            .when(cx.product().preset.is_winter(), |el| {
+                el.shadow(crate::winter::frost_rim(cx))
+            })
             .when(liquid_glass::active(cx), |el| {
                 liquid_glass::glass_panel(
                     liquid_glass::composer_glints(el, cx),
