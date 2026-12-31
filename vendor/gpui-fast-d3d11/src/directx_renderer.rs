@@ -12,7 +12,6 @@ use gpui::{
     Size, SubpixelSprite, Underline, WindowBackgroundAppearance, quad_depth, quad_depth_scale,
 };
 use gpui_util::ResultExt;
-#[cfg(any(test, feature = "headless-renderer"))]
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_USAGE_STAGING,
 };
@@ -605,7 +604,6 @@ impl D3D11Renderer {
     /// goes through MetalRenderer; this is the Windows analogue). Draws into
     /// the existing render target, copies it into a `D3D11_USAGE_STAGING`
     /// texture, maps it, and converts BGRA to RGBA.
-    #[cfg(feature = "test-support")]
     pub fn render_to_image(
         &mut self,
         scene: &Scene,
@@ -623,7 +621,6 @@ impl D3D11Renderer {
     }
 
     /// Copies the render target into a CPU-readable texture and returns it as RGBA.
-    #[cfg(any(test, feature = "headless-renderer"))]
     pub(crate) fn read_render_target(&self) -> Result<image::RgbaImage> {
         let devices = self.devices.as_ref().context("devices missing")?;
         let device = &devices.device;

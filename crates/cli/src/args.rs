@@ -968,4 +968,8 @@ pub struct McpArgs {
     /// Let QA run the matching sibling Velo executable for offline layout checks
     #[usage(long)]
     pub layout: bool,
+
+    /// Enable the isolated GPUI test window and its screenshot tools
+    #[usage(long)]
+    pub gui: bool,
 }

@@ -46,6 +46,10 @@ A tip if you already use Velo day to day: a development build shares the same si
 
 ## Before you open a pull request
 
+To see **Settings > Developer Tools**, quit Velo completely and launch
+`velo --developer-mode` (Windows PowerShell: `.\velo.exe --developer-mode`).
+Normal launches hide this page. The CLI works independently.
+
 The [developer MCP guide](docs/developer-mcp.md) walks through offline QA and optional live diagnostics. For a reproducible report, include the build revision and the action list from `get_recording`. Label simulated results separately from manual tests.
 
 Run what CI runs (the exact flags live in `.github/workflows/ci.yml`):

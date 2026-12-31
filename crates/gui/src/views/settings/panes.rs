@@ -42,7 +42,8 @@ pub fn render(
         SettingsSection::AudioVideo => super::devices::render(app, entity, metrics, cx),
         SettingsSection::Language => general::language(settings, entity, metrics, cx),
         SettingsSection::Storage => storage(app, entity, metrics, cx),
-        SettingsSection::Privacy => privacy(app, entity, metrics, cx),
+        SettingsSection::Privacy => privacy(entity, metrics, cx),
+        SettingsSection::Developer => developer_setup(entity, metrics, cx),
         SettingsSection::Shortcuts => general::shortcuts(metrics, cx),
         SettingsSection::Labs => super::labs::render(app, entity, metrics, cx),
         SettingsSection::Updates => general::updates(app, entity, metrics, cx),
@@ -828,29 +829,12 @@ fn help_improve(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> AnyE
     .into_any_element()
 }
 
-fn developer_setup(
-    open: bool,
-    entity: Entity<WhatsAppApp>,
-    metrics: Metrics,
-    cx: &App,
-) -> AnyElement {
-    let mut rows = vec![setting_row(
-        "Developer tools (MCP)",
-        Some("Show setup options for AI coding assistants. This does not start a server."),
-        Switch::new("show-mcp-setup")
-            .accessibility_label("Show developer setup")
-            .checked(open)
-            .cursor_pointer()
-            .on_click(move |checked, _, cx| {
-                entity.update(cx, |app, cx| {
-                    app.show_mcp_setup = *checked;
-                    cx.notify();
-                });
-            }),
-        metrics,
-        cx,
-    )];
-    if open {
+fn developer_setup(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> AnyElement {
+    use crate::app::notices::Tone;
+
+    let mut rows = Vec::new();
+    let guide_owner = entity.clone();
+    {
         let cli = format!("velo-cli{}", std::env::consts::EXE_SUFFIX);
         let path = std::env::current_exe()
             .map(|exe| exe.with_file_name(&cli))
@@ -858,7 +842,7 @@ fn developer_setup(
             .filter(|path| path.is_file());
         let command = path
             .as_ref()
-            .map_or_else(|| cli.clone(), |path| path.to_string_lossy().into_owned());
+            .map_or(cli, |path| path.to_string_lossy().into_owned());
         let status = if path.is_some() {
             "CLI found beside Velo. Your AI app starts and stops the connection."
         } else {
@@ -871,12 +855,15 @@ fn developer_setup(
                 on_card(Button::new("mcp-guide"), cx)
                     .small()
                     .label("Copy guide")
-                    .on_click(|_, _, cx| {
+                    .on_click(move |_, _, cx| {
                         let guide = include_str!(concat!(
                             env!("CARGO_MANIFEST_DIR"),
                             "/../../docs/developer-mcp.md"
                         ));
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(guide.into()));
+                        guide_owner.update(cx, |app, cx| {
+                            app.notify_user("Setup guide copied to clipboard", Tone::Info, cx);
+                        });
                     }),
             ),
             metrics,
@@ -898,6 +885,13 @@ fn developer_setup(
                 "--layout",
             ),
             (
+                "mcp-gui",
+                "Test window",
+                "Control a synthetic window. Captures can reach your AI app.",
+                "qa",
+                "--gui",
+            ),
+            (
                 "mcp-dev",
                 "Diagnostics",
                 "Inspect the CLI and its recent tool calls.",
@@ -912,6 +906,7 @@ fn developer_setup(
                 "--live",
             ),
         ] {
+            let owner = entity.clone();
             let mut args = vec!["mcp", "--serve", "--profile", profile];
             if !flag.is_empty() {
                 args.push(flag);
@@ -927,6 +922,9 @@ fn developer_setup(
                     .label("Copy JSON")
                     .on_click(move |_, _, cx| {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(config.to_string()));
+                        owner.update(cx, |app, cx| {
+                            app.notify_user("Configuration copied to clipboard", Tone::Info, cx);
+                        });
                     }),
                 metrics,
                 cx,
@@ -934,19 +932,14 @@ fn developer_setup(
         }
     }
     group(
-        label("Developer", metrics, cx),
+        label("MCP setup", metrics, cx),
         setting_card(rows, metrics, cx),
         metrics,
     )
     .into_any_element()
 }
 
-fn privacy(
-    app: &WhatsAppApp,
-    entity: Entity<WhatsAppApp>,
-    metrics: Metrics,
-    cx: &App,
-) -> AnyElement {
+fn privacy(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> AnyElement {
     let previews = entity.clone();
     div()
         .flex()
@@ -987,10 +980,6 @@ fn privacy(
         ))
         .children(
             (!cfg!(target_family = "wasm")).then(|| help_improve(entity.clone(), metrics, cx)),
-        )
-        .children(
-            (!cfg!(target_family = "wasm"))
-                .then(|| developer_setup(app.show_mcp_setup, entity.clone(), metrics, cx)),
         )
         .child(group(
             label(crate::tr!(StartOver), metrics, cx),

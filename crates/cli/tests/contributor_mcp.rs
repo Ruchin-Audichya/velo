@@ -47,6 +47,41 @@ fn exchange(profile: &str, calls: &[(&str, Value)]) -> Vec<Value> {
 }
 
 #[test]
+fn contributor_protocol_is_pinned_until_restart() {
+    let mut child = server("qa")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let requests = [
+        json!({"id":1,"method":"tools/list"}),
+        json!({"id":2,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}),
+        json!({"id":3,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}),
+        json!({"id":4,"method":"tools/call","params":{"name":"get_runtime_info"}}),
+        json!({"id":5,"method":"tools/call","params":{"name":"get_ui_state"}}),
+    ];
+    for mut request in requests {
+        request["jsonrpc"] = json!("2.0");
+        writeln!(input, "{request}").unwrap();
+    }
+    drop(input);
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let replies: Vec<Value> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(replies[0]["error"]["code"], -32002);
+    assert_eq!(replies[2]["error"]["code"], -32600);
+    let runtime = &replies[3]["result"]["structuredContent"];
+    assert_eq!(runtime["protocol"], "2025-06-18");
+    assert_eq!(runtime["revision"], json!(option_env!("VELO_REV")));
+    assert_eq!(replies[4]["error"]["code"], -32602);
+}
+
+#[test]
 fn replay_and_regression_checks_do_not_change_the_original_recording() {
     let actions = json!(["offline", "download", "none", "download"]);
     let frames = exchange(
@@ -70,7 +105,7 @@ fn replay_and_regression_checks_do_not_change_the_original_recording() {
     assert_eq!(data(4)["passed"], true);
     assert_eq!(data(5)["actions"], json!(["download_failed", "download"]));
     assert_eq!(data(6)["fault"], "download_failed");
-    assert_eq!(data(7)["error"], "invalid_fault");
+    assert_eq!(data(7)["error"], "unsupported_replay_action");
     assert_eq!(frames[8]["error"]["code"], -32602);
     assert_eq!(data(10)["actions"], json!([]));
 }

@@ -107,12 +107,6 @@ fn entries() -> Vec<(S, &'static str, &'static str)> {
             "diagnostics report problem crash telemetry",
         ),
         (S::Notifications, tr!(SoundVolume), "loud quiet chime"),
-        #[cfg(not(target_family = "wasm"))]
-        (
-            S::Privacy,
-            "Developer tools (MCP)",
-            "qa testing assistant codex claude opencode",
-        ),
         (
             S::Notifications,
             tr!(SoundVoice),
@@ -198,6 +192,13 @@ fn entries() -> Vec<(S, &'static str, &'static str)> {
             (S::Updates, tr!(UpdateChecks), "automatic automatically"),
             (S::Updates, tr!(UpdateDownloads), "automatic automatically"),
         ]);
+    }
+    if S::Developer.offered() {
+        entries.push((
+            S::Developer,
+            S::Developer.label(),
+            "mcp qa testing assistant codex claude opencode",
+        ));
     }
     if crate::winter::season() {
         entries.push((
@@ -348,6 +349,12 @@ mod tests {
 
     fn titles(query: &str) -> Vec<Found> {
         search(query)
+    }
+
+    #[test]
+    fn developer_tools_are_hidden_on_a_normal_launch() {
+        assert!(!SettingsSection::Developer.offered());
+        assert!(search("mcp").is_empty());
     }
 
     #[test]

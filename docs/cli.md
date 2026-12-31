@@ -27,6 +27,7 @@ Run one of these commands as the stdio server in your MCP client.
 
 ```sh
 velo-cli mcp --serve --profile qa
+velo-cli mcp --serve --profile qa --gui
 velo-cli mcp --serve --profile developer
 velo-cli mcp --serve --profile developer --live
 ```
@@ -42,6 +43,10 @@ from this MCP session. They record tool names and fixed error codes only.
 Rejected protocol requests and personal application logs are excluded.
 
 ### Offline QA
+
+The optional `--gui` flag allows a separate synthetic test window. On Windows
+the client can request an image of that window. Launch the desktop app with
+`--developer-mode` to reveal the setup page. The flag grants no MCP permissions.
 
 Each process starts with a synthetic account, a conversation and an empty
 group. The messages use the CLI wire types. The image is metadata only.

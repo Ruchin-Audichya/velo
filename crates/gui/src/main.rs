@@ -27,6 +27,8 @@ mod motion;
 #[cfg(windows)]
 mod own_notification;
 mod platform;
+#[cfg(not(target_family = "wasm"))]
+mod qa_window;
 mod responsive;
 mod retained_image;
 mod session;
@@ -44,6 +46,13 @@ use gpui_component::Root;
 
 use crate::app::{WhatsAppApp, init_app_bindings};
 
+fn developer_mode() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        !cfg!(target_family = "wasm") && std::env::args_os().any(|arg| arg == "--developer-mode")
+    })
+}
+
 /// The window, on whatever this was built for.
 ///
 /// On the desktop this is the process entry point. Built for wasm and run
@@ -51,6 +60,11 @@ use crate::app::{WhatsAppApp, init_app_bindings};
 /// function — which is why the platform differences below are `cfg`s inside
 /// it rather than two entry points that would drift.
 fn main() {
+    #[cfg(not(target_family = "wasm"))]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--qa-window")) {
+        qa_window::run();
+        return;
+    }
     #[cfg(not(target_family = "wasm"))]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--qa-layout")) {
         // Before migration, settings, network, single-instance handling or account access.

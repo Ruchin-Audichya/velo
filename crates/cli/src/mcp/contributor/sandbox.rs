@@ -32,9 +32,11 @@ fn replay(actions: &Value) -> Result {
     for action in actions {
         let result = if action == "download" {
             session.call("simulate_download", &json!({}))
-        } else {
+        } else if FAULTS.iter().any(|fault| action.as_str() == Some(*fault)) {
             session.call("set_test_fault", &json!({"fault":action}))?;
             Ok(Value::Null)
+        } else {
+            return Err("unsupported_replay_action");
         };
         steps.push(json!({
             "action":action,"error":result.err(),"downloaded":session.downloaded
@@ -63,6 +65,7 @@ fn regression() -> Result {
 
 #[derive(Default)]
 pub(super) struct Session {
+    pub(super) gui: Option<super::gui::Bridge>,
     pub(super) layout: bool,
     recording: Vec<&'static str>,
     fault: Option<&'static str>,
@@ -70,9 +73,10 @@ pub(super) struct Session {
 }
 
 impl Session {
-    pub(super) fn new(layout: bool) -> Self {
+    pub(super) fn new(layout: bool, gui: bool) -> Self {
         Self {
             layout,
+            gui: gui.then(super::gui::Bridge::default),
             ..Default::default()
         }
     }
@@ -80,7 +84,10 @@ impl Session {
     pub(super) fn call(&mut self, name: &str, args: &Value) -> Result {
         match name {
             "get_test_state" => {}
-            "reset_test_state" => *self = Self::new(self.layout),
+            "reset_test_state" => *self = Self::new(self.layout, self.gui.is_some()),
+            "get_ui_state" | "perform_test_action" | "capture_test_screenshot" => {
+                return self.gui.as_mut().ok_or("gui_disabled")?.call(name, args);
+            }
             "inspect_layout" if self.layout => return super::layout::inspect(),
             "get_recording" => return Ok(json!({"actions":self.recording})),
             "replay_actions" => return replay(&args["actions"]),

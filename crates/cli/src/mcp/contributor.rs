@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use super::{PROTOCOL, ServeOptions, answer, failure, serve_stdio};
 
+mod gui;
 mod health;
 mod layout;
 mod prompts;
@@ -20,8 +21,8 @@ pub fn developer(options: &ServeOptions, live: bool) -> ExitCode {
     ))
 }
 
-pub fn qa(layout: bool) -> ExitCode {
-    run(Profile::Qa(sandbox::Session::new(layout)))
+pub fn qa(layout: bool, gui: bool) -> ExitCode {
+    run(Profile::Qa(sandbox::Session::new(layout, gui)))
 }
 
 enum Profile {
@@ -70,7 +71,16 @@ impl Profile {
                 add("get_test_state", "Inspect synthetic chats and media.");
                 add("reset_test_state", "Restore the initial offline fixture.");
                 add("simulate_download", "Try a synthetic media download.");
+                if session.gui.is_some() {
+                    add("get_ui_state", "Open or inspect the test window.");
+                    if cfg!(windows) {
+                        add("capture_test_screenshot", "Capture the QA window.");
+                    }
+                }
                 tools.push(sandbox::replay_schema());
+                if session.gui.is_some() {
+                    tools.push(gui::schema());
+                }
                 tools.push(json!({
                     "name":"set_test_fault",
                     "description":"Set the simulated network or media fault.",
@@ -99,22 +109,32 @@ fn run(mut profile: Profile) -> ExitCode {
     let mut history = VecDeque::new();
     let mut errors = VecDeque::new();
     let mut sequence = 0_u64;
-    let mut protocol = PROTOCOL;
+    let mut negotiated = None;
     serve_stdio(|request| {
         let id = request.get("id")?;
         let params = &request["params"];
         if request["jsonrpc"] != "2.0" || !(id.is_string() || id.is_number()) {
             return Some(failure(&Value::Null, -32600, "invalid request"));
         }
-        let result = match request["method"].as_str() {
+        let method = request["method"].as_str();
+        if negotiated.is_none() && !matches!(method, Some("initialize" | "ping")) {
+            return Some(failure(id, -32002, "initialize this MCP session first"));
+        }
+        let protocol = negotiated.unwrap_or(PROTOCOL);
+        let result = match method {
             Some("initialize") => {
-                protocol = match params["protocolVersion"].as_str() {
+                let selected = match params["protocolVersion"].as_str() {
                     Some("2025-06-18") => "2025-06-18",
                     Some("2025-03-26") => "2025-03-26",
+                    None => return Some(failure(id, -32602, "missing protocolVersion")),
                     _ => PROTOCOL,
                 };
+                if negotiated.is_some() && protocol != selected {
+                    return Some(failure(id, -32600, "restart to change protocol"));
+                }
+                negotiated = Some(selected);
                 json!({
-                    "protocolVersion":protocol,"capabilities":{"tools":{},"prompts":{}},
+                    "protocolVersion":selected,"capabilities":{"tools":{},"prompts":{}},
                     "serverInfo":{"name":"velo-contributor","version":env!("CARGO_PKG_VERSION")},
                     "instructions":format!("Velo {} profile. No personal chat tools.", profile.name())
                 })
@@ -133,7 +153,10 @@ fn run(mut profile: Profile) -> ExitCode {
                 }
                 let empty = json!({});
                 let args = params.get("arguments").unwrap_or(&empty);
-                let expected = usize::from(matches!(name, "set_test_fault" | "replay_actions"));
+                let expected = usize::from(matches!(
+                    name,
+                    "set_test_fault" | "replay_actions" | "perform_test_action"
+                ));
                 if args.as_object().is_none_or(|obj| obj.len() != expected) {
                     return Some(failure(id, -32602, "invalid tool arguments"));
                 }
@@ -142,12 +165,12 @@ fn run(mut profile: Profile) -> ExitCode {
                         "profile":profile.name(),"version":env!("CARGO_PKG_VERSION"),
                         "os":std::env::consts::OS,"arch":std::env::consts::ARCH,
                         "debug":cfg!(debug_assertions),"protocol":protocol,
-                        "revision":option_env!("VELO_BUILD_REVISION")
+                        "revision":option_env!("VELO_REV")
                     })),
                     "get_capabilities" => Ok(json!({
                         "profile":profile.name(),"tools":names,
                         "live":matches!(profile, Profile::Developer(Some(_))),
-                        "gui":false,"personal_chats":false
+                        "gui":names.contains(&"get_ui_state"),"personal_chats":false
                     })),
                     "get_recent_errors" => Ok(json!({"scope":"mcp_session","errors":errors})),
                     "get_redacted_logs" => Ok(json!({"scope":"mcp_session","calls":history})),
@@ -173,7 +196,15 @@ fn run(mut profile: Profile) -> ExitCode {
                     append(&mut history, entry);
                 }
                 let failed = outcome.is_err();
-                let data = outcome.unwrap_or_else(|code| json!({"error":code}));
+                let mut data = outcome.unwrap_or_else(|code| json!({"error":code}));
+                if let Some(image) = data.get_mut("png") {
+                    return Some(answer(
+                        id,
+                        json!({"content":[{
+                            "type":"image","mimeType":"image/png","data":image.take()
+                        }],"isError":false}),
+                    ));
+                }
                 let mut result = json!({
                     "content":[{"type":"text","text":data.to_string()}],"isError":failed
                 });
