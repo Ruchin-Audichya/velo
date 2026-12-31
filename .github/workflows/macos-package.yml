@@ -18,6 +18,15 @@ on:
         description: Version for the file names, e.g. 1.5.0
         required: true
         type: string
+  # From release.yml.
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
 
 permissions:
   contents: read

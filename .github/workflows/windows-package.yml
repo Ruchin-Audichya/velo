@@ -6,6 +6,12 @@ on:
         description: Repackage the verified 1.6.1 Windows binaries with updated Setup only
         type: boolean
         default: false
+  # From release.yml, for the commit it was started on.
+  workflow_call:
+    inputs:
+      reuse_161:
+        type: boolean
+        default: false
   push:
     branches: ["release/**"]
 
