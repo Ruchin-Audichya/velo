@@ -434,6 +434,8 @@ fn render_nav_item(
             Button::new(SharedString::from(format!("settings-nav-{}", section.id())))
                 .ghost()
                 .selected(is_selected)
+                // The button's own colour for this is grey in every theme.
+                .when(is_selected, |el| el.bg(cx.theme().list_active))
                 .w_full()
                 .h_auto()
                 .py(metrics.space_md())
