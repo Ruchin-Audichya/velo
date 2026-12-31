@@ -306,6 +306,10 @@ mod tests {
 
     #[gpui::test]
     async fn resize_reports_the_measured_size(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            crate::theme::init_qa(cx);
+        });
         let (bounds_tx, bounds) = smol::channel::bounded(1);
         let window = cx.open_window(size(px(720.), px(600.)), |window, cx| {
             cx.observe_window_bounds(window, move |_, _, _| {
