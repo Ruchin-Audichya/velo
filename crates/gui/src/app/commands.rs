@@ -357,6 +357,7 @@ impl WhatsAppApp {
         };
         self.cancel_camera_preview(cx);
         self.quick_reaction_editor = None;
+        self.leave_grapes();
         self.settings
             .update(cx, |settings, _| settings.devices.cancel_prepared_call());
         if section == SettingsSection::AudioVideo {
@@ -457,6 +458,7 @@ impl WhatsAppApp {
     pub fn close_settings(&mut self, cx: &mut Context<Self>) -> bool {
         self.cancel_camera_preview(cx);
         self.quick_reaction_editor = None;
+        self.leave_grapes();
         crate::views::settings_find::forget(cx);
         let closed = self.settings.update(cx, |settings, cx| settings.close(cx));
         if closed {
@@ -501,6 +503,7 @@ impl WhatsAppApp {
             || self.cancel_account_rename(cx)
             || self.cancel_invite_prompt(cx)
             || self.close_wrapped(cx)
+            || self.close_grapes(cx)
         {
             return;
         }

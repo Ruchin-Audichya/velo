@@ -5,6 +5,7 @@
 //! it. Edits apply live and Escape closes it.
 
 mod about;
+pub(crate) use about::CONTRIBUTORS;
 mod accounts;
 mod appearance;
 mod devices;

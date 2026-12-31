@@ -1613,7 +1613,10 @@ impl WhatsAppApp {
             KeyboardOwner::ChatList => window.focus(&self.chat_list_focus, cx),
             // Escape is the way out of Settings and Escape is the window's,
             // not the screen's: see the variant.
-            KeyboardOwner::Screen | KeyboardOwner::Root => window.focus(&self.root_focus, cx),
+            KeyboardOwner::Screen | KeyboardOwner::Root => {
+                let focus = self.grapes.focus_after();
+                window.focus(focus.as_ref().unwrap_or(&self.root_focus), cx)
+            }
             KeyboardOwner::Composer => self.focus_composer(window, cx),
         }
         self.keyboard_owner = Some(wanted);

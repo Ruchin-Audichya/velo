@@ -4,7 +4,7 @@
 use crate::theme::liquid_glass::LiquidSurface as _;
 use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement,
-    Styled, div, prelude::FluentBuilder as _,
+    StatefulInteractiveElement as _, Styled, div, prelude::FluentBuilder as _,
 };
 use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
@@ -30,6 +30,16 @@ pub const TRANSLATE: &str =
 const CONTRIBUTE: &str = "https://github.com/Ruchin-Audichya/velo/labels/good%20first%20issue";
 const NOTICES: &str = "https://github.com/Ruchin-Audichya/velo/blob/main/THIRD-PARTY-NOTICES.txt";
 const LICENCE: &str = "https://github.com/Ruchin-Audichya/velo/blob/main/LICENSE";
+
+/// Who else made Velo what it is, by the names they go by.
+pub const CONTRIBUTORS: [&str; 6] = [
+    "Muhammad Wasif Ali Wasif",
+    "Yug Dabgar",
+    "Rupesh",
+    "EggFine",
+    "bimapopo345",
+    "Zureor",
+];
 
 /// This build, with the commit it was made from when that is known.
 pub fn version() -> String {
@@ -195,7 +205,12 @@ pub fn support(metrics: Metrics, cx: &App) -> impl IntoElement + use<> {
     )
 }
 
-pub fn render(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> AnyElement {
+pub fn render(
+    app: &WhatsAppApp,
+    entity: Entity<WhatsAppApp>,
+    metrics: Metrics,
+    cx: &App,
+) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let hero = div()
         .flex()
@@ -219,10 +234,25 @@ pub fn render(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> AnyEle
         )
         .child(
             div()
+                .id("about-version")
+                .debug_selector(|| "about-version".into())
                 .mt(metrics.space_sm())
+                .px(metrics.space_sm())
+                .rounded(metrics.radius_md())
                 .text_size(metrics.text_title())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(cx.theme().foreground)
+                // It looks like a line of text, and to a keyboard and a
+                // screen reader it says that it can be pressed.
+                .track_focus(app.version_focus())
+                .tab_index(0)
+                .role(gpui::Role::Button)
+                .aria_label(version())
+                .focus_visible(|style| style.bg(cx.theme().primary.opacity(0.28)))
+                .on_click({
+                    let entity = entity.clone();
+                    move |_, _, cx| entity.update(cx, |app, cx| app.press_version(cx))
+                })
                 .child(version()),
         )
         .child(
@@ -295,37 +325,37 @@ pub fn render(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> AnyEle
             ),
             credit(
                 "credit-wachi",
-                "Muhammad Wasif Ali Wasif",
+                CONTRIBUTORS[0],
                 crate::tr!(RoleWachi),
                 "https://github.com/wachi35676",
             ),
             credit(
                 "credit-yug",
-                "Yug Dabgar",
+                CONTRIBUTORS[1],
                 crate::tr!(RoleYug),
                 "https://github.com/yugdabgar21",
             ),
             credit(
                 "credit-rupesh",
-                "Rupesh",
+                CONTRIBUTORS[2],
                 crate::tr!(RoleRupesh),
                 "https://github.com/ok-rupesh",
             ),
             credit(
                 "credit-eggfine",
-                "EggFine",
+                CONTRIBUTORS[3],
                 crate::tr!(RoleEgg),
                 "https://github.com/EggFine",
             ),
             credit(
                 "credit-bima",
-                "bimapopo345",
+                CONTRIBUTORS[4],
                 crate::tr!(RoleBima),
                 "https://github.com/bimapopo345",
             ),
             credit(
                 "credit-zureor",
-                "Zureor",
+                CONTRIBUTORS[5],
                 crate::tr!(RoleZureor),
                 "https://github.com/Zureor",
             ),

@@ -648,6 +648,8 @@ translation! {
     UpdateNotes => "Note di versione";
     UpdatesElsewhere => "Gli aggiornamenti arrivano da dove hai installato Velo.";
     MakerLine => "Creato da Ruchin Audichya, insieme alla community di Velo.";
+    GrapesDial => "Un orologio con dodici acini d'uva viola";
+    GrapesThanks => "Grazie a tutte le persone che hanno contribuito a creare Velo.";
     SupportVelo => "Sostieni Velo";
     BuyACoffee => "Offrimi un caffè";
     SayThanks => "Ringrazia con carta o UPI";

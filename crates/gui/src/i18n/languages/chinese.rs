@@ -648,6 +648,8 @@ translation! {
     UpdateNotes => "更新说明";
     UpdatesElsewhere => "更新来自你安装 Velo 的渠道。";
     MakerLine => "由 Ruchin Audichya 与 Velo 社区共同制作。";
+    GrapesDial => "表盘上有十二颗紫葡萄的时钟";
+    GrapesThanks => "感谢每一位帮助打造 Velo 的人。";
     SupportVelo => "支持 Velo";
     BuyACoffee => "请我喝杯咖啡";
     SayThanks => "用银行卡或 UPI 表示感谢";

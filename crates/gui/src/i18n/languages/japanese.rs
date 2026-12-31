@@ -648,6 +648,8 @@ translation! {
     UpdateNotes => "リリースノート";
     UpdatesElsewhere => "アップデートは Velo を入手した場所から届きます。";
     MakerLine => "Ruchin Audichya と Velo コミュニティが作っています。";
+    GrapesDial => "12粒の紫のぶどうが並ぶ時計";
+    GrapesThanks => "Velo づくりに協力してくれたすべての方に感謝します。";
     SupportVelo => "Velo を支援";
     BuyACoffee => "コーヒーをおごる";
     SayThanks => "カードまたはUPIで感謝を伝える";

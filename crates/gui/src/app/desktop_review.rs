@@ -2276,6 +2276,9 @@ fn synthetic_desktop() {
                     };
                     app.settings
                         .update(cx, |settings, cx| settings.show(state, cx));
+                    if std::env::var_os("VELO_REVIEW_GRAPES").is_some() {
+                        app.open_grapes(cx);
+                    }
                     if devices.is_some() && !appearance {
                         // Only this experiment, or it is below the fold.
                         if let Some(settings) = app.settings(cx) {

@@ -648,6 +648,8 @@ translation! {
     UpdateNotes => "Versionshinweise";
     UpdatesElsewhere => "Updates kommen von dort, wo du Velo installiert hast.";
     MakerLine => "Von Ruchin Audichya, zusammen mit der Velo-Community.";
+    GrapesDial => "Eine Uhr mit zwölf violetten Weintrauben";
+    GrapesThanks => "Danke an alle, die an Velo mitgearbeitet haben.";
     SupportVelo => "Velo unterstützen";
     BuyACoffee => "Spendier mir einen Kaffee";
     SayThanks => "Danke sagen mit Karte oder UPI";

@@ -47,7 +47,7 @@ pub fn render(
         SettingsSection::Labs => super::labs::render(app, entity, metrics, cx),
         SettingsSection::Updates => general::updates(app, entity, metrics, cx),
         SettingsSection::News => super::about::news(metrics, cx),
-        SettingsSection::About => super::about::render(entity, metrics, cx),
+        SettingsSection::About => super::about::render(app, entity, metrics, cx),
         SettingsSection::Plugins => plugins(app, entity, metrics, cx),
         SettingsSection::Advanced => troubleshooting(settings, entity, metrics, cx),
     }

@@ -832,6 +832,8 @@ translation! {
     UpdateNotes => "इस संस्करण में नया";
     UpdatesElsewhere => "अपडेट वहीं से आते हैं जहाँ से आपने Velo इंस्टॉल किया था।";
     MakerLine => "Ruchin Audichya और Velo समुदाय ने मिलकर बनाया।";
+    GrapesDial => "बारह बैंगनी अंगूरों वाली घड़ी";
+    GrapesThanks => "Velo को बनाने में मदद करने वाले सभी लोगों का धन्यवाद।";
     SupportVelo => "Velo को सहयोग दें";
     BuyACoffee => "मुझे एक कॉफ़ी पिलाएँ";
     SayThanks => "कार्ड या UPI से शुक्रिया कहें";
