@@ -4,18 +4,13 @@
 //! seconds: when Velo opens, when somebody comes back after a while, and when
 //! they ask for one. After that only a little snow lies on the message box, and
 //! nothing is drawn again for it. The flakes fall behind the
-//! messages, so no word is ever crossed, and no click ever meets them. When
-//! another window comes to the front the sky clears.
+//! messages, so no word is ever crossed, and no click ever meets them.
 //!
 //! The Winter theme is worn for the same weeks: see [`Preset::is_winter`].
-//! With it the snow goes on falling for as long as Velo is in front.
 //!
 //! None of it moves with reduced motion, during a call or in battery saver.
-//!
-//! A flake is drawn once and then only moved, by GPUI and without the
-//! conversation around it being drawn again. That happens a few times a
-//! second at most, for the snow that gathers, and while the sky fills and
-//! clears.
+//! Where every flake is follows from the time alone, so there is nothing to
+//! keep between frames.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -24,8 +19,8 @@ use std::time::Duration;
 use chrono::{Datelike as _, Timelike as _};
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, Hsla, IntoElement, ParentElement as _,
-    PathBuilder, Pixels, Point, Styled as _, TimedTransformation, Transformation, Window, canvas,
-    div, point, px, radians, size, svg,
+    PathBuilder, Pixels, Radians, Styled as _, TransformationMatrix, Window, canvas, div, fill,
+    point, px, size,
 };
 use wacore::time::Instant;
 
@@ -37,48 +32,13 @@ use crate::theme::Preset;
 const FLURRY: Duration = Duration::from_secs(20);
 /// Somebody who was away this long is greeted again.
 const AWAY: Duration = Duration::from_secs(10 * 60);
-/// How long the sky takes to fill, and to clear again.
-const FILLS: f32 = 1.5;
-const CLEARS: f32 = 3.;
-/// How often the flakes move. Every second refresh of most screens.
-const FRAMES: f32 = 30.;
-/// A flake too small for arms: soft at its edge, like one out of focus. It
-/// is not in the middle of its picture, so turning the picture sways it.
-const DOT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><defs><radialGradient id="g"><stop offset="0.45"/><stop offset="1" stop-opacity="0"/></radialGradient></defs><circle cx="40" cy="24" r="8" fill="url(#g)"/></svg>"#;
-/// How much larger that picture is than its flake.
-const ROOM: f32 = 3.;
 
 #[derive(Default)]
 struct Sky {
     greeted: bool,
-    flurry: Option<Flurry>,
+    /// When the flurry began, and its number: a new one is a new animation.
+    flurry: Option<(Instant, u64)>,
     count: u64,
-}
-
-#[derive(Clone, Copy)]
-struct Flurry {
-    began: Instant,
-    /// What was left out of it, to clear the sky early.
-    skipped: Duration,
-    /// A new one is a new animation.
-    number: u64,
-    /// It stays at its fullest until [`Flurry::clear`].
-    lasts: bool,
-}
-
-impl Flurry {
-    fn age(&self) -> Duration {
-        let age = self.began.elapsed() + self.skipped;
-        if self.lasts { age.min(full()) } else { age }
-    }
-
-    /// Leave out all but the end.
-    fn clear(&mut self) {
-        let age = self.age();
-        self.began = Instant::now();
-        self.skipped = age.max(full());
-        self.lasts = false;
-    }
 }
 
 static SKY: Mutex<Sky> = Mutex::new(Sky {
@@ -122,58 +82,28 @@ pub fn asked_for(text: &str) -> bool {
         .any(|sign| text.contains(*sign))
 }
 
-/// Let it snow for a while, now. In the Winter theme, until something else
-/// comes to the front.
+/// Let it snow for a while, now.
 pub fn snow(cx: &App) {
-    if fall(cx) && !crate::labs::current().no_taskbar_snow {
-        crate::platform::snow::fall();
+    if !on() || cx.reduce_motion() || !crate::motion::continuous(crate::motion::level()) {
+        return;
     }
-}
-
-/// Snow in the window. Whether there may be any.
-fn fall(cx: &App) -> bool {
-    if !on() || !moves(cx) {
-        return false;
+    if crate::platform::snow::saving_power() {
+        return;
     }
     let mut sky = sky();
     sky.greeted = true;
-    // Snow that lasts is there already, and would begin again from nothing.
-    if sky.flurry.is_none_or(|flurry| !flurry.lasts) {
-        sky.count += 1;
-        sky.flurry = Some(Flurry {
-            began: Instant::now(),
-            skipped: Duration::ZERO,
-            number: sky.count,
-            lasts: cx.product().preset.is_winter(),
-        });
+    sky.count += 1;
+    sky.flurry = Some((Instant::now(), sky.count));
+    drop(sky);
+    if !crate::labs::current().no_taskbar_snow {
+        crate::platform::snow::fall();
     }
-    true
-}
-
-/// Whether anything may move that nobody waits for.
-fn moves(cx: &App) -> bool {
-    !cx.reduce_motion()
-        && crate::motion::continuous(crate::motion::level())
-        && !crate::platform::snow::saving_power()
-}
-
-/// From the first flake to the moment before the sky clears.
-fn full() -> Duration {
-    FLURRY - Duration::from_secs_f32(CLEARS)
 }
 
 /// Show what was just chosen: a flurry from its first flake, or none.
 pub fn show(cx: &App) {
     hush();
     snow(cx);
-}
-
-/// Velo is not in front any more. What is in the air comes down and no more
-/// follows it.
-pub fn clear_up() {
-    if let Some(flurry) = &mut sky().flurry {
-        flurry.clear();
-    }
 }
 
 /// Seconds until the day after this moment, and one to be past midnight.
@@ -224,8 +154,6 @@ pub fn greet(cx: &App) {
 pub fn welcome_back(away: Duration, cx: &App) {
     if away >= AWAY {
         snow(cx);
-    } else if cx.product().preset.is_winter() {
-        fall(cx);
     }
 }
 
@@ -238,99 +166,33 @@ pub fn hush() {
 
 /// The snow of a conversation, for behind its messages.
 pub fn layer(id: &'static str, cx: &App) -> AnyElement {
-    let Some(mut flurry) = falling() else {
-        return gpui::Empty.into_any_element();
-    };
-    if flurry.lasts && !(cx.product().preset.is_winter() && moves(cx)) {
-        // Another theme, or battery saver came on.
-        clear_up();
-        flurry.clear();
-    }
     let ink = ink(cx);
-    let t = flurry.age().as_secs_f32();
-    // The end is in `falling`, by the clock. This one only says when to look
-    // again.
-    let mut looks = Animation::new(FLURRY + Duration::from_secs(1));
-    let look = if flurry.lasts && flurry.age() == full() {
-        // The flakes go round by themselves. Is battery saver on by now?
-        5.
-    } else {
-        next_look(t)
-    };
-    if flurry.lasts {
-        looks = looks.repeat();
-    }
-    div()
-        .absolute()
-        .inset_0()
-        .overflow_hidden()
-        .with_animation(
-            gpui::SharedString::from(format!("{id}-{}-{}", flurry.number, flurry.lasts)),
-            looks.with_max_fps(1. / look),
-            move |ground, _| {
-                let ink = ink.opacity(sky_at(flurry.age().as_secs_f32()));
-                ground.child(
-                    canvas(
-                        move |bounds, window, cx| flakes_in(bounds, ink, window, cx),
-                        // As one layer, which lies under all that is painted
-                        // later wherever its flakes have got to by then.
-                        |bounds, mut flakes, window, cx| {
-                            window.paint_layer(bounds, |window| {
-                                for flake in &mut flakes {
-                                    flake.paint(window, cx);
-                                }
-                            });
-                        },
-                    )
-                    .size_full(),
-                )
-            },
-        )
-        .into_any_element()
-}
-
-/// The flurry that is in the air, if there is one.
-fn falling() -> Option<Flurry> {
-    let flurry = sky().flurry;
-    flurry.filter(|flurry| on() && flurry.age() < FLURRY)
-}
-
-/// How full the sky is, from 0 to 1.
-fn sky_at(t: f32) -> f32 {
-    let left = FLURRY.as_secs_f32() - t;
-    let part = (t / FILLS).min(left / CLEARS).clamp(0., 1.);
-    part * part * (3. - 2. * part)
-}
-
-/// Seconds until the snow has to be drawn again and not only moved: often
-/// while the sky fills and clears, seldom while it is full.
-fn next_look(t: f32) -> f32 {
-    const OFTEN: f32 = 1. / 10.;
-    let clears = FLURRY.as_secs_f32() - CLEARS;
-    if (FILLS..clears).contains(&t) {
-        (clears - t).clamp(OFTEN, 0.5)
-    } else {
-        OFTEN
-    }
+    drawn(id, cx, move |t, bounds, window, cx| {
+        if let Some(t) = t {
+            for flake in flakes(t, bounds.size.width.into(), bounds.size.height.into()) {
+                paint_flake(&flake, bounds, ink, window, cx);
+            }
+        }
+    })
 }
 
 /// The snow that has come to rest at the foot of an empty screen.
-pub fn drift(_: &'static str, cx: &App) -> AnyElement {
+pub fn drift(id: &'static str, cx: &App) -> AnyElement {
     let ink = ink(cx);
-    resting(cx, move |bounds, lying, window| {
-        paint_drift(bounds, lying, ink, window)
+    drawn(id, cx, move |t, bounds, window, _| {
+        paint_drift(bounds, lying(t), ink, window);
     })
 }
 
 /// The snow that has come to rest on something with round corners.
-pub fn cap(_: &'static str, radius: Pixels, cx: &App) -> AnyElement {
+pub fn cap(id: &'static str, radius: Pixels, cx: &App) -> AnyElement {
     let ink = if cx.product().preset.is_dark() {
         gpui::hsla(0.58, 0.35, 0.93, 0.92)
     } else {
         gpui::hsla(0.58, 0.55, 0.88, 1.)
     };
-    resting(cx, move |bounds, lying, window| {
-        paint_cap(bounds, radius.into(), lying, ink, window)
+    drawn(id, cx, move |t, bounds, window, _| {
+        paint_cap(bounds, radius.into(), lying(t), ink, window);
     })
 }
 
@@ -346,25 +208,41 @@ fn lying(t: Option<f32>) -> f32 {
     })
 }
 
-/// Snow that lies on its parent. It takes no click, and it asks for no frame:
-/// [`layer`] has the conversation drawn again while there is more to come.
+/// Something of snow over the whole of its parent, drawn again only while a
+/// flurry lasts. It takes no click.
 ///
-/// The Winter theme keeps it when the falling snow is switched off.
-fn resting(cx: &App, paint: impl Fn(Bounds<Pixels>, f32, &mut Window) + 'static) -> AnyElement {
-    let lies = on() || (season() && cx.product().preset.is_winter());
-    if !lies {
+/// The Winter theme keeps what lies when the falling snow is switched off.
+fn drawn(
+    id: &'static str,
+    cx: &App,
+    paint: impl Fn(Option<f32>, Bounds<Pixels>, &mut Window, &mut App) + Clone + 'static,
+) -> AnyElement {
+    if !on() && !(season() && cx.product().preset.is_winter()) {
         return gpui::Empty.into_any_element();
     }
-    let lying = lying(falling().map(|flurry| flurry.age().as_secs_f32()));
-    div()
-        .absolute()
-        .inset_0()
-        .child(
-            canvas(
-                |_, _, _| {},
-                move |bounds, (), window, _| paint(bounds, lying, window),
-            )
-            .size_full(),
+    let picture = move |t: Option<f32>| {
+        let paint = paint.clone();
+        canvas(
+            |_, _, _| {},
+            move |bounds, (), window, cx| paint(t, bounds, window, cx),
+        )
+        .size_full()
+    };
+    let ground = div().absolute().inset_0();
+    let flurry = sky().flurry;
+    let Some((at, number)) = flurry.filter(|(at, _)| at.elapsed() < FLURRY) else {
+        return ground.child(picture(None)).into_any_element();
+    };
+    ground
+        .with_animation(
+            gpui::SharedString::from(format!("{id}-{number}")),
+            // The whole length, always: the animation measures from its own
+            // start, and one that grows shorter with each frame is over at the
+            // half. The end is the line above, by the clock.
+            Animation::new(FLURRY).with_max_fps(30.),
+            // By the clock and not by the animation: another chat carries on
+            // where this one was.
+            move |ground, _| ground.child(picture(Some(at.elapsed().as_secs_f32()))),
         )
         .into_any_element()
 }
@@ -402,34 +280,15 @@ pub fn frost_rim(cx: &App) -> Vec<gpui::BoxShadow> {
     ]
 }
 
-/// One flake's way down, over and over. Points are its top left corner.
+/// One flake at one moment, from the top left corner.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Flake {
-    /// Where it comes in, just above the top.
-    from: (f32, f32),
-    /// How far it goes until it is just below the foot.
-    way: (f32, f32),
-    /// How much of the way is behind it when the clock of the flakes is at 0.
-    phase: f32,
-    seconds: f32,
-    /// Of its picture.
+    x: f32,
+    y: f32,
     size: f32,
     alpha: f32,
-    /// With its six arms.
-    arms: bool,
-    /// How far the picture turns on the way.
-    turn: f32,
-}
-
-impl Flake {
-    /// Where it is and how far it has turned after `part` of its way.
-    fn pose(&self, part: f32) -> (f32, f32, f32) {
-        (
-            self.from.0 + self.way.0 * part,
-            self.from.1 + self.way.1 * part,
-            self.turn * part,
-        )
-    }
+    /// Drawn with its six arms, turned this far.
+    arms: Option<f32>,
 }
 
 /// A number from 0 to 1 that is always the same for the same `n`.
@@ -440,94 +299,55 @@ pub(crate) fn unit(n: u32) -> f32 {
     ((n ^ (n >> 16)) >> 8) as f32 / (1 << 24) as f32
 }
 
-fn flakes(width: f32, height: f32) -> impl Iterator<Item = Flake> {
-    let count = (width * height / 11_000.).clamp(18., 90.) as u32;
-    (0..count).map(move |i| {
+fn flakes(t: f32, width: f32, height: f32) -> impl Iterator<Item = Flake> {
+    let count = (width * height / 7_000.).clamp(24., 130.) as u32;
+    (0..count).filter_map(move |i| {
         let of = |what: u32| unit(i * 8 + what);
-        // The near ones are larger, brighter and faster. More are far away.
-        let near = of(0) * of(0);
-        let arms = i % 6 == 3;
-        // In whole steps: GPUI keeps a picture of every size.
-        let size = if arms {
-            10. + (near * 3.).round() * 2.
-        } else {
-            (3. + (near * 5.).round()) * ROOM
-        };
-        let side = if of(6) < 0.5 { -1. } else { 1. };
-        // One wind for all of them, stronger on what is near.
-        let aside = height * (0.05 + 0.1 * near + 0.08 * (of(3) - 0.5));
-        let down = height + size;
-        Flake {
-            from: (of(2) * (width + aside.abs()) - aside.max(0.), -size),
-            way: (aside, down),
-            phase: of(1),
-            seconds: down / (42. + 58. * near + 16. * of(4)),
-            size,
-            alpha: 0.25 + 0.5 * near,
-            arms,
-            // The small ones once or twice around, to sway from side to side.
-            turn: if arms {
-                (of(5) - 0.5) * 5.
-            } else {
-                side * std::f32::consts::TAU * (1. + of(5))
-            },
+        // The near ones are larger, brighter and faster.
+        let near = of(0);
+        let life = 9.5 - 4. * near;
+        let born = of(1) * (FLURRY.as_secs_f32() - life);
+        let way = (t - born) / life;
+        if !(0. ..1.).contains(&way) {
+            return None;
         }
+        let arms = i % 7 == 3;
+        let size = if arms {
+            9. + 6. * near
+        } else {
+            2. + 3.2 * near
+        };
+        let sway = (t * (0.5 + of(3)) + of(4) * 6.).sin() * (6. + 14. * near);
+        Some(Flake {
+            x: of(2) * width + sway,
+            y: way * (height + size) - size,
+            size,
+            // Out of the sky and into the ground without a jump.
+            alpha: (0.35 + 0.4 * near) * (way * 12.).min(1.) * ((1. - way) * 9.).min(1.),
+            arms: arms.then(|| t * (of(5) - 0.5) * 1.6),
+        })
     })
 }
 
-/// The flakes as pictures that GPUI moves by its own clock.
-///
-/// That clock is at the same point of its round for everything, so a flake
-/// that is to be elsewhere on its way needs two: one goes from there to beyond
-/// the foot, the other comes from above to where the first began.
-fn flakes_in(
-    bounds: Bounds<Pixels>,
-    ink: Hsla,
-    window: &mut Window,
-    cx: &mut App,
-) -> Vec<AnyElement> {
-    let (width, height) = (bounds.size.width.into(), bounds.size.height.into());
-    if width < 40. || height < 40. {
-        return Vec::new();
-    }
-    let mut drawn = Vec::new();
-    for flake in flakes(width, height) {
-        let area = size(px(flake.size), px(flake.size));
-        // They stand in two opposite corners and are moved from there, so the
-        // layer they share is as large as the ground.
-        let corners = [
-            (bounds.origin, flake.phase),
-            (
-                bounds.bottom_right() - point(area.width, area.height),
-                flake.phase - 1.,
-            ),
-        ];
-        for (corner, part) in corners {
-            let pose = |part: f32| {
-                let (x, y, turned) = flake.pose(part);
-                let at: Point<Pixels> = bounds.origin + point(px(x), px(y));
-                Transformation::translate(at - corner).with_rotation(radians(turned))
-            };
-            let picture = if flake.arms {
-                svg().path("icons/snowflake.svg")
-            } else {
-                svg().data(DOT)
-            };
-            let mut picture = picture
-                .size(area.width)
-                .text_color(ink.opacity(flake.alpha))
-                .with_timed_transformation(
-                    TimedTransformation::new(Duration::from_secs_f32(flake.seconds))
-                        .from(pose(part))
-                        .to(pose(part + 1.))
-                        .with_max_fps(FRAMES),
-                )
-                .into_any_element();
-            picture.prepaint_as_root(corner, area.into(), window, cx);
-            drawn.push(picture);
-        }
-    }
-    drawn
+fn paint_flake(flake: &Flake, bounds: Bounds<Pixels>, ink: Hsla, window: &mut Window, cx: &App) {
+    let at = bounds.origin + point(px(flake.x), px(flake.y));
+    let area = Bounds::new(at, size(px(flake.size), px(flake.size)));
+    let colour = ink.opacity(flake.alpha);
+    let Some(turn) = flake.arms else {
+        window.paint_quad(fill(area, colour).corner_radii(px(flake.size / 2.)));
+        return;
+    };
+    let middle = area.center().scale(window.scale_factor());
+    let back = point(
+        gpui::ScaledPixels::from(0.) - middle.x,
+        gpui::ScaledPixels::from(0.) - middle.y,
+    );
+    let turned = TransformationMatrix::unit()
+        .translate(middle)
+        .rotate(Radians(turn))
+        .translate(back);
+    // Decoration: a flake that cannot be drawn is a flake less.
+    let _ = window.paint_svg(area, "icons/snowflake.svg".into(), None, turned, colour, cx);
 }
 
 /// What lies at the foot, `lying` of the way to its full height.
@@ -619,64 +439,18 @@ pub(crate) mod tests {
     #[test]
     fn a_flurry_begins_and_ends_with_an_empty_sky() {
         let end = FLURRY.as_secs_f32();
-        assert_eq!((sky_at(0.), sky_at(end)), (0., 0.));
-        assert_eq!((sky_at(FILLS), sky_at(end - CLEARS)), (1., 1.));
-    }
-
-    #[test]
-    fn a_flake_comes_from_above_and_leaves_below() {
-        for (width, height) in [(300., 200.), (900., 700.), (2500., 1300.)] {
-            let all: Vec<_> = flakes(width, height).collect();
-            assert!((18..=90).contains(&all.len()));
-            for flake in &all {
-                let (left, top, _) = flake.pose(0.);
-                assert!(top <= -flake.size, "{flake:?}");
-                assert!(flake.pose(1.).1 >= height, "{flake:?}");
-                assert!(
-                    left <= width && flake.pose(1.).0 >= -flake.size,
-                    "{flake:?}"
-                );
-                assert!(flake.seconds > 1. && (0. ..=0.75).contains(&flake.alpha));
+        assert_eq!(flakes(-0.1, 900., 700.).count(), 0);
+        assert_eq!(flakes(end + 0.01, 900., 700.).count(), 0);
+        let mut most = 0;
+        for step in 0..200 {
+            let t = end * step as f32 / 200.;
+            for flake in flakes(t, 900., 700.) {
+                assert!((0. ..=0.75).contains(&flake.alpha), "{flake:?}");
+                assert!(flake.y <= 700. && flake.x > -30. && flake.x < 930.);
             }
-            // Every size is a picture that is kept.
-            let mut sizes: Vec<_> = all.iter().map(|f| (f.size as u32, f.arms)).collect();
-            sizes.sort_unstable();
-            sizes.dedup();
-            assert!(sizes.len() <= 10, "{sizes:?}");
+            most = most.max(flakes(t, 900., 700.).count());
         }
-    }
-
-    #[test]
-    fn a_flurry_is_mostly_moved_and_seldom_drawn() {
-        let (mut t, mut drawn) = (0., 0);
-        while t < FLURRY.as_secs_f32() {
-            t += next_look(t);
-            drawn += 1;
-        }
-        // At thirty a second it was six hundred.
-        assert!(drawn <= 90, "{drawn}");
-    }
-
-    #[test]
-    fn behind_another_window_the_sky_clears_softly() {
-        let after = |age: u64, lasts: bool| {
-            let mut flurry = Flurry {
-                began: Instant::now(),
-                skipped: Duration::from_secs(age),
-                number: 1,
-                lasts,
-            };
-            let before = flurry.age().as_secs();
-            flurry.clear();
-            assert!(!flurry.lasts);
-            (before, flurry.age().as_secs())
-        };
-        assert_eq!((after(0, false), after(5, false)), ((0, 17), (5, 17)));
-        // Already clearing, or over: not a moment longer.
-        assert_eq!((after(19, false), after(30, false)), ((19, 19), (30, 30)));
-        // Snow that lasts is at its fullest after an hour, and clears too.
-        assert_eq!(after(3600, true), (17, 17));
-        assert_eq!(sky_at(full().as_secs_f32()), 1.);
+        assert!((20..=75).contains(&most), "{most} at once");
     }
 
     #[test]
