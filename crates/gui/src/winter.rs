@@ -8,6 +8,7 @@
 //! another window comes to the front the sky clears.
 //!
 //! The Winter theme is worn for the same weeks: see [`Preset::is_winter`].
+//! With it the snow goes on falling for as long as Velo is in front.
 //!
 //! None of it moves with reduced motion, during a call or in battery saver.
 //!
@@ -61,11 +62,22 @@ struct Flurry {
     skipped: Duration,
     /// A new one is a new animation.
     number: u64,
+    /// It stays at its fullest until [`Flurry::clear`].
+    lasts: bool,
 }
 
 impl Flurry {
     fn age(&self) -> Duration {
-        self.began.elapsed() + self.skipped
+        let age = self.began.elapsed() + self.skipped;
+        if self.lasts { age.min(full()) } else { age }
+    }
+
+    /// Leave out all but the end.
+    fn clear(&mut self) {
+        let age = self.age();
+        self.began = Instant::now();
+        self.skipped = age.max(full());
+        self.lasts = false;
     }
 }
 
@@ -110,26 +122,44 @@ pub fn asked_for(text: &str) -> bool {
         .any(|sign| text.contains(*sign))
 }
 
-/// Let it snow for a while, now.
+/// Let it snow for a while, now. In the Winter theme, until something else
+/// comes to the front.
 pub fn snow(cx: &App) {
-    if !on() || cx.reduce_motion() || !crate::motion::continuous(crate::motion::level()) {
-        return;
+    if fall(cx) && !crate::labs::current().no_taskbar_snow {
+        crate::platform::snow::fall();
     }
-    if crate::platform::snow::saving_power() {
-        return;
+}
+
+/// Snow in the window. Whether there may be any.
+fn fall(cx: &App) -> bool {
+    if !on() || !moves(cx) {
+        return false;
     }
     let mut sky = sky();
     sky.greeted = true;
-    sky.count += 1;
-    sky.flurry = Some(Flurry {
-        began: Instant::now(),
-        skipped: Duration::ZERO,
-        number: sky.count,
-    });
-    drop(sky);
-    if !crate::labs::current().no_taskbar_snow {
-        crate::platform::snow::fall();
+    // Snow that lasts is there already, and would begin again from nothing.
+    if sky.flurry.is_none_or(|flurry| !flurry.lasts) {
+        sky.count += 1;
+        sky.flurry = Some(Flurry {
+            began: Instant::now(),
+            skipped: Duration::ZERO,
+            number: sky.count,
+            lasts: cx.product().preset.is_winter(),
+        });
     }
+    true
+}
+
+/// Whether anything may move that nobody waits for.
+fn moves(cx: &App) -> bool {
+    !cx.reduce_motion()
+        && crate::motion::continuous(crate::motion::level())
+        && !crate::platform::snow::saving_power()
+}
+
+/// From the first flake to the moment before the sky clears.
+fn full() -> Duration {
+    FLURRY - Duration::from_secs_f32(CLEARS)
 }
 
 /// Show what was just chosen: a flurry from its first flake, or none.
@@ -142,13 +172,8 @@ pub fn show(cx: &App) {
 /// follows it.
 pub fn clear_up() {
     if let Some(flurry) = &mut sky().flurry {
-        flurry.skipped += left_out(flurry.age());
+        flurry.clear();
     }
-}
-
-/// How much of a flurry of this age to leave out, to come to its end.
-fn left_out(age: Duration) -> Duration {
-    (FLURRY - Duration::from_secs_f32(CLEARS)).saturating_sub(age)
 }
 
 /// Seconds until the day after this moment, and one to be past midnight.
@@ -199,6 +224,8 @@ pub fn greet(cx: &App) {
 pub fn welcome_back(away: Duration, cx: &App) {
     if away >= AWAY {
         snow(cx);
+    } else if cx.product().preset.is_winter() {
+        fall(cx);
     }
 }
 
@@ -211,20 +238,35 @@ pub fn hush() {
 
 /// The snow of a conversation, for behind its messages.
 pub fn layer(id: &'static str, cx: &App) -> AnyElement {
-    let Some(flurry) = falling() else {
+    let Some(mut flurry) = falling() else {
         return gpui::Empty.into_any_element();
     };
+    if flurry.lasts && !(cx.product().preset.is_winter() && moves(cx)) {
+        // Another theme, or battery saver came on.
+        clear_up();
+        flurry.clear();
+    }
     let ink = ink(cx);
     let t = flurry.age().as_secs_f32();
+    // The end is in `falling`, by the clock. This one only says when to look
+    // again.
+    let mut looks = Animation::new(FLURRY + Duration::from_secs(1));
+    let look = if flurry.lasts && flurry.age() == full() {
+        // The flakes go round by themselves. Is battery saver on by now?
+        5.
+    } else {
+        next_look(t)
+    };
+    if flurry.lasts {
+        looks = looks.repeat();
+    }
     div()
         .absolute()
         .inset_0()
         .overflow_hidden()
         .with_animation(
-            gpui::SharedString::from(format!("{id}-{}", flurry.number)),
-            // The end is in `falling`, by the clock. This one only says when
-            // to look again.
-            Animation::new(FLURRY + Duration::from_secs(1)).with_max_fps(1. / next_look(t)),
+            gpui::SharedString::from(format!("{id}-{}-{}", flurry.number, flurry.lasts)),
+            looks.with_max_fps(1. / look),
             move |ground, _| {
                 let ink = ink.opacity(sky_at(flurry.age().as_secs_f32()));
                 ground.child(
@@ -263,7 +305,7 @@ fn sky_at(t: f32) -> f32 {
 /// Seconds until the snow has to be drawn again and not only moved: often
 /// while the sky fills and clears, seldom while it is full.
 fn next_look(t: f32) -> f32 {
-    const OFTEN: f32 = 1. / 15.;
+    const OFTEN: f32 = 1. / 10.;
     let clears = FLURRY.as_secs_f32() - CLEARS;
     if (FILLS..clears).contains(&t) {
         (clears - t).clamp(OFTEN, 0.5)
@@ -612,18 +654,29 @@ pub(crate) mod tests {
             drawn += 1;
         }
         // At thirty a second it was six hundred.
-        assert!(drawn <= 110, "{drawn}");
+        assert!(drawn <= 90, "{drawn}");
     }
 
     #[test]
     fn behind_another_window_the_sky_clears_softly() {
-        let after = |age: u64| {
-            let age = Duration::from_secs(age);
-            (age + left_out(age)).as_secs()
+        let after = |age: u64, lasts: bool| {
+            let mut flurry = Flurry {
+                began: Instant::now(),
+                skipped: Duration::from_secs(age),
+                number: 1,
+                lasts,
+            };
+            let before = flurry.age().as_secs();
+            flurry.clear();
+            assert!(!flurry.lasts);
+            (before, flurry.age().as_secs())
         };
-        assert_eq!((after(0), after(5)), (17, 17));
+        assert_eq!((after(0, false), after(5, false)), ((0, 17), (5, 17)));
         // Already clearing, or over: not a moment longer.
-        assert_eq!((after(19), after(30)), (19, 30));
+        assert_eq!((after(19, false), after(30, false)), ((19, 19), (30, 30)));
+        // Snow that lasts is at its fullest after an hour, and clears too.
+        assert_eq!(after(3600, true), (17, 17));
+        assert_eq!(sky_at(full().as_secs_f32()), 1.);
     }
 
     #[test]
