@@ -14,6 +14,9 @@ use std::time::Duration;
 
 // Change alongside the highlights. A maintenance build without new copy stays quiet.
 const RELEASE: &str = env!("CARGO_PKG_VERSION");
+/// Every release has a name. This file is where it is given, for the window
+/// and for the release itself.
+const CODE_NAME: &str = include_str!("../../../../packaging/release/CODE_NAME");
 const EXIT: Duration = Duration::from_millis(165);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -184,7 +187,7 @@ pub(super) fn render(
                     div()
                         .text_size(m.text_small())
                         .text_color(t.primary)
-                        .child(format!("Velo {RELEASE}")),
+                        .child(format!("Velo {RELEASE} · {}", CODE_NAME.trim())),
                 ),
         )
         .child(

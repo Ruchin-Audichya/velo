@@ -38,6 +38,9 @@ pub fn run() {
         // Unattended: what a package manager or "Installed apps" asks for.
         let result = if uninstall {
             system::uninstall(false, &|_| {})
+        } else if args.iter().any(|a| a == "--after-close") {
+            // Velo updating itself, after its window was closed.
+            system::update_after_close()
         } else {
             system::install(None, &|_| {})
         };

@@ -697,6 +697,8 @@ translation! {
     UpdateChecksHint => "每天一次，在 GitHub 上检查。不会发送有关你或账号的任何信息。";
     UpdateDownloads => "自动下载更新";
     UpdateDownloadsHint => "每个更新都会先校验再等待，只有在你同意后才安装。";
+    UpdateByItself => "自动更新";
+    UpdateByItselfHint => "新版本会在后台下载并校验，在你关闭 Velo 窗口后安装。";
     HideTranscript => "隐藏文字";
     Transcribe => "显示为文字";
     TranscriptWaiting => "等待转写…";
@@ -965,6 +967,7 @@ sentences! {
     update_downloading => "正在下载 Velo {version}";
     seconds_left => "剩余约 {seconds} 秒";
     update_ready => "Velo {version} 已可安装。";
+    update_when_closed => "Velo {version} 已就绪，关闭窗口后将自动安装。";
     confirm_delete_chat => "删除与 {name} 的聊天？";
     confirm_clear_chat => "清空与 {name} 的聊天？";
     palette_settings => "设置：{name}";

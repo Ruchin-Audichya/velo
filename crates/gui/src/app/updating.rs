@@ -21,7 +21,7 @@ impl WhatsAppApp {
             let _ = entity.update(cx, |app, cx| {
                 app.update = match answer {
                     Ok(Some(release)) => {
-                        if !asked && crate::labs::current().download_updates {
+                        if !asked && !crate::labs::current().manual_updates {
                             app.update = UpdateState::Available(release);
                             app.download_update(false, cx);
                             return;
@@ -148,6 +148,12 @@ impl WhatsAppApp {
                 self.update = UpdateState::Ready(downloaded.clone());
                 if then_install {
                     self.apply_update(downloaded, cx);
+                } else if crate::updates::installs_by_itself() {
+                    self.notify_user(
+                        crate::tr!(update_when_closed, version),
+                        notices::Tone::Info,
+                        cx,
+                    );
                 } else {
                     self.notify_user(crate::tr!(update_ready, version), notices::Tone::Info, cx);
                 }
@@ -162,6 +168,25 @@ impl WhatsAppApp {
             }
         }
         cx.notify();
+    }
+
+    /// The window is closing: a waiting update goes in now, when nobody is
+    /// looking at Velo. Not under a call, which outlives the window.
+    pub fn install_update_on_close(&mut self, cx: &mut Context<Self>) {
+        let UpdateState::Ready(downloaded) = &self.update else {
+            return;
+        };
+        if crate::labs::current().manual_updates || !crate::updates::installs_by_itself() {
+            return;
+        }
+        let downloaded = downloaded.clone();
+        let calls = self.call_state(cx);
+        if calls.stage().is_some() || calls.waiting().is_some() {
+            return;
+        }
+        if let Err(error) = crate::updates::install_after_close(&downloaded) {
+            log::warn!("the update was not installed: {error}");
+        }
     }
 
     /// Hand a checked download to whatever installs it. Never under a call:
@@ -192,6 +217,9 @@ impl WhatsAppApp {
                     }
                     Ok(Applied::HandedOver) => {
                         app.notify_user(crate::tr!(UpdateHandedOver), notices::Tone::Info, cx);
+                        // The installer closes this window next, which must not
+                        // start a second one.
+                        app.update = UpdateState::Available(release);
                     }
                     Err(error) => {
                         app.notify_user(

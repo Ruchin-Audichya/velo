@@ -170,6 +170,38 @@ pub fn install(options: Option<Options>, progress: &dyn Fn(Step)) -> Result<(), 
     Ok(())
 }
 
+/// Update a Velo whose window has just closed, with nobody watching. A window
+/// that is open again by then is somebody using Velo: it is left alone, and
+/// the update waits for the next time. The background service brings messages
+/// while no window is open, so if it was running it runs again afterwards,
+/// the new one or, where the update did not go in, the old one.
+pub fn update_after_close() -> Result<(), String> {
+    let mut waited = 0;
+    while is_running(&[WINDOW_EXE])? {
+        waited += 1;
+        if waited > 20 {
+            return Err("Velo's window is open.".into());
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    // "Quit" in the tray closes the window and then the service. Let that
+    // finish, so that a Velo somebody quit is not brought back.
+    std::thread::sleep(Duration::from_secs(2));
+    if is_running(&[WINDOW_EXE])? {
+        return Err("Velo's window is open.".into());
+    }
+    let service = velo_ipc::IpcClient::connect().is_ok();
+    let result = install(None, &|_| {});
+    if service {
+        std::process::Command::new(install_dir().join(DAEMON_EXE))
+            .current_dir(install_dir())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Could not start Velo's background service again: {e}"))?;
+    }
+    result
+}
+
 /// Data folders "remove local data" could not delete, for the finish screen
 /// to name instead of saying everything is gone.
 static LEFT_BEHIND: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
@@ -366,7 +398,10 @@ fn wait_for_exit() -> Result<bool, String> {
 /// Whether a Velo window or daemon is still running, from any copy: the swap
 /// must not start while one can hold a file or answer on the pipe.
 fn velo_is_running() -> Result<bool, String> {
-    let names = [WINDOW_EXE, DAEMON_EXE, LEGACY_EXES[0], LEGACY_EXES[1]];
+    is_running(&[WINDOW_EXE, DAEMON_EXE, LEGACY_EXES[0], LEGACY_EXES[1]])
+}
+
+fn is_running(names: &[&str]) -> Result<bool, String> {
     let out = std::process::Command::new("tasklist")
         .args(["/FO", "CSV", "/NH"])
         .creation_flags(CREATE_NO_WINDOW)

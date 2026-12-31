@@ -697,6 +697,8 @@ translation! {
     UpdateChecksHint => "Una volta al giorno, su GitHub. Non viene inviato nulla su di te o sul tuo account.";
     UpdateDownloads => "Scarica gli aggiornamenti da solo";
     UpdateDownloadsHint => "Ognuno viene controllato, poi aspetta. Si installa solo quando lo dici tu.";
+    UpdateByItself => "Aggiorna da solo";
+    UpdateByItselfHint => "La nuova versione arriva in secondo piano, viene controllata e si installa quando chiudi la finestra di Velo.";
     HideTranscript => "Nascondi il testo";
     Transcribe => "Mostra come testo";
     TranscriptWaiting => "In attesa di trascrizione…";
@@ -965,6 +967,7 @@ sentences! {
     update_downloading => "Download di Velo {version}";
     seconds_left => "~{seconds} s rimasti";
     update_ready => "Velo {version} è pronto da installare.";
+    update_when_closed => "È arrivato Velo {version}. Si installa quando chiudi la finestra.";
     confirm_delete_chat => "Eliminare la chat con {name}?";
     confirm_clear_chat => "Svuotare questa chat con {name}?";
     palette_settings => "Impostazioni: {name}";
