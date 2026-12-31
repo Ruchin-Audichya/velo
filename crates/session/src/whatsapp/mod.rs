@@ -3000,7 +3000,14 @@ impl WhatsAppClient {
                 }
             }
         }
-        let notification_allowed = notification_allowed && already_read == Some(false);
+        // One decision for the attached window, other accounts and the tray.
+        // The message stays unread and available in its conversation.
+        let notification_allowed = notification_allowed
+            && already_read == Some(false)
+            && !velo_chat_store::suppress_private_alert(msg);
+        if !notification_allowed {
+            notification_title = None;
+        }
 
         let _ = ui_tx.send(UiEvent::MessageReceived {
             chat_jid,

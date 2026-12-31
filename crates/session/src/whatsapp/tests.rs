@@ -3597,6 +3597,64 @@ async fn ensure_coalesces_demands_and_upgrades_need_bytes() {
 }
 
 #[tokio::test]
+async fn view_once_caption_and_thumbnail_never_request_a_desktop_alert() {
+    let (store, client) = test_session("view-once-alerts").await;
+    let (tx, mut rx) = super::ui_queue::channel(
+        Arc::new(tokio::sync::Notify::new()),
+        Arc::new(super::ui_queue::HistoryBudget::new()),
+    );
+    let photo = |once| {
+        let mut image = wa::message::ImageMessage::default();
+        image.caption = Some("synthetic caption".into());
+        image.mimetype = Some("image/jpeg".into());
+        image.jpeg_thumbnail = Some(vec![1, 2, 3]);
+        image.view_once = Some(once);
+        let mut msg = wa::Message::default();
+        msg.image_message = MessageField::some(image);
+        msg
+    };
+    let mut envelope = wa::message::FutureProofMessage::default();
+    envelope.message = MessageField::some(photo(false));
+    let mut wrapped = wa::Message::default();
+    wrapped.view_once_message_v2 = MessageField::some(envelope);
+    let mut outer = wa::message::FutureProofMessage::default();
+    outer.message = MessageField::some(wrapped);
+    let mut nested = wa::Message::default();
+    nested.group_mentioned_message = MessageField::some(outer);
+    for (id, timestamp, msg, allowed) in [
+        ("FLAG", 1_700_000_001, photo(true), false),
+        ("NESTED", 1_700_000_002, nested, false),
+        ("NORMAL", 1_700_000_003, photo(false), true),
+    ] {
+        feed(&store, incoming_in(TEST_GROUP, msg.clone(), id, timestamp)).await;
+        WhatsAppClient::handle_inbound_message(
+            &msg,
+            &live_info(TEST_GROUP, TEST_PEER, Some("Example"), id, timestamp),
+            &client,
+            &tx,
+            &book_with(&store),
+            true,
+        )
+        .await;
+        let Ok(velo_core::UiEvent::MessageReceived {
+            message,
+            notification_allowed,
+            notification_title,
+            ..
+        }) = rx.try_recv()
+        else {
+            panic!("missing message {id}");
+        };
+        assert_eq!(message.id, id);
+        assert!(!message.is_read);
+        assert_eq!(notification_allowed, allowed, "{id}");
+        if !allowed {
+            assert!(notification_title.is_none());
+        }
+    }
+}
+
+#[tokio::test]
 async fn phone_read_live_replay_does_not_notify_but_new_message_does() {
     let (chat_store, client) = test_session("read-replay-notification").await;
     let (ui_tx, mut ui_rx) = super::ui_queue::channel(

@@ -173,6 +173,44 @@ pub(crate) fn unwrap_once(base: &wa::Message) -> Option<&wa::Message> {
         })
 }
 
+/// Whether a desktop alert could disclose a one-time message. Check each
+/// envelope before normalization loses the marker. Unknown depth stays quiet.
+pub fn suppress_private_alert(mut msg: &wa::Message) -> bool {
+    for _ in 0..=32 {
+        if msg.view_once_message.is_set()
+            || msg.view_once_message_v2.is_set()
+            || msg.view_once_message_v2_extension.is_set()
+            || msg
+                .image_message
+                .as_option()
+                .is_some_and(|m| m.view_once == Some(true))
+            || msg
+                .video_message
+                .as_option()
+                .is_some_and(|m| m.view_once == Some(true))
+            || msg
+                .ptv_message
+                .as_option()
+                .is_some_and(|m| m.view_once == Some(true))
+            || msg
+                .audio_message
+                .as_option()
+                .is_some_and(|m| m.view_once == Some(true))
+            || msg
+                .extended_text_message
+                .as_option()
+                .is_some_and(|m| m.view_once == Some(true))
+        {
+            return true;
+        }
+        let Some(inner) = unwrap_once(msg) else {
+            return false;
+        };
+        msg = inner;
+    }
+    true
+}
+
 /// Unwrap message containers using the same precedence for every consumer.
 /// Repeating the pass handles valid nested combinations (for example a group
 /// mention around an associated child around a future-proof poll).

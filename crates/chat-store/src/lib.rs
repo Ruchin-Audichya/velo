@@ -58,7 +58,8 @@ pub use file_index::FileHit;
 pub use ledger::free_library_versions;
 pub use materialize::{
     is_control_only, message_kind, normalized_message, poll_creation_message,
-    sticker_reaction_target, supported_poll_creation_message, thread_reply_parent,
+    sticker_reaction_target, supported_poll_creation_message, suppress_private_alert,
+    thread_reply_parent,
 };
 pub use queries::MessageReadState;
 pub use store::ChatStore;
