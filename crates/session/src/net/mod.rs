@@ -172,4 +172,31 @@ mod image_budget_tests {
             DownloadLimits::new(4 * 1024 * 1024, 4 * 1024 * 1024)
         );
     }
+
+    /// Both ways out need a TLS provider, which is a feature of the library.
+    /// Left out, everything builds and every other test passes, and Velo says
+    /// "connecting" for ever.
+    ///
+    /// Port 9 of this computer: nothing answers there, and a refusal is the
+    /// answer that is wanted. The provider is asked for before the dialling.
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn a_secure_connection_has_a_tls_provider() {
+        use whatsapp_rust::transport::{TokioWebSocketTransportFactory, TransportFactory as _};
+
+        let refused = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime")
+            .block_on(async {
+                TokioWebSocketTransportFactory::new()
+                    .with_url("wss://127.0.0.1:9")
+                    .create_transport()
+                    .await
+                    .err()
+                    .expect("nobody listens there")
+            });
+        let why = format!("{refused:#}");
+        assert!(!why.contains("crypto provider"), "{why}");
+    }
 }

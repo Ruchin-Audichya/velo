@@ -1,0 +1,130 @@
+# Does Velo reach WhatsApp?
+#
+# The one thing no other check asks. A library left without its TLS provider
+# built, passed every test and could never connect. So this starts the
+# background service with an empty profile and waits until WhatsApp hands it a
+# code to link with. There is no account in it, nothing is linked, and the code
+# is never written down.
+#
+# With the number of a Publish run it tries that run's finished packages.
+# Without one it builds the service itself.
+name: Connection check
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_run:
+        description: The Publish run whose checked packages to try (empty builds from the branch)
+        default: ""
+        type: string
+  pull_request:
+    paths:
+      - ".github/workflows/connection-check.yml"
+      - "crates/session/Cargo.toml"
+      - "Cargo.lock"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  connect:
+    name: Reaches WhatsApp (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux, os: ubuntu-latest, file: "velo-*-linux-x86_64.tar.gz" }
+          - { name: windows, os: windows-latest, file: "Velo-*-x64-portable.zip" }
+          - { name: macos, os: macos-15, file: "Velo-*-macos-arm64.zip" }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !inputs.publish_run }}
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        if: ${{ !inputs.publish_run }}
+        with:
+          toolchain: "1.100.0"
+      - name: Install protoc (Windows)
+        if: ${{ !inputs.publish_run && runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          $version = "36.2"
+          $zip = Join-Path $env:RUNNER_TEMP "protoc-$version-win64.zip"
+          Invoke-WebRequest -Uri "https://github.com/protocolbuffers/protobuf/releases/download/v$version/protoc-$version-win64.zip" -OutFile $zip
+          # Match the SHA-256 digest published for the pinned release asset.
+          $expectedHash = "f0c128dc0d8492eceece83bb459a4c0e316764b929ffbf1aa416357fd644edd3"
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expectedHash) {
+            throw "SHA-256 mismatch for protoc $version"
+          }
+          $dir = Join-Path $env:RUNNER_TEMP "protoc"
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $dir "bin")
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        if: ${{ !inputs.publish_run && runner.os != 'Windows' }}
+        with:
+          tool: protoc
+      - name: Libraries the service needs (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev
+      - name: Build the service
+        if: ${{ !inputs.publish_run }}
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          cargo build --locked -p velo-daemon -p velo-cli
+          mkdir -p programs
+          cp target/debug/velod* target/debug/velo-cli* programs/
+      - name: Take the packed service
+        if: ${{ inputs.publish_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ inputs.publish_run }}
+          FILE: ${{ matrix.file }}
+        run: |
+          gh run download "$RUN" --name checked-files --dir packed
+          mkdir -p programs
+          package=$(find packed -name "$FILE" | head -1)
+          [[ -n "$package" ]] || { echo "No $FILE in run $RUN" >&2; exit 1; }
+          echo "Trying $(basename "$package")"
+          case "$package" in
+            *.tar.gz) tar -xzf "$package" -C programs ;;
+            *) 7z x -y -oprograms "$package" > /dev/null || unzip -q "$package" -d programs ;;
+          esac
+      - name: Wait for a code from WhatsApp
+        env:
+          VELOD_HEADLESS: "1"
+          RUST_LOG: info
+        run: |
+          velod=$(find "$PWD/programs" -type f \( -name velod -o -name velod.exe \) | head -1)
+          cli=$(find "$PWD/programs" -type f \( -name velo-cli -o -name velo-cli.exe \) | head -1)
+          [[ -n "$velod" && -n "$cli" ]] || { echo "No velod or velo-cli" >&2; exit 1; }
+          chmod +x "$velod" "$cli"
+          "$velod" > velod.log 2>&1 &
+          service=$!
+          got=no
+          for _ in $(seq 40); do
+            sleep 3
+            # The answer holds the code, so it goes nowhere but into this test.
+            if "$cli" --json auth 2> /dev/null | grep -qE '"qr_ascii": *"'; then
+              got=yes
+              break
+            fi
+          done
+          kill "$service" 2> /dev/null || true
+          if [[ $got == yes ]]; then
+            echo "WhatsApp answered with a code to link with." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "No code from WhatsApp after two minutes." >&2
+          grep -iE 'error|warn|fail' velod.log | cut -c1-300 | tail -40 >&2 || true
+          exit 1
