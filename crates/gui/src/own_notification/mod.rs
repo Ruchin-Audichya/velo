@@ -118,14 +118,13 @@ pub fn ring(call: Call, cx: &App) -> bool {
     {
         return false;
     }
-    let notifications = cx.global::<Notifications>();
-    let departures = notifications.departures;
-    let delivery = notifications.delivery.clone();
+    let delivery = cx.global::<Notifications>().delivery.clone();
     cx.spawn(async move |cx| {
         let _guard = delivery.lock().await;
-        let shown = match here(departures, cx).await {
+        // Whichever account is shown: a call is rung for all of them.
+        let shown = match here(None, cx).await {
             Ok(Some(cards)) => cards.update(cx, |cards, window, cx| cards.ring(call, window, cx)),
-            Ok(None) => Ok(()),
+            Ok(None) => return,
             Err(error) => Err(error),
         };
         if let Err(error) = shown {
@@ -241,7 +240,7 @@ pub(crate) fn review(
 
 async fn receive(message: Message, departures: u64, cx: &mut AsyncApp) -> anyhow::Result<()> {
     let group = message.group;
-    let Some(window) = here(departures, cx).await? else {
+    let Some(window) = here(Some(departures), cx).await? else {
         return Ok(());
     };
     let sound = window.update(cx, |cards, window, cx| cards.receive(message, window, cx))?;
@@ -251,16 +250,21 @@ async fn receive(message: Message, departures: u64, cx: &mut AsyncApp) -> anyhow
     Ok(())
 }
 
-/// The window for the cards, made if this is the first one. `None` once the
-/// account that something was to be shown for has gone away.
-async fn here(departures: u64, cx: &mut AsyncApp) -> anyhow::Result<Option<WindowHandle<Cards>>> {
+/// The window for the cards, made if this is the first one. `None` when there
+/// is none to have, or an account went away since `departures` was read.
+async fn here(
+    departures: Option<u64>,
+    cx: &mut AsyncApp,
+) -> anyhow::Result<Option<WindowHandle<Cards>>> {
+    let still = |cx: &mut App| {
+        let all = cx.try_global::<Notifications>()?;
+        departures
+            .is_none_or(|then| then == all.departures)
+            .then(|| (all.open, all.home.clone()))
+    };
     let Some((open, home)) = cx.update(|cx| {
-        let notifications = cx.try_global::<Notifications>()?;
-        if notifications.departures != departures {
-            return None;
-        }
         desktop::set_width(cards::width(cx));
-        Some((notifications.open, notifications.home.clone()))
+        still(cx)
     }) else {
         return Ok(None);
     };
@@ -269,11 +273,7 @@ async fn here(departures: u64, cx: &mut AsyncApp) -> anyhow::Result<Option<Windo
         None => make(home, cx).await?,
     };
     // A different account may have taken over during either open.
-    let current = cx.update(|cx| {
-        cx.try_global::<Notifications>()
-            .is_some_and(|n| n.departures == departures)
-    });
-    Ok(current.then_some(window))
+    Ok(cx.update(still).map(|_| window))
 }
 
 async fn make(home: Home, cx: &mut AsyncApp) -> anyhow::Result<WindowHandle<Cards>> {
