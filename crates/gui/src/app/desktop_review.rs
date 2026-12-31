@@ -40,6 +40,7 @@
 //! with VELO_REVIEW_NOTIFICATION_REAL also in the corner of the screen.
 //! VELO_REVIEW_PILE shows messages of other chats as cards in the window: `one`,
 //! `flood`, `two`, `eight` or `kinds`, laid out with VELO_REVIEW_PILE_OPEN.
+//! VELO_REVIEW_SYSTEM_TITLE_BAR leaves the title bar to the window manager.
 //! VELO_REVIEW_WAITING puts invented files at the message box: `one`,
 //! `rotated`, `cropped`, `several`, `many`, `file`, `reply`, `offline`,
 //! `large`, `large-several` or `crop`. VELO_REVIEW_CLIP adds an MP4 file.
@@ -121,6 +122,7 @@ fn review_settings() -> ThemeSettings {
             |v| v.parse().unwrap(),
         ),
         reduce_transparency: std::env::var_os("VELO_REVIEW_OPAQUE").is_some(),
+        system_title_bar: std::env::var_os("VELO_REVIEW_SYSTEM_TITLE_BAR").is_some(),
         // VELO_REVIEW_MATERIAL and VELO_REVIEW_SEE_THROUGH take theme.json's ids.
         window_material: std::env::var("VELO_REVIEW_MATERIAL")
             .map_or_else(|_| Default::default(), |id| id.parse().unwrap()),

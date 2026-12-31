@@ -791,6 +791,18 @@ impl WhatsAppApp {
         });
     }
 
+    /// Leave the title bar to the window manager, or draw Velo's own.
+    pub fn set_system_title_bar(
+        &mut self,
+        system: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.update(cx, |settings, cx| {
+            settings.set_system_title_bar(system, window, cx)
+        });
+    }
+
     /// Choose what an ordinary theme's window is made of.
     pub fn set_window_material(
         &mut self,

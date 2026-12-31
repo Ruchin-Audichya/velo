@@ -217,6 +217,7 @@ translation! {
     Next => "التالي";
     GraphicsMotion => "الرسومات والحركة";
     ReduceTransparency => "تقليل الشفافية";
+    SystemTitleBar => "استخدام شريط عنوان النظام";
     WindowMaterialTitle => "شفافية النافذة";
     MaterialOff => "إيقاف";
     MaterialAcrylic => "أكريليك";

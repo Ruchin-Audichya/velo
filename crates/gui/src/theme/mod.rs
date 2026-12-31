@@ -147,6 +147,8 @@ pub struct ProductTheme {
     /// How much the interface moves.
     pub motion: crate::motion::MotionLevel,
     pub reduce_transparency: bool,
+    /// Whether the window manager was asked to draw the title bar.
+    pub system_title_bar: bool,
     /// The material chosen for ordinary themes, and how far it shows.
     pub window_material: window_material::WindowMaterial,
     pub see_through: window_material::SeeThrough,
@@ -221,6 +223,7 @@ impl ProductTheme {
             quick_reactions: settings.quick_reactions,
             motion: settings.motion,
             reduce_transparency: settings.reduce_transparency,
+            system_title_bar: settings.system_title_bar,
             window_material: settings.window_material,
             see_through: settings.see_through,
             window: None,
@@ -255,6 +258,7 @@ impl ProductTheme {
             quick_reactions: self.quick_reactions.clone(),
             motion: self.motion,
             reduce_transparency: self.reduce_transparency,
+            system_title_bar: self.system_title_bar,
             window_material: self.window_material,
             see_through: self.see_through,
             rail_expanded: self.rail_expanded,

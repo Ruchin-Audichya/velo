@@ -60,6 +60,7 @@ mod right_to_left;
 pub mod snow;
 pub mod startup;
 pub mod taskbar;
+pub mod title_bar;
 pub mod window_identity;
 
 pub use activity::application_is_active;

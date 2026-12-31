@@ -130,6 +130,7 @@ translation! {
     Next => "次へ";
     GraphicsMotion => "グラフィックと動き";
     ReduceTransparency => "透明効果を減らす";
+    SystemTitleBar => "システムのタイトルバーを使う";
     WindowMaterialTitle => "ウィンドウの透明度";
     MaterialOff => "オフ";
     MaterialAcrylic => "アクリル";

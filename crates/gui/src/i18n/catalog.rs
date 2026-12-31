@@ -216,6 +216,7 @@ catalog! {
     HappyNewYear => ("Happy New Year", "Feliz Ano Novo");
     GraphicsMotion => ("Graphics & Motion", "Gráficos e movimento");
     ReduceTransparency => ("Reduce transparency", "Reduzir transparência");
+    SystemTitleBar => ("Use the system title bar", "Usar a barra de título do sistema");
     WindowMaterialTitle => ("Window transparency", "Transparência da janela");
     MaterialOff => ("Off", "Desligada");
     MaterialAcrylic => ("Acrylic", "Acrílico");

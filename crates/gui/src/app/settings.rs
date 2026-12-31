@@ -208,6 +208,7 @@ impl SettingsState {
             || self.draft.quick_reactions != self.original.quick_reactions
             || self.draft.motion != self.original.motion
             || self.draft.reduce_transparency != self.original.reduce_transparency
+            || self.draft.system_title_bar != self.original.system_title_bar
             || self.draft.window_material != self.original.window_material
             || self.draft.see_through != self.original.see_through
             || self.draft.follow_system != self.original.follow_system
@@ -535,6 +536,22 @@ impl Settings {
             settings.draft.reduce_transparency = reduce;
             settings.save_choice(
                 |saved, draft| saved.reduce_transparency = draft.reduce_transparency,
+                crate::theme::config::save,
+            );
+        }
+        self.apply_draft(window, cx);
+    }
+
+    pub(super) fn set_system_title_bar(
+        &mut self,
+        system: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(settings) = &mut self.open {
+            settings.draft.system_title_bar = system;
+            settings.save_choice(
+                |saved, draft| saved.system_title_bar = draft.system_title_bar,
                 crate::theme::config::save,
             );
         }
@@ -1219,6 +1236,7 @@ mod tests {
                 s.draft.doodle_size = crate::theme::doodle::DoodleSize::Large;
             },
             |s: &mut SettingsState| s.draft.reduce_transparency = true,
+            |s: &mut SettingsState| s.draft.system_title_bar = true,
             |s: &mut SettingsState| {
                 s.draft.window_material = crate::theme::window_material::WindowMaterial::Glass
             },

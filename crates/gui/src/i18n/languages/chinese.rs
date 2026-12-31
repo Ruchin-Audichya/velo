@@ -130,6 +130,7 @@ translation! {
     Next => "下一个";
     GraphicsMotion => "图形与动效";
     ReduceTransparency => "降低透明度";
+    SystemTitleBar => "使用系统标题栏";
     WindowMaterialTitle => "窗口透明度";
     MaterialOff => "关闭";
     MaterialAcrylic => "亚克力";

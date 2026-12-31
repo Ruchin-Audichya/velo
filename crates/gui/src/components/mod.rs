@@ -91,4 +91,4 @@ pub(crate) use waiting_files::{
     WaitingFile, WaitingFiles, cut, draw, render_waiting_files, turned, waiting_height,
 };
 #[cfg(not(target_family = "wasm"))]
-pub use window_bar::render_window_bar;
+pub use window_bar::{draws_window_bar, render_window_bar};

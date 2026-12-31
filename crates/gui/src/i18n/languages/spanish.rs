@@ -130,6 +130,7 @@ translation! {
     Next => "Siguiente";
     GraphicsMotion => "Gráficos y movimiento";
     ReduceTransparency => "Reducir transparencia";
+    SystemTitleBar => "Usar la barra de título del sistema";
     WindowMaterialTitle => "Transparencia de la ventana";
     MaterialOff => "Desactivado";
     MaterialAcrylic => "Acrílico";
