@@ -484,7 +484,7 @@ fn look(ink: &Ink, said: &Said, cx: &App) -> Option<AnyElement> {
 }
 
 fn count(ink: &Ink, count: usize, cx: &App) -> Div {
-    div()
+    let pill = div()
         .flex_none()
         .h(ink.u(17.))
         .min_w(ink.u(17.))
@@ -494,10 +494,14 @@ fn count(ink: &Ink, count: usize, cx: &App) -> Div {
         .items_center()
         .justify_center()
         .bg(cx.theme().primary)
-        .text_color(cx.theme().primary_foreground)
-        .text_size(ink.metrics.text_meta())
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(crate::components::nav_rail::badge_label(count))
+        .text_color(cx.theme().primary_foreground);
+    crate::components::centred_count::centred_count(
+        pill,
+        crate::components::nav_rail::badge_label(count),
+        ink.metrics.text_meta(),
+        FontWeight::SEMIBOLD,
+        "pile-count",
+    )
 }
 
 fn face(who: &Person, size: Pixels, pile: &MessagePile, cx: &App) -> Avatar {

@@ -401,6 +401,27 @@ mod tests {
         assert!(!glyphs(&text_system, "आज की बैठक").contains(&0));
     }
 
+    /// Measured from the baseline: every count as high as another, or `1` and
+    /// `2` would stand at two heights, and a plus moves nothing but the width.
+    #[test]
+    fn a_count_is_measured_by_its_ink() {
+        use crate::components::centred_count::ink;
+
+        let text_system = a_page_with_its_fonts();
+        let font = gpui::font("IBM Plex Sans").bold();
+        let ink = |label| ink(&text_system, &font, gpui::px(100.), label);
+        let zero = ink("0").unwrap();
+        assert!(zero.top() < gpui::px(-50.) && zero.bottom() < gpui::px(10.));
+        for label in ["1", "2", "12", "99+"] {
+            let count = ink(label).unwrap();
+            let off = (count.center().y - zero.center().y).abs();
+            assert!(off < gpui::px(2.), "{label}: {count:?}");
+        }
+        assert_eq!(ink("99+").unwrap().top(), ink("99").unwrap().top());
+        assert!(ink("99+").unwrap().right() > ink("99").unwrap().right());
+        assert_eq!(ink(""), None);
+    }
+
     /// What a line of chat shapes to: the glyph ids, in order.
     ///
     /// Glyph 0 is `.notdef` — the tofu box — so this is the whole assertion

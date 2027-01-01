@@ -545,22 +545,19 @@ fn render_unread(
     Some(match unread {
         // Keyed by the count, so a new message makes the badge pop once.
         Unread::Count(count) => crate::motion::pop_in(
-            badge
-                .min_w(metrics.space_xxl())
-                .min_h(metrics.space_xxl())
-                .py(metrics.space_xxs())
-                .line_height(gpui::relative(1.0))
-                .px(metrics.space_sm())
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .font_features(crate::components::parts::tabular())
-                .text_size(metrics.text_meta())
-                .text_color(cx.theme().primary_foreground)
-                .child(
-                    div()
-                        .id("unread-label")
-                        .debug_selector(|| "unread-label".into())
-                        .child(format_count(*count)),
-                ),
+            crate::components::centred_count::centred_count(
+                badge
+                    .min_w(metrics.space_xxl())
+                    .min_h(metrics.space_xxl())
+                    .py(metrics.space_xxs())
+                    .line_height(gpui::relative(1.0))
+                    .px(metrics.space_sm())
+                    .text_color(cx.theme().primary_foreground),
+                format_count(*count),
+                metrics.text_meta(),
+                gpui::FontWeight::SEMIBOLD,
+                "unread-label",
+            ),
             gpui::ElementId::Name(format!("unread-pop-{jid}-{count}").into()),
         )
         .into_any_element(),
