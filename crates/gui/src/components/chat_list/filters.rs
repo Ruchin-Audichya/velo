@@ -10,6 +10,7 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 
 use crate::app::{ChatFilter, WhatsAppApp};
 use crate::components::ProductIcon;
+use crate::components::centred_count::centred_count;
 use crate::components::nav_rail::badge_label;
 use crate::theme::Metrics;
 
@@ -155,7 +156,7 @@ fn render_filter(
 }
 
 fn number(count: usize, metrics: Metrics, cx: &App) -> Div {
-    div()
+    let pill = div()
         .flex_none()
         .h(metrics.scaled(17.))
         .min_w(metrics.scaled(17.))
@@ -165,10 +166,14 @@ fn number(count: usize, metrics: Metrics, cx: &App) -> Div {
         .items_center()
         .justify_center()
         .bg(cx.theme().primary)
-        .text_color(cx.theme().primary_foreground)
-        .text_size(metrics.scaled(11.))
-        .font_weight(FontWeight::BOLD)
-        .child(badge_label(count))
+        .text_color(cx.theme().primary_foreground);
+    centred_count(
+        pill,
+        badge_label(count),
+        metrics.scaled(11.),
+        FontWeight::BOLD,
+        "filter-count",
+    )
 }
 
 /// The chosen filter reports its bounds in prepaint. A single layer beneath
