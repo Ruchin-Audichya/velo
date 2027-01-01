@@ -5,11 +5,14 @@ mod artwork;
 mod avatar;
 mod call_card;
 pub(crate) mod call_history;
+pub mod centred_count;
 mod chat_header;
 mod chat_item;
 mod chat_list;
 mod command_button;
+pub mod controls;
 mod conversation_search;
+pub mod count_badge;
 pub(crate) mod emoji_art;
 pub(crate) mod emoji_grid;
 mod emoji_only;
@@ -40,7 +43,8 @@ pub(crate) mod sticker_packs;
 pub mod voice_effects;
 mod waiting_files;
 #[cfg(not(target_family = "wasm"))]
-mod window_bar;
+pub mod window_bar;
+pub mod window_frame;
 
 /// A field to type into. Its text starts where the window's does.
 pub fn text_field(

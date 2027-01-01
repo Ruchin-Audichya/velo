@@ -79,6 +79,14 @@ impl Ticks {
             Some(glass) => (palette.muted_foreground, glass.sent_ground),
             None => (palette.bubble_tick(), palette.message_sent),
         };
+        // Without glass a list stands on the window's own ground.
+        let (rows, selected) = match glass {
+            Some(_) => (palette.sidebar, palette.list_active),
+            None => {
+                let frame = material::Frame::of(&palette);
+                (frame.ground, frame.selected)
+            }
+        };
         let off = |ground: Rgb| TickInks {
             delivered: palette.subtle_foreground,
             read: palette.read_tick(ground, palette.subtle_foreground),
@@ -92,8 +100,8 @@ impl Ticks {
                 read: sent_read,
             },
             background: off(palette.background),
-            sidebar: off(palette.sidebar),
-            list_active: off(palette.list_active),
+            sidebar: off(rows),
+            list_active: off(selected),
             picture: TickInks {
                 delivered: palette.on_scrim,
                 read: palette.picture_read_tick(sent_read, picture, palette.on_scrim),
@@ -107,6 +115,8 @@ impl Ticks {
 pub struct ProductTheme {
     pub palette: Palette,
     pub glass: Option<material::Glass>,
+    /// The solid colours of the window's ground and the rail's capsule.
+    pub frame: material::Frame,
     /// Delivered and read tick inks, precomputed for the grounds ticks use.
     pub ticks: Ticks,
     /// Links and mentions on a sent bubble, precomputed like the ticks.
@@ -207,6 +217,7 @@ impl ProductTheme {
             language_auto: settings.language_auto,
             fit,
             palette: drawn.palette,
+            frame: material::Frame::of(&drawn.palette),
             glass,
             ticks,
             sent_link,

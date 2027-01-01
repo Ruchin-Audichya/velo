@@ -10,7 +10,7 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 
 use crate::app::{ChatFilter, WhatsAppApp};
 use crate::components::ProductIcon;
-use crate::components::nav_rail::badge_label;
+use crate::components::count_badge::badge_label;
 use crate::theme::Metrics;
 
 const HEIGHT: f32 = 38.;

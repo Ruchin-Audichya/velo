@@ -1166,7 +1166,10 @@ impl WhatsAppApp {
                                     ),
                             )
                             .when(!showing_form, |el| {
-                                el.child(crate::components::text_field(&picker.input).w_full())
+                                el.child(crate::components::controls::search_field_on_page(
+                                    &picker.input,
+                                    cx,
+                                ))
                             }),
                     )
                     .children(form)

@@ -1,6 +1,7 @@
 //! The screen below the call overlay, cached independently of call pictures.
 
 use super::*;
+use crate::components::window_frame::framed_page;
 
 pub(super) struct Body {
     app: WeakEntity<WhatsAppApp>,
@@ -68,6 +69,7 @@ impl Render for Body {
                     Vec::new()
                 };
                 let switcher = entity.clone();
+                let layout = app.responsive_layout(window, cx);
                 let screen = match &app.app_state {
                     AppState::Loading if !app.arriving() => {
                         render_loading_view(cx).into_any_element()
@@ -113,16 +115,11 @@ impl Render for Body {
                         if let Some(view) = app.call_history_view.clone().filter(|_| app.calls_open)
                         {
                             app.note_visible_conversation(None, window, cx);
-                            let layout = app.responsive_layout(window, cx);
-                            div()
-                                .size_full()
-                                .flex()
-                                .child(crate::views::render_rail(app, entity.clone(), layout, cx))
-                                .child(crate::motion::fade_in(
-                                    div().flex_1().min_w_0().h_full().child(view),
-                                    "view-calls",
-                                ))
-                                .into_any_element()
+                            let calls = crate::motion::fade_in(
+                                div().flex_1().min_w_0().min_h_0().child(view),
+                                "view-calls",
+                            );
+                            beside_the_rail(app, calls, layout, cx)
                         } else if app.files_open {
                             app.note_visible_conversation(None, window, cx);
                             if app.files_view.is_none() {
@@ -131,17 +128,16 @@ impl Render for Body {
                                     crate::components::files_view::FilesView::new(owner, window, cx)
                                 }));
                             }
-                            let layout = app.responsive_layout(window, cx);
                             let files = app.files_view.clone().unwrap();
-                            div()
-                                .size_full()
-                                .flex()
-                                .child(crate::views::render_rail(app, entity.clone(), layout, cx))
-                                .child(crate::motion::fade_in(
-                                    div().flex_1().min_w_0().h_full().child(files),
-                                    "view-files",
-                                ))
-                                .into_any_element()
+                            let files = crate::motion::fade_in(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .min_h_0()
+                                    .child(framed_page(files, layout, cx)),
+                                "view-files",
+                            );
+                            beside_the_rail(app, files, layout, cx)
                         } else {
                             if app.shared_files_search.is_none() {
                                 use gpui_component::input::{InputEvent, InputState};
@@ -189,6 +185,17 @@ impl Render for Body {
                         render_logged_out_view(message, entity, cx).into_any_element()
                     }
                 };
+                // Before there is anything to list, the whole screen is what
+                // the window is for.
+                let screen = if app.arriving()
+                    || matches!(
+                        app.app_state,
+                        AppState::Connected | AppState::Offline | AppState::OfflineLoggedOut { .. }
+                    ) {
+                    screen
+                } else {
+                    framed_page(screen, layout, cx).into_any_element()
+                };
                 if others.is_empty() {
                     return screen;
                 }
@@ -204,6 +211,17 @@ impl Render for Body {
             })
             .unwrap_or_else(|_| div().into_any_element())
     }
+}
+
+/// A whole screen where the conversations are otherwise, with the rail.
+fn beside_the_rail(
+    app: &WhatsAppApp,
+    screen: impl IntoElement,
+    layout: ResponsiveLayout,
+    cx: &Context<WhatsAppApp>,
+) -> gpui::AnyElement {
+    let rail = crate::views::render_rail(app, cx.entity(), layout, cx);
+    crate::views::beside_rail(Some(rail), screen, layout).into_any_element()
 }
 
 #[cfg(test)]
@@ -834,6 +852,91 @@ pub(super) mod tests {
     }
 
     #[gpui::test]
+    fn the_frame_floats_evenly_on_the_window(cx: &mut gpui::TestAppContext) {
+        let (mut visual, app) = connected_app_fixture(cx);
+        for expanded in [false, true] {
+            for (w, h) in [(1200., 760.), (740., 450.)] {
+                app.update(&mut visual, |app, cx| {
+                    app.rail_expanded = expanded;
+                    cx.notify();
+                });
+                visual.simulate_resize(gpui::size(gpui::px(w), gpui::px(h)));
+                visual.update(|window, cx| window.draw(cx).clear(cx));
+                let layout = visual.update(|window, cx| {
+                    app.update(cx, |app, cx| app.responsive_layout(window, cx))
+                });
+                let gap = layout.frame_gap();
+                let near = |a: gpui::Pixels, b: gpui::Pixels| {
+                    assert!((a - b).abs() <= gpui::px(1.), "{a} is not {b} at {w}x{h}");
+                };
+                let row = visual.debug_bounds("title-row").expect("title row");
+                let logo = visual.debug_bounds("title-logo").expect("logo");
+                let rail = visual.debug_bounds("rail-capsule").expect("rail");
+                let page = visual.debug_bounds("page-window").expect("conversation");
+                assert_eq!(row.size.width, gpui::px(w));
+                near(logo.top() - row.top(), row.bottom() - logo.bottom());
+                near(rail.left(), gap);
+                near(rail.top(), row.bottom());
+                near(rail.bottom(), gpui::px(h) - gap);
+                near(page.top(), row.bottom());
+                near(page.right(), gpui::px(w) - gap);
+                near(page.bottom(), gpui::px(h) - gap);
+                // The logo stays where the closed rail's icons are.
+                if !cfg!(target_os = "macos") {
+                    near(logo.center().x, gap + layout.rail_radius());
+                }
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn a_phones_width_has_no_frame(cx: &mut gpui::TestAppContext) {
+        let (mut visual, _app) = connected_app_fixture(cx);
+        visual.simulate_resize(gpui::size(gpui::px(420.), gpui::px(840.)));
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        let row = visual.debug_bounds("title-row").expect("title row");
+        let page = visual.debug_bounds("page-window").expect("conversation");
+        assert!(visual.debug_bounds("rail-capsule").is_none());
+        assert_eq!(page.left(), gpui::px(0.));
+        assert_eq!(page.right(), gpui::px(420.));
+        assert_eq!(page.top(), row.bottom());
+        assert_eq!(page.bottom(), gpui::px(840.));
+    }
+
+    #[gpui::test]
+    fn a_phone_has_its_bar_at_the_foot_of_calls(cx: &mut gpui::TestAppContext) {
+        let (mut visual, app) = connected_app_fixture(cx);
+        visual.simulate_resize(gpui::size(gpui::px(420.), gpui::px(840.)));
+        app.update(&mut visual, |app, cx| app.open_call_history(cx));
+        visual.run_until_parked();
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        let calls = visual.debug_bounds("nav-calls").expect("the bar");
+        let list = visual.debug_bounds("calls-list").expect("the calls");
+        assert!(calls.top() >= list.bottom());
+        assert_eq!(list.size.width, gpui::px(420.));
+        assert!(visual.debug_bounds("page-window").is_none());
+    }
+
+    /// A pointer thrown into the corner of a maximised window closes it, so
+    /// the pressed cell has to reach further than the round button does.
+    #[cfg(target_os = "windows")]
+    #[gpui::test]
+    fn the_close_button_reaches_the_windows_corner(cx: &mut gpui::TestAppContext) {
+        let (mut visual, _app) = connected_app_fixture(cx);
+        for (w, h) in [(1200., 760.), (420., 840.)] {
+            visual.simulate_resize(gpui::size(gpui::px(w), gpui::px(h)));
+            visual.update(|window, cx| window.draw(cx).clear(cx));
+            let row = visual.debug_bounds("title-row").expect("title row");
+            let close = visual.debug_bounds("window-close").expect("close");
+            assert_eq!(close.top(), gpui::px(0.));
+            assert_eq!(close.right(), gpui::px(w));
+            assert_eq!(close.bottom(), row.bottom());
+            let maximize = visual.debug_bounds("window-maximize").expect("maximise");
+            assert_eq!(maximize.right(), close.left());
+        }
+    }
+
+    #[gpui::test]
     fn microphone_hover_reaches_the_picker_and_leaving_the_card_closes_it(
         cx: &mut gpui::TestAppContext,
     ) {
@@ -1403,7 +1506,10 @@ pub(super) mod tests {
                 .debug_bounds("nav-badge-nav-channels")
                 .expect("99+ badge");
             let label = cx.debug_bounds("nav-badge-label").expect("99+ label");
-            assert!(button.contains(&badge.origin) && button.contains(&badge.bottom_right()));
+            // Over the corner of the button, and still inside the rail.
+            assert!(badge.intersects(&button));
+            let rail = cx.debug_bounds("navigation-rail").expect("the rail");
+            assert!(rail.contains(&badge.origin) && rail.contains(&badge.bottom_right()));
             assert!(badge.contains(&label.origin) && badge.contains(&label.bottom_right()));
         }
         cx.update(|window, cx| {
@@ -1424,6 +1530,89 @@ pub(super) mod tests {
                 "badge must not block the tab button"
             )
         });
+    }
+
+    #[gpui::test]
+    fn a_number_stands_half_way_to_the_edge_of_the_rail(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        let mut added = 0;
+        for count in [2, 12, 120] {
+            app.update(&mut cx, |app, cx| {
+                for index in added..count {
+                    let mut channel = Chat::new(format!("channel{index}@newsletter"));
+                    channel.unread_count = 1;
+                    app.chats.push(Arc::new(channel));
+                }
+                cx.notify();
+            });
+            added = count;
+            cx.run_until_parked();
+            for width in [1000., 420.] {
+                cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(800.)));
+                app.update(&mut cx, |app, cx| {
+                    app.mobile_panel = crate::responsive::MobilePanel::ChatList;
+                    cx.notify();
+                });
+                cx.run_until_parked();
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+                let metrics =
+                    cx.update(|window, cx| *app.read(cx).responsive_layout(window, cx).metrics());
+                let rail = cx.debug_bounds("navigation-rail").expect("the rail");
+                let item = cx.debug_bounds("nav-channels").expect("the item");
+                let badge = cx
+                    .debug_bounds("nav-badge-nav-channels")
+                    .expect("the number");
+                let near = |a: gpui::Pixels, b: gpui::Pixels| {
+                    assert!(
+                        (a - b).abs() <= gpui::px(1.5),
+                        "{a} is not {b}, {count} at {width}"
+                    );
+                };
+                near(badge.size.height, metrics.rail_badge());
+                near(item.center().y - badge.top(), metrics.rail_badge_rise());
+                near(badge.right() - item.center().x, metrics.rail_badge_reach());
+                let ring = metrics.space_xxs();
+                assert!(badge.top() - ring >= rail.top());
+                assert!(badge.left() - ring >= rail.left());
+                assert!(badge.right() + ring <= rail.right() + gpui::px(0.5));
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn a_low_window_keeps_the_foot_of_the_rail_and_overlaps_nothing(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        for expanded in [false, true] {
+            app.update(&mut cx, |app, cx| {
+                app.rail_expanded = expanded;
+                cx.notify();
+            });
+            for height in [860., 650., 480., 320.] {
+                cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(height)));
+                cx.run_until_parked();
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+                let rail = cx.debug_bounds("rail-capsule").expect("the rail");
+                let settings = cx.debug_bounds("nav-settings").expect("Settings");
+                assert!(settings.bottom() <= rail.bottom(), "at {height}");
+                let mut above: Option<gpui::Bounds<gpui::Pixels>> = None;
+                for id in [
+                    "nav-chats",
+                    "nav-status",
+                    "nav-channels",
+                    "nav-communities",
+                    "nav-calls",
+                    "nav-files",
+                    "nav-labs",
+                ] {
+                    let item = cx.debug_bounds(id).expect("a place");
+                    if let Some(above) = above {
+                        assert!(item.top() > above.bottom(), "{id} at {height}");
+                        assert!((item.size.height - above.size.height).abs() <= gpui::px(1.));
+                    }
+                    above = Some(item);
+                }
+            }
+        }
     }
 
     fn one_pixel_png() -> Vec<u8> {
