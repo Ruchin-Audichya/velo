@@ -75,7 +75,9 @@ fn main() {
     #[cfg(windows)]
     if qa_mode() {
         if qa_app::isolated() {
-            open_the_window();
+            crate::platform::clocks();
+            crate::platform::watch_for_departure();
+            crate::platform::with_downloaded_fonts(open_the_window);
         }
         return;
     }
@@ -163,6 +165,8 @@ fn open_the_window() {
         // suits this screen is corrected by `window_placement` once the window
         // exists; this only chooses where the first frame appears.
         let remembered = crate::platform::window_state::load(cx);
+        #[cfg(windows)]
+        qa_app::trace("loaded", remembered);
         let window_bounds = remembered.map_or_else(
             || WindowBounds::Windowed(Bounds::centered(None, opening_size(cx), cx)),
             crate::platform::window_state::WindowState::opening_bounds,
@@ -176,6 +180,8 @@ fn open_the_window() {
         place.set(remembered);
         let place_at_quit = place.clone();
         cx.on_app_quit(move |cx| {
+            #[cfg(windows)]
+            qa_app::trace("quit_snapshot", place_at_quit.get());
             if let Some(state) = place_at_quit.get() {
                 crate::platform::window_state::Record::new(state, cx).save();
             }
@@ -207,14 +213,25 @@ fn open_the_window() {
         }
         #[cfg(windows)]
         let observed = place.clone();
+        #[cfg(windows)]
+        let (control, events) = qa_mode()
+            .then(crate::session::qa_channel)
+            .map(|(sender, events)| (sender.ui(), events))
+            .unzip();
         let opening = cx.open_window(options, move |window, cx| {
+            #[cfg(windows)]
+            qa_app::sample("before_placement", window);
             crate::platform::window_placement::keep_title_bar_on_screen(window);
+            #[cfg(windows)]
+            qa_app::sample("after_placement", window);
             let view = cx.new(WhatsAppApp::new);
             #[cfg(windows)]
-            if qa_mode() {
+            if let Some(events) = events {
                 view.update(cx, |app, cx| {
+                    app.set_notification_window(window.window_handle());
                     app.set_modal_window(window.window_handle());
                     app.remember_window_place(place, window, cx);
+                    app.qa_events(events, cx);
                     app.load_qa_chats(cx);
                 });
                 return cx.new(|cx| Root::new(view, window, cx));
@@ -284,8 +301,9 @@ fn open_the_window() {
                 Ok(_handle) => {
                     cx.update(|cx| cx.activate(true));
                     #[cfg(windows)]
-                    if qa_mode() {
-                        qa_app::serve(_handle.into(), cx, remembered, observed).await;
+                    if let Some(sender) = control {
+                        let handle = _handle.into();
+                        qa_app::serve(handle, cx, remembered, observed, sender).await;
                     }
                 }
                 Err(error) => {

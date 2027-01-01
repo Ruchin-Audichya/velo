@@ -1,5 +1,8 @@
 //! Windows QA controller. Only the handle returned by our own open_window
 //! is accepted. The parent owns the profile across child process restarts.
+use std::io::Write as _;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use gpui::{AnyWindowHandle, AsyncApp, Window, px, size};
@@ -13,6 +16,45 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::platform::window_state::{Shared, WindowState};
 use crate::qa_window::{capture, read_action, write_reply};
+use crate::session::{FromDaemon, QaControl};
+
+static LAST_CHANGE: AtomicI64 = AtomicI64::new(0);
+
+// The parent rotates this file only between processes. The file contains
+// window measurements only, never app events, chat contents or user paths.
+fn record(event: &str, value: Value) {
+    static COUNT: Mutex<u32> = Mutex::new(0);
+    let mut seq = COUNT.lock().unwrap_or_else(|e| e.into_inner());
+    if *seq >= 256 {
+        return;
+    }
+    *seq += 1;
+    let ms = wacore::time::now_millis();
+    let row = json!({"seq":*seq,"ms":ms,"event":event,"value":value});
+    let Some(root) = std::env::var_os("LOCALAPPDATA") else {
+        return;
+    };
+    let path = std::path::PathBuf::from(root).join("qa-window.jsonl");
+    let mut options = std::fs::OpenOptions::new();
+    if let Ok(mut file) = options.create(true).append(true).open(path) {
+        let _ = writeln!(file, "{row}");
+    }
+}
+
+pub(crate) fn trace(event: &str, state: Option<WindowState>) {
+    if crate::qa_mode() {
+        if event == "bounds_changed" {
+            LAST_CHANGE.store(wacore::time::now_millis(), Ordering::Relaxed);
+        }
+        record(event, placement(state));
+    }
+}
+
+pub(crate) fn sample(event: &str, window: &Window) {
+    if crate::qa_mode() {
+        record(event, measure(window).unwrap_or_default());
+    }
+}
 
 pub(crate) fn isolated() -> bool {
     let Ok(root) = std::env::current_dir() else {
@@ -116,16 +158,42 @@ pub(crate) async fn serve(
     cx: &mut AsyncApp,
     loaded: Option<WindowState>,
     observed: Shared,
+    control: QaControl,
 ) {
+    let _ = handle.update(cx, |_, window, _| sample("activated", window));
     while let Some(action) = smol::unblock(read_action).await {
+        if matches!(action.as_str(), "tray_hide" | "tray_quit") {
+            let message = if action == "tray_hide" {
+                FromDaemon::HideWindow
+            } else {
+                FromDaemon::Quit
+            };
+            trace(&action, observed.get());
+            if control.try_send(message).is_ok() {
+                return;
+            }
+            trace("control_send_failed", None);
+            return;
+        }
+        if action == "tray_open" {
+            trace("tray_open", observed.get());
+            if control.try_send(FromDaemon::ShowWindow).is_err() {
+                break;
+            }
+            crate::platform::sleep(Duration::from_millis(100)).await;
+        }
         if action == "quit" {
+            trace("direct_quit", observed.get());
             break;
         }
         let mut changed = false;
-        if !matches!(action.as_str(), "state" | "capture") {
+        if !matches!(action.as_str(), "state" | "capture" | "tray_open") {
+            let quick = action.starts_with("quick ");
+            let verb = action.strip_prefix("quick ").unwrap_or(&action);
+            record("action", json!(verb));
             let Ok(Some(before)) = handle.update(cx, |_, window, _| {
                 let before = measure(window)?;
-                apply(window, &action)?;
+                apply(window, verb)?;
                 Some(before)
             }) else {
                 break;
@@ -135,12 +203,16 @@ pub(crate) async fn serve(
                 continue;
             }
             let mut previous = before.clone();
-            for _ in 0..40 {
-                crate::platform::sleep(Duration::from_millis(50)).await;
+            let interval = if quick { 5 } else { 50 };
+            for _ in 0..(2000 / interval) {
+                crate::platform::sleep(Duration::from_millis(interval)).await;
                 let Ok(Some(now)) = handle.update(cx, |_, window, _| measure(window)) else {
                     return;
                 };
-                if now != before && now == previous {
+                let target = verb == "maximize";
+                let remembered = observed.get().is_some_and(|s| s.maximized == target);
+                let reached = now["maximized"] == target && remembered;
+                if now != before && ((quick && reached) || (!quick && now == previous)) {
                     changed = true;
                     break;
                 }
@@ -155,6 +227,11 @@ pub(crate) async fn serve(
             state["remembered"] = placement(observed.get());
             state["qa_app"] = json!(true);
             state["observed_change"] = json!(changed);
+            let last = LAST_CHANGE.load(Ordering::Relaxed);
+            if last != 0 {
+                state["since_change_ms"] = json!(wacore::time::now_millis() - last);
+            }
+            record("measured", state.clone());
             if action == "capture" {
                 capture(window, cx, &mut state);
             }

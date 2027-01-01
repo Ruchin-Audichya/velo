@@ -36,6 +36,7 @@ On macOS or Linux, open Terminal. If the CLI is installed on your path, run `com
 | Offline QA | `mcp --serve --profile qa` | Fake messages and simulated downloads |
 | Layout tests | `mcp --serve --profile qa --layout` | Offline QA plus calculated message widths |
 | Test window | `mcp --serve --profile qa --gui` | Layout tests plus a synthetic window and Windows screenshots |
+| Windows app | `mcp --serve --profile qa --app` | Real Velo window with offline chats and isolated tray tests |
 | Diagnostics | `mcp --serve --profile developer` | CLI version and activity in this tool session |
 | Live diagnostics | `mcp --serve --profile developer --live` | Also checks a running daemon and reports connection state and shared cache size |
 
@@ -255,6 +256,29 @@ For a manual test, launch the command in section 5 with `--gui` appended. Initia
 {"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"perform_test_action","arguments":{"action":"toggle_reply"}}}
 {"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"perform_test_action","arguments":{"action":"close"}}}
 ```
+
+### Test Windows restarts with dummy chats
+
+Use a matching Windows build of `velo-cli.exe` and `velo.exe`. In Codex, add a local server named `velo-qa`. Select the CLI as the command and enter each argument separately.
+
+```text
+mcp
+--serve
+--profile
+qa
+--app
+```
+
+The launch tool opens the production window with offline sample chats. The CLI keeps its temporary preferences across restarts within one MCP session. Keep the same chat open for the whole test. Use `reset_qa_environment` to discard that profile. Normal server shutdown removes it too. Save any evidence you need first.
+
+1. Ask Codex to check the revision and confirm that `app` is true while `live` and `personal_chats` are false.
+2. Ask it to start the QA tray and open Velo QA. Look for the blue icon labelled Velo QA in the Windows notification area.
+3. Move and maximize the test window. Choose **Quit Velo QA** from that icon. Ask Codex to check `get_qa_tray_status`. A manual menu action records `menu`. An automated `qa_tray_action` records `mcp`. Both use the isolated controller and the normal GUI event queue. The personal daemon stays outside the test.
+4. Start the QA tray again and open the window. Ask Codex to compare the saved placement with the current window and inspect `get_window_trace`. It contains up to 256 events per process for the current and previous launches. Times are in milliseconds. Capture the trace before restarting again.
+
+For repeated checks, ask Codex to run `test_window_restarts` with one to three cycles. Try delays of 760, 800 and 840 ms in separate calls. Use `test_save_order` to reverse the change just before quitting. Both tests require the QA tray. They recreate it after Quit and stop at the first mismatch. The requested delay is a target. Check the timestamps for actual timing. A mismatch alone cannot prove which write caused it.
+
+Hide exits the QA window and leaves the tray running. Open starts it again with the same preferences. Quit closes both. The MCP connection remains available. The older `quit_qa_app` command calls the GUI exit handler directly.
 
 ## 7. Investigate an issue or review a change
 

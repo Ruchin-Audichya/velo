@@ -164,9 +164,54 @@ pub(super) fn geometry_tools() -> [Value; 2] {
 pub(super) struct Application {
     worker: Option<Worker>,
     root: Option<tempfile::TempDir>,
+    prior: Vec<Value>,
 }
 
 impl Application {
+    #[cfg(windows)]
+    pub(super) fn toggle(&mut self, maximize: bool, quick: bool) -> Result {
+        let action = if maximize { "maximize" } else { "restore" };
+        let response = if quick {
+            self.request(&format!("quick {action}"))?
+        } else {
+            self.request(action)?
+        };
+        if response["maximized"] != maximize
+            || response["observed_change"] != true
+            || response["remembered"]["maximized"] != maximize
+        {
+            return Err("window_change_unconfirmed");
+        }
+        Ok(response)
+    }
+
+    fn timeline(&self) -> Vec<Value> {
+        let Some(root) = &self.root else {
+            return Vec::new();
+        };
+        let Ok(file) = std::fs::File::open(root.path().join("qa-window.jsonl")) else {
+            return Vec::new();
+        };
+        BufReader::new(file.take(256 * 1024))
+            .lines()
+            .map_while(std::result::Result::ok)
+            .filter_map(|line| serde_json::from_str(&line).ok())
+            .take(256)
+            .collect()
+    }
+
+    #[cfg(windows)]
+    pub(super) fn tray_action(&mut self, action: &str) -> Result {
+        match (action, self.running()?) {
+            ("open", false) => self.call("reopen_window", &Value::Null),
+            ("open", true) => self.request("tray_open"),
+            ("hide", true) => self.stop("tray_hide"),
+            ("quit", true) => self.stop("tray_quit"),
+            ("hide" | "quit", false) => Ok(json!({"already_closed":true})),
+            _ => Err("invalid_tray_action"),
+        }
+    }
+
     fn saved(&self) -> Result {
         let Some(root) = &self.root else {
             return Ok(Value::Null);
@@ -229,9 +274,14 @@ impl Application {
         let running = self.running()?;
         match name {
             "get_app_status" => Ok(json!({"running":running,"synthetic":true})),
+            "get_window_trace" => {
+                let current = self.timeline();
+                Ok(json!({"previous":self.prior,"current":current,"limit_per_process":256}))
+            }
             "inspect_saved_window_state" => Ok(json!({"saved":self.saved()?})),
             "reset_qa_environment" => {
                 self.worker = None;
+                self.prior.clear();
                 if let Some(root) = self.root.take() {
                     root.close().map_err(|_| "cleanup_failed")?;
                 }
@@ -251,6 +301,9 @@ impl Application {
                 let saved = self.saved()?;
                 if self.worker.is_none() {
                     let root = self.root.as_ref().ok_or("missing_profile")?;
+                    self.prior = self.timeline();
+                    let path = root.path().join("qa-window.jsonl");
+                    std::fs::File::create(path).map_err(|_| "trace_reset_failed")?;
                     self.worker = Some(Worker::start(Some(root.path()))?);
                 }
                 let mut result = self.request("state")?;

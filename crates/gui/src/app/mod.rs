@@ -2005,6 +2005,8 @@ impl WhatsAppApp {
                     // the daemon drops behind it rather than waiting to be
                     // raised again.
                     FromDaemon::HideWindow | FromDaemon::Quit => {
+                        #[cfg(windows)]
+                        crate::qa_app::trace("gui_exit_event", None);
                         cx.update(crate::platform::leave);
                         Ok(())
                     }
@@ -3366,6 +3368,8 @@ impl WhatsAppApp {
         cx: &mut Context<Self>,
     ) {
         if let Some(place) = WindowState::of(window, cx) {
+            #[cfg(windows)]
+            crate::qa_app::trace("initial_observation", Some(place));
             shared.set(Some(place));
         }
         self.window_place_observer =
@@ -3377,11 +3381,15 @@ impl WhatsAppApp {
                 if shared.replace(Some(place)) == Some(place) {
                     return;
                 }
+                #[cfg(windows)]
+                crate::qa_app::trace("bounds_changed", Some(place));
                 app.window_place_save = Some(cx.spawn_in(window, async move |_, cx| {
                     crate::platform::sleep(window_state::SETTLE).await;
                     let record = cx.update(|window, cx| {
-                        WindowState::of(window, cx)
-                            .map(|place| window_state::Record::new(place, cx))
+                        let current = WindowState::of(window, cx);
+                        #[cfg(windows)]
+                        crate::qa_app::trace("timer_snapshot", current);
+                        current.map(|place| window_state::Record::new(place, cx))
                     });
                     if let Ok(Some(record)) = record {
                         cx.background_spawn(async move { record.save() }).await;

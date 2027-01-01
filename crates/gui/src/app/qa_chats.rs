@@ -2,6 +2,12 @@
 use super::*;
 
 impl WhatsAppApp {
+    #[cfg(windows)]
+    pub(crate) fn qa_events(&mut self, events: crate::session::Events, cx: &mut Context<Self>) {
+        self.event_task = Some(Self::spawn_event_task(events, cx));
+        self.watch_theme_file(cx);
+    }
+
     pub(crate) fn load_qa_chats(&mut self, cx: &mut Context<Self>) {
         self.app_state = AppState::Connected;
         self.destination = Destination::Chats;

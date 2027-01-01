@@ -10261,6 +10261,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tray-icon",
  "usage-rs",
  "velo-ipc",
  "velo-wire",

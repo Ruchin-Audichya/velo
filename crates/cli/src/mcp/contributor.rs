@@ -12,6 +12,13 @@ mod health;
 mod layout;
 mod prompts;
 mod sandbox;
+#[cfg(windows)]
+mod tray;
+
+#[cfg(not(windows))]
+use gui::Application;
+#[cfg(windows)]
+use tray::Controller as Application;
 
 type Result = std::result::Result<Value, &'static str>;
 
@@ -26,11 +33,11 @@ pub fn qa(layout: bool, gui: bool) -> ExitCode {
 }
 
 pub fn qa_app() -> ExitCode {
-    run(Profile::App(gui::Application::default()))
+    run(Profile::App(Application::default()))
 }
 
 enum Profile {
-    App(gui::Application),
+    App(Application),
     Developer(Option<health::Probe>),
     Qa(sandbox::Session),
 }
@@ -82,7 +89,30 @@ impl Profile {
                 add("inspect_saved_window_state", "Read QA window.json on disk.");
                 add("reset_qa_environment", "Discard QA process and data.");
                 add("capture_test_screenshot", "Capture only the QA window.");
+                add("start_qa_tray", "Show a separate Windows QA tray icon.");
+                add("get_qa_tray_status", "Read tray and last menu action.");
+                add("get_window_trace", "Read current and prior QA timelines.");
                 tools.extend(gui::geometry_tools());
+                tools.push(json!({
+                    "name":"qa_tray_action",
+                    "description":"Invoke the isolated tray handler. This is not a mouse click.",
+                    "inputSchema":{"type":"object","required":["action"],
+                        "additionalProperties":false,
+                        "properties":{"action":{"type":"string","enum":["open","hide","quit"]}}}
+                }));
+                for (name, description) in [
+                    ("test_window_restarts", "Toggle, delay, quit."),
+                    ("test_save_order", "Toggle, delay, toggle back, quit."),
+                ] {
+                    tools.push(json!({
+                        "name":name,
+                        "description":format!("{description} Start the QA tray first. Reopens the same profile and compares saved and measured placement. Try 760, 800 and 840 ms. Check observed timings."),
+                        "inputSchema":{"type":"object","required":["cycles","delay_ms"],
+                            "additionalProperties":false,"properties":{
+                                "cycles":{"type":"integer","minimum":1,"maximum":3},
+                                "delay_ms":{"type":"integer","minimum":0,"maximum":1500}}}
+                    }));
+                }
             }
             Self::Qa(session) => {
                 if session.layout {
@@ -178,7 +208,9 @@ fn run(mut profile: Profile) -> ExitCode {
                 let args = params.get("arguments").unwrap_or(&empty);
                 let expected = match name {
                     "move_window" | "resize_window" => 2,
-                    "set_test_fault" | "replay_actions" | "perform_test_action" => 1,
+                    "test_window_restarts" | "test_save_order" => 2,
+                    "set_test_fault" | "replay_actions" => 1,
+                    "perform_test_action" | "qa_tray_action" => 1,
                     _ => 0,
                 };
                 if args.as_object().is_none_or(|obj| obj.len() != expected) {
