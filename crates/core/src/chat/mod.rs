@@ -685,6 +685,7 @@ mod tests {
             sender_name: String::new(),
             preview: "ping".into(),
             kind: None,
+            media: Default::default(),
             from_status: false,
             from_chat: None,
         });
@@ -715,6 +716,7 @@ mod tests {
                 sender_name: "Ana".into(),
                 preview: String::new(),
                 kind,
+                media: Default::default(),
                 from_status: false,
                 from_chat: None,
             });
@@ -755,6 +757,7 @@ mod tests {
             sender_name: String::new(),
             preview: "ping".into(),
             kind: None,
+            media: Default::default(),
             from_status: false,
             from_chat: None,
         });
@@ -782,6 +785,7 @@ mod tests {
                     sender_name: String::new(),
                     preview: "ping".into(),
                     kind: None,
+                    media: Default::default(),
                     from_status: false,
                     from_chat: None,
                 });

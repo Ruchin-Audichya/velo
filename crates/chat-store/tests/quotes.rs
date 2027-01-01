@@ -709,6 +709,8 @@ async fn media_parents_hydrate_with_kind_intact() {
         constructed.image_message = MessageField::some({
             let mut constructed: wa::message::ImageMessage = Default::default();
             constructed.caption = Some("look".into());
+            constructed.jpeg_thumbnail = Some(vec![0xff, 0xd8, 0xff, 1]);
+            constructed.width = Some(1600);
             constructed
         });
         constructed
@@ -718,6 +720,7 @@ async fn media_parents_hydrate_with_kind_intact() {
         constructed.audio_message = MessageField::some({
             let mut constructed: wa::message::AudioMessage = Default::default();
             constructed.ptt = Some(true);
+            constructed.seconds = Some(14);
             constructed
         });
         constructed
@@ -770,8 +773,17 @@ async fn media_parents_hydrate_with_kind_intact() {
             .expect("hydrated parent")
             .clone()
     };
-    assert!(parent_of("R-PIC").image_message.is_set());
-    assert!(parent_of("R-VOICE").audio_message.is_set());
+    // The parent's own row is where a reply's picture comes from.
+    let picture = parent_of("R-PIC");
+    let picture = picture.image_message.as_option().expect("a photo");
+    assert_eq!(
+        picture.jpeg_thumbnail.as_deref(),
+        Some(&[0xff, 0xd8, 0xff, 1][..])
+    );
+    assert_eq!(picture.width, Some(1600));
+    let voice = parent_of("R-VOICE");
+    let voice = voice.audio_message.as_option().expect("a voice note");
+    assert_eq!(voice.seconds, Some(14));
 }
 
 #[tokio::test]

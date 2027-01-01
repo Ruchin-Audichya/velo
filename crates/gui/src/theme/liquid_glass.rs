@@ -110,13 +110,14 @@ fn clear_material(preset: Preset, p: Palette, wallpaper: Wallpaper) -> Glass {
         ],
     );
     let (sent, sent_ground) = pane(p.message_sent, &text);
-    let (received, _) = pane(p.message_received, &text);
+    let (received, received_ground) = pane(p.message_received, &text);
     Glass {
         native: false,
         panel,
         sent,
         received,
         sent_ground,
+        received_ground,
         edge: ink(p.foreground).opacity(0.23),
     }
 }
@@ -162,13 +163,14 @@ pub(super) fn resolve(preset: Preset, p: Palette, wallpaper: Wallpaper) -> Optio
         (wash(top, base, 0.96, 0.91), base.mix(rear, 1.0 - 0.91))
     };
     let (sent, sent_ground) = bubble(p.message_sent);
-    let (received, _) = bubble(p.message_received);
+    let (received, received_ground) = bubble(p.message_received);
     Some(Glass {
         native: false,
         panel,
         sent,
         received,
         sent_ground,
+        received_ground,
         edge: ink(if preset.is_dark() {
             WHITE
         } else {

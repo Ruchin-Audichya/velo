@@ -268,7 +268,57 @@ fn saturate(colour: Rgb, amount: f32) -> Rgb {
     Rgb((adjust(r) << 16) | (adjust(g) << 8) | adjust(b))
 }
 
+/// The contrast every word on a quote's tile has.
+const QUOTE_CONTRAST: f32 = 4.5;
+
+/// The colours of the tile in a reply that holds the message it answers.
+///
+/// The tile is a wash over the bubble rather than a colour of its own, so it
+/// belongs to a sent, a received and a see-through bubble alike.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct QuoteTile {
+    pub wash: Rgb,
+    /// How much of the wash is laid on: at rest, under the pointer, pressed.
+    pub rest: f32,
+    pub hover: f32,
+    pub pressed: f32,
+    /// The writer's colour, light or dark enough to read on the tile.
+    pub name: Rgb,
+    pub words: Rgb,
+    /// The words once the tile is under the pointer, where it is stronger.
+    pub words_hover: Rgb,
+}
+
 impl Palette {
+    /// The tile on a bubble of the colour `ground`, naming a writer whose
+    /// colour is `speaker`.
+    pub fn quote_tile(&self, ground: Rgb, speaker: Rgb) -> QuoteTile {
+        let light_ink = self.foreground.luminance() > ground.luminance();
+        let (wash, [rest, hover, pressed], limit) = if light_ink {
+            (Rgb(0xffffff), [0.08, 0.14, 0.20], Rgb(0xffffff))
+        } else {
+            (self.foreground, [0.06, 0.12, 0.17], Rgb(0))
+        };
+        let tile = ground.mix(wash, rest);
+        let hovered = ground.mix(wash, hover);
+        // At rest first, so that a tile too strong under the pointer for any
+        // ink cannot cost the contrast it has the rest of the time.
+        let lift = |colour, target| {
+            let colour = lift_to_contrast(colour, target, tile, QUOTE_CONTRAST);
+            lift_to_contrast(colour, target, hovered, QUOTE_CONTRAST)
+        };
+        let words_hover = lift(self.foreground, limit);
+        QuoteTile {
+            wash,
+            rest,
+            hover,
+            pressed,
+            name: lift(speaker, words_hover),
+            words: lift_to_contrast(self.muted_foreground, words_hover, tile, QUOTE_CONTRAST),
+            words_hover,
+        }
+    }
+
     /// The quiet ink a tick uses on an outgoing bubble: the bubble colour
     /// lifted toward the body ink until it clears the delivered-tick floor,
     /// so the dull tick stays visible. Shared by the bubble's timestamp and
@@ -1330,6 +1380,50 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Whoever is quoted, on either bubble. The glass presets are measured on
+    /// what their see-through bubbles come to.
+    #[test]
+    fn a_quote_is_legible_on_its_tile_in_every_preset() {
+        for preset in Preset::ALL {
+            let p = preset.palette();
+            let mut grounds = vec![("sent", p.message_sent), ("received", p.message_received)];
+            if let Some(glass) = Glass::resolve(preset, p, Wallpaper::Classic) {
+                grounds.push(("glass sent", glass.ground(true)));
+                grounds.push(("glass received", glass.ground(false)));
+            }
+            for (bubble, ground) in grounds {
+                for speaker in p.speakers {
+                    let tile = p.quote_tile(ground, speaker);
+                    let rest = ground.mix(tile.wash, tile.rest);
+                    for (what, ink) in [("name", tile.name), ("words", tile.words)] {
+                        let ratio = contrast(ink, rest);
+                        assert!(
+                            ratio >= AA_TEXT,
+                            "{}: {what} {ink} on the {bubble} tile is {ratio:.2}:1",
+                            preset.id(),
+                        );
+                    }
+                    if !bubble.starts_with("glass") {
+                        let hovered = ground.mix(tile.wash, tile.hover);
+                        for ink in [tile.name, tile.words_hover] {
+                            assert!(contrast(ink, hovered) >= AA_TEXT, "{}", preset.id());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A colour that reads already is the one the person has elsewhere.
+    #[test]
+    fn a_quoted_name_changes_only_as_far_as_it_must() {
+        let p = Preset::ClassicDark.palette();
+        let legible = p.foreground;
+        assert_eq!(p.quote_tile(p.message_received, legible).name, legible);
+        let hidden = p.message_received;
+        assert_ne!(p.quote_tile(p.message_received, hidden).name, hidden);
     }
 
     /// The four inks have to stay four: a legibility fix that flattens them

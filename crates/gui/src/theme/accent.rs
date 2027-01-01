@@ -280,6 +280,29 @@ mod tests {
     }
 
     #[test]
+    fn a_quote_reads_on_a_bubble_in_any_accent() {
+        for preset in [Preset::ClassicDark, Preset::ClassicLight] {
+            let system = system_colours().into_iter().step_by(5).map(Accent::System);
+            for accent in Accent::ALL.into_iter().chain(system) {
+                let mut p = preset.palette();
+                accent.apply(&mut p, preset.is_dark());
+                for speaker in p.speakers {
+                    let tile = p.quote_tile(p.message_sent, speaker);
+                    let ground = p.message_sent.mix(tile.wash, tile.rest);
+                    for ink in [tile.name, tile.words] {
+                        let ratio = contrast(ink, ground);
+                        assert!(
+                            ratio >= 4.5,
+                            "{accent:?} on {}: {ink} is {ratio:.2}:1",
+                            preset.id()
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_system_accent_keeps_its_hue_and_a_grey_stays_grey() {
         for dark in [true, false] {
             for colour in system_colours() {

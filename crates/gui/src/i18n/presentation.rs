@@ -208,19 +208,34 @@ impl Language {
         }
     }
 
-    /// The line under the name of whoever is quoted. Never empty: an original
-    /// nobody knows anything about is still a message.
-    pub fn quoted_summary(self, preview: &str, kind: Option<QuotedKind>) -> &str {
-        if preview == velo_core::DELETED_PLACEHOLDER {
-            return self.text(super::TextKey::MessageDeleted);
+    /// What a quote says: its own words, or else what it is. Never empty: an
+    /// original nobody knows anything about is still a message.
+    pub fn quoted_summary(self, quoted: &QuotedMessage) -> std::borrow::Cow<'_, str> {
+        if quoted.preview == velo_core::DELETED_PLACEHOLDER {
+            return self.text(super::TextKey::MessageDeleted).into();
         }
-        if !preview.trim().is_empty() {
-            return preview;
+        let words = quoted.words();
+        if words.is_empty() {
+            quoted
+                .kind
+                .map_or_else(
+                    || self.text(super::TextKey::Message),
+                    |kind| self.quoted_kind(kind),
+                )
+                .into()
+        } else {
+            words
         }
-        kind.map_or_else(
-            || self.text(super::TextKey::Message),
-            |kind| self.quoted_kind(kind),
-        )
+    }
+
+    /// The same for somebody who sees neither the icon nor the picture.
+    pub fn quoted_description(self, quoted: &QuotedMessage) -> String {
+        let words = quoted.words();
+        match quoted.kind.map(|kind| self.quoted_kind(kind)) {
+            Some(kind) if words.is_empty() => kind.to_owned(),
+            Some(kind) => format!("{kind}, {words}"),
+            None => self.quoted_summary(quoted).into_owned(),
+        }
     }
 
     fn participant(self, person: &NoticeParticipant) -> String {
@@ -394,6 +409,7 @@ mod tests {
             sender_name: "Account owner".into(),
             preview: String::new(),
             kind: None,
+            media: Default::default(),
             from_status: false,
             from_chat: None,
         };
@@ -564,21 +580,32 @@ mod tests {
             Some(QuotedKind::Sticker),
             Some(QuotedKind::Poll),
         ];
+        let quote = |preview: &str, kind| QuotedMessage {
+            message_id: "synthetic".into(),
+            sender: "peer@example.invalid".into(),
+            sender_name: "Ana".into(),
+            preview: preview.into(),
+            kind,
+            media: Default::default(),
+            from_status: false,
+            from_chat: None,
+        };
         for &language in Language::ALL {
             for kind in kinds {
                 for preview in ["", " \n", velo_core::DELETED_PLACEHOLDER] {
-                    let line = language.quoted_summary(preview, kind);
+                    let quote = quote(preview, kind);
+                    let line = language.quoted_summary(&quote);
                     assert!(!line.trim().is_empty(), "{language:?} {kind:?}");
                     assert_ne!(line, velo_core::DELETED_PLACEHOLDER);
                 }
             }
         }
         assert_eq!(
-            Language::Portuguese.quoted_summary("", Some(QuotedKind::Poll)),
+            Language::Portuguese.quoted_summary(&quote("", Some(QuotedKind::Poll))),
             "Enquete"
         );
         assert_eq!(
-            Language::English.quoted_summary("Which day?", Some(QuotedKind::Poll)),
+            Language::English.quoted_summary(&quote("Which day?", Some(QuotedKind::Poll))),
             "Which day?"
         );
     }
@@ -591,18 +618,27 @@ mod tests {
             sender_name: "You".into(),
             preview: "Photo".into(),
             kind: Some(QuotedKind::Image),
+            media: Default::default(),
             from_status: false,
             from_chat: None,
         };
-        let summary = |language: Language, quote: &QuotedMessage| {
-            language
-                .quoted_summary(&quote.preview, quote.kind)
-                .to_owned()
-        };
+        let summary =
+            |language: Language, quote: &QuotedMessage| language.quoted_summary(quote).into_owned();
         assert_eq!(summary(Language::Portuguese, &quote), "Photo");
         quote.preview.clear();
-        assert_eq!(summary(Language::Portuguese, &quote), "Foto");
-        assert_eq!(summary(Language::English, &quote), "Photo");
+        assert_eq!(Language::Portuguese.quoted_summary(&quote), "Foto");
+        assert_eq!(Language::English.quoted_summary(&quote), "Photo");
+        assert_eq!(Language::English.quoted_description(&quote), "Photo");
+        quote.preview = "The west wall".into();
+        assert_eq!(
+            Language::Portuguese.quoted_description(&quote),
+            "Foto, The west wall"
+        );
+        quote.kind = Some(QuotedKind::Poll);
+        assert_eq!(
+            Language::Portuguese.quoted_description(&quote),
+            "Enquete, The west wall"
+        );
         let person = NoticeParticipant {
             jid: "peer@example.invalid".into(),
             phone_jid: None,

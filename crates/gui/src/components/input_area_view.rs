@@ -190,6 +190,8 @@ pub struct ReplyDraft {
     /// client draws. Dropped here, the kind-aware quote builder in the
     /// session had nothing to be aware of.
     pub kind: Option<velo_core::QuotedKind>,
+    /// Its picture and facts, as far as they are at hand and small.
+    pub media: velo_core::QuotedMedia,
     /// The group the message is in, when it is answered in private.
     pub from_chat: Option<String>,
 }
@@ -216,6 +218,7 @@ impl From<ReplyDraft> for velo_core::QuotedMessage {
             sender_name: draft.sender_name,
             preview: draft.preview,
             kind: draft.kind,
+            media: draft.media,
             from_status: false,
             from_chat: draft.from_chat,
         }
@@ -1574,10 +1577,11 @@ fn render_reply_bar(
         replying_to,
         reply.sender_label(crate::i18n::Language::current())
     );
-    let summary = crate::i18n::Language::current().quoted_summary(&reply.preview, reply.kind);
+    let quoted = velo_core::QuotedMessage::from(reply);
+    let summary = crate::i18n::Language::current().quoted_summary(&quoted);
 
     above_field(control, metrics)
-        .child(quoted_line(replying_to.into(), hue, reply.kind, summary, metrics, cx).flex_1())
+        .child(quoted_line(replying_to.into(), hue, quoted.kind, &summary, metrics, cx).flex_1())
         .child(
             parts::icon_button(
                 "cancel-reply",
@@ -1663,6 +1667,7 @@ mod tests {
             sender_is_self: true,
             preview: String::new(),
             kind: None,
+            media: Default::default(),
             from_chat: None,
         };
         assert_eq!(draft.sender_label(Language::Portuguese), "Você");

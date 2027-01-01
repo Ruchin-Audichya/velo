@@ -70,7 +70,7 @@ pub fn render_reactions_with_total(
         .max_w(max_width)
         .gap(metrics.space_xs())
         .mt(-metrics.reaction_overlap())
-        .px(metrics.space_md())
+        .px(metrics.reaction_inset())
         .map(|el| {
             if is_from_me {
                 el.justify_end()

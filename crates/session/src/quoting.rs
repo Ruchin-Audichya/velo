@@ -6,7 +6,7 @@
 //! actually ever sent as. Anything outside that set simply renders without a
 //! quote bar, which is the same thing that happens when the field is absent.
 
-use velo_core::{QuotedKind, QuotedMessage};
+use velo_core::{QuotedKind, QuotedMedia, QuotedMessage};
 use whatsapp_rust::wacore::proto_helpers::MessageExt as _;
 use whatsapp_rust::waproto::whatsapp as wa;
 
@@ -23,10 +23,10 @@ pub fn quoted_from(message: &wa::Message) -> Option<QuotedMessage> {
     // reply to something large, carries the linkage without the original.
     // Dropping the whole quote there left the reply drawn as an ordinary
     // message, with nothing to say it was a reply and nowhere to jump to.
-    let (preview, kind) = context
+    let original = context
         .quoted_message
         .as_option()
-        .map(quoted_body)
+        .map(Original::of)
         .unwrap_or_default();
 
     let sender = context.participant.clone().unwrap_or_default();
@@ -39,8 +39,9 @@ pub fn quoted_from(message: &wa::Message) -> Option<QuotedMessage> {
         // know the current name rather than the one at quoting time.
         sender_name: String::new(),
         sender,
-        preview,
-        kind,
+        preview: original.preview,
+        kind: original.kind,
+        media: original.media,
         from_status: place == Some(velo_core::STATUS_BROADCAST_JID),
         from_chat: place
             .filter(|jid| jid.ends_with("@g.us"))
@@ -62,6 +63,34 @@ pub fn forwarded(message: &wa::Message) -> velo_core::Forwarded {
             }
         }
         _ => Forwarded::No,
+    }
+}
+
+/// What a quote says of the message it quotes.
+///
+/// Read here for a quote that arrived and for one about to be sent, so both
+/// sides of a conversation see the same.
+#[derive(Default)]
+pub(crate) struct Original {
+    pub preview: String,
+    pub kind: Option<QuotedKind>,
+    pub media: QuotedMedia,
+}
+
+impl Original {
+    /// `message` with its envelopes: they are what says view once.
+    pub(crate) fn of(message: &wa::Message) -> Self {
+        let base = velo_chat_store::normalized_message(message);
+        let (preview, kind) = quoted_body(message);
+        let mut media = quoted_media(base);
+        if is_view_once(message) {
+            media.thumbnail = Default::default();
+        }
+        Self {
+            preview,
+            kind,
+            media,
+        }
     }
 }
 
@@ -118,6 +147,64 @@ pub(crate) fn quoted_body(original: &wa::Message) -> (String, Option<QuotedKind>
         velo_chat_store::message_fallback(&stored_as).to_owned(),
         None,
     )
+}
+
+/// Whether `message` was sent to be looked at once, by its envelope or by the
+/// flag on its body.
+pub(crate) fn is_view_once(message: &wa::Message) -> bool {
+    let base = velo_chat_store::normalized_message(message);
+    message.is_view_once()
+        || base.is_view_once()
+        || base
+            .ptv_message
+            .as_option()
+            .is_some_and(|note| note.view_once == Some(true))
+}
+
+fn quoted_media(message: &wa::Message) -> QuotedMedia {
+    if let Some(image) = message.image_message.as_option() {
+        QuotedMedia {
+            width: image.width,
+            height: image.height,
+            ..Default::default()
+        }
+        .with_thumbnail(image.jpeg_thumbnail.as_deref())
+    } else if let Some(video) = message
+        .video_message
+        .as_option()
+        .or_else(|| message.ptv_message.as_option())
+    {
+        QuotedMedia {
+            width: video.width,
+            height: video.height,
+            duration_secs: video.seconds,
+            ..Default::default()
+        }
+        .with_thumbnail(video.jpeg_thumbnail.as_deref())
+    } else if let Some(sticker) = message.sticker_message.as_option() {
+        QuotedMedia {
+            width: sticker.width,
+            height: sticker.height,
+            ..Default::default()
+        }
+        .with_thumbnail(sticker.png_thumbnail.as_deref())
+    } else if let Some(audio) = message.audio_message.as_option() {
+        QuotedMedia {
+            duration_secs: audio.seconds,
+            ..Default::default()
+        }
+    } else if let Some(document) = message.document_message.as_option() {
+        QuotedMedia {
+            file_name: document
+                .file_name
+                .clone()
+                .or_else(|| document.title.clone())
+                .filter(|name| !name.is_empty()),
+            ..Default::default()
+        }
+    } else {
+        QuotedMedia::default()
+    }
 }
 
 /// The `ContextInfo` on whichever body carries it.
@@ -566,6 +653,126 @@ mod tests {
             fill(&mut original);
             let (text, _) = quoted_body(&original);
             assert!(!text.trim().is_empty(), "business message {place}");
+        }
+    }
+
+    const JPEG: &[u8] = &[0xff, 0xd8, 0xff, 0xe0, 1, 2, 3];
+
+    fn quoting(original: wa::Message) -> QuotedMessage {
+        let mut context = wa::ContextInfo::default();
+        context.stanza_id = Some("ORIGINAL".to_string());
+        context.quoted_message = waproto::protobuf::MessageField::some(original);
+        quoted_from(&text_reply(context)).expect("a reply")
+    }
+
+    fn photo() -> message::ImageMessage {
+        let mut photo = message::ImageMessage::default();
+        photo.jpeg_thumbnail = Some(JPEG.to_vec());
+        photo.width = Some(1600);
+        photo.height = Some(1000);
+        photo
+    }
+
+    fn holding(photo: message::ImageMessage) -> wa::Message {
+        let mut message = wa::Message::default();
+        message.image_message = waproto::protobuf::MessageField::some(photo);
+        message
+    }
+
+    #[test]
+    fn a_quoted_picture_comes_with_its_shape() {
+        let image = quoting(holding(photo()));
+        assert_eq!(*image.media.thumbnail, JPEG);
+        assert_eq!(
+            (image.media.width, image.media.height),
+            (Some(1600), Some(1000))
+        );
+
+        let mut clip = message::VideoMessage::default();
+        clip.jpeg_thumbnail = Some(JPEG.to_vec());
+        clip.seconds = Some(12);
+        clip.caption = Some("The west wall".into());
+        for note in [false, true] {
+            let mut original = wa::Message::default();
+            let field = waproto::protobuf::MessageField::some(clip.clone());
+            if note {
+                original.ptv_message = field;
+            } else {
+                original.video_message = field;
+            }
+            let quoted = quoting(original);
+            assert_eq!(quoted.kind, Some(QuotedKind::Video));
+            assert_eq!(*quoted.media.thumbnail, JPEG);
+            assert_eq!(quoted.media.duration_secs, Some(12));
+        }
+
+        let mut sticker = message::StickerMessage::default();
+        sticker.png_thumbnail = Some(b"\x89PNG\r\n".to_vec());
+        let mut original = wa::Message::default();
+        original.sticker_message = waproto::protobuf::MessageField::some(sticker);
+        let quoted = quoting(original);
+        assert_eq!(quoted.kind, Some(QuotedKind::Sticker));
+        assert!(!quoted.media.thumbnail.is_empty());
+    }
+
+    #[test]
+    fn a_quoted_voice_note_file_and_poll_say_what_they_are() {
+        let mut voice = message::AudioMessage::default();
+        voice.seconds = Some(14);
+        let mut original = wa::Message::default();
+        original.audio_message = waproto::protobuf::MessageField::some(voice);
+        assert_eq!(quoting(original).summary(), "0:14");
+
+        let mut file = message::DocumentMessage::default();
+        file.file_name = Some("Floor plan.pdf".into());
+        file.caption = Some("the new one".into());
+        let mut original = wa::Message::default();
+        original.document_message = waproto::protobuf::MessageField::some(file);
+        let quoted = quoting(original);
+        assert_eq!(quoted.preview, "the new one");
+        assert_eq!(quoted.summary(), "Floor plan.pdf");
+
+        let mut poll = message::PollCreationMessage::default();
+        poll.name = Some("Which poster?".into());
+        for version in 1..=3 {
+            let mut original = wa::Message::default();
+            let field = waproto::protobuf::MessageField::some(poll.clone());
+            match version {
+                1 => original.poll_creation_message = field,
+                2 => original.poll_creation_message_v2 = field,
+                _ => original.poll_creation_message_v3 = field,
+            }
+            let quoted = quoting(original);
+            assert_eq!(quoted.kind, Some(QuotedKind::Poll));
+            assert_eq!(quoted.summary(), "Which poster?");
+        }
+    }
+
+    #[test]
+    fn a_view_once_picture_is_named_and_not_shown() {
+        let mut flagged = photo();
+        flagged.view_once = Some(true);
+        let mut wrapped = wa::Message::default();
+        let mut envelope = message::FutureProofMessage::default();
+        envelope.message = waproto::protobuf::MessageField::some(holding(photo()));
+        wrapped.view_once_message_v2 = waproto::protobuf::MessageField::some(envelope);
+        for original in [holding(flagged), wrapped] {
+            let quoted = quoting(original);
+            assert_eq!(quoted.kind, Some(QuotedKind::Image));
+            assert!(quoted.media.thumbnail.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_thumbnail_that_is_no_small_picture_leaves_the_kind() {
+        let mut large = JPEG.to_vec();
+        large.resize(velo_core::MAX_QUOTE_THUMBNAIL_BYTES + 1, 0);
+        for bytes in [large, b"broken".to_vec(), Vec::new()] {
+            let mut photo = photo();
+            photo.jpeg_thumbnail = Some(bytes);
+            let quoted = quoting(holding(photo));
+            assert_eq!(quoted.kind, Some(QuotedKind::Image));
+            assert!(quoted.media.thumbnail.is_empty());
         }
     }
 }
