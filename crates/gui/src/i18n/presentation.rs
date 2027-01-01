@@ -108,6 +108,7 @@ impl Language {
             ],
             Language::Japanese => ["入力中", "入力中", "録音中", "録音中"],
             Language::Chinese => ["正在输入", "正在输入", "正在录音", "正在录音"],
+            Language::Polish => ["pisze", "piszą", "nagrywa audio", "nagrywają audio"],
             // English, and any language with no words of its own here yet.
             _ => {
                 return if compact {
@@ -224,7 +225,11 @@ impl Language {
 
     fn participant(self, person: &NoticeParticipant) -> String {
         if person.is_self {
-            return "você".to_owned();
+            return match self {
+                Language::Polish => "Ty",
+                _ => "você",
+            }
+            .to_owned();
         }
         if let Some(name) = person
             .label
@@ -242,7 +247,78 @@ impl Language {
         }
     }
 
+    /// The name of a month after a day number, where it differs from the name
+    /// on its own: Polish says "marzec 2027" but "14 marca 2027".
+    pub fn month_in_date(self, index: u32) -> Option<&'static str> {
+        const POLISH: [&str; 12] = [
+            "stycznia",
+            "lutego",
+            "marca",
+            "kwietnia",
+            "maja",
+            "czerwca",
+            "lipca",
+            "sierpnia",
+            "września",
+            "października",
+            "listopada",
+            "grudnia",
+        ];
+        match self {
+            Language::Polish => POLISH.get(index as usize).copied(),
+            _ => None,
+        }
+    }
+
+    /// Polish verbs have a gender that Velo does not know, so both endings are
+    /// written, and the names follow a colon to stay in their own form.
+    fn polish_membership(self, event: &GroupMembership) -> String {
+        let actor = event.actor.as_ref();
+        let by_self = actor.is_some_and(|actor| actor.is_self);
+        let who = actor.map_or_else(|| "Ktoś".to_owned(), |person| self.participant(person));
+        if event.action == MembershipAction::Remove
+            && event.participants.len() == 1
+            && actor.is_some_and(|actor| actor.same_person(&event.participants[0]))
+        {
+            return if by_self {
+                "Opuściłeś(-aś) grupę".to_owned()
+            } else {
+                format!("{who} opuścił(a) grupę")
+            };
+        }
+        let names = match event.participants.as_slice() {
+            [] => "ktoś".to_owned(),
+            [one] => self.participant(one),
+            [one, two] => format!("{} i {}", self.participant(one), self.participant(two)),
+            [one, rest @ ..] => format!(
+                "{} i jeszcze inne osoby: {}",
+                self.participant(one),
+                rest.len()
+            ),
+        };
+        let (own, other) = match event.action {
+            MembershipAction::Add => ("Dodałeś(-aś)", "dodał(a)"),
+            MembershipAction::Remove => ("Usunąłeś(-ęłaś)", "usunął(-ęła)"),
+            MembershipAction::Promote => (
+                "Mianowałeś(-aś) administratorem",
+                "mianował(a) administratorem",
+            ),
+            MembershipAction::Demote => (
+                "Odebrałeś(-aś) rolę administratora",
+                "odebrał(a) rolę administratora",
+            ),
+        };
+        if by_self {
+            format!("{own}: {names}")
+        } else {
+            format!("{who} {other}: {names}")
+        }
+    }
+
     pub fn membership(self, event: &GroupMembership) -> String {
+        if self == Language::Polish {
+            return self.polish_membership(event);
+        }
         if self != Language::Portuguese {
             return event.summary();
         }
@@ -400,6 +476,47 @@ mod tests {
             Language::Hindi.typing(&summary, true, true),
             "Photo +1 ऑडियो रिकॉर्ड कर रहे हैं…"
         );
+    }
+
+    #[test]
+    fn polish_has_its_own_typing_dates_and_group_notices() {
+        let mut summary = TypingSummary {
+            typists: vec![Typist {
+                jid: "peer@example.invalid".into(),
+                name: "Ola".into(),
+            }],
+            total: 1,
+            kind: ComposingKind::Text,
+        };
+        assert_eq!(Language::parse("pl-PL"), Language::Polish);
+        assert_eq!(Language::Polish.typing(&summary, false, true), "pisze…");
+        summary.total = 2;
+        assert_eq!(
+            Language::Polish.typing(&summary, true, false),
+            "Ola +1 piszą"
+        );
+        assert_eq!(Language::Polish.month_in_date(2), Some("marca"));
+        assert_eq!(Language::English.month_in_date(2), None);
+        let person = NoticeParticipant {
+            jid: "10000000001@s.whatsapp.net".into(),
+            phone_jid: None,
+            lid: None,
+            offered_name: None,
+            label: Some("Ola".into()),
+            is_self: false,
+            canonical_jid: None,
+        };
+        let mut event = GroupMembership {
+            action: MembershipAction::Add,
+            actor: Some(person.clone()),
+            participants: vec![person],
+        };
+        assert_eq!(Language::Polish.membership(&event), "Ola dodał(a): Ola");
+        event.actor.as_mut().unwrap().is_self = true;
+        assert_eq!(Language::Polish.membership(&event), "Dodałeś(-aś): Ola");
+        event.action = MembershipAction::Remove;
+        event.actor = Some(event.participants[0].clone());
+        assert_eq!(Language::Polish.membership(&event), "Ola opuścił(a) grupę");
     }
 
     #[test]

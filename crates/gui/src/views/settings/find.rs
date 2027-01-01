@@ -69,7 +69,7 @@ fn entries() -> Vec<(S, &'static str, &'static str)> {
         (
             S::Language,
             tr!(Language),
-            "hindi arabic french spanish translate locale",
+            "hindi arabic french spanish polish polski translate locale",
         ),
         (
             S::Language,
