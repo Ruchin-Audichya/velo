@@ -742,41 +742,27 @@ pub(super) fn render_message_delete(
         .focus_trap("message-delete-trap", focus)
 }
 
-/// What select mode puts in place of the conversation's header: how many are
-/// chosen, and what can be done with all of them at once. The same bar as the
-/// header, so the timeline under it does not move.
-pub(crate) fn render_selection_header(
+/// What select mode puts in place of the name: how many are chosen, and what
+/// can be done with all of them at once.
+pub(crate) fn render_selection_row(
     app: Entity<WhatsAppApp>,
     count: usize,
-    layout: crate::responsive::ResponsiveLayout,
-    cx: &App,
+    height: gpui::Pixels,
+    metrics: crate::theme::Metrics,
 ) -> impl IntoElement + use<> {
-    let metrics = *layout.metrics();
     let forward = app.clone();
     let copy = app.clone();
     let delete = app.clone();
     let cancel = app.clone();
-    div()
+    crate::components::floating_bar::bar_row(height, metrics)
         .debug_selector(|| "selection-header".into())
-        .h(layout.header_height())
-        .flex_shrink_0()
-        .flex()
-        .flex_wrap()
-        .items_center()
         .gap(metrics.space_xs())
-        .pl(layout.padding())
+        .pl(metrics.space_xl())
         .pr(metrics.space_lg())
-        .bg(crate::theme::material::panel(cx, cx.theme().sidebar))
-        .mx(metrics.space_sm())
-        .my(metrics.space_xs())
-        .rounded(metrics.radius_xl())
-        .shadow_sm()
         .child(
             crate::components::parts::one_line()
                 .flex_1()
                 .min_w_0()
-                .text_size(metrics.text_strong())
-                .text_color(cx.theme().foreground)
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(crate::tr!(messages_selected, count)),
         )

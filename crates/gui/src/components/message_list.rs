@@ -55,15 +55,10 @@ pub fn new_timeline_state(item_count: usize, metrics: Metrics) -> ListState {
 
 /// Whether any of the newest message, which is `row`, can be seen.
 ///
-/// Asked of the rows as they were laid out. `gap` is the list's own padding
-/// above its first row, and `underlap` is how much of its foot lies behind the
-/// message box, where a row is laid out but cannot be read.
-fn newest_in_view(
-    state: &ListState,
-    row: usize,
-    gap: gpui::Pixels,
-    underlap: gpui::Pixels,
-) -> bool {
+/// Asked of the rows as they were laid out. `underlap` is how much of the
+/// list's foot lies behind the message box, where a row is laid out but cannot
+/// be read.
+fn newest_in_view(state: &ListState, row: usize, underlap: gpui::Pixels) -> bool {
     // A list resting at its foot reports the row past its last one.
     if state.logical_scroll_top().item_ix >= row {
         return true;
@@ -71,13 +66,31 @@ fn newest_in_view(
     // A row too far below to have been measured has no bounds.
     state
         .bounds_for_item(row)
-        .is_some_and(|bounds| bounds.top() + gap < state.viewport_bounds().bottom() - underlap)
+        .is_some_and(|bounds| bounds.top() < state.viewport_bounds().bottom() - underlap)
 }
 
-/// The chat's wallpaper, as a layer under the timeline and the message box.
+/// Replace a scroll position above a row, which is how a row is put below the
+/// bar with the name, with the same place counted from the row it falls in.
 ///
-/// Both stand on one sheet of it: the box grows with a reply, a long draft or
-/// the emoji tray, and what shows around it has to stay the conversation.
+/// The list draws nothing above the row it is scrolled to, and only a layout
+/// tells how tall the rows up there are.
+fn settle_scroll_top(state: &ListState) -> bool {
+    let top = state.logical_scroll_top();
+    if top.offset_in_item >= gpui::Pixels::ZERO {
+        return false;
+    }
+    state.scroll_to(gpui::ListOffset {
+        item_ix: top.item_ix,
+        offset_in_item: gpui::Pixels::ZERO,
+    });
+    state.scroll_by(top.offset_in_item);
+    true
+}
+
+/// The chat's wallpaper, as a layer under the timeline and both its bars.
+///
+/// All stand on one sheet of it: a bar grows with a search, a reply or the
+/// emoji tray, and what shows around it has to stay the conversation.
 pub fn render_chat_backdrop(empty: bool, cx: &App) -> gpui::Div {
     let theme = cx.product();
     if liquid_glass::active(cx) {
@@ -120,6 +133,9 @@ pub fn render_chat_backdrop(empty: bool, cx: &App) -> gpui::Div {
 /// instead moves the list — and the scrollbar with it. And the bar goes over
 /// the bounds `state` reports, so the overlay it sits in only has to cover
 /// the pane.
+///
+/// `overlap` and `underlap` are how much of its head and foot lie behind the
+/// bars floating over it.
 #[allow(clippy::too_many_arguments)]
 pub fn render_message_list(
     cache: MessageListCache,
@@ -134,6 +150,7 @@ pub fn render_message_list(
     // because "No messages yet" would be wrong for the moment it shows.
     awaiting: bool,
     layout: ResponsiveLayout,
+    overlap: gpui::Pixels,
     underlap: gpui::Pixels,
     cx: &App,
 ) -> impl IntoElement + use<> {
@@ -155,6 +172,8 @@ pub fn render_message_list(
             .justify_center()
             .items_center()
             .p(metrics.space_xxxl())
+            .pt(metrics.space_xxxl() + overlap)
+            .pb(metrics.space_xxxl() + underlap)
             .relative()
             .child({
                 let empty = EmptyState::new(crate::tr!(NoMessagesYet))
@@ -188,15 +207,62 @@ pub fn render_message_list(
     let media_messages = Arc::clone(&messages);
     let media_entity = entity.clone();
     let media_chat = chat_jid.clone();
-    let list_gap = layout.conversation_gap();
+    let picture_entity = entity.clone();
+    let head = layout.conversation_gap() + overlap;
+    // A row passes behind a bar and is cut there, where the bar's round ends
+    // are at their widest: nothing of it shows in the gap on the far side.
+    let hidden = |cover: gpui::Pixels| (cover - metrics.composer_radius()).max(gpui::Pixels::ZERO);
+    let (hidden_head, hidden_foot) = (hidden(overlap), hidden(underlap));
     let newest_row = items
         .iter()
         .rposition(|item| matches!(item, TimelineItem::Message { .. }));
+
+    // The gutter is each row's, not the list's. `gpui::list` honours the
+    // vertical half of its own padding and lays every row out at the left edge
+    // of its bounds regardless of the horizontal half, so asking the list for
+    // `px` left the bubbles flush against the window — and putting it on a
+    // container around the list moved the *list* inwards instead, which is a
+    // different thing again: the list's bounds are what its scrollbar paints
+    // itself over, so a gutter there hung the scrollbar a gutter's width inside
+    // the pane, floating over the conversation rather than at its edge.
+    let rows = list(state.clone(), move |ix, _window, cx| {
+        let picture_place = (is_group && !announcements)
+            .then(|| run_pictures::place_in(ix, &items, &messages, &ids, &chat_jid, &entity, cx))
+            .flatten();
+        div()
+            .relative()
+            .w_full()
+            .px(gutter)
+            // The room at the head is the first row's: inside padding
+            // of the list's own, a row that has scrolled past would
+            // vanish instead of passing behind the bar.
+            .when(ix == 0, |row| row.pt(head))
+            .child(render_row(
+                &items,
+                &messages,
+                &ids,
+                &text,
+                ix,
+                &entity,
+                &chat_jid,
+                is_group,
+                announcements,
+                is_own_number,
+                picture_place.clone(),
+                layout,
+                metrics,
+                cx,
+            ))
+            .children(picture_place.map(PicturePlace::measured))
+            .into_any_element()
+    })
+    .size_full()
+    .pb(layout.conversation_gap() + underlap);
     let sender_pictures = (is_group && !announcements).then(|| {
         run_pictures::layer(
             &cache,
             state.clone(),
-            entity.clone(),
+            picture_entity,
             layout.conversation_gap() + underlap,
             metrics.avatar_inline(),
         )
@@ -211,28 +277,36 @@ pub fn render_message_list(
         // them. A listener on a row would have the list drop what it holds of
         // its rows and draw them all again while it scrolls.
         .on_children_prepainted(move |_, _, cx| {
-            if media_entity.read(cx).wants_older_timeline(&media_chat, cx) {
-                let entity = media_entity.clone();
-                let jid = media_chat.clone();
-                cx.defer(move |cx| entity.update(cx, |app, cx| app.want_older_messages(&jid, cx)));
-            }
             let pane = media_state.viewport_bounds();
             media_entity
                 .read(cx)
                 .timeline_in_sight
                 .set(Some(gpui::Bounds::from_corners(
-                    pane.origin,
-                    pane.bottom_right() - gpui::point(gpui::Pixels::ZERO, underlap),
+                    pane.origin + gpui::point(gpui::Pixels::ZERO, hidden_head),
+                    pane.bottom_right() - gpui::point(gpui::Pixels::ZERO, hidden_foot),
                 )));
+            if media_entity.read(cx).wants_older_timeline(&media_chat, cx) {
+                let entity = media_entity.clone();
+                let jid = media_chat.clone();
+                cx.defer(move |cx| entity.update(cx, |app, cx| app.want_older_messages(&jid, cx)));
+            }
             // After every layout rather than on scrolling alone: opening a
             // chat, a new message and a resized window move the foot too.
-            let away = newest_row
-                .is_some_and(|row| !newest_in_view(&media_state, row, list_gap, underlap));
+            let away = newest_row.is_some_and(|row| !newest_in_view(&media_state, row, underlap));
             if media_entity.read(cx).latest_changed(&media_chat, away) {
                 let entity = media_entity.clone();
                 let jid = media_chat.clone();
                 cx.defer(move |cx| {
                     entity.update(cx, |app, cx| app.note_away_from_latest(&jid, away, cx))
+                });
+            }
+            if media_state.logical_scroll_top().offset_in_item < gpui::Pixels::ZERO {
+                let state = media_state.clone();
+                let entity = media_entity.clone();
+                cx.defer(move |cx| {
+                    if settle_scroll_top(&state) {
+                        entity.update(cx, |_, cx| cx.notify());
+                    }
                 });
             }
             if !media_entity
@@ -275,51 +349,15 @@ pub fn render_message_list(
                 .size_0()
                 .child(crate::components::rich_text_selection::RetainedSelectionKeepalive),
         )
-        .child(
-            // The gutter is each row's, not the list's. `gpui::list` honours
-            // the vertical half of its own padding and lays every row out at
-            // the left edge of its bounds regardless of the horizontal half,
-            // so asking the list for `px` left the bubbles flush against the
-            // window — and putting it on a container around the list moved
-            // the *list* inwards instead, which is a different thing again:
-            // the list's bounds are what its scrollbar paints itself over, so
-            // a gutter there hung the scrollbar a gutter's width inside the
-            // pane, floating over the conversation rather than at its edge.
-            list(state.clone(), move |ix, _window, cx| {
-                let picture_place = (is_group && !announcements)
-                    .then(|| {
-                        run_pictures::place_in(ix, &items, &messages, &ids, &chat_jid, &entity, cx)
-                    })
-                    .flatten();
-                div()
-                    .relative()
-                    .w_full()
-                    .px(gutter)
-                    .child(render_row(
-                        &items,
-                        &messages,
-                        &ids,
-                        &text,
-                        ix,
-                        &entity,
-                        &chat_jid,
-                        is_group,
-                        announcements,
-                        is_own_number,
-                        picture_place.clone(),
-                        layout,
-                        metrics,
-                        cx,
-                    ))
-                    .children(picture_place.map(PicturePlace::measured))
-                    .into_any_element()
-            })
-            .size_full()
-            .pt(layout.conversation_gap())
-            .pb(layout.conversation_gap() + underlap),
-        )
-        // After the rows, to stand where this frame laid them out.
-        .children(sender_pictures)
+        .child(clip_behind_bars(
+            div()
+                .size_full()
+                .child(rows)
+                // After the rows, to stand where this frame laid them out.
+                .children(sender_pictures),
+            hidden_head,
+            hidden_foot,
+        ))
         // A conversation scrolls as much as the sidebar does and said so with
         // nothing: how far back a reader is in a history that keeps growing
         // upwards as they page through it is exactly what a scrollbar is for.
@@ -327,13 +365,14 @@ pub fn render_message_list(
         // the only thing that knows how tall its rows turned out.
         //
         // Left to itself the bar covers the bounds that handle reports, and the
-        // list runs on behind a floating message box. So it takes this overlay's
-        // instead, which ends where the box begins, and counts the hidden strip
-        // out of the content too: the thumb still reaches both ends.
+        // list runs on behind both floating bars. So it takes this overlay's
+        // instead, which lies between them, and counts the hidden strips out of
+        // the content too: the thumb still reaches both ends.
         .child(
             div()
                 .absolute()
                 .inset_0()
+                .top(overlap)
                 .bottom(underlap)
                 .debug_selector(|| "timeline-scrollbar".into())
                 .child(
@@ -343,6 +382,7 @@ pub fn render_message_list(
                             state.viewport_bounds().size.width,
                             state.viewport_bounds().size.height
                                 + state.max_offset_for_scrollbar().y
+                                - overlap
                                 - underlap,
                         )),
                 ),
@@ -350,50 +390,50 @@ pub fn render_message_list(
         .when(!cx.reduce_motion() && cache.items.len() > 8, |el| {
             let list = state.clone();
             let items = Arc::clone(&cache.items);
-            let unread = cache.unread_divider_row();
             // Decided after the rows are placed, because only then is it known
-            // whether the day's own heading is on screen. Asking where the list
-            // is before that also has it draw every row again as it scrolls.
+            // which day shows below the bar with the name, and whether that
+            // day's own heading is on screen.
             el.child(
                 canvas(
                     move |bounds, window, cx| {
-                        // Opening the sticker tray shortens the viewport. At
-                        // the latest message a floating date would cover the
-                        // first readable line even without scrolling.
-                        if newest_row
-                            .is_none_or(|row| newest_in_view(&list, row, list_gap, underlap))
+                        // Opening the sticker tray shortens the viewport. At the
+                        // latest message a floating date would cover the first
+                        // readable line even without scrolling.
+                        if newest_row.is_none_or(|row| newest_in_view(&list, row, underlap)) {
+                            return None;
+                        }
+                        let line = list.viewport_bounds().top() + overlap;
+                        let mut top = list.logical_scroll_top().item_ix;
+                        while list
+                            .bounds_for_item(top)
+                            .is_some_and(|row| row.bottom() <= line)
                         {
-                            return None;
+                            top += 1;
                         }
-                        let top = list.logical_scroll_top().item_ix;
-                        let (divider, label) = sticky_date(&items, top)?;
-                        // The heading hands over where its pill meets the
-                        // floating one, so the two are never seen at once.
-                        let placed = list.placed_items();
-                        let heading_shows = placed
-                            .iter()
-                            .find(|(ix, _)| *ix == divider)
-                            .is_some_and(|(_, row)| {
-                                row.top() + metrics.space_lg() >= bounds.top()
-                                    && row.top() < list.viewport_bounds().bottom()
-                            });
-                        if heading_shows {
-                            return None;
-                        }
+                        let (_, label) = sticky_date(&items, top)?;
                         let width = bounds.size.width;
                         let mut pill =
                             render_floating_date(label, width, metrics, cx).into_any_element();
-                        let room =
-                            size(AvailableSpace::Definite(width), AvailableSpace::MinContent);
-                        let height = pill.layout_as_root(room, window, cx).height;
-                        // A chat with unread messages opens with their label at
-                        // the top, right where the date would float.
-                        let over_unread = placed.iter().any(|(ix, row)| {
-                            Some(*ix) == unread
-                                && row.bottom() > bounds.top()
-                                && row.top() < bounds.top() + height
+                        let pill_size = pill.layout_as_root(
+                            size(AvailableSpace::Definite(width), AvailableSpace::MinContent),
+                            window,
+                            cx,
+                        );
+                        // A heading passing through takes the pill's place, its
+                        // own day's as it leaves and the next day's as it comes,
+                        // so the two are never seen at once. The unread label is
+                        // spared as well: a chat opens with it right there.
+                        let heading_shows = list.placed_items().iter().any(|(ix, row)| {
+                            matches!(
+                                items.get(*ix),
+                                Some(
+                                    TimelineItem::DateDivider(_)
+                                        | TimelineItem::UnreadDivider { .. }
+                                )
+                            ) && row.bottom() - metrics.space_lg() > line
+                                && row.top() + metrics.space_lg() < bounds.top() + pill_size.height
                         });
-                        if over_unread {
+                        if heading_shows {
                             return None;
                         }
                         pill.prepaint_at(bounds.origin, window, cx);
@@ -406,12 +446,38 @@ pub fn render_message_list(
                     },
                 )
                 .absolute()
-                .top(metrics.space_sm())
+                // As far below the bar as the bar is from the edge.
+                .top(overlap + layout.bar_inset())
                 .left_0()
                 .right_0(),
             )
         })
         .into_any_element()
+}
+
+/// Draw `rows` cut off this far from the head and the foot of the pane, while
+/// they keep the whole pane to lay themselves out in.
+fn clip_behind_bars(
+    rows: impl IntoElement,
+    head: gpui::Pixels,
+    foot: gpui::Pixels,
+) -> impl IntoElement {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(head)
+        .bottom(foot)
+        .overflow_hidden()
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(-head)
+                .bottom(-foot)
+                .child(rows),
+        )
 }
 
 /// The day of the row at `top`: which row is its heading, and what it says.
@@ -886,6 +952,7 @@ fn render_unread_divider(count: u32, metrics: Metrics, cx: &App) -> impl IntoEle
         crate::tr!(unread_messages, count)
     };
     div()
+        .debug_selector(|| "unread-divider".into())
         .w_full()
         .flex()
         .items_center()

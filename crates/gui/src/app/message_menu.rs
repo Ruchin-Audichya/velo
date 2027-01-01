@@ -296,7 +296,11 @@ impl WhatsAppApp {
             return;
         };
         let state = self.message_list().clone();
-        let view = state.viewport_bounds();
+        // Without what is behind the bars.
+        let view = self
+            .timeline_in_sight
+            .get()
+            .unwrap_or_else(|| state.viewport_bounds());
         let current = self.message_menu.as_ref().map(|menu| &menu.message_id);
         let found = {
             let cache = self.message_list_cache.borrow();
@@ -334,7 +338,7 @@ impl WhatsAppApp {
         let Some((row, message, links)) = found else {
             return;
         };
-        state.scroll_to_reveal_item(row);
+        self.reveal_timeline_row(row);
         let bounds = state.bounds_for_item(row).unwrap_or(view);
         // Over the message, on the side its bubble is on.
         let inset = cx.product().metrics.menu_width() + cx.product().metrics.space_xxl();

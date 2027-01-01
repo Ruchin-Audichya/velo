@@ -292,6 +292,21 @@ impl ResponsiveLayout {
         }
     }
 
+    /// Between a floating bar and the edges of the conversation it is over.
+    pub fn bar_inset(&self) -> Pixels {
+        self.metrics.space_md()
+    }
+
+    /// How much of the timeline's head lies behind the bar with the name.
+    pub fn name_bar_cover(&self) -> Pixels {
+        self.header_height() + self.bar_inset()
+    }
+
+    /// How much of its foot lies behind the message box.
+    pub fn message_bar_cover(&self) -> Pixels {
+        self.input_area_height() + self.bar_inset()
+    }
+
     pub fn chat_item_height(&self) -> Pixels {
         self.metrics.chat_row_height()
     }
