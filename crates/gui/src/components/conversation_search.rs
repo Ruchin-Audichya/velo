@@ -7,12 +7,12 @@
 use gpui::{
     App, Entity, IntoElement, ParentElement, SharedString, Styled, div, prelude::FluentBuilder as _,
 };
-use gpui_component::ActiveTheme as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::InputState;
 use gpui_component::{Disableable as _, Icon, IconName, Sizable as _};
 
 use crate::app::{ConversationSearch, WhatsAppApp};
+use crate::components::floating_bar::bar_extra_row;
 use crate::components::parts;
 use crate::theme::Metrics;
 
@@ -30,16 +30,7 @@ pub fn render_conversation_search(
     let can_step = search.has_matches();
     let subtle = parts::subtle(cx);
 
-    div()
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .gap(metrics.space_md())
-        .px(metrics.space_xl())
-        .py(metrics.space_md())
-        .bg(cx.theme().secondary)
-        .border_b_1()
-        .border_color(cx.theme().border)
+    bar_extra_row(metrics)
         .child(
             Icon::new(IconName::Search)
                 .size(metrics.icon_small())

@@ -334,7 +334,8 @@ tokens! {
     /// Where two bubbles of one run meet: tighter than the tail, so the run
     /// reads as one group and still ends on it.
     radius_bubble_joint = scaled(4.0);
-    /// Floating message field and its inset highlight.
+    /// The bars floating over a conversation, the message box being one of
+    /// them, and their inset highlight.
     composer_radius = dense(30.0);
 
     // ---- type ---------------------------------------------------------
@@ -400,7 +401,7 @@ tokens! {
     mobile_header_height = dense(56.0);
     /// The composer's slot. `InputAreaView` is given this rather than owning a
     /// constant of its own, which is what used to clip it by 6px on mobile.
-    composer_height = dense(62.0);
+    composer_height = dense(60.0);
     /// Mobile keeps a full touch target plus its padding, and no more.
     composer_height_mobile = dense(56.0);
     /// The floor for a pointer target on touch.

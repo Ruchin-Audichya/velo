@@ -494,13 +494,13 @@ pub(super) fn render_scheduled_list(
         .focus_trap("scheduled-trap", focus)
 }
 
-/// The line above the composer while this chat has messages waiting.
+/// The line above the message field while this chat has messages waiting.
 pub(crate) fn render_scheduled_strip(
     count: usize,
     next_at_ms: i64,
-    app: Entity<WhatsAppApp>,
+    open: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
-) -> impl IntoElement + use<> {
+) -> gpui::Stateful<gpui::Div> {
     let metrics: Metrics = cx.product().metrics;
     let primary = cx.theme().primary;
     div()
@@ -509,11 +509,11 @@ pub(crate) fn render_scheduled_strip(
         .flex()
         .items_center()
         .gap(metrics.space_md())
-        .px(metrics.space_xl())
+        // A row at the top of the message box, inside its round corners.
+        .mb(metrics.space_xs())
+        .px(metrics.space_lg())
         .py(metrics.space_sm())
-        .bg(primary.opacity(0.08))
-        .border_t_1()
-        .border_color(cx.theme().border)
+        .rounded(metrics.composer_radius() - metrics.space_md())
         .cursor_pointer()
         .hover(move |style| style.bg(primary.opacity(0.14)))
         .child(
@@ -537,9 +537,7 @@ pub(crate) fn render_scheduled_strip(
                 .text_color(primary)
                 .child(crate::tr!(PaletteView)),
         )
-        .on_click(move |_, _, cx| {
-            app.update(cx, |app, cx| app.open_scheduled_list(cx));
-        })
+        .on_click(open)
 }
 
 #[cfg(test)]
