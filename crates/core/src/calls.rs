@@ -304,6 +304,11 @@ impl CallState {
         self.stage.as_ref().and_then(Stage::active)
     }
 
+    /// Setup replaces the service too, so even a ringing call must defer it.
+    pub fn blocks_install(&self) -> bool {
+        self.is_busy() || self.waiting().is_some()
+    }
+
     pub fn has_incoming(&self) -> bool {
         self.incoming().is_some()
     }
@@ -1287,6 +1292,22 @@ mod tests {
             state.waiting().is_none(),
             "it is the call now, not the queue"
         );
+    }
+
+    #[test]
+    fn installation_waits_for_ringing_connected_and_queued_calls() {
+        let mut state = CallState::new();
+        assert!(!state.blocks_install());
+        assert_eq!(state.set_incoming(incoming("FIRST")), Admission::Ringing);
+        assert!(state.blocks_install());
+        assert!(state.connect(&"FIRST".into()));
+        assert!(state.blocks_install());
+        assert_eq!(state.set_incoming(incoming("SECOND")), Admission::Parked);
+        assert!(state.blocks_install());
+        assert!(state.end(&"FIRST".into()));
+        assert!(state.blocks_install());
+        assert!(state.dismiss_incoming(&"SECOND".into()));
+        assert!(!state.blocks_install());
     }
 
     #[test]

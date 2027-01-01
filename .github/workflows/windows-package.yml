@@ -92,7 +92,7 @@ jobs:
             if ($missing) { throw "$($file.Name) needs $($missing -join ', ')" }
           }
 
-      - name: Verify unattended installation, removal and upgrade from 1.7.2
+      - name: Verify unattended installation, removal and upgrades from 1.7.2 and 2.0.0
         if: ${{ !inputs.reuse_161 }}
         shell: pwsh
         timeout-minutes: 8

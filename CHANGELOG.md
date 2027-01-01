@@ -7,6 +7,7 @@ Every release, newest first. The full notes, with downloads, are on the
 
 - Suppress desktop alerts for view-once content, including captioned photos. Inspired by @wachi35676 in #195.
 - Update dependencies and add advisory CI (@piotrkowski, #206 and #207). Test offline own-device duplicates (@jrsimog, #225).
+- Add Polish and remember a dismissed Wrapped banner (@piotrkowski, #212 and #216). Add Arabic Mac menu labels (@moamen-ui, #223).
 - Include #202's index repair, receipt isolation, Windows bitmap copy, Linux Devanagari fallback, forwarded labels and update changes. Respect changed download preferences and bound automatic retry bookkeeping.
 
 ## [2.0.0](https://github.com/Ruchin-Audichya/velo/releases/tag/v2.0.0) · Twelve Grapes · 31 December 2026

@@ -185,7 +185,7 @@ impl WhatsAppApp {
         }
         let downloaded = downloaded.clone();
         let calls = self.call_state(cx);
-        if calls.stage().is_some() || calls.waiting().is_some() {
+        if calls.blocks_install() {
             return;
         }
         if let Err(error) = crate::updates::install_after_close(&downloaded) {
@@ -197,7 +197,7 @@ impl WhatsAppApp {
     /// the installer closes Velo, and the call with it.
     fn apply_update(&mut self, downloaded: Downloaded, cx: &mut Context<Self>) {
         let calls = self.call_state(cx);
-        if calls.stage().is_some() || calls.waiting().is_some() {
+        if calls.blocks_install() {
             self.notify_user(crate::tr!(UpdateAfterCall), notices::Tone::Info, cx);
             return;
         }
