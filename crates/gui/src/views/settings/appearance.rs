@@ -88,8 +88,7 @@ fn render_winter(
                     entity.update(cx, |app, cx| {
                         app.change_labs(move |labs| set(labs, on), cx);
                         // Switched on, it shows at once what it does.
-                        crate::winter::hush();
-                        crate::winter::snow(cx);
+                        crate::winter::show(cx);
                     });
                 }),
             metrics,
@@ -129,7 +128,8 @@ fn render_presets(
     metrics: Metrics,
     cx: &App,
 ) -> impl IntoElement + use<> {
-    let follow = settings.draft.follow_system;
+    let worn = settings.draft.worn();
+    let follow = settings.draft.follow_system && worn.is_none();
     let toggle = entity.clone();
     let switch = gpui_component::switch::Switch::new("follow-system")
         .label(crate::tr!(MatchSystemAppearance))
@@ -151,8 +151,8 @@ fn render_presets(
                 .child(label(title, metrics, cx))
                 .child(
                     div().flex().flex_wrap().gap(metrics.space_lg()).children(
-                        Preset::ALL
-                            .into_iter()
+                        Preset::offered()
+                            .filter(|preset| !preset.is_winter())
                             .filter(move |preset| preset.is_dark() == (slot == PresetSlot::Dark))
                             .map(move |preset| {
                                 render_preset_card(
@@ -189,12 +189,13 @@ fn render_presets(
         );
     }
 
-    let active = settings.draft.preset;
+    let active = worn.unwrap_or(settings.draft.preset);
     // A palette that no longer matches its preset is a custom theme, whether
     // it got that way through this screen or through the file. An accent
     // chosen below is not: it is the preset wearing one of its own colours,
     // and calling that "edited by hand" would unselect the theme it is on.
-    let is_custom = settings.draft.palette != active.palette()
+    let is_custom = worn.is_none()
+        && settings.draft.palette != active.palette()
         && !(crate::app::settings::is_classic(active)
             && crate::theme::accent::Accent::ALL.into_iter().any(|accent| {
                 let mut base = active.palette();
@@ -252,9 +253,11 @@ fn render_presets(
             .child(div().w_full().child(chips))
             .children(
                 (if filter == 4 {
-                    settings.draft.recent.clone()
+                    let mut recent = settings.draft.recent.clone();
+                    recent.retain(|preset| !preset.is_winter() || crate::winter::season());
+                    recent
                 } else {
-                    Preset::ALL.to_vec()
+                    Preset::offered().collect()
                 })
                 .into_iter()
                 .filter(move |preset| match filter {

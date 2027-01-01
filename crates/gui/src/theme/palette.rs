@@ -449,11 +449,15 @@ pub enum Preset {
     LiquidGlassLight,
     ClearDark,
     ClearLight,
+    /// Icy blues for the weeks of [`crate::winter`]. Worn over the theme that
+    /// was chosen before, which is back when the season ends.
+    WinterDark,
+    WinterLight,
 }
 
 impl Preset {
     /// Every preset, in the order Settings offers them.
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 31] = [
         Self::ClassicDark,
         Self::ClassicLight,
         Self::UltramarineDark,
@@ -483,7 +487,16 @@ impl Preset {
         Self::LiquidGlassLight,
         Self::ClearDark,
         Self::ClearLight,
+        Self::WinterDark,
+        Self::WinterLight,
     ];
+
+    /// The presets to choose from today, those of the season first.
+    pub fn offered() -> impl Iterator<Item = Self> {
+        let season = crate::winter::season();
+        let (winter, rest): (Vec<_>, Vec<_>) = Self::ALL.into_iter().partition(|p| p.is_winter());
+        winter.into_iter().filter(move |_| season).chain(rest)
+    }
 
     /// The value written to `extends`.
     pub fn id(self) -> &'static str {
@@ -517,6 +530,8 @@ impl Preset {
             Self::LiquidGlassLight => "liquid-glass-light",
             Self::ClearDark => "liquid-clear-dark",
             Self::ClearLight => "liquid-clear-light",
+            Self::WinterDark => "winter-dark",
+            Self::WinterLight => "winter-light",
         }
     }
 
@@ -551,6 +566,8 @@ impl Preset {
             Self::LiquidGlassLight => "Liquid Glass Light",
             Self::ClearDark => "Liquid Clear Dark",
             Self::ClearLight => "Liquid Clear Light",
+            Self::WinterDark => "Winter (Snow)",
+            Self::WinterLight => "Winter (Snow) Light",
         }
     }
 
@@ -567,11 +584,16 @@ impl Preset {
         matches!(self, Self::ClearDark | Self::ClearLight)
     }
 
+    pub fn is_winter(self) -> bool {
+        matches!(self, Self::WinterDark | Self::WinterLight)
+    }
+
     pub fn is_dark(self) -> bool {
         !matches!(
             self,
             Self::LiquidGlassLight
                 | Self::ClearLight
+                | Self::WinterLight
                 | Self::TokyoNightLight
                 | Self::UltramarineLight
                 | Self::ClassicLight
@@ -608,6 +630,8 @@ impl Preset {
             Self::MidnightBlue => MIDNIGHTBLUE,
             Self::DiscordDark => DISCORDDARK,
             Self::MirrorGlass => MIRROR_GLASS,
+            Self::WinterDark => WINTER_DARK,
+            Self::WinterLight => WINTER_LIGHT,
             Self::ClearDark => Palette {
                 background: rgb(0x090e18),
                 sidebar: rgb(0x0b1220),
@@ -1142,6 +1166,31 @@ pub const MIRROR_GLASS: Palette = Palette {
     ..themed(
         true, 0x0b141f, 0x111d2b, 0x1c2b3c, 0x26374b, 0xf2f8ff, 0xc3d4e6, 0xa1b8ce, 0x8197ae,
         0x34495e, 0x67e1cf, 0x124952, 0x223447, 0xff96a1, 0xffd48a, 0x91ceff,
+    )
+};
+
+/// A clear night over snow: midnight blue, with the blue of ice to act on.
+pub const WINTER_DARK: Palette = Palette {
+    ring: rgb(0x7dd3fc),
+    list_hover: rgb(0x182c44),
+    list_active: rgb(0x1f3d5c),
+    success: rgb(0x5eead4),
+    ..themed(
+        true, 0x0b131e, 0x121f31, 0x18293e, 0x1d3049, 0xf1f8ff, 0x94b8d8, 0x7fa3c4, 0x6686a5,
+        0x213348, 0x38bdf8, 0x1d4e7a, 0x162436, 0xff9aa8, 0xffd48a, 0x7dd3fc,
+    )
+};
+
+/// The same by day. Its accent is a deeper blue, because the ice blue of the
+/// night cannot be read as text on white.
+pub const WINTER_LIGHT: Palette = Palette {
+    ring: rgb(0x38bdf8),
+    list_hover: rgb(0xdcebf8),
+    list_active: rgb(0xcbe5ff),
+    success: rgb(0x0f6b5c),
+    ..themed(
+        false, 0xf0f6fc, 0xe9f3fc, 0xe0edf9, 0xffffff, 0x0f172a, 0x475569, 0x55647a, 0x74849a,
+        0xc9dcee, 0x075f94, 0xcbe5ff, 0xffffff, 0xb3202c, 0x7a5200, 0x0369a1,
     )
 };
 

@@ -378,6 +378,19 @@ impl Wallpaper {
                     linear_color_stop(ground, 0.92),
                 ))
             }
+            Self::Classic if preset.is_winter() => {
+                // Frost at the top of a night, or of a pale day.
+                let (from, to) = if dark {
+                    (Rgb(0x08101a), Rgb(0x0f1e30))
+                } else {
+                    (Rgb(0xe4effa), Rgb(0xf5f9fd))
+                };
+                base.bg(linear_gradient(
+                    180.,
+                    linear_color_stop(hsla(from), 0.),
+                    linear_color_stop(hsla(to), 1.),
+                ))
+            }
             Self::Classic => base.bg(hsla(if dark { CLASSIC_DARK } else { CLASSIC_LIGHT })),
             Self::Mist => {
                 // The theme's own accent, so the glow follows a theme.json

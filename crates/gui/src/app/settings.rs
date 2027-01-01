@@ -155,6 +155,7 @@ impl SettingsState {
                 saved.palette = draft.palette;
                 saved.follow_accent = draft.follow_accent;
                 saved.follow_system = draft.follow_system;
+                saved.winter = draft.winter;
             },
             write,
         );
@@ -169,7 +170,7 @@ impl SettingsState {
     ) {
         let mut saved = self.original.clone();
         change(&mut saved, &self.draft);
-        if saved.preset != self.original.preset {
+        if (saved.preset, saved.winter) != (self.original.preset, self.original.winter) {
             saved.remember_preset();
         }
         match write(&saved) {
@@ -213,6 +214,7 @@ impl SettingsState {
             || self.draft.follow_system != self.original.follow_system
             || self.draft.light_theme != self.original.light_theme
             || self.draft.dark_theme != self.original.dark_theme
+            || self.draft.winter != self.original.winter
     }
 
     /// Where the theme document is kept, for the pane that names it.
@@ -458,6 +460,16 @@ impl Settings {
         cx: &mut Context<Self>,
     ) {
         use crate::theme::accent::Accent;
+        if preset.is_winter() {
+            // Over the theme that is there, which keeps its accent.
+            if let Some(settings) = &mut self.open {
+                settings.draft.choose_preset(preset);
+                settings.save_theme(crate::theme::config::save);
+            }
+            self.apply_draft(window, cx);
+            crate::winter::show(cx);
+            return;
+        }
         if let Some(settings) = &mut self.open {
             // Between the two Classic presets the accent travels with the
             // switch: someone who chose violet wants violet in the light
@@ -581,8 +593,12 @@ impl Settings {
     ) {
         if let Some(settings) = &mut self.open {
             settings.draft.follow_system = on;
+            settings.draft.winter = None;
             settings.save_choice(
-                |saved, draft| saved.follow_system = draft.follow_system,
+                |saved, draft| {
+                    saved.follow_system = draft.follow_system;
+                    saved.winter = draft.winter;
+                },
                 crate::theme::config::save,
             );
         }
@@ -1230,6 +1246,7 @@ mod tests {
             |s: &mut SettingsState| s.draft.preset = Preset::TokyoNightLight,
             |s: &mut SettingsState| s.draft.palette.primary = crate::theme::Rgb::new(0xff00ff),
             |s: &mut SettingsState| s.draft.follow_accent = true,
+            |s: &mut SettingsState| s.draft.winter = Some(Preset::WinterDark),
         ] {
             let mut state = SettingsState::new(ThemeSettings::default());
             mutate(&mut state);

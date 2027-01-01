@@ -6,14 +6,17 @@
 //! nothing is drawn again for it. The flakes fall behind the
 //! messages, so no word is ever crossed, and no click ever meets them.
 //!
+//! The Winter theme is worn for the same weeks: see [`Preset::is_winter`].
+//!
 //! None of it moves with reduced motion, during a call or in battery saver.
 //! Where every flake is follows from the time alone, so there is nothing to
 //! keep between frames.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use chrono::Datelike as _;
+use chrono::{Datelike as _, Timelike as _};
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, Hsla, IntoElement, ParentElement as _,
     PathBuilder, Pixels, Radians, Styled as _, TransformationMatrix, Window, canvas, div, fill,
@@ -22,6 +25,8 @@ use gpui::{
 use wacore::time::Instant;
 
 use crate::theme::ActiveProductTheme as _;
+#[cfg(doc)]
+use crate::theme::Preset;
 
 /// From the first flake to the last one landing.
 const FLURRY: Duration = Duration::from_secs(20);
@@ -95,8 +100,51 @@ pub fn snow(cx: &App) {
     }
 }
 
+/// Show what was just chosen: a flurry from its first flake, or none.
+pub fn show(cx: &App) {
+    hush();
+    snow(cx);
+}
+
+/// Seconds until the day after this moment, and one to be past midnight.
+fn until_tomorrow(now: chrono::NaiveTime) -> u64 {
+    u64::from(86_400u32.saturating_sub(now.num_seconds_from_midnight())) + 1
+}
+
+/// Draw the windows again when a day of the season begins, and on the one
+/// after the last. A window left open over midnight would keep its snow until
+/// something else changed in it.
+fn watch_the_days(cx: &App) {
+    static WATCHING: AtomicBool = AtomicBool::new(false);
+    if !season() || WATCHING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    cx.spawn(async move |cx| {
+        let today = || velo_core::clock::now_utc().with_timezone(&chrono::Local);
+        let mut day = today().date_naive();
+        while season() {
+            // An hour at most: the computer may sleep, or its clock be set.
+            let wait = until_tomorrow(today().time()).min(60 * 60);
+            cx.background_executor()
+                .timer(Duration::from_secs(wait))
+                .await;
+            if today().date_naive() != day {
+                day = today().date_naive();
+                cx.update(|cx| {
+                    // The Winter theme comes off with the last of the snow.
+                    crate::theme::follow_appearance(cx);
+                    cx.refresh_windows();
+                });
+            }
+        }
+        WATCHING.store(false, Ordering::Release);
+    })
+    .detach();
+}
+
 /// The first time the chats are on the screen.
 pub fn greet(cx: &App) {
+    watch_the_days(cx);
     if !sky().greeted {
         snow(cx);
     }
@@ -119,7 +167,7 @@ pub fn hush() {
 /// The snow of a conversation, for behind its messages.
 pub fn layer(id: &'static str, cx: &App) -> AnyElement {
     let ink = ink(cx);
-    drawn(id, move |t, bounds, window, cx| {
+    drawn(id, cx, move |t, bounds, window, cx| {
         if let Some(t) = t {
             for flake in flakes(t, bounds.size.width.into(), bounds.size.height.into()) {
                 paint_flake(&flake, bounds, ink, window, cx);
@@ -131,7 +179,7 @@ pub fn layer(id: &'static str, cx: &App) -> AnyElement {
 /// The snow that has come to rest at the foot of an empty screen.
 pub fn drift(id: &'static str, cx: &App) -> AnyElement {
     let ink = ink(cx);
-    drawn(id, move |t, bounds, window, _| {
+    drawn(id, cx, move |t, bounds, window, _| {
         paint_drift(bounds, lying(t), ink, window);
     })
 }
@@ -143,7 +191,7 @@ pub fn cap(id: &'static str, radius: Pixels, cx: &App) -> AnyElement {
     } else {
         gpui::hsla(0.58, 0.55, 0.88, 1.)
     };
-    drawn(id, move |t, bounds, window, _| {
+    drawn(id, cx, move |t, bounds, window, _| {
         paint_cap(bounds, radius.into(), lying(t), ink, window);
     })
 }
@@ -162,11 +210,14 @@ fn lying(t: Option<f32>) -> f32 {
 
 /// Something of snow over the whole of its parent, drawn again only while a
 /// flurry lasts. It takes no click.
+///
+/// The Winter theme keeps what lies when the falling snow is switched off.
 fn drawn(
     id: &'static str,
+    cx: &App,
     paint: impl Fn(Option<f32>, Bounds<Pixels>, &mut Window, &mut App) + Clone + 'static,
 ) -> AnyElement {
-    if !on() {
+    if !on() && !(season() && cx.product().preset.is_winter()) {
         return gpui::Empty.into_any_element();
     }
     let picture = move |t: Option<f32>| {
@@ -203,6 +254,30 @@ fn ink(cx: &App) -> Hsla {
     } else {
         gpui::hsla(0.58, 0.42, 0.62, 1.)
     }
+}
+
+/// The blue of light in ice.
+const ICE: u32 = 0xbae6fd;
+
+/// A thin line of frost around a message in the Winter theme. Drawn inside
+/// the bubble, so nothing in it moves by a pixel.
+pub fn frost_edge() -> gpui::BoxShadow {
+    gpui::BoxShadow::new(px(0.), px(0.), Hsla::from(gpui::rgb(ICE)).opacity(0.25))
+        .spread_radius(px(1.))
+        .inset()
+}
+
+/// Light on the upper edge of a bar in the Winter theme, and its own shadow.
+pub fn frost_rim(cx: &App) -> Vec<gpui::BoxShadow> {
+    let light = if cx.product().preset.is_dark() {
+        Hsla::from(gpui::rgb(ICE)).opacity(0.22)
+    } else {
+        gpui::white().opacity(0.9)
+    };
+    vec![
+        gpui::BoxShadow::new(px(0.), px(2.), gpui::black().opacity(0.12)).blur_radius(px(6.)),
+        gpui::BoxShadow::new(px(0.), px(1.), light).inset(),
+    ]
 }
 
 /// One flake at one moment, from the top left corner.
@@ -376,6 +451,13 @@ pub(crate) mod tests {
             most = most.max(flakes(t, 900., 700.).count());
         }
         assert!((20..=75).contains(&most), "{most} at once");
+    }
+
+    #[test]
+    fn the_day_after_is_looked_at_just_past_midnight() {
+        let at = |h, m, s| chrono::NaiveTime::from_hms_opt(h, m, s).unwrap();
+        assert_eq!(until_tomorrow(at(23, 59, 59)), 2);
+        assert_eq!(until_tomorrow(at(0, 0, 0)), 86_401);
     }
 
     #[test]
