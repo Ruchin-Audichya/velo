@@ -18,7 +18,6 @@ use crate::retained_image::RetainedImage;
 #[derive(Default)]
 pub(crate) struct State {
     year: Option<i32>,
-    dismissed: Option<i32>,
     midnight: Option<Task<()>>,
     story: Option<Story>,
 }
@@ -71,7 +70,7 @@ impl WhatsAppApp {
     pub(crate) fn wrapped_year(&self) -> Option<i32> {
         self.wrapped.year.filter(|year| {
             self.destination() == Destination::Chats
-                && self.wrapped.dismissed != Some(*year)
+                && !crate::labs::current().wrapped_dismissed(*year)
                 && self.client.is_some()
         })
     }
@@ -193,13 +192,13 @@ pub(crate) fn banner(year: i32, owner: Entity<WhatsAppApp>) -> impl IntoElement 
         .child(
             Button::new("hide-wrapped")
                 .ghost()
-                .label("×")
+                // The theme's text colour can be as light as the banner.
+                .child(div().text_color(rgb(0x1b1236)).child("×"))
                 .tooltip(crate::tr!(WrappedDismiss))
                 .on_click(move |_, _, cx| {
                     dismiss.update(cx, |app, cx| {
-                        app.wrapped.dismissed = Some(year);
                         app.wrapped.close();
-                        cx.notify();
+                        app.change_labs(move |labs| labs.wrapped_dismissed = Some(year), cx);
                     });
                 }),
         )
