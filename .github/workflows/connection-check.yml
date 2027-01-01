@@ -17,6 +17,12 @@ on:
         description: The Publish run whose checked packages to try (empty builds from the branch)
         default: ""
         type: string
+  # From release.yml, for the packages of the run it is part of.
+  workflow_call:
+    inputs:
+      publish_run:
+        required: true
+        type: string
   pull_request:
     paths:
       - ".github/workflows/connection-check.yml"

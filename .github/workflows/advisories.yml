@@ -1,0 +1,43 @@
+# Whether a library in Cargo.lock has a published security advisory.
+#
+# On its own rather than in CI: an advisory can appear on a day when nothing
+# here changed, and it should not turn every open pull request red. So it runs
+# once a week, and on the pull requests that touch the lock file.
+#
+# Only vulnerabilities fail it. Libraries marked unmaintained are listed in the
+# log, because most of them have no version to move to.
+name: Advisories
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  pull_request:
+    paths:
+      - Cargo.lock
+      - .github/workflows/advisories.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Audit Cargo.lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Cargo.lock
+          sparse-checkout-cone-mode: false
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-audit@0.22.2
+      - name: Look for published advisories
+        run: cargo audit

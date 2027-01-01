@@ -101,6 +101,7 @@ formatted_catalog! {
     update_verifying(version) => ("Checking the download of Velo {version}…", "Verificando o download do Velo {version}…");
     seconds_left(seconds) => ("~{seconds}s left", "~{seconds}s restantes");
     update_ready(version) => ("Velo {version} is ready to install.", "O Velo {version} está pronto para instalar.");
+    update_when_closed(version) => ("Velo {version} is here. It goes in when you close the window.", "O Velo {version} chegou. Ele entra quando você fechar a janela.");
     update_installed(version) => ("Velo {version} is installed. Close and open Velo to use it.", "O Velo {version} está instalado. Feche e abra o Velo para usá-lo.");
     update_not_installed(error) => ("The update was not installed: {error}", "A atualização não foi instalada: {error}");
     transcript_needs_model(size) => ("Velo can write this down here, without sending it anywhere. It needs one download first, {size} MB.", "O Velo pode transcrever aqui, sem enviar nada a ninguém. Antes, é preciso um download único de {size} MB.");

@@ -72,9 +72,9 @@ pub enum MessagePinPeriod {
 pub use chat::DELETED_PLACEHOLDER;
 pub use chat::STATUS_BROADCAST_JID;
 pub use chat::{
-    Chat, ChatMessage, DownloadableMedia, GroupHierarchy, MAX_PAGE_PICTURE_BYTES, MediaContent,
-    MediaType, OutgoingMedia, PollContent, PollVote, ReleasedMedia, Resend, SubgroupKind,
-    download_cache_key,
+    Chat, ChatMessage, DownloadableMedia, Forwarded, GroupHierarchy, MAX_PAGE_PICTURE_BYTES,
+    MediaContent, MediaType, OutgoingMedia, PollContent, PollVote, ReleasedMedia, Resend,
+    SubgroupKind, download_cache_key,
 };
 pub use chat::{fallback_chat_name, fallback_sender_name, is_phone_label, outranks_label};
 pub use chat::{is_sticker_reaction, reaction_text, sticker_reaction};

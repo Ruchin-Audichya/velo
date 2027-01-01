@@ -1,6 +1,6 @@
 # Velo 2.0: where it stands
 
-Working file for "The Engine Update". Velo goes from 1.8.1 straight to 2.0. Nothing here is released. Last changed 30 December 2026.
+Working file for "Twelve Grapes" (called "The Engine Update" until 31 December). Velo goes from 1.8.1 straight to 2.0. Nothing here is released. Last changed 30 December 2026.
 
 ## Done
 

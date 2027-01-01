@@ -152,6 +152,8 @@ where
     }
 }
 
+#[path = "clipboard_dib.rs"]
+mod clipboard_dib;
 #[path = "file_list.rs"]
 mod file_list;
 
@@ -218,21 +220,34 @@ fn write_image(item: &Image) -> Result<()> {
         set_clipboard_bytes(item.bytes(), format)?;
     }
 
-    // Also provide a PNG copy for broad compatibility.
     // SVG can't be rasterized by the image crate, so skip it.
-    if item.format != ImageFormat::Svg && native_format != Some(*CLIPBOARD_PNG_FORMAT) {
-        if let Some(png_bytes) = convert_to_png(item.bytes(), item.format) {
+    if item.format == ImageFormat::Svg {
+        return Ok(());
+    }
+    let Some(picture) = decode(item.bytes(), item.format) else {
+        return Ok(());
+    };
+    // Also provide a PNG copy for broad compatibility.
+    if native_format != Some(*CLIPBOARD_PNG_FORMAT) {
+        if let Some(png_bytes) = convert_to_png(&picture) {
             set_clipboard_bytes(&png_bytes, *CLIPBOARD_PNG_FORMAT)?;
         }
+    }
+    // Velo: and the bitmap that programs without PNG paste. It comes last, so
+    // that reading the clipboard back still finds the original first.
+    if let Some(bitmap) = clipboard_dib::dib(&picture) {
+        set_clipboard_bytes(&bitmap, CF_DIB.0 as u32)?;
     }
     Ok(())
 }
 
-fn convert_to_png(bytes: &[u8], format: ImageFormat) -> Option<Vec<u8>> {
-    let img_format = gpui_to_image_format(format)?;
-    let image = image::load_from_memory_with_format(bytes, img_format)
-        .map_err(|e| log::warn!("Failed to decode image for PNG conversion: {e}"))
-        .ok()?;
+fn decode(bytes: &[u8], format: ImageFormat) -> Option<image::DynamicImage> {
+    image::load_from_memory_with_format(bytes, gpui_to_image_format(format)?)
+        .map_err(|e| log::warn!("Failed to decode image for the clipboard: {e}"))
+        .ok()
+}
+
+fn convert_to_png(image: &image::DynamicImage) -> Option<Vec<u8>> {
     let mut buf = Vec::new();
     image
         .write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)

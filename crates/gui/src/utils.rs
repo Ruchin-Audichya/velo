@@ -112,12 +112,10 @@ pub fn day_month_year(date: chrono::NaiveDate) -> String {
 
 /// "14 March 2027"
 pub fn long_date(date: chrono::NaiveDate) -> String {
-    crate::tr!(
-        date_long,
-        date.day(),
-        month(date.month0(), false),
-        date.year()
-    )
+    let month = crate::i18n::Language::current()
+        .month_in_date(date.month0())
+        .unwrap_or_else(|| month(date.month0(), false));
+    crate::tr!(date_long, date.day(), month, date.year())
 }
 
 /// "14 Mar"

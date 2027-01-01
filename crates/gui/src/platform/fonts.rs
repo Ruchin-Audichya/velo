@@ -179,13 +179,33 @@ pub fn ui_family(cx: &mut gpui::App) -> gpui::SharedString {
     family.into()
 }
 
+/// Hindi, for a Linux without a font for it. The text engine asks for this
+/// very name, and where it is missing it tries every font there is again for
+/// each letter: slow enough in a long draft to feel stuck (#118).
+#[cfg(any(all(target_os = "linux", not(target_family = "wasm")), test))]
+const DEVANAGARI: (&str, &[u8]) = (
+    "Noto Sans Devanagari",
+    include_bytes!("../../assets/fonts/noto-sans-devanagari/NotoSansDevanagari-Regular.ttf"),
+);
+
 #[cfg(not(target_family = "wasm"))]
 mod imp {
     /// The system's own families are what the platform text system reads.
-    /// Only Windows is given one more: its emoji are as old as it is, and a
+    /// Windows is given one more: its emoji are as old as it is, and a
     /// newer one would be an empty box in the message box, in a message and
-    /// in the chat list. What it has it still draws itself.
+    /// in the chat list. What it has it still draws itself. Linux is given
+    /// one for Hindi, if it has none.
     pub(super) fn fonts(cx: &mut gpui::App) {
+        #[cfg(target_os = "linux")]
+        {
+            let (family, face) = super::DEVANAGARI;
+            let system = cx.text_system();
+            if !system.all_font_names().iter().any(|name| name == family)
+                && let Err(error) = system.add_fonts(vec![face.into()])
+            {
+                log::warn!("Hindi has no font of its own: {error:#}");
+            }
+        }
         if cfg!(windows)
             && let Err(error) = cx
                 .text_system()
@@ -355,6 +375,30 @@ mod tests {
             .add_fonts(vec![Cow::Borrowed(EMOJI_FACE), Cow::Borrowed(ARABIC_FACE)])
             .expect("the emoji face loads");
         text_system
+    }
+
+    /// The engine finds the bundled face by the name it looks for.
+    #[test]
+    fn hindi_has_a_face_where_the_system_has_none() {
+        let (family, face) = DEVANAGARI;
+        let text_system = a_page_with_its_fonts();
+        assert!(
+            !text_system
+                .all_font_names()
+                .iter()
+                .any(|name| name == family)
+        );
+        assert!(glyphs(&text_system, "आज").contains(&0));
+        text_system
+            .add_fonts(vec![Cow::Borrowed(face)])
+            .expect("the Hindi face loads");
+        assert!(
+            text_system
+                .all_font_names()
+                .iter()
+                .any(|name| name == family)
+        );
+        assert!(!glyphs(&text_system, "आज की बैठक").contains(&0));
     }
 
     /// What a line of chat shapes to: the glyph ids, in order.

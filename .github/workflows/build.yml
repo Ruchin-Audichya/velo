@@ -1,5 +1,5 @@
-# Cross-platform binary build, called by both nightly.yml and release.yml so
-# the artifact a tag ships is produced exactly like the one main produces.
+# Cross-platform binary build, called by nightly.yml and, on a pull request, by
+# release-check.yml, so both check the same thing.
 name: Build
 
 on:

@@ -347,6 +347,12 @@ pub fn updates(
             cx,
         )
     };
+    // What it does here: where installing takes no password, that too.
+    let by_itself = if crate::updates::installs_by_itself() {
+        (crate::tr!(UpdateByItself), crate::tr!(UpdateByItselfHint))
+    } else {
+        (crate::tr!(UpdateDownloads), crate::tr!(UpdateDownloadsHint))
+    };
     stack(metrics)
         .child(card)
         .when(crate::updates::SUPPORTED, |el| {
@@ -361,10 +367,10 @@ pub fn updates(
                     ),
                     choice(
                         "download-by-itself",
-                        crate::tr!(UpdateDownloads),
-                        crate::tr!(UpdateDownloadsHint),
-                        labs.download_updates,
-                        |labs, on| labs.download_updates = on,
+                        by_itself.0,
+                        by_itself.1,
+                        !labs.manual_updates,
+                        |labs, on| labs.manual_updates = !on,
                     ),
                 ],
                 metrics,

@@ -181,7 +181,10 @@ fn open_the_window() {
             let view = cx.new(WhatsAppApp::new);
             let unsent = view.downgrade();
             cx.on_app_quit(move |cx| {
-                let _ = unsent.update(cx, |app, cx| app.save_drafts_now(cx));
+                let _ = unsent.update(cx, |app, cx| {
+                    app.save_drafts_now(cx);
+                    app.install_update_on_close(cx);
+                });
                 async {}
             })
             .detach();

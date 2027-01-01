@@ -340,6 +340,8 @@ translation! {
     CopyText => "Text kopieren";
     Forward => "Weiterleiten";
     ForwardTo => "Weiterleiten an";
+    Forwarded => "Weitergeleitet";
+    ForwardedManyTimes => "Oft weitergeleitet";
     AddAMessage => "Nachricht hinzufügen";
     RemindMe => "Erinnere mich";
     DeleteForEveryone => "Für alle löschen";
@@ -697,6 +699,8 @@ translation! {
     UpdateChecksHint => "Einmal am Tag, auf GitHub. Nichts über dich oder dein Konto wird gesendet.";
     UpdateDownloads => "Updates selbst herunterladen";
     UpdateDownloadsHint => "Jedes wird geprüft und wartet dann. Installiert wird erst, wenn du es sagst.";
+    UpdateByItself => "Selbst aktualisieren";
+    UpdateByItselfHint => "Eine neue Version kommt im Hintergrund, wird geprüft und installiert, nachdem du das Velo-Fenster geschlossen hast.";
     HideTranscript => "Text ausblenden";
     Transcribe => "Als Text anzeigen";
     TranscriptWaiting => "Wartet auf die Umschrift…";
@@ -965,6 +969,7 @@ sentences! {
     update_downloading => "Velo {version} wird heruntergeladen";
     seconds_left => "noch ~{seconds} s";
     update_ready => "Velo {version} kann installiert werden.";
+    update_when_closed => "Velo {version} ist da. Es wird installiert, wenn du das Fenster schließt.";
     confirm_delete_chat => "Chat mit {name} löschen?";
     confirm_clear_chat => "Diesen Chat mit {name} leeren?";
     palette_settings => "Einstellungen: {name}";

@@ -18,6 +18,8 @@
 //! for one received and one sent.
 //! VELO_REVIEW_PHOTOS=1 and =2 show photos and videos in every kind of bubble
 //! side by side: 1 has the ordinary messages, 2 loading, failure and controls.
+//! VELO_REVIEW_FORWARDED marks two in four messages as forwarded, and one as
+//! forwarded many times.
 //! VELO_REVIEW_MENTIONS=1 puts the "@" mark on the two chats with unread
 //! messages, and in the open chat shows the "@" button once scrolled up.
 //! VELO_REVIEW_QUICK_REACTIONS shows the quick `strip` on the last message, or
@@ -2307,6 +2309,21 @@ fn synthetic_desktop() {
                 }
                 if let Ok(mode) = std::env::var("VELO_REVIEW_CHAT") {
                     review_chat_polish(app, window, cx, &mode);
+                }
+                if std::env::var_os("VELO_REVIEW_FORWARDED").is_some() {
+                    for chat in &mut app.chats {
+                        let messages = Arc::make_mut(chat).messages.iter_mut();
+                        for (place, message) in messages.enumerate() {
+                            if message.quoted.is_none() && message.system.is_none() {
+                                message.forwarded = match place % 4 {
+                                    0 | 1 => velo_core::Forwarded::Yes,
+                                    2 => velo_core::Forwarded::ManyTimes,
+                                    _ => velo_core::Forwarded::No,
+                                };
+                            }
+                        }
+                    }
+                    app.invalidate_chat_cache();
                 }
                 if let Ok(mode) = std::env::var("VELO_REVIEW_PILE") {
                     review_pile(app, &mode, cx);

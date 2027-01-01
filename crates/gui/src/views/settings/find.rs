@@ -69,7 +69,7 @@ fn entries() -> Vec<(S, &'static str, &'static str)> {
         (
             S::Language,
             tr!(Language),
-            "hindi arabic french spanish translate locale",
+            "hindi arabic french spanish polish polski translate locale",
         ),
         (
             S::Language,
@@ -190,7 +190,15 @@ fn entries() -> Vec<(S, &'static str, &'static str)> {
                 "upgrade new version release",
             ),
             (S::Updates, tr!(UpdateChecks), "automatic automatically"),
-            (S::Updates, tr!(UpdateDownloads), "automatic automatically"),
+            (
+                S::Updates,
+                if crate::updates::installs_by_itself() {
+                    tr!(UpdateByItself)
+                } else {
+                    tr!(UpdateDownloads)
+                },
+                "automatic automatically",
+            ),
         ]);
     }
     if S::Developer.offered() {

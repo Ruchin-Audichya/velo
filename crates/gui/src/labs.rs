@@ -106,9 +106,11 @@ pub struct Labs {
     /// Never look for a newer Velo by itself.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub no_update_checks: bool,
-    /// Bring a newer Velo in the background. Installing it is still asked.
+    /// Leave a newer Velo alone until somebody asks for it. Off, it is brought
+    /// in the background and, where that takes no password, installed once the
+    /// window is closed.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub download_updates: bool,
+    pub manual_updates: bool,
     /// No snow from December to January. See [`crate::winter`].
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub no_snow: bool,
@@ -118,6 +120,9 @@ pub struct Labs {
     /// Show what each message was sent from, beside its time.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub show_sender_device: bool,
+    /// The year whose Wrapped banner was closed. The next year's is shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wrapped_dismissed: Option<i32>,
     /// Features still being tried on real accounts, by [`Trial`].
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub trials: Vec<Trial>,
@@ -209,6 +214,11 @@ impl Labs {
     /// Whether messages others deleted are kept and shown.
     pub fn shows_deleted(&self) -> bool {
         self.on(self.show_deleted)
+    }
+
+    /// Whether the Wrapped banner for `year` was closed.
+    pub fn wrapped_dismissed(&self, year: i32) -> bool {
+        self.wrapped_dismissed == Some(year)
     }
 
     /// Whether messages show what they were sent from.
@@ -397,6 +407,23 @@ pub(crate) fn review(change: impl FnOnce(&mut Labs)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_wrapped_banner_stays_closed_for_its_year() {
+        let mut labs: Labs = serde_json::from_str("{}").unwrap();
+        assert!(!labs.wrapped_dismissed(2026));
+        assert!(
+            !serde_json::to_string(&labs)
+                .unwrap()
+                .contains("wrapped_dismissed")
+        );
+
+        labs.wrapped_dismissed = Some(2026);
+        let saved = serde_json::to_string(&labs).unwrap();
+        let labs: Labs = serde_json::from_str(&saved).unwrap();
+        assert!(labs.wrapped_dismissed(2026));
+        assert!(!labs.wrapped_dismissed(2027));
+    }
 
     #[test]
     fn the_sender_device_needs_labs_and_is_saved_only_when_on() {

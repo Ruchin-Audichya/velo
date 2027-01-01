@@ -11,6 +11,9 @@ dev-dependencies. Unused assets and external test files are omitted. The origina
 The manifest marks `serde` as required for cargo-machete: `serde_derive`
 expands references to it in the retained loader, although source scanning
 does not see a direct import.
+The manifest turns off the default features of `postcard`. They only add
+support for `heapless` 0.7, which nothing here uses and which brings the
+unmaintained `atomic-polyfill`.
 
 The default database uses immutable build-generated metadata. `build.rs` now
 validates every descriptor, formatting, leading-digit, international-prefix and

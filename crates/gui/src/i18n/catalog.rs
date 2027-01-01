@@ -477,6 +477,8 @@ catalog! {
     CopyText => ("Copy text", "Copiar texto");
     Forward => ("Forward", "Encaminhar");
     ForwardTo => ("Forward to", "Encaminhar para");
+    Forwarded => ("Forwarded", "Encaminhada");
+    ForwardedManyTimes => ("Forwarded many times", "Encaminhada com frequência");
     AddAMessage => ("Add a message", "Adicione uma mensagem");
     RemindMe => ("Remind me", "Lembrar-me");
     DeleteForEveryone => ("Delete for everyone", "Apagar para todos");
@@ -979,6 +981,8 @@ catalog! {
     UpdateChecksHint => ("Once a day, on GitHub. Nothing about you or your account is sent.", "Uma vez por dia, no GitHub. Nada sobre você ou sua conta é enviado.");
     UpdateDownloads => ("Download updates by itself", "Baixar atualizações sozinho");
     UpdateDownloadsHint => ("Each one is checked, then waits. It installs only when you say so.", "Cada uma é verificada e espera. Só é instalada quando você quiser.");
+    UpdateByItself => ("Update by itself", "Atualizar sozinho");
+    UpdateByItselfHint => ("A new version arrives in the background, is checked, and goes in after you close Velo's window.", "Uma nova versão chega em segundo plano, é verificada e entra depois que você fecha a janela do Velo.");
     HideTranscript => ("Hide the text", "Ocultar o texto");
     Transcribe => ("Show as text", "Mostrar como texto");
     TranscriptWaiting => ("Waiting to be written down…", "Aguardando a transcrição…");

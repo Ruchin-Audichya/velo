@@ -3,7 +3,7 @@
 Every release, newest first. The full notes, with downloads, are on the
 [releases page](https://github.com/Ruchin-Audichya/velo/releases).
 
-## [2.0.0](https://github.com/Ruchin-Audichya/velo/releases/tag/v2.0.0) · The Engine Update · 1 January 2027
+## [2.0.0](https://github.com/Ruchin-Audichya/velo/releases/tag/v2.0.0) · Twelve Grapes · 31 December 2026
 
 Faster underneath. More refined everywhere. Velo goes from 1.8 to 2.0.
 
@@ -19,7 +19,7 @@ Faster underneath. More refined everywhere. Velo goes from 1.8 to 2.0.
 - On a Mac, the menu bar shows Velo's logo instead of a coloured dot. Thanks to @SVz for asking. (#136)
 - Settings → About has a Buy me a coffee button beside the other ways to support Velo. Every feature stays free.
 - A problem report you can switch on. It counts things like lost connections and messages that did not send. It never holds messages, names, numbers or files, it stays on your computer, and Velo never sends it.
-- Updates can be looked for and downloaded by themselves. Each one is checked first, and installs only when you say so. You can pause a download.
+- On Windows and Linux, Velo looks for a new version once a day. In Settings → Updates you can let it download by itself, and you can pause a download. Each one is checked against its published checksum, and installs only when you say so.
 - Answer a group's message in private, from its menu. The quote says which group it is from. Thanks to @wachi35676. (#149)
 - Forward by picking the pictures of your chats, and from any of your accounts. Thanks to @wachi35676. (#148)
 - While Velo is in front, new messages from other chats can wait as cards at the top. Turn it on in Settings → Velo Labs. Thanks to @wachi35676. (#137)

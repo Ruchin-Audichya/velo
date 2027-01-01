@@ -2429,6 +2429,7 @@ fn alias_history_unread_deduplicates_only_matching_messages() {
         quoted: None,
         revoked: false,
         edited: false,
+        forwarded: velo_core::Forwarded::No,
         starred: false,
         is_text: true,
         system: None,
@@ -2482,6 +2483,7 @@ fn watched_updates_come_back_watched() {
         quoted: None,
         revoked: false,
         edited: false,
+        forwarded: velo_core::Forwarded::No,
         starred: false,
         is_text: true,
         system: None,
@@ -3736,6 +3738,152 @@ async fn offline_replays_keep_phone_read_flags_without_alerting() {
         };
         assert_eq!(message.is_read, expected_read);
         assert!(!notification_allowed);
+    }
+}
+
+/// An offline reconnect batch delivering both an own-device `DeviceSentMessage` copy and a
+/// companion-device retry for the same direct message must collapse into one stored and visible
+/// outgoing message in the peer chat, in either arrival order, without alerting or creating a
+/// stray self-chat row.
+#[tokio::test]
+async fn offline_own_device_copy_and_retry_keep_one_direct_message() {
+    use whatsapp_rust::wacore::types::events::{BatchOrigin, InboundMessage, MessageBatch};
+    use whatsapp_rust::wacore::types::message::{MessageInfo, MessageSource};
+
+    const OWN_USER: &str = "559900000999@s.whatsapp.net";
+    const OWN_PHONE: &str = "559900000999:0@s.whatsapp.net";
+    const OWN_COMPANION: &str = "559900000999:2@s.whatsapp.net";
+    const MSG_ID: &str = "OWN-DM-RECONNECT-1";
+    const BODY: &str = "synthetic direct message";
+    let timestamp = wacore::time::from_secs(1_700_000_300).unwrap();
+    let peer: Jid = TEST_PEER.parse().unwrap();
+    let own_user: Jid = OWN_USER.parse().unwrap();
+    let own_phone: Jid = OWN_PHONE.parse().unwrap();
+    let own_companion: Jid = OWN_COMPANION.parse().unwrap();
+
+    for (label, retry_first) in [("copy-then-retry", false), ("retry-then-copy", true)] {
+        let (chat_store, client) = test_session(&format!("offline-own-dm-{label}")).await;
+        let (ui_tx, mut ui_rx) = super::ui_queue::channel(
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(super::ui_queue::HistoryBudget::new()),
+        );
+        let mut dsm: wa::message::DeviceSentMessage = Default::default();
+        dsm.destination_jid = Some(TEST_PEER.into());
+        dsm.message = MessageField::some(wa::Message::text(BODY));
+        let mut wrapped: wa::Message = Default::default();
+        wrapped.device_sent_message = MessageField::some(dsm);
+        let own_copy = InboundMessage::builder()
+            .message(Arc::new(wrapped))
+            .info(Arc::new(MessageInfo {
+                source: MessageSource {
+                    chat: peer.clone(),
+                    sender: own_phone.clone(),
+                    is_from_me: true,
+                    recipient: Some(peer.clone()),
+                    ..Default::default()
+                },
+                id: MSG_ID.into(),
+                timestamp,
+                is_offline: true,
+                ..Default::default()
+            }))
+            .build();
+        let retry = InboundMessage::builder()
+            .message(Arc::new(wa::Message::text(BODY)))
+            .info(Arc::new(MessageInfo {
+                source: MessageSource {
+                    chat: peer.clone(),
+                    sender: own_companion.clone(),
+                    is_from_me: true,
+                    recipient: Some(peer.clone()),
+                    ..Default::default()
+                },
+                id: MSG_ID.into(),
+                timestamp,
+                is_offline: true,
+                ..Default::default()
+            }))
+            .build();
+        let messages = if retry_first {
+            [retry, own_copy]
+        } else {
+            [own_copy, retry]
+        };
+        let batch = Arc::new(Event::Messages(
+            MessageBatch::builder()
+                .messages(Arc::from(messages))
+                .origin(BatchOrigin::OfflineDrain)
+                .build(),
+        ));
+
+        chat_store.handler().handle_event(Arc::clone(&batch));
+        chat_store.flush().await.unwrap();
+
+        let names = Arc::new(book_with(&chat_store));
+        WhatsAppClient::handle_event(
+            batch,
+            client.clone(),
+            ui_tx,
+            CallRegistry::default(),
+            Arc::clone(&names),
+            None,
+            None,
+            None,
+            0,
+        )
+        .await;
+
+        let mut chats: HashMap<String, Chat> = HashMap::new();
+        for expected_inserted in [true, false] {
+            let Ok(velo_core::UiEvent::MessageReceived {
+                chat_jid,
+                message,
+                notification_allowed,
+                ..
+            }) = ui_rx.try_recv()
+            else {
+                panic!("missing offline own-device message event for {label}");
+            };
+            assert_eq!(chat_jid, TEST_PEER);
+            assert!(!notification_allowed);
+            assert!(message.is_from_me);
+            assert_eq!(message.id, MSG_ID);
+            assert_eq!(message.content, BODY);
+            let inserted = chats
+                .entry(chat_jid.clone())
+                .or_insert_with(|| Chat::new(chat_jid))
+                .add_message(*message);
+            assert_eq!(inserted, expected_inserted);
+        }
+        assert!(ui_rx.try_recv().is_err());
+        assert_eq!(chats.len(), 1);
+        assert_eq!(chats[TEST_PEER].messages.len(), 1);
+        assert_eq!(chats[TEST_PEER].unread_count, 0);
+
+        let stored_chats = chat_store.chats(true, 10).await.unwrap();
+        assert_eq!(stored_chats.len(), 1);
+        assert_eq!(stored_chats[0].jid, peer);
+        assert_eq!(stored_chats[0].unread_count, 0);
+        assert_eq!(stored_chats[0].last_message_preview.as_deref(), Some(BODY));
+        let stored_messages = chat_store.messages(&peer, None, 10).await.unwrap();
+        assert_eq!(stored_messages.len(), 1);
+        assert_eq!(stored_messages[0].id, MSG_ID);
+        assert!(stored_messages[0].from_me);
+        assert_eq!(stored_messages[0].text.as_deref(), Some(BODY));
+        let self_copy = chat_store.message(&own_user, MSG_ID).await.unwrap();
+        assert!(self_copy.is_none());
+
+        let page =
+            WhatsAppClient::message_page(&chat_store, &client, &names, TEST_PEER.into(), None, 10)
+                .await
+                .unwrap();
+        assert_eq!(page.items.len(), 1);
+        let hydrated = &page.items[0];
+        assert_eq!(hydrated.id, MSG_ID);
+        assert_eq!(hydrated.content, BODY);
+        assert!(hydrated.is_from_me);
+        assert!(hydrated.is_text);
+        assert_eq!(hydrated.status, MessageStatus::Sent);
     }
 }
 
