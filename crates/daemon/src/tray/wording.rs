@@ -33,6 +33,7 @@ fn sentence(kind: ForMe, language: &str, name: &str, text: &str) -> String {
         (ForMe::Mention, "de") => format!("{name} hat dich erwähnt: {text}"),
         (ForMe::Mention, "ja") => format!("{name}さんがあなたをメンションしました: {text}"),
         (ForMe::Mention, "zh") => format!("{name} 提到了你：{text}"),
+        (ForMe::Mention, "pl") => format!("{name} wspomina o Tobie: {text}"),
         (ForMe::Mention, _) => format!("{name} mentioned you: {text}"),
         (ForMe::Reply, "pt") => format!("{name} respondeu a você: {text}"),
         (ForMe::Reply, "hi") => format!("{name} ने आपको जवाब दिया: {text}"),
@@ -43,6 +44,7 @@ fn sentence(kind: ForMe, language: &str, name: &str, text: &str) -> String {
         (ForMe::Reply, "de") => format!("{name} hat dir geantwortet: {text}"),
         (ForMe::Reply, "ja") => format!("{name}さんがあなたに返信しました: {text}"),
         (ForMe::Reply, "zh") => format!("{name} 回复了你：{text}"),
+        (ForMe::Reply, "pl") => format!("{name} odpowiada Ci: {text}"),
         (ForMe::Reply, _) => format!("{name} replied to you: {text}"),
     }
 }
@@ -92,6 +94,14 @@ fn menu_in(language: &str) -> MenuWords {
         ],
         "ja" => ["開く", "隠す", "終了", "チャット", "通話", "ステータス"],
         "zh" => ["打开", "隐藏", "退出", "聊天", "通话", "动态"],
+        "pl" => [
+            "Otwórz",
+            "Ukryj",
+            "Zakończ",
+            "Czaty",
+            "Połączenia",
+            "Status",
+        ],
         _ => ["Open", "Hide", "Quit", "Chats", "Calls", "Status"],
     };
     MenuWords {
@@ -120,7 +130,9 @@ fn language() -> Option<String> {
 }
 
 /// The languages the window has a file for.
-const KNOWN: &[&str] = &["en", "pt", "hi", "ar", "fr", "it", "es", "de", "ja", "zh"];
+const KNOWN: &[&str] = &[
+    "en", "pt", "hi", "ar", "fr", "it", "es", "de", "ja", "zh", "pl",
+];
 
 fn language_in(settings: &str) -> Option<String> {
     let settings: serde_json::Value = serde_json::from_str(settings).ok()?;
