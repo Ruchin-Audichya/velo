@@ -915,6 +915,8 @@ translation! {
     UpdateNotes => "ملاحظات الإصدار";
     UpdatesElsewhere => "تأتي التحديثات من المكان الذي حصلت منه على Velo.";
     MakerLine => "من صنع Ruchin Audichya مع مجتمع Velo.";
+    GrapesDial => "ساعة عليها اثنتا عشرة حبة عنب بنفسجية";
+    GrapesThanks => "شكرًا لكل من ساعد في صنع Velo.";
     SupportVelo => "دعم Velo";
     BuyACoffee => "اشتر لي قهوة";
     SayThanks => "قل شكرًا ببطاقة أو UPI";

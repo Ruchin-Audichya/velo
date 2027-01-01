@@ -76,6 +76,7 @@ pub(crate) mod sticker_hub;
 pub(crate) mod sticker_maker;
 pub(crate) mod thread_replies;
 mod timeline_ctl;
+mod twelve_grapes;
 mod updating;
 mod viewer;
 mod viewer_video;
@@ -1376,6 +1377,7 @@ pub struct WhatsAppApp {
     unfocused_at: Option<wacore::time::Instant>,
     /// The "Message info" panel, while it is up.
     news: whats_new::State,
+    grapes: twelve_grapes::Grapes,
     message_info: Option<message_info::MessageInfoPanel>,
     /// The list of everybody who reacted to one message, while it is up.
     reactors: Option<reactors::ShowReactors>,
@@ -2240,6 +2242,7 @@ impl WhatsAppApp {
             delete_confirmation: None,
             message_menu: None,
             news: whats_new::State::initial(),
+            grapes: twelve_grapes::Grapes::new(cx),
             message_info: None,
             reactors: None,
             poll_votes: None,
@@ -3502,6 +3505,7 @@ impl WhatsAppApp {
         // What the *old* account occupied, and the query that is still
         // measuring it. See [`settings::Settings::forget`].
         self.settings.update(cx, |settings, cx| settings.forget(cx));
+        self.leave_grapes();
         // A plugin's boxes are the departing account's too. See
         // [`plugins_ctl::Plugins::forget`].
         self.plugins.update(cx, |plugins, cx| plugins.forget(cx));
@@ -6797,7 +6801,11 @@ impl Render for WhatsAppApp {
                 .news
                 .visible(matches!(self.app_state, AppState::Connected)))
         .then(|| whats_new::render(self.news, entity.clone(), &self.message_delete_focus, cx));
-        let message_delete_open = message_delete_open || news.is_some();
+        let grapes = self
+            .grapes_lit(cx)
+            .filter(|_| connected && !modal_open && !call_card && news.is_none())
+            .map(|lit| twelve_grapes::render(lit, entity.clone(), &self.message_delete_focus, cx));
+        let message_delete_open = message_delete_open || news.is_some() || grapes.is_some();
 
         // Above the call card as well as the body: a notice raised by
         // something the call did is about the call, and a card that covered
@@ -6887,6 +6895,7 @@ impl Render for WhatsAppApp {
             crate::motion::fade_in(div().absolute().inset_0().child(card), "call-card-in")
         }))
         .children(news)
+        .children(grapes)
         .child(
             div()
                 .absolute()

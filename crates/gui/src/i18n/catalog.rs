@@ -914,6 +914,8 @@ catalog! {
     UpdateNotes => ("Release notes", "Notas da versão");
     UpdatesElsewhere => ("Updates come from where you installed Velo.", "As atualizações vêm de onde você instalou o Velo.");
     MakerLine => ("Made by Ruchin Audichya, together with the Velo community.", "Feito por Ruchin Audichya, com a comunidade do Velo.");
+    GrapesDial => ("A clock with twelve violet grapes", "Um relógio com doze uvas roxas");
+    GrapesThanks => ("Thank you to everyone who helped make Velo.", "Obrigado a todas as pessoas que ajudaram a criar o Velo.");
     SupportVelo => ("Support Velo", "Apoiar o Velo");
     BuyACoffee => ("Buy me a coffee", "Me pague um café");
     SayThanks => ("Say thanks with card or UPI", "Agradecer com cartão ou UPI");

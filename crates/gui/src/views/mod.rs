@@ -22,6 +22,7 @@ pub use error::{render_error_view, render_refused_view};
 pub use loading::{render_connecting_view, render_loading_view, render_syncing_view};
 pub use logged_out::render_logged_out_view;
 pub use pairing::render_pairing_view;
+pub(crate) use settings::CONTRIBUTORS;
 pub(crate) use settings::find as settings_find;
 #[cfg(all(test, any(target_os = "windows", target_os = "linux")))]
 pub(crate) use settings::render_quick_reactions;
