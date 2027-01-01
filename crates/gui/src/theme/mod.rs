@@ -277,6 +277,17 @@ impl ProductTheme {
         rgb(colour.0).into()
     }
 
+    /// The tile that quotes `sender` in a bubble of ours or of someone else.
+    pub fn quote_tile(&self, outgoing: bool, sender: &str) -> palette::QuoteTile {
+        let ground = match &self.glass {
+            Some(glass) => glass.ground(outgoing),
+            None if outgoing => self.palette.message_sent,
+            None => self.palette.message_received,
+        };
+        self.palette
+            .quote_tile(ground, self.palette.speaker(sender))
+    }
+
     /// The hue standing for an identity — a group sender, an avatar, a
     /// participant in a call grid.
     pub fn speaker(&self, identity: &str) -> Hsla {

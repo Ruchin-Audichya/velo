@@ -685,6 +685,13 @@ fn message_bytes(message: &velo_core::ChatMessage) -> usize {
                 + string_bytes(&quoted.sender)
                 + string_bytes(&quoted.sender_name)
                 + string_bytes(&quoted.preview)
+                + quoted.media.thumbnail.capacity()
+                + quoted
+                    .media
+                    .file_name
+                    .as_deref()
+                    .map(string_bytes)
+                    .unwrap_or_default()
         })
 }
 

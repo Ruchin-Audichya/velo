@@ -58,7 +58,9 @@ pub(super) fn stored_to_chat_message(stored: velo_chat_store::StoredMessage) -> 
         .then_some(stored.message.as_deref())
         .flatten()
         .map(velo_chat_store::normalized_message);
-    let media = base_message.and_then(|message| media::media_of(message, None));
+    let media = base_message
+        .and_then(|message| media::media_of(message, None))
+        .map(|media| media::marked_view_once(media, stored.message.as_deref()));
     let poll = base_message.and_then(poll_of);
     let business = base_message.and_then(velo_chat_store::business_content);
     let contacts = base_message.and_then(velo_chat_store::shared_contacts_text);
@@ -231,15 +233,23 @@ fn store_status(status: velo_chat_store::MessageStatus) -> MessageStatus {
 
 /// The reply context for a quote the front end composed.
 ///
-/// The quoted copy is rebuilt from the preview rather than kept: nothing
-/// stores the original protobuf, and the preview is what the quote bar shows
-/// on both sides. Its id and its author are what actually thread the reply,
-/// and those are exact.
+/// The quoted copy is rebuilt from what the quote knows rather than kept: it
+/// is what the quote bar shows on both sides. Its id and its author are what
+/// actually thread the reply, and those are exact.
 pub(super) fn quote_context(quoted: &velo_core::QuotedMessage) -> wa::ContextInfo {
     use velo_core::QuotedKind;
     use whatsapp_rust::waproto::protobuf::MessageField;
 
     let caption = (!quoted.preview.is_empty()).then(|| quoted.preview.clone());
+    let media = &quoted.media;
+    // Each field names a format, and the picture is one of three.
+    let picture = |magic: &[u8]| {
+        media
+            .thumbnail
+            .starts_with(magic)
+            .then(|| media.thumbnail.as_ref().clone())
+    };
+    let jpeg = || picture(&[0xff, 0xd8, 0xff]);
     // The body's *kind*, not a sentence about it. Rebuilding every quote as
     // plain text sent the recipient the word "Photo" where their client would
     // have drawn a photo — and `QuotedKind` exists precisely to carry that
@@ -250,6 +260,9 @@ pub(super) fn quote_context(quoted: &velo_core::QuotedMessage) -> wa::ContextInf
             constructed.image_message = MessageField::some({
                 let mut constructed: wa::message::ImageMessage = Default::default();
                 constructed.caption = caption;
+                constructed.jpeg_thumbnail = jpeg();
+                constructed.width = media.width;
+                constructed.height = media.height;
                 constructed
             });
             constructed
@@ -259,13 +272,21 @@ pub(super) fn quote_context(quoted: &velo_core::QuotedMessage) -> wa::ContextInf
             constructed.video_message = MessageField::some({
                 let mut constructed: wa::message::VideoMessage = Default::default();
                 constructed.caption = caption;
+                constructed.jpeg_thumbnail = jpeg();
+                constructed.width = media.width;
+                constructed.height = media.height;
+                constructed.seconds = media.duration_secs;
                 constructed
             });
             constructed
         }
         Some(QuotedKind::Audio) => {
             let mut constructed: wa::Message = Default::default();
-            constructed.audio_message = MessageField::some(wa::message::AudioMessage::default());
+            constructed.audio_message = MessageField::some({
+                let mut constructed: wa::message::AudioMessage = Default::default();
+                constructed.seconds = media.duration_secs;
+                constructed
+            });
             constructed
         }
         Some(QuotedKind::Document) => {
@@ -273,21 +294,28 @@ pub(super) fn quote_context(quoted: &velo_core::QuotedMessage) -> wa::ContextInf
             constructed.document_message = MessageField::some({
                 let mut constructed: wa::message::DocumentMessage = Default::default();
                 constructed.caption = caption;
+                constructed.file_name = media.file_name.clone();
+                constructed.title = media.file_name.clone();
                 constructed
             });
             constructed
         }
         Some(QuotedKind::Sticker) => {
             let mut constructed: wa::Message = Default::default();
-            constructed.sticker_message =
-                MessageField::some(wa::message::StickerMessage::default());
+            constructed.sticker_message = MessageField::some({
+                let mut constructed: wa::message::StickerMessage = Default::default();
+                constructed.png_thumbnail = picture(b"\x89PNG");
+                constructed.width = media.width;
+                constructed.height = media.height;
+                constructed
+            });
             constructed
         }
         Some(QuotedKind::Poll) => {
             let mut constructed: wa::Message = Default::default();
             constructed.poll_creation_message_v3 = MessageField::some({
                 let mut constructed: wa::message::PollCreationMessage = Default::default();
-                constructed.name = caption;
+                constructed.name = Some(quoted.preview.clone());
                 constructed
             });
             constructed
@@ -331,6 +359,88 @@ mod tests {
     use super::*;
     use whatsapp_rust::waproto::protobuf::MessageField;
 
+    /// What is sent reads back as what was quoted, for every kind.
+    #[test]
+    fn a_sent_quote_reads_back_the_same() {
+        use velo_core::{QuotedKind, QuotedMedia, QuotedMessage};
+        let sized = QuotedMedia {
+            width: Some(1600),
+            height: Some(1000),
+            ..Default::default()
+        };
+        let jpeg = sized
+            .clone()
+            .with_thumbnail(Some(&[0xff, 0xd8, 0xff, 0xe0, 1]));
+        let timed = QuotedMedia {
+            duration_secs: Some(14),
+            ..Default::default()
+        };
+        let named = QuotedMedia {
+            file_name: Some("Floor plan.pdf".into()),
+            ..Default::default()
+        };
+        let cases = [
+            (None, "Lunch?", QuotedMedia::default()),
+            (Some(QuotedKind::Image), "", jpeg.clone()),
+            (Some(QuotedKind::Image), "No picture", sized.clone()),
+            (
+                Some(QuotedKind::Video),
+                "The west wall",
+                QuotedMedia {
+                    duration_secs: Some(12),
+                    ..jpeg
+                },
+            ),
+            (
+                Some(QuotedKind::Sticker),
+                "",
+                sized.with_thumbnail(Some(b"\x89PNG\r\n")),
+            ),
+            (Some(QuotedKind::Audio), "", timed),
+            (Some(QuotedKind::Document), "the new one", named),
+            (Some(QuotedKind::Poll), "Which poster?", Default::default()),
+        ];
+        for (kind, preview, media) in cases {
+            let quoted = QuotedMessage {
+                message_id: "ORIGINAL".into(),
+                sender: "559900000001@s.whatsapp.net".into(),
+                sender_name: String::new(),
+                preview: preview.into(),
+                kind,
+                media,
+                from_status: false,
+                from_chat: None,
+            };
+            let mut text = wa::message::ExtendedTextMessage::default();
+            text.text = Some("Yes".into());
+            text.context_info = MessageField::some(quote_context(&quoted));
+            let mut reply = wa::Message::default();
+            reply.extended_text_message = MessageField::some(text);
+            assert_eq!(quoted_from(&reply), Some(quoted), "{kind:?}");
+        }
+    }
+
+    /// The field promises a PNG, and other clients believe it.
+    #[test]
+    fn a_picture_is_sent_only_in_the_format_its_field_names() {
+        let quoted = velo_core::QuotedMessage {
+            message_id: "ORIGINAL".into(),
+            sender: String::new(),
+            sender_name: String::new(),
+            preview: String::new(),
+            kind: Some(velo_core::QuotedKind::Sticker),
+            media: velo_core::QuotedMedia::default()
+                .with_thumbnail(Some(b"RIFF\x04\0\0\0WEBPVP8 ")),
+            from_status: false,
+            from_chat: None,
+        };
+        assert!(!quoted.media.thumbnail.is_empty());
+        let context = quote_context(&quoted);
+        let original = context.quoted_message.as_option().unwrap();
+        let sticker = original.sticker_message.as_option().unwrap();
+        assert_eq!(sticker.png_thumbnail, None);
+    }
+
     #[test]
     fn an_answer_to_a_status_says_where_the_original_is() {
         let mut quote = velo_core::QuotedMessage {
@@ -339,6 +449,7 @@ mod tests {
             sender_name: String::new(),
             preview: "At the beach".into(),
             kind: None,
+            media: Default::default(),
             from_status: true,
             from_chat: None,
         };
@@ -602,6 +713,7 @@ mod tests {
             sender_name: String::new(),
             preview: "Onde jantamos?".into(),
             kind: Some(velo_core::QuotedKind::Poll),
+            media: Default::default(),
             from_status: false,
             from_chat: None,
         };

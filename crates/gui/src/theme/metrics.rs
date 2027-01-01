@@ -147,7 +147,7 @@ impl fmt::Display for UnknownDensityError {
 impl std::error::Error for UnknownDensityError {}
 
 /// The height of a line of a message, in text sizes.
-pub(crate) const MESSAGE_LEADING: f32 = 1.42;
+pub(crate) const MESSAGE_LEADING: f32 = 1.38;
 
 /// Leave headroom for vowel signs and stacked marks in the same paragraph.
 /// Called when parsing a message, never in the timeline's paint loop.
@@ -330,10 +330,12 @@ tokens! {
     /// than a card.
     radius_bubble = scaled(18.0);
     /// The tight corner that marks the authored side of a bubble.
-    radius_bubble_tail = scaled(9.0);
+    radius_bubble_tail = scaled(6.0);
     /// Where two bubbles of one run meet: tighter than the tail, so the run
     /// reads as one group and still ends on it.
     radius_bubble_joint = scaled(4.0);
+    /// The tile with the message a reply answers.
+    radius_quote = scaled(13.0);
     /// Floating message field and its inset highlight.
     composer_radius = dense(30.0);
 
@@ -423,6 +425,8 @@ tokens! {
     /// The glyph inside an icon button.
     icon = scaled(17.0);
     icon_small = scaled(14.0);
+    /// The ticks beside a message's time, and the glyphs in a quote.
+    icon_inline = scaled(15.0);
     /// A glyph over media: bigger than a toolbar's, because the wash behind
     /// it is a picture rather than a surface.
     icon_media = scaled(20.0);
@@ -456,12 +460,29 @@ tokens! {
 
     // ---- timeline -----------------------------------------------------
 
-    bubble_padding_x = dense(13.0);
-    bubble_padding_y = dense(9.0);
+    bubble_padding_x = dense(14.0);
+    /// Over the first line. Letters sit low in their line, so there is less
+    /// here than under the last one for the two to look the same.
+    bubble_padding_y = dense(8.0);
+    bubble_padding_bottom = dense(10.0);
     /// Between consecutive bubbles from the same author.
-    bubble_gap_grouped = dense(2.0);
+    bubble_gap_grouped = dense(3.0);
     /// Where authorship changes.
-    bubble_gap_authored = dense(8.0);
+    bubble_gap_authored = dense(12.0);
+    /// Between a quote's tile and the edge of its bubble, and between a glyph
+    /// in it and the words after.
+    quote_inset = dense(5.0);
+    /// Over the name in the tile, and between the tile and the answer.
+    quote_gap = dense(7.0);
+    quote_padding_left = dense(10.0);
+    quote_padding_right = dense(13.0);
+    /// One line of a quote.
+    quote_line = scaled(18.0);
+    /// How high the picture in a quote is, and a sticker's side.
+    quote_picture = scaled(40.0);
+    quote_sticker = scaled(44.0);
+    /// Between the words of a quote and its picture.
+    quote_picture_gap = dense(16.0);
     #[expect(
         dead_code,
         reason = "a step nothing draws today is still the step between the ones that do"
@@ -473,7 +494,9 @@ tokens! {
     )]
     typing_row_height = dense(46.0);
     /// Reactions overlap the bubble's lower edge by this much.
-    reaction_overlap = dense(6.0);
+    reaction_overlap = dense(4.0);
+    /// From the corner on the writer's side to the first reaction.
+    reaction_inset = dense(10.0);
     reaction_height = dense(28.0);
     /// The emoji in a reaction chip, and the pictures beside it.
     reaction_emoji = scaled(20.0);
@@ -715,6 +738,21 @@ mod tests {
         assert_eq!(metrics.avatar_row(), px(44.0));
         assert_eq!(metrics.radius_lg(), px(12.0));
         assert_eq!(metrics.text_body(), px(14.5));
+    }
+
+    /// One line of text makes a bubble of 38, and a new writer is told from
+    /// the next message of the same one by the gap alone.
+    #[test]
+    fn a_bubble_has_the_designed_measurements() {
+        let m = Metrics::new(16.0, Density::Comfortable);
+        let line = f32::from(m.text_message()) * message_leading("Ok");
+        let height = f32::from(m.bubble_padding_y() + m.bubble_padding_bottom()) + line;
+        assert!((height - 38.0).abs() < 0.1, "{height}");
+        assert_eq!(m.radius_bubble_tail(), px(6.0));
+        assert_eq!(m.bubble_gap_grouped(), px(3.0));
+        assert_eq!(m.bubble_gap_authored(), px(12.0));
+        // The chips may not reach the figures of the time.
+        assert!(m.reaction_overlap() < m.bubble_padding_bottom() - m.space_xs());
     }
 
     #[test]

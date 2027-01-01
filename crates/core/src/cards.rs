@@ -185,11 +185,11 @@ fn one_line(text: &str) -> String {
     out
 }
 
-fn no_bytes(bytes: &Arc<Vec<u8>>) -> bool {
+pub(crate) fn no_bytes(bytes: &Arc<Vec<u8>>) -> bool {
     bytes.is_empty()
 }
 
-mod shared_bytes {
+pub(crate) mod shared_bytes {
     use std::sync::Arc;
 
     use serde::{Deserializer, Serializer};

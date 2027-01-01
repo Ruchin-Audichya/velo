@@ -2746,7 +2746,8 @@ impl WhatsAppClient {
         if let Some(business) = business.as_mut() {
             crate::mentions::apply_business_to(&mention_names, business, &content);
         }
-        let media_result = media_result.map(|mut media| {
+        let media_result = media_result.map(|media| {
+            let mut media = media::marked_view_once(media, Some(msg));
             if let Some(caption) = media.caption.take() {
                 media.caption = Some(crate::mentions::apply_to(&mention_names, caption));
             }
@@ -3054,6 +3055,7 @@ impl WhatsAppClient {
             let live = session.lock().await.clone();
             if let Some(live) = live {
                 let client = &live.client;
+                let quoted = sends::complete_quote(&live.chat_store, &jid, quoted).await;
                 // A reply is the same send with a quote attached, which the
                 // wire carries as an extended text message: a bare
                 // `conversation` has nowhere to put the context.
@@ -3294,6 +3296,7 @@ impl WhatsAppClient {
                     constructed
                 };
 
+                let quoted = sends::complete_quote(&live.chat_store, &jid, quoted).await;
                 // Quoted the same way the text path does it, because a voice
                 // note answering a message is a reply — the recipient should
                 // see the quote bar over it, not a bare note.
@@ -3520,6 +3523,7 @@ impl WhatsAppClient {
                 file.mime_type, uploaded.file_length
             );
 
+            let quoted = sends::complete_quote(&live.chat_store, &jid, quoted).await;
             let message = outgoing::message(&file, shape, uploaded, quoted.as_ref());
 
             // Same ordering as the text path: record before sending so

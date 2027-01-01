@@ -353,6 +353,7 @@ impl Commands for Bridge {
                 sender_name: String::new(),
                 preview: String::new(),
                 kind: None,
+                media: Default::default(),
                 from_status: false,
                 from_chat: None,
             }),

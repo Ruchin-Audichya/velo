@@ -6,6 +6,8 @@
 //! VELO_REVIEW_CARDS ends the first chat with "place", "link", or that many
 //! photos of an album.
 //! VELO_REVIEW_LINK_PICTURES gives the links of "link" their larger pictures.
+//! VELO_REVIEW_CHAT=replies has replies to every kind of message, and
+//! `replies-group` the same in a group.
 //! VELO_REVIEW_DEVICES marks what messages were sent from: `group`, `direct`,
 //! `info` for Message info, or with VELO_REVIEW_LABS the switch itself.
 //! VELO_REVIEW_CHAT=mentions shows tags of long names, sent and received.
@@ -948,6 +950,10 @@ fn review_chat_polish(
             let jid = seed_files_review_chat(app, mode, cx);
             app.select_chat(jid, ChatOpen::ToCompose, window, cx);
         }
+        "replies" | "replies-group" => {
+            let jid = seed_replies_review_chat(app, mode == "replies-group");
+            app.select_chat(jid.into(), ChatOpen::ToCompose, window, cx);
+        }
         "runs" | "runs-media" | "emoji" | "emoji-marks" => {
             seed_runs_review_chat(app, mode);
             app.select_chat("review-runs@g.us".into(), ChatOpen::ToCompose, window, cx);
@@ -1130,6 +1136,7 @@ fn seed_files_review_chat(app: &mut WhatsAppApp, mode: &str, cx: &mut App) -> St
                 sender_name: "Mira".into(),
                 preview: "This is the poster".into(),
                 kind: None,
+                media: Default::default(),
                 from_status: false,
                 from_chat: None,
             });
@@ -1360,6 +1367,7 @@ fn seed_poll_review_chat(app: &mut WhatsAppApp) {
             sender_name: "Mira".into(),
             preview: preview.into(),
             kind,
+            media: Default::default(),
             from_status: false,
             from_chat: None,
         });
@@ -1484,6 +1492,7 @@ fn seed_runs_review_chat(app: &mut WhatsAppApp, mode: &str) {
                     sender_name: "Mira".into(),
                     preview: "Lunch?".into(),
                     kind: None,
+                    media: Default::default(),
                     from_status: false,
                     from_chat: None,
                 });
@@ -1515,6 +1524,7 @@ fn seed_runs_review_chat(app: &mut WhatsAppApp, mode: &str) {
                     sender_name: "Mira".into(),
                     preview: "Lunch?".into(),
                     kind: None,
+                    media: Default::default(),
                     from_status: false,
                     from_chat: None,
                 });
@@ -1531,6 +1541,177 @@ fn seed_runs_review_chat(app: &mut WhatsAppApp, mode: &str) {
     }
     app.chats.push(Arc::new(group));
     app.invalidate_chat_cache();
+}
+
+/// Replies to every kind of message, first, inside and last in a run, from
+/// both sides; in a group with the names that go over them.
+fn seed_replies_review_chat(app: &mut WhatsAppApp, in_group: bool) -> &'static str {
+    use velo_core::{QuotedKind, QuotedMedia, QuotedMessage};
+    const MIRA: &str = "sample1@example.invalid";
+    const KAI: &str = "sample2@example.invalid";
+    const ME: &str = "Me";
+    let jid = if in_group {
+        "review-replies@g.us"
+    } else {
+        MIRA
+    };
+    let mut chat = Chat::new(jid.into());
+    chat.is_group = in_group;
+    chat.name = if in_group {
+        "Studio collective"
+    } else {
+        "Mira"
+    }
+    .into();
+    let long = "We finished hanging the prints this morning, and the lamps for the west wall \
+                come tomorrow. If the ladder fits in the car, somebody could bring it along, \
+                so that we need not borrow the one from the house next door again.";
+    // In a chat between two everything that is not ours is Mira's.
+    let kai = if in_group { KAI } else { MIRA };
+    // Cut from a wallpaper in the shape asked for, as a sender's thumbnail.
+    let picture = |width: u32, height: u32| {
+        let photo =
+            image::load_from_memory(include_bytes!("../../assets/wallpapers/golden-coast.jpg"))
+                .unwrap()
+                .resize_to_fill(width, height, image::imageops::FilterType::Triangle);
+        let mut jpeg = std::io::Cursor::new(Vec::new());
+        photo
+            .to_rgb8()
+            .write_to(&mut jpeg, image::ImageFormat::Jpeg)
+            .unwrap();
+        QuotedMedia {
+            width: Some(width * 10),
+            height: Some(height * 10),
+            ..Default::default()
+        }
+        .with_thumbnail(Some(jpeg.get_ref()))
+    };
+    let sticker = || {
+        let pixels = image::RgbaImage::from_fn(96, 96, |x, y| {
+            let away = (x as f32 - 48.).hypot(y as f32 - 48.);
+            image::Rgba([250, 190, 60, if away < 44. { 255 } else { 0 }])
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        pixels.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        QuotedMedia::default().with_thumbnail(Some(png.get_ref()))
+    };
+    // Begins like a picture and is none: the icon stands in its place.
+    let broken = || QuotedMedia::default().with_thumbnail(Some(&[0xff, 0xd8, 0xff, 0xe0]));
+    let none = QuotedMedia::default;
+    let voice = || QuotedMedia {
+        duration_secs: Some(14),
+        ..Default::default()
+    };
+    let file = || QuotedMedia {
+        file_name: Some("Floor plan.pdf".into()),
+        ..Default::default()
+    };
+    type Quoted<'a> = Option<(&'a str, &'a str, Option<QuotedKind>, QuotedMedia)>;
+    let rows: Vec<(&str, &str, Quoted)> = vec![
+        (MIRA, "When do you come?", None),
+        (
+            ME,
+            "Around four",
+            Some((MIRA, "When do you come?", None, none())),
+        ),
+        (kai, "Good", None),
+        (
+            kai,
+            "Is that from the roof?",
+            Some((ME, "", Some(QuotedKind::Image), picture(96, 60))),
+        ),
+        (kai, "Lovely", Some((ME, "😂", None, none()))),
+        (ME, "Will do", None),
+        (ME, "All of it?", Some((kai, long, None, none()))),
+        (
+            ME,
+            "I heard it",
+            Some((MIRA, "", Some(QuotedKind::Audio), voice())),
+        ),
+        (
+            MIRA,
+            "This one, printed on the large paper if there is any left",
+            Some((ME, "", Some(QuotedKind::Document), file())),
+        ),
+        (
+            ME,
+            "Ha",
+            Some((MIRA, "", Some(QuotedKind::Sticker), sticker())),
+        ),
+        (
+            ME,
+            "Ok",
+            Some((
+                kai,
+                "The west wall",
+                Some(QuotedKind::Video),
+                picture(60, 96),
+            )),
+        ),
+        (
+            kai,
+            "The blue one",
+            Some((
+                MIRA,
+                "Which poster do we print?",
+                Some(QuotedKind::Poll),
+                none(),
+            )),
+        ),
+        (
+            kai,
+            "Closer",
+            Some((ME, long, Some(QuotedKind::Image), picture(80, 80))),
+        ),
+        (
+            ME,
+            "From an old phone",
+            Some((MIRA, "", Some(QuotedKind::Image), none())),
+        ),
+        (
+            ME,
+            "Hm",
+            Some((MIRA, "", Some(QuotedKind::Image), broken())),
+        ),
+        (MIRA, "Yes", None),
+        (ME, "Ok", None),
+    ];
+    let name = |jid: &str| if jid == KAI { "Kai" } else { "Mira" };
+    let last = rows.len() - 1;
+    let now = velo_core::clock::now_utc();
+    for (i, (sender, body, quoted)) in rows.into_iter().enumerate() {
+        let id = format!("review-replies-{i}");
+        let mut msg = if sender == ME {
+            ChatMessage::new_outgoing(id, body.into())
+        } else {
+            ChatMessage::new_incoming(id, sender.into(), body.into())
+        };
+        if sender == ME {
+            msg.status = velo_core::MessageStatus::Read;
+        } else {
+            msg.sender_name = Some(name(sender).into());
+        }
+        msg.is_read = true;
+        msg.edited = i == 5;
+        msg.timestamp = now - chrono::TimeDelta::minutes(20 - i as i64);
+        msg.quoted = quoted.map(|(sender, preview, kind, media)| QuotedMessage {
+            message_id: "review-replies-0".into(),
+            sender: sender.into(),
+            sender_name: name(sender).into(),
+            preview: preview.into(),
+            kind,
+            media,
+            from_status: false,
+            from_chat: None,
+        });
+        if i == last {
+            msg.reactions.insert("👍".into(), vec![MIRA.into()]);
+        }
+        chat.messages.push(msg);
+    }
+    app.chats.push(Arc::new(chat));
+    app.invalidate_chat_cache();
+    jid
 }
 
 fn seed_unread_review_chat(app: &mut WhatsAppApp) {
@@ -3110,6 +3291,7 @@ impl PhotoSheet {
                 sender_name: "Mira".into(),
                 preview: "Which one shall we print for the entrance?".into(),
                 kind: None,
+                media: Default::default(),
                 from_status: false,
                 from_chat: None,
             });
@@ -3246,6 +3428,7 @@ impl Render for PhotoSheet {
                             decoded_image: row.picture.clone(),
                             card_image: None,
                             link_picture: None,
+                            quote_image: None,
                             album: None,
                             files: Vec::new(),
                             audio: None,

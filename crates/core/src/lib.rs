@@ -98,7 +98,7 @@ pub use plugin::{PluginAction, PluginNode, PluginRoot, PluginSlot, PluginSurface
 pub use presence::{
     Availability, ChatTyping, ComposingKind, PresenceRegistry, TypingSummary, Typist,
 };
-pub use quoted::{QuotedKind, QuotedMessage};
+pub use quoted::{MAX_QUOTE_THUMBNAIL_BYTES, QuotedKind, QuotedMedia, QuotedMessage};
 pub use receipts::{MessageInfo, RecipientReceipt};
 pub use rich_text::{
     Emphasis, RichText, Span as TextSpan, parse as parse_rich_text,
