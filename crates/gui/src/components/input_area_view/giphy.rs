@@ -132,7 +132,10 @@ impl InputAreaView {
                     .child(
                         div()
                             .flex_1()
-                            .child(crate::components::text_field(&self.emoji_search)),
+                            .child(crate::components::controls::search_field_on_page(
+                                &self.emoji_search,
+                                cx,
+                            )),
                     )
                     .child(
                         Button::new("giphy-search")

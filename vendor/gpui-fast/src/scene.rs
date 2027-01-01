@@ -74,6 +74,7 @@ pub struct Scene {
     pub(crate) fast_rounded_clip: crate::fast::rounded_clip::SceneClips,
     pub(crate) fast_quad_pieces: Option<smallvec::SmallVec<[Quad; 5]>>,
     pub layers: crate::fast::layers::scene::SceneLayers,
+    pub(crate) glides: Vec<crate::Glide>,
     pub(crate) fast_popups: crate::fast::beyond_window::bands::ScenePopups,
 }
 
@@ -94,6 +95,7 @@ impl Scene {
         self.polychrome_sprites.clear();
         self.surfaces.clear();
         crate::fast::layers::scene::SceneLayers::clear(&mut self.layers);
+        self.glides.clear();
         crate::fast::beyond_window::bands::ScenePopups::clear(&mut self.fast_popups);
         self.native_views.clear();
         self.animations.clear();
@@ -316,6 +318,9 @@ impl Scene {
 
     pub fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
         crate::fast::layers::paint::replay_layers(self, range.clone(), prev_scene);
+        for glide in &prev_scene.glides {
+            self.add_glide(glide);
+        }
         let mut quads = crate::fast::scene::QuadRun::default(); // fast: split quads insert together
         let operations = &prev_scene.paint_operations[range]; // fast
         let mut next = 0; // fast

@@ -240,11 +240,8 @@ fn moved_copy(
                 size: bounds.size,
             });
         }
-        for shape in &clips {
-            rounded_clip::record(
-                target,
-                rounded_clip::ClipOperation::Begin(*shape).translated(delta),
-            );
+        for clip in &clips {
+            rounded_clip::record(target, clip.translated(delta));
         }
         for operation in &source.paint_operations[range.clone()] {
             match operation {
@@ -467,6 +464,7 @@ mod tests {
                     "clip"
                 }
                 PaintOperation::FastRoundedClip(ClipOperation::End) => "end clip",
+                PaintOperation::FastRoundedClip(ClipOperation::Glide { .. }) => "glide",
             })
             .collect();
         assert_eq!(

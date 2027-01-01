@@ -8,6 +8,10 @@
 //! VELO_REVIEW_LINK_PICTURES gives the links of "link" their larger pictures.
 //! VELO_REVIEW_DEVICES marks what messages were sent from: `group`, `direct`,
 //! `info` for Message info, or with VELO_REVIEW_LABS the switch itself.
+//! VELO_REVIEW_CHAT=numbers puts every kind of number on the side rail, and
+//! VELO_REVIEW_RAIL opens the rail.
+//! VELO_REVIEW_CHAT=places goes from place to place by itself, for a film:
+//! down the rail one by one, from end to end, and then turning on the way.
 //! VELO_REVIEW_CHAT=mentions shows tags of long names, sent and received.
 //! VELO_REVIEW_CHAT=files shows files as pages, files-types those without a
 //! page picture, files-busy transfers, and files-group a group's.
@@ -863,6 +867,19 @@ fn review_chat_polish(
                 app.show_thread_replies(ANNOUNCEMENTS_CHAT, "review-post-0", Ok(replies), cx);
             }
         }
+        "places" => {
+            app.select_chat(
+                "fixture2@example.invalid".into(),
+                ChatOpen::ToCompose,
+                window,
+                cx,
+            );
+            review_places(window, cx);
+        }
+        "numbers" => {
+            seed_numbers_review(app);
+            app.set_destination(Destination::Status, window, cx);
+        }
         "status" => {
             let author = seed_status_review(app);
             app.destination = Destination::Status;
@@ -1530,6 +1547,82 @@ fn seed_runs_review_chat(app: &mut WhatsAppApp, mode: &str) {
         group.messages.push(msg);
     }
     app.chats.push(Arc::new(group));
+    app.invalidate_chat_cache();
+}
+
+fn review_places(window: &mut Window, cx: &mut Context<WhatsAppApp>) {
+    use crate::places::Place;
+    let chats = Place::In(Destination::Chats);
+    let status = Place::In(Destination::Status);
+    // Where to, and how long to stay in milliseconds.
+    let tour = [
+        (chats, 2_500),
+        (status, 1_100),
+        (Place::In(Destination::Channels), 1_100),
+        (Place::In(Destination::Communities), 1_100),
+        (Place::Calls, 1_100),
+        (Place::Files, 1_100),
+        (Place::Labs, 1_100),
+        (Place::Settings, 1_500),
+        (chats, 1_500),
+        (Place::Settings, 1_500),
+        (Place::Calls, 1_500),
+        (chats, 1_500),
+        // Back before it is there, and on before it is there.
+        (status, 160),
+        (chats, 1_500),
+        (Place::Calls, 160),
+        (Place::Files, 160),
+        (Place::Settings, 1_500),
+    ];
+    cx.spawn_in(window, async move |app, cx| {
+        for (place, stay) in tour.into_iter().cycle() {
+            let gone = app.update_in(cx, |app, window, cx| app.go_to(place, window, cx));
+            if gone.is_err() {
+                break;
+            }
+            crate::platform::sleep(std::time::Duration::from_millis(stay)).await;
+        }
+    })
+    .detach();
+}
+
+/// Every kind of number on the side rail: 12 chats, 2 status updates on the
+/// item that is selected, more than 99 muted channels and one community.
+fn seed_numbers_review(app: &mut WhatsAppApp) {
+    for chat in &mut app.chats {
+        if chat.unread_count > 0 || chat.manually_unread {
+            let chat = Arc::make_mut(chat);
+            chat.unread_count = 0;
+            chat.manually_unread = false;
+        }
+    }
+    let mut unread = |jid: String, name: String, muted: bool, community: bool| {
+        let mut chat = Chat::with_name(jid, name);
+        chat.unread_count = 1;
+        chat.muted_until = muted.then_some(chrono::DateTime::<chrono::Utc>::MAX_UTC);
+        chat.group_hierarchy = community.then_some(velo_core::GroupHierarchy::Community);
+        app.chats.push(Arc::new(chat));
+    };
+    for n in 0..12 {
+        let name = format!("Guest {n}");
+        unread(format!("number{n}@example.invalid"), name, false, false);
+    }
+    for n in 0..120 {
+        let name = format!("Channel {n}");
+        unread(format!("number{n}@newsletter"), name, true, false);
+    }
+    unread("numbers@g.us".into(), "Neighbours".into(), false, true);
+    let mut status = Chat::new("status@broadcast".into());
+    status.is_status = true;
+    for n in 0..2 {
+        status.messages.push(ChatMessage::new_incoming(
+            format!("number-status-{n}"),
+            format!("fixture{n}@example.invalid"),
+            "Good morning".into(),
+        ));
+    }
+    app.chats.push(Arc::new(status));
     app.invalidate_chat_cache();
 }
 
@@ -2307,6 +2400,7 @@ fn synthetic_desktop() {
                         .map(|message| message.id.clone())
                         .collect();
                 }
+                app.rail_expanded |= std::env::var_os("VELO_REVIEW_RAIL").is_some();
                 if let Ok(mode) = std::env::var("VELO_REVIEW_CHAT") {
                     review_chat_polish(app, window, cx, &mode);
                 }

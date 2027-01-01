@@ -14,6 +14,8 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable
 use velo_core::{CallHistoryEntry, format_duration};
 
 use crate::app::WhatsAppApp;
+use crate::components::controls::{filter_tab, tab_row};
+use crate::components::window_frame::{back_lists, page_window};
 use crate::components::{Avatar, ProductIcon, parts};
 use crate::theme::ActiveProductTheme as _;
 
@@ -196,8 +198,19 @@ fn day_label(day: chrono::NaiveDate, today: chrono::NaiveDate) -> String {
 }
 
 impl Render for CallHistory {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let metrics = cx.product().metrics;
+        // The app's own, so the list is as wide here as on every other screen.
+        let layout = self.owner.upgrade().map_or_else(
+            || {
+                crate::responsive::ResponsiveLayout::new(
+                    window.viewport_size(),
+                    Default::default(),
+                    metrics,
+                )
+            },
+            |app| app.read(cx).responsive_layout(window, cx),
+        );
         let today = velo_core::clock::now_utc()
             .with_timezone(&Local)
             .date_naive();
@@ -256,7 +269,7 @@ impl Render for CallHistory {
             let is_missed = missed(&row.call);
             let outgoing = row.call.from_me == Some(true);
             let video = row.call.video == Some(true);
-            let hover = cx.theme().list_hover;
+            let hover = crate::theme::material::hovered_row(cx);
             let call_back = row.jid.clone().filter(|_| !row.call.group).map(|jid| {
                 let owner = self.owner.clone();
                 Button::new(("call-back", index))
@@ -290,7 +303,7 @@ impl Render for CallHistory {
                     .gap(metrics.space_lg())
                     .h(metrics.chat_row_height())
                     .px(metrics.space_lg())
-                    .rounded(metrics.radius_lg())
+                    .rounded(metrics.list_row_radius())
                     .hover(move |style| style.bg(hover))
                     .child(
                         Avatar::new(identity, &row.name, metrics.avatar_row())
@@ -353,27 +366,22 @@ impl Render for CallHistory {
         }
 
         let filter_chip = |filter: Filter, label: &'static str, cx: &mut Context<Self>| {
-            let selected = self.filter == filter;
-            Button::new(label)
-                .label(label)
-                .small()
-                .rounded(metrics.radius_xl())
-                .when(selected, |b| b.primary())
-                .when(!selected, |b| b.ghost())
-                .on_click(cx.listener(move |view, _, _, cx| {
+            filter_tab(label, label, self.filter == filter, cx).on_click(cx.listener(
+                move |view, _, _, cx| {
                     view.filter = filter;
                     view.visible = 100;
                     cx.notify();
-                }))
+                },
+            ))
         };
 
         let list_pane = div()
-            .w(metrics.sidebar_width())
+            .debug_selector(|| "calls-list".into())
+            .w(layout.sidebar_width())
             .flex_shrink_0()
             .h_full()
             .flex()
             .flex_col()
-            .bg(crate::theme::material::panel(cx, cx.theme().sidebar))
             .text_color(cx.theme().foreground)
             .child(
                 div()
@@ -400,10 +408,8 @@ impl Render for CallHistory {
                     ),
             )
             .child(
-                div()
-                    .flex()
-                    .gap(metrics.space_sm())
-                    .px(metrics.space_xl())
+                tab_row(metrics)
+                    .px(metrics.space_lg())
                     .pb(metrics.space_md())
                     .child(filter_chip(Filter::All, crate::tr!(All), cx))
                     .child(filter_chip(Filter::Missed, crate::tr!(MissedCalls), cx)),
@@ -516,7 +522,14 @@ impl Render for CallHistory {
                 "calls-side",
                 metrics.space_lg(),
             ));
-        div().size_full().flex().child(list_pane).child(side)
+        back_lists(div(), layout, cx)
+            .size_full()
+            .flex()
+            .child(list_pane)
+            // A phone has the width for the list alone.
+            .when(!layout.is_mobile(), |el| {
+                el.child(page_window(layout, cx).child(side))
+            })
     }
 }
 

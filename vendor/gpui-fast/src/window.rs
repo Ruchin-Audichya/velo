@@ -4413,10 +4413,13 @@ impl Window {
         self.scene_animation_interval
             .set(self.rendered_frame.scene.animation_frame_interval());
         self.next_frame.clear();
-        self.image_atlas_cache.finish_frame(
-            self.sprite_atlas.as_ref(),
-            &self.rendered_frame.painted_images,
-        );
+        // Added by Velo: the images of a still are in no frame.
+        if !crate::fast::glide::draws_still(self) {
+            self.image_atlas_cache.finish_frame(
+                self.sprite_atlas.as_ref(),
+                &self.rendered_frame.painted_images,
+            );
+        }
         let current_focus_path = self.rendered_frame.focus_path();
         let current_window_active = self.rendered_frame.window_active;
         let mut focus_before_listeners = self.focus;
@@ -6243,6 +6246,9 @@ impl Window {
 
     /// Removes an image from the sprite atlas.
     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
+        if crate::fast::glide::keep_image(self, &data) {
+            return Ok(());
+        }
         self.image_atlas_cache.request_drop(
             &data,
             self.sprite_atlas.as_ref(),
@@ -6254,6 +6260,10 @@ impl Window {
     }
 
     pub(crate) fn reap_dropped_images(&mut self) {
+        // Added by Velo.
+        if crate::fast::glide::draws_still(self) {
+            return;
+        }
         self.image_atlas_cache.reap_dropped_images(
             self.sprite_atlas.as_ref(),
             &self.rendered_frame.painted_images,

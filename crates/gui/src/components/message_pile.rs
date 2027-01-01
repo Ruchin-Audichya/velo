@@ -497,7 +497,7 @@ fn count(ink: &Ink, count: usize, cx: &App) -> Div {
         .text_color(cx.theme().primary_foreground)
         .text_size(ink.metrics.text_meta())
         .font_weight(FontWeight::SEMIBOLD)
-        .child(crate::components::nav_rail::badge_label(count))
+        .child(crate::components::count_badge::badge_label(count))
 }
 
 fn face(who: &Person, size: Pixels, pile: &MessagePile, cx: &App) -> Avatar {

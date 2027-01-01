@@ -747,7 +747,13 @@ pub(crate) fn grid<
                 .flex()
                 .items_center()
                 .gap(metrics.space_sm())
-                .child(div().flex_1().child(crate::components::text_field(&search)))
+                .child(
+                    div()
+                        .flex_1()
+                        .child(crate::components::controls::search_field_on_page(
+                            &search, cx,
+                        )),
+                )
                 .child(
                     Button::new("emoji-close")
                         .icon(gpui_component::IconName::Close)

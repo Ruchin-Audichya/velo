@@ -1,6 +1,7 @@
 //! The screen below the call overlay, cached independently of call pictures.
 
 use super::*;
+use crate::components::window_frame::framed_page;
 
 pub(super) struct Body {
     app: WeakEntity<WhatsAppApp>,
@@ -68,6 +69,7 @@ impl Render for Body {
                     Vec::new()
                 };
                 let switcher = entity.clone();
+                let layout = app.responsive_layout(window, cx);
                 let screen = match &app.app_state {
                     AppState::Loading if !app.arriving() => {
                         render_loading_view(cx).into_any_element()
@@ -90,39 +92,19 @@ impl Render for Body {
                     | AppState::Syncing
                     | AppState::Connected
                     | AppState::Offline
-                    | AppState::OfflineLoggedOut { .. }
-                        if app.showing_settings(cx) =>
-                    {
-                        if gpui_base::TextSelection::has_selection(window, cx) {
-                            super::clear_window_message_selection(window, cx);
-                        }
-                        crate::motion::fade_in(
-                            div()
-                                .size_full()
-                                .child(render_settings_view(app, window, cx)),
-                            "view-settings",
-                        )
-                        .into_any_element()
-                    }
-                    AppState::Loading
-                    | AppState::Connecting
-                    | AppState::Syncing
-                    | AppState::Connected
-                    | AppState::Offline
                     | AppState::OfflineLoggedOut { .. } => {
-                        if let Some(view) = app.call_history_view.clone().filter(|_| app.calls_open)
+                        if app.showing_settings(cx) {
+                            if gpui_base::TextSelection::has_selection(window, cx) {
+                                super::clear_window_message_selection(window, cx);
+                            }
+                            let settings = render_settings_view(app, window, cx).into_any_element();
+                            beside_the_rail(app, settings, layout, cx)
+                        } else if let Some(view) =
+                            app.call_history_view.clone().filter(|_| app.calls_open)
                         {
                             app.note_visible_conversation(None, window, cx);
-                            let layout = app.responsive_layout(window, cx);
-                            div()
-                                .size_full()
-                                .flex()
-                                .child(crate::views::render_rail(app, entity.clone(), layout, cx))
-                                .child(crate::motion::fade_in(
-                                    div().flex_1().min_w_0().h_full().child(view),
-                                    "view-calls",
-                                ))
-                                .into_any_element()
+                            let calls = div().flex_1().min_w_0().min_h_0().child(view);
+                            beside_the_rail(app, calls, layout, cx)
                         } else if app.files_open {
                             app.note_visible_conversation(None, window, cx);
                             if app.files_view.is_none() {
@@ -131,17 +113,9 @@ impl Render for Body {
                                     crate::components::files_view::FilesView::new(owner, window, cx)
                                 }));
                             }
-                            let layout = app.responsive_layout(window, cx);
                             let files = app.files_view.clone().unwrap();
-                            div()
-                                .size_full()
-                                .flex()
-                                .child(crate::views::render_rail(app, entity.clone(), layout, cx))
-                                .child(crate::motion::fade_in(
-                                    div().flex_1().min_w_0().h_full().child(files),
-                                    "view-files",
-                                ))
-                                .into_any_element()
+                            let files = framed_page(files, layout, cx);
+                            beside_the_rail(app, files, layout, cx)
                         } else {
                             if app.shared_files_search.is_none() {
                                 use gpui_component::input::{InputEvent, InputState};
@@ -157,20 +131,7 @@ impl Render for Body {
                                 .detach();
                                 app.shared_files_search = Some(input);
                             }
-                            // Keyed by destination: Chats, Status, Channels
-                            // and Communities each settle in when chosen,
-                            // and switching chats inside one does not.
-                            let key = format!("view-{:?}", app.destination);
-                            crate::motion::fade_in(
-                                div().size_full().child(render_connected_view(
-                                    app,
-                                    &self.calls,
-                                    window,
-                                    cx,
-                                )),
-                                gpui::SharedString::from(key),
-                            )
-                            .into_any_element()
+                            render_connected_view(app, &self.calls, window, cx).into_any_element()
                         }
                     }
                     AppState::Error(fault) => render_error_view(
@@ -189,6 +150,17 @@ impl Render for Body {
                         render_logged_out_view(message, entity, cx).into_any_element()
                     }
                 };
+                // Before there is anything to list, the whole screen is what
+                // the window is for.
+                let screen = if app.arriving()
+                    || matches!(
+                        app.app_state,
+                        AppState::Connected | AppState::Offline | AppState::OfflineLoggedOut { .. }
+                    ) {
+                    screen
+                } else {
+                    framed_page(screen, layout, cx).into_any_element()
+                };
                 if others.is_empty() {
                     return screen;
                 }
@@ -204,6 +176,17 @@ impl Render for Body {
             })
             .unwrap_or_else(|_| div().into_any_element())
     }
+}
+
+/// A whole screen where the conversations are otherwise, with the rail.
+fn beside_the_rail(
+    app: &WhatsAppApp,
+    screen: impl IntoElement,
+    layout: ResponsiveLayout,
+    cx: &Context<WhatsAppApp>,
+) -> gpui::AnyElement {
+    let rail = crate::views::render_rail(app, cx.entity(), layout, cx);
+    crate::views::beside_rail(app, Some(rail), screen, layout).into_any_element()
 }
 
 #[cfg(test)]
@@ -834,6 +817,91 @@ pub(super) mod tests {
     }
 
     #[gpui::test]
+    fn the_frame_floats_evenly_on_the_window(cx: &mut gpui::TestAppContext) {
+        let (mut visual, app) = connected_app_fixture(cx);
+        for expanded in [false, true] {
+            for (w, h) in [(1200., 760.), (740., 450.)] {
+                app.update(&mut visual, |app, cx| {
+                    app.rail_expanded = expanded;
+                    cx.notify();
+                });
+                visual.simulate_resize(gpui::size(gpui::px(w), gpui::px(h)));
+                visual.update(|window, cx| window.draw(cx).clear(cx));
+                let layout = visual.update(|window, cx| {
+                    app.update(cx, |app, cx| app.responsive_layout(window, cx))
+                });
+                let gap = layout.frame_gap();
+                let near = |a: gpui::Pixels, b: gpui::Pixels| {
+                    assert!((a - b).abs() <= gpui::px(1.), "{a} is not {b} at {w}x{h}");
+                };
+                let row = visual.debug_bounds("title-row").expect("title row");
+                let logo = visual.debug_bounds("title-logo").expect("logo");
+                let rail = visual.debug_bounds("rail-capsule").expect("rail");
+                let page = visual.debug_bounds("page-window").expect("conversation");
+                assert_eq!(row.size.width, gpui::px(w));
+                near(logo.top() - row.top(), row.bottom() - logo.bottom());
+                near(rail.left(), gap);
+                near(rail.top(), row.bottom());
+                near(rail.bottom(), gpui::px(h) - gap);
+                near(page.top(), row.bottom());
+                near(page.right(), gpui::px(w) - gap);
+                near(page.bottom(), gpui::px(h) - gap);
+                // The logo stays where the closed rail's icons are.
+                if !cfg!(target_os = "macos") {
+                    near(logo.center().x, gap + layout.rail_radius());
+                }
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn a_phones_width_has_no_frame(cx: &mut gpui::TestAppContext) {
+        let (mut visual, _app) = connected_app_fixture(cx);
+        visual.simulate_resize(gpui::size(gpui::px(420.), gpui::px(840.)));
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        let row = visual.debug_bounds("title-row").expect("title row");
+        let page = visual.debug_bounds("page-window").expect("conversation");
+        assert!(visual.debug_bounds("rail-capsule").is_none());
+        assert_eq!(page.left(), gpui::px(0.));
+        assert_eq!(page.right(), gpui::px(420.));
+        assert_eq!(page.top(), row.bottom());
+        assert_eq!(page.bottom(), gpui::px(840.));
+    }
+
+    #[gpui::test]
+    fn a_phone_has_its_bar_at_the_foot_of_calls(cx: &mut gpui::TestAppContext) {
+        let (mut visual, app) = connected_app_fixture(cx);
+        visual.simulate_resize(gpui::size(gpui::px(420.), gpui::px(840.)));
+        app.update(&mut visual, |app, cx| app.open_call_history(cx));
+        visual.run_until_parked();
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        let calls = visual.debug_bounds("nav-calls").expect("the bar");
+        let list = visual.debug_bounds("calls-list").expect("the calls");
+        assert!(calls.top() >= list.bottom());
+        assert_eq!(list.size.width, gpui::px(420.));
+        assert!(visual.debug_bounds("page-window").is_none());
+    }
+
+    /// A pointer thrown into the corner of a maximised window closes it, so
+    /// the pressed cell has to reach further than the round button does.
+    #[cfg(target_os = "windows")]
+    #[gpui::test]
+    fn the_close_button_reaches_the_windows_corner(cx: &mut gpui::TestAppContext) {
+        let (mut visual, _app) = connected_app_fixture(cx);
+        for (w, h) in [(1200., 760.), (420., 840.)] {
+            visual.simulate_resize(gpui::size(gpui::px(w), gpui::px(h)));
+            visual.update(|window, cx| window.draw(cx).clear(cx));
+            let row = visual.debug_bounds("title-row").expect("title row");
+            let close = visual.debug_bounds("window-close").expect("close");
+            assert_eq!(close.top(), gpui::px(0.));
+            assert_eq!(close.right(), gpui::px(w));
+            assert_eq!(close.bottom(), row.bottom());
+            let maximize = visual.debug_bounds("window-maximize").expect("maximise");
+            assert_eq!(maximize.right(), close.left());
+        }
+    }
+
+    #[gpui::test]
     fn microphone_hover_reaches_the_picker_and_leaving_the_card_closes_it(
         cx: &mut gpui::TestAppContext,
     ) {
@@ -1257,6 +1325,232 @@ pub(super) mod tests {
         std::fs::remove_file(path).unwrap();
     }
 
+    fn click(cx: &mut gpui::VisualTestContext, id: &'static str) {
+        let button = cx.debug_bounds(id).unwrap_or_else(|| panic!("no {id}"));
+        cx.simulate_click(button.center(), gpui::Modifiers::default());
+        redraw(cx);
+    }
+
+    fn redraw(cx: &mut gpui::VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    /// `time` later, with the frame that is drawn then.
+    fn later(cx: &mut gpui::VisualTestContext, app: &Entity<WhatsAppApp>, time: u64) -> usize {
+        app.read_with(cx, |app, _| {
+            app.place_motion
+                .pass(std::time::Duration::from_millis(time));
+        });
+        // What else moves goes by the clock of the executor.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(time));
+        let asked = cx.update(|window, cx| window.simulate_next_frame(cx));
+        redraw(cx);
+        asked
+    }
+
+    const RAIL: [(&str, Place); 8] = [
+        ("nav-chats", Place::In(Destination::Chats)),
+        ("nav-status", Place::In(Destination::Status)),
+        ("nav-channels", Place::In(Destination::Channels)),
+        ("nav-communities", Place::In(Destination::Communities)),
+        ("nav-calls", Place::Calls),
+        ("nav-files", Place::Files),
+        ("nav-labs", Place::Labs),
+        ("nav-settings", Place::Settings),
+    ];
+
+    #[gpui::test]
+    fn every_place_slides_in_from_its_side_and_leaves_nothing_behind(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        redraw(&mut cx);
+        // On a desktop up and down, on a phone sideways.
+        for width in [1000., 520.] {
+            cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(800.)));
+            app.update(&mut cx, |app, cx| {
+                app.navigate_back(cx);
+                cx.notify();
+            });
+            redraw(&mut cx);
+            for (from, (old, _)) in RAIL.into_iter().enumerate() {
+                for (to, (new, place)) in RAIL.into_iter().enumerate() {
+                    // The neighbours and the ends; the rest is arithmetic.
+                    if from.abs_diff(to) > 1 && to != 0 && to != 7 {
+                        continue;
+                    }
+                    click(&mut cx, old);
+                    later(&mut cx, &app, 500);
+                    later(&mut cx, &app, 0);
+                    let rail = cx.debug_bounds("navigation-rail");
+                    click(&mut cx, new);
+                    app.read_with(&cx, |app, cx| {
+                        assert_eq!(app.place(cx), place);
+                        let motion = &app.place_motion;
+                        assert_eq!(motion.is_moving(), old != new, "{old} to {new}");
+                        assert_eq!(motion.holds_still(), old != new);
+                        if old != new {
+                            assert_eq!(motion.position() > 0., to > from, "{old} to {new}");
+                        }
+                    });
+                    assert_eq!(cx.debug_bounds("navigation-rail"), rail);
+                    later(&mut cx, &app, 500);
+                    later(&mut cx, &app, 0);
+                    app.read_with(&cx, |app, _| {
+                        assert!(!app.place_motion.is_moving());
+                        assert!(!app.place_motion.holds_still());
+                        assert_eq!(app.place_motion.position(), 0.);
+                    });
+                }
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn the_frames_on_the_way_build_no_place_again(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        redraw(&mut cx);
+        click(&mut cx, "nav-calls");
+        later(&mut cx, &app, 20);
+        let builds = |cx: &gpui::VisualTestContext| app.read_with(cx, |app, _| app.body_renders);
+        let before = builds(&cx);
+        let mut last = 1.;
+        for _ in 0..10 {
+            later(&mut cx, &app, 20);
+            let position = app.read_with(&cx, |app, _| app.place_motion.position());
+            assert!(position > 0. && position < last);
+            last = position;
+        }
+        assert_eq!(builds(&cx), before);
+        // The one that puts the rail's own mark back.
+        later(&mut cx, &app, 500);
+        later(&mut cx, &app, 0);
+        assert!(builds(&cx) > before);
+        let after = builds(&cx);
+        for _ in 0..3 {
+            later(&mut cx, &app, 20);
+        }
+        assert_eq!(builds(&cx), after, "nothing goes on afterwards");
+    }
+
+    #[gpui::test]
+    fn a_click_on_the_way_goes_on_from_there(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        redraw(&mut cx);
+        let position =
+            |cx: &gpui::VisualTestContext| app.read_with(cx, |app, _| app.place_motion.position());
+        click(&mut cx, "nav-status");
+        later(&mut cx, &app, 140);
+        let status = position(&cx);
+        assert!(status > 0. && status < 1.);
+        // Back: Chats is as far above as Status is below its place.
+        click(&mut cx, "nav-chats");
+        assert!((position(&cx) - (status - 1.)).abs() < 0.1);
+        later(&mut cx, &app, 60);
+        assert!(position(&cx) < 0.);
+        // On to a third: it follows from below, once.
+        click(&mut cx, "nav-files");
+        assert!(position(&cx) > 0.8);
+        later(&mut cx, &app, 500);
+        later(&mut cx, &app, 0);
+        app.read_with(&cx, |app, cx| {
+            assert_eq!(app.place(cx), Place::Files);
+            assert!(!app.place_motion.is_moving());
+        });
+    }
+
+    #[gpui::test]
+    fn the_keyboard_and_less_motion_go_there_at_once(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        redraw(&mut cx);
+        let moving =
+            |cx: &gpui::VisualTestContext| app.read_with(cx, |app, _| app.place_motion.is_moving());
+        click(&mut cx, "nav-settings");
+        assert!(moving(&cx));
+        // Escape leaves Settings, in the middle of the way there.
+        cx.simulate_keystrokes("escape");
+        redraw(&mut cx);
+        app.read_with(&cx, |app, cx| {
+            assert_eq!(app.place(cx), Place::In(Destination::Chats));
+            assert!(!app.place_motion.is_moving() && !app.place_motion.holds_still());
+        });
+        cx.update(|_, cx| cx.set_reduce_motion(true));
+        click(&mut cx, "nav-files");
+        assert!(!moving(&cx));
+        app.read_with(&cx, |app, cx| assert_eq!(app.place(cx), Place::Files));
+    }
+
+    #[gpui::test]
+    fn a_place_has_the_keyboard_from_the_first_frame(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        redraw(&mut cx);
+        click(&mut cx, "nav-calls");
+        cx.update(|window, cx| assert!(app.read(cx).root_focus.is_focused(window)));
+        // The chat that was open is back with its message box.
+        click(&mut cx, "nav-chats");
+        assert!(app.read_with(&cx, |app, _| app.place_motion.is_moving()));
+        cx.simulate_input("hello");
+        let input = app.read_with(&cx, |app, _| {
+            assert_eq!(app.keyboard_owner, Some(KeyboardOwner::Composer));
+            app.input_area().unwrap()
+        });
+        let typed =
+            cx.update(|window, cx| input.update(cx, |input, cx| input.swap_text("", window, cx)));
+        assert_eq!(typed, "hello");
+    }
+
+    #[gpui::test]
+    fn a_list_is_found_where_it_was_left(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        let down = gpui::point(gpui::px(0.), gpui::px(-300.));
+        app.update(&mut cx, |app, cx| {
+            for n in 0..60 {
+                let chat = Chat::new(format!("peer{n}@example.invalid"));
+                app.chats.push(Arc::new(chat));
+            }
+            app.invalidate_chat_cache();
+            cx.notify();
+        });
+        redraw(&mut cx);
+        app.update(&mut cx, |app, cx| {
+            app.chat_list_scroll.set_offset(down);
+            cx.notify();
+        });
+        redraw(&mut cx);
+        let offset = |cx: &gpui::VisualTestContext| {
+            app.read_with(cx, |app, _| app.chat_list_scroll.offset())
+        };
+        click(&mut cx, "nav-channels");
+        assert_eq!(offset(&cx).y, gpui::px(0.));
+        click(&mut cx, "nav-chats");
+        assert_eq!(offset(&cx), down);
+    }
+
+    #[gpui::test]
+    fn a_section_chosen_within_settings_does_not_slide(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        redraw(&mut cx);
+        click(&mut cx, "nav-settings");
+        later(&mut cx, &app, 500);
+        later(&mut cx, &app, 0);
+        app.update(&mut cx, |app, cx| {
+            app.set_settings_section(SettingsSection::Labs, cx);
+        });
+        redraw(&mut cx);
+        app.read_with(&cx, |app, cx| {
+            assert_eq!(app.place(cx), Place::Labs);
+            assert!(!app.place_motion.is_moving());
+        });
+        // From the rail it does.
+        click(&mut cx, "nav-settings");
+        app.read_with(&cx, |app, cx| {
+            assert_eq!(app.place(cx), Place::Settings);
+            assert!(app.place_motion.position() > 0.);
+        });
+    }
+
     #[gpui::test]
     fn navigation_rail_buttons_are_keyboard_reachable(cx: &mut gpui::TestAppContext) {
         let (mut cx, app) = connected_app_fixture(cx);
@@ -1403,7 +1697,10 @@ pub(super) mod tests {
                 .debug_bounds("nav-badge-nav-channels")
                 .expect("99+ badge");
             let label = cx.debug_bounds("nav-badge-label").expect("99+ label");
-            assert!(button.contains(&badge.origin) && button.contains(&badge.bottom_right()));
+            // Over the corner of the button, and still inside the rail.
+            assert!(badge.intersects(&button));
+            let rail = cx.debug_bounds("navigation-rail").expect("the rail");
+            assert!(rail.contains(&badge.origin) && rail.contains(&badge.bottom_right()));
             assert!(badge.contains(&label.origin) && badge.contains(&label.bottom_right()));
         }
         cx.update(|window, cx| {
@@ -1424,6 +1721,89 @@ pub(super) mod tests {
                 "badge must not block the tab button"
             )
         });
+    }
+
+    #[gpui::test]
+    fn a_number_stands_half_way_to_the_edge_of_the_rail(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        let mut added = 0;
+        for count in [2, 12, 120] {
+            app.update(&mut cx, |app, cx| {
+                for index in added..count {
+                    let mut channel = Chat::new(format!("channel{index}@newsletter"));
+                    channel.unread_count = 1;
+                    app.chats.push(Arc::new(channel));
+                }
+                cx.notify();
+            });
+            added = count;
+            cx.run_until_parked();
+            for width in [1000., 420.] {
+                cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(800.)));
+                app.update(&mut cx, |app, cx| {
+                    app.mobile_panel = crate::responsive::MobilePanel::ChatList;
+                    cx.notify();
+                });
+                cx.run_until_parked();
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+                let metrics =
+                    cx.update(|window, cx| *app.read(cx).responsive_layout(window, cx).metrics());
+                let rail = cx.debug_bounds("navigation-rail").expect("the rail");
+                let item = cx.debug_bounds("nav-channels").expect("the item");
+                let badge = cx
+                    .debug_bounds("nav-badge-nav-channels")
+                    .expect("the number");
+                let near = |a: gpui::Pixels, b: gpui::Pixels| {
+                    assert!(
+                        (a - b).abs() <= gpui::px(1.5),
+                        "{a} is not {b}, {count} at {width}"
+                    );
+                };
+                near(badge.size.height, metrics.rail_badge());
+                near(item.center().y - badge.top(), metrics.rail_badge_rise());
+                near(badge.right() - item.center().x, metrics.rail_badge_reach());
+                let ring = metrics.space_xxs();
+                assert!(badge.top() - ring >= rail.top());
+                assert!(badge.left() - ring >= rail.left());
+                assert!(badge.right() + ring <= rail.right() + gpui::px(0.5));
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn a_low_window_keeps_the_foot_of_the_rail_and_overlaps_nothing(cx: &mut gpui::TestAppContext) {
+        let (mut cx, app) = connected_app_fixture(cx);
+        for expanded in [false, true] {
+            app.update(&mut cx, |app, cx| {
+                app.rail_expanded = expanded;
+                cx.notify();
+            });
+            for height in [860., 650., 480., 320.] {
+                cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(height)));
+                cx.run_until_parked();
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+                let rail = cx.debug_bounds("rail-capsule").expect("the rail");
+                let settings = cx.debug_bounds("nav-settings").expect("Settings");
+                assert!(settings.bottom() <= rail.bottom(), "at {height}");
+                let mut above: Option<gpui::Bounds<gpui::Pixels>> = None;
+                for id in [
+                    "nav-chats",
+                    "nav-status",
+                    "nav-channels",
+                    "nav-communities",
+                    "nav-calls",
+                    "nav-files",
+                    "nav-labs",
+                ] {
+                    let item = cx.debug_bounds(id).expect("a place");
+                    if let Some(above) = above {
+                        assert!(item.top() > above.bottom(), "{id} at {height}");
+                        assert!((item.size.height - above.size.height).abs() <= gpui::px(1.));
+                    }
+                    above = Some(item);
+                }
+            }
+        }
     }
 
     fn one_pixel_png() -> Vec<u8> {

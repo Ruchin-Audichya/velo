@@ -26,6 +26,7 @@ mod labs;
 mod motion;
 #[cfg(windows)]
 mod own_notification;
+mod places;
 mod platform;
 mod responsive;
 mod retained_image;
@@ -145,11 +146,13 @@ fn open_the_window() {
             window_bounds: Some(window_bounds),
             display_id: remembered.and_then(|place| place.display),
             window_min_size: Some(crate::platform::window_state::MIN_SIZE),
-            // The app draws its own title strip (`components::window_bar`):
+            // The app draws its own title row (`components::window_bar`):
             // the system caption is hidden, and the window's own title is
             // kept for the taskbar and Alt-Tab.
             titlebar: Some(gpui::TitlebarOptions {
                 title: Some(SharedString::from("Velo")),
+                #[cfg(not(target_family = "wasm"))]
+                traffic_light_position: Some(components::window_bar::TRAFFIC_LIGHTS),
                 ..gpui_component::TitleBar::title_bar_options()
             }),
             app_owns_titlebar_drag: true,

@@ -129,11 +129,6 @@ impl gpui::RenderOnce for StatusList {
             .flex_col()
             .h_full()
             .min_h_0()
-            .bg(material::ground(
-                material::Area::Lists,
-                cx,
-                cx.theme().sidebar,
-            ))
             .child(render_title_bar(metrics, cx))
             .child(
                 div()
@@ -472,7 +467,7 @@ fn render_muted_toggle(
 ) -> impl IntoElement + use<> {
     let metrics = *layout.metrics();
     let target = entity;
-    let hover = cx.theme().list_hover;
+    let hover = material::hovered_row(cx);
     div()
         .id("status-muted-toggle")
         .debug_selector(|| "status-muted-toggle".into())
@@ -573,7 +568,7 @@ fn render_author_row(
     let ground = if is_selected {
         material::selected_row(cx)
     } else {
-        cx.theme().sidebar
+        material::list_ground(cx)
     };
     // The ring is drawn at the row's avatar size minus the room the ring
     // itself takes, so a Status row is the same height as a chat row.
@@ -591,7 +586,7 @@ fn render_author_row(
         .flex()
         .items_center()
         .px(metrics.chat_row_padding_x())
-        .rounded(metrics.radius_lg())
+        .rounded(metrics.list_row_radius())
         .when(is_selected, |el| el.bg(ground))
         .cursor_pointer()
         .on_click(move |_, _window, cx| {

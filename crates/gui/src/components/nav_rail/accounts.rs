@@ -221,6 +221,10 @@ fn render_account(
     let (id, shown) = (row.id, row.shown && !all);
     let key: SharedString = format!("account-{}", id.get()).into();
     let unread = if row.shown { 0 } else { row.unread as usize };
+    let waiting = Waiting {
+        count: unread,
+        muted: false,
+    };
     let tooltip = if shown || place >= crate::app::accounts::ACCOUNT_KEYS {
         row.name.clone()
     } else {
@@ -295,7 +299,7 @@ fn render_account(
                             .child(row.name.clone()),
                     )
                     .when(unread > 0, |el| {
-                        el.child(count_pill(&key, unread, metrics, cx))
+                        el.child(count_beside_label(&key, waiting, cx))
                     })
             } else {
                 button.w(target).justify_center().px_0().tooltip(tooltip)
@@ -307,12 +311,6 @@ fn render_account(
         .when(!expanded, |el| el.size(target))
         .child(button)
         .when(!expanded && unread > 0, |el| {
-            el.child(
-                div()
-                    .absolute()
-                    .top(metrics.space_xxs())
-                    .right(metrics.space_xxs())
-                    .child(count_pill(&key, unread, metrics, cx)),
-            )
+            el.child(count_on_corner(&key, waiting, target, cx))
         })
 }

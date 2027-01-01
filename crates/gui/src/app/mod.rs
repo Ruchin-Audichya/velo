@@ -534,6 +534,7 @@ use crate::retained_image::RetainedImage;
 use log::{debug, error, info, warn};
 use wacore_binary::jid::{Jid, JidExt, observe_str};
 
+use crate::places::{Place, PlaceTicker};
 use crate::platform::window_state::{self, WindowState};
 use crate::responsive::{MobilePanel, ResponsiveLayout};
 use crate::session::{Failure, FromDaemon, Session};
@@ -908,6 +909,9 @@ pub struct WhatsAppApp {
     /// The message a jump just led to: its chat, its id, and when.
     pub(crate) pointed_out: Option<(String, String, wacore::time::Instant)>,
     pub(crate) rail_motion: crate::motion::LayoutSpring,
+    pub(crate) place_motion: crate::places::PlaceMotion,
+    /// Moves the places while they slide. Made with the first frame.
+    pub(crate) place_ticker: Option<Entity<crate::places::PlaceTicker>>,
     pub(crate) shared_files_filter: crate::views::shared_files::Filter,
     pub(crate) shared_files_sort: crate::views::shared_files::Sort,
     /// Message hits from every chat for the sidebar's search.
@@ -981,6 +985,8 @@ pub struct WhatsAppApp {
     attachment_edits: Vec<(String, crate::components::photo_edit::PhotoEdit)>,
     /// Scroll handle for chat list
     chat_list_scroll: VirtualListScrollHandle,
+    /// Where the lists of the other destinations were left.
+    left_list_scrolls: HashMap<&'static str, VirtualListScrollHandle>,
     /// What that list has its rows built through.
     chat_list_rows: Entity<crate::components::ChatListRows>,
     /// The Status sidebar's scroll position, so that list can have a
@@ -1569,7 +1575,83 @@ impl WhatsAppApp {
             .map(|client| client.search_files(query, limit))
     }
 
+    /// Which of the rail's places is on screen.
+    pub(crate) fn place(&self, cx: &App) -> Place {
+        if let Some(settings) = self.settings(cx) {
+            // Plugins are reached from Velo Labs.
+            return match settings.section {
+                SettingsSection::Labs | SettingsSection::Plugins => Place::Labs,
+                _ => Place::Settings,
+            };
+        }
+        if self.calls_open && self.call_history_view.is_some() {
+            Place::Calls
+        } else if self.files_open {
+            Place::Files
+        } else {
+            Place::In(self.destination)
+        }
+    }
+
+    /// Go to a place chosen in the rail.
+    pub(crate) fn go_to(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        self.place_motion.pick();
+        match place {
+            Place::In(destination) => self.set_destination(destination, window, cx),
+            Place::Calls => self.open_call_history(cx),
+            Place::Files => self.open_files(cx),
+            Place::Labs => {
+                self.open_settings(window, cx);
+                self.set_settings_section(SettingsSection::Labs, cx);
+            }
+            Place::Settings => {
+                self.open_settings(window, cx);
+                if self.place(cx) == Place::Labs {
+                    self.set_settings_section(SettingsSection::default(), cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Begin the way to the place about to be drawn, if it is another one.
+    /// Returns what draws its frames.
+    fn arrive_at_place(&mut self, window: &Window, cx: &mut Context<Self>) -> Entity<PlaceTicker> {
+        if self.arriving()
+            || matches!(
+                self.app_state,
+                AppState::Connected | AppState::Offline | AppState::OfflineLoggedOut { .. }
+            )
+        {
+            let sideways = self.responsive_layout(window, cx).is_mobile();
+            let place = self.place(cx);
+            if self.place_motion.arrive(place, sideways, window, cx) {
+                // The pointer left the keyboard on the rail's button. Hand it
+                // to the place, even if its kind of owner had it before.
+                self.keyboard_owner = None;
+            }
+        }
+        if let Some(ticker) = &self.place_ticker {
+            return ticker.clone();
+        }
+        let owner = cx.entity().downgrade();
+        let ticker = PlaceTicker::new(self.place_motion.clone(), owner, cx);
+        self.place_ticker.insert(ticker).clone()
+    }
+
+    /// Files, in place of what is beside the rail. One screen at a time.
+    pub(crate) fn open_files(&mut self, cx: &mut Context<Self>) {
+        self.close_settings(cx);
+        self.calls_open = false;
+        self.files_open = true;
+        if let Some(view) = &self.files_view {
+            view.update(cx, |view, cx| view.refresh(cx));
+        }
+        cx.notify();
+    }
+
     pub(crate) fn open_call_history(&mut self, cx: &mut Context<Self>) {
+        self.close_settings(cx);
         self.calls_open = true;
         self.files_open = false;
         let view = self
@@ -2066,6 +2148,8 @@ impl WhatsAppApp {
             rail_expanded: saved_look.rail_expanded,
             backdrop: Default::default(),
             rail_motion: Default::default(),
+            place_motion: Default::default(),
+            place_ticker: None,
             arrivals: Default::default(),
             reaction_arrivals: Default::default(),
             pointed_out: None,
@@ -2096,6 +2180,7 @@ impl WhatsAppApp {
             #[cfg(test)]
             attachment_edits: Vec::new(),
             chat_list_scroll: VirtualListScrollHandle::new(),
+            left_list_scrolls: HashMap::new(),
             chat_list_rows: cx.new(|_| crate::components::ChatListRows),
             status_list_scroll: gpui::ScrollHandle::new(),
             chat_list_focus: cx.focus_handle(),
@@ -2520,6 +2605,24 @@ impl WhatsAppApp {
             .filter(|chat| destination.matches(chat) && ChatFilter::Unread.matches(chat))
             .count()
             + self.unread_elsewhere(destination)
+    }
+
+    /// The same for the rail, where it is quiet once all of them are muted.
+    pub fn waiting_in(&self, destination: Destination) -> crate::components::count_badge::Waiting {
+        let now = velo_core::clock::now_utc();
+        let mut waiting = crate::components::count_badge::Waiting {
+            count: 0,
+            muted: true,
+        };
+        for chat in self
+            .conversations()
+            .filter(|chat| destination.matches(chat) && ChatFilter::Unread.matches(chat))
+        {
+            waiting.count += 1;
+            waiting.muted &= chat.muted_until.is_some_and(|until| until > now);
+        }
+        waiting.muted &= waiting.count > 0;
+        waiting
     }
 
     /// How many conversations the taskbar button counts: the unread ones that
@@ -3545,6 +3648,7 @@ impl WhatsAppApp {
         self.status_pane.close();
         self.destination = Destination::default();
         self.destination_selections.clear();
+        self.left_list_scrolls.clear();
         self.message_list_cache.borrow_mut().clear();
         self.chat_list_cache.borrow_mut().take();
         self.status_feed_cache.borrow_mut().take();
@@ -6348,6 +6452,7 @@ impl Render for WhatsAppApp {
             self.backdrop = backdrop;
             window.refresh();
         }
+        let ticker = self.arrive_at_place(window, cx);
         let entity = cx.entity();
         if self.body.is_none() {
             self.body = Some(cx.new(|cx| body::Body::new(self, entity.clone(), cx)));
@@ -6811,10 +6916,13 @@ impl Render for WhatsAppApp {
             && self.selected_destination_jid().is_some();
         // The message box keeps its corner: its buttons are there, and a
         // notice over them blocks sending for as long as it is up.
+        let frame_gap = self.responsive_layout(window, cx).frame_gap();
         let notice_lift = self
             .input_area()
             .filter(|_| conversation_strip)
-            .map_or(gpui::Pixels::ZERO, |input| input.read(cx).drawn_height());
+            .map_or(gpui::Pixels::ZERO, |input| {
+                input.read(cx).drawn_height() + frame_gap
+            });
         // Below the bar of the conversation, whose buttons stay in reach.
         let cards_top = if conversation_strip {
             self.responsive_layout(window, cx).header_height() + cx.product().metrics.space_xxl()
@@ -6834,9 +6942,9 @@ impl Render for WhatsAppApp {
                 });
         #[cfg(not(target_family = "wasm"))]
         let window_bar = Some(crate::components::render_window_bar(
+            self.responsive_layout(window, cx),
             connected,
             cx.entity(),
-            cx,
         ));
         #[cfg(target_family = "wasm")]
         let window_bar: Option<gpui::Empty> = None;
@@ -6852,7 +6960,9 @@ impl Render for WhatsAppApp {
                 .absolute()
                 .inset_0()
         });
-        let root = root.children(scene);
+        let root = root
+            .children(scene)
+            .child(crate::components::window_frame::window_ground(cx));
         root.child(
             div()
                 .size_full()
@@ -6877,6 +6987,7 @@ impl Render for WhatsAppApp {
                 )
                 .children(offline_banner),
         )
+        .child(PlaceTicker::over_window(&self.place_motion, ticker))
         .children(message_delete.map(|modal| {
             crate::motion::fade_in(div().absolute().inset_0().child(modal), "modal-in")
         }))
