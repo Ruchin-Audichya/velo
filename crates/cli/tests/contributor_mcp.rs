@@ -14,6 +14,16 @@ fn server(profile: &str) -> Command {
     command
 }
 
+#[test]
+fn full_app_requires_exclusive_offline_qa() {
+    for flag in ["--live", "--layout", "--gui"] {
+        let result = server("qa").args(["--app", flag]).output().unwrap();
+        assert_eq!(result.status.code(), Some(2));
+    }
+    let result = server("developer").arg("--app").output().unwrap();
+    assert_eq!(result.status.code(), Some(2));
+}
+
 fn exchange(profile: &str, calls: &[(&str, Value)]) -> Vec<Value> {
     let mut child = server(profile)
         .stdin(Stdio::piped())

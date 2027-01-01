@@ -250,7 +250,7 @@ async fn resize_preview(
         .ok()
 }
 
-fn read_action() -> Option<String> {
+pub(crate) fn read_action() -> Option<String> {
     let mut action = String::new();
     std::io::stdin()
         .lock()
@@ -260,7 +260,7 @@ fn read_action() -> Option<String> {
     action.ends_with('\n').then(|| action.trim().to_owned())
 }
 
-fn write_reply(reply: Value) -> bool {
+pub(crate) fn write_reply(reply: Value) -> bool {
     let mut out = std::io::stdout().lock();
     writeln!(out, "{reply}").is_ok() && out.flush().is_ok()
 }
@@ -269,7 +269,7 @@ fn write_reply(reply: Value) -> bool {
 fn capture(_: &mut Window, _: &mut App, _: &mut Value) {}
 
 #[cfg(windows)]
-fn capture(window: &mut Window, cx: &mut App, state: &mut Value) {
+pub(crate) fn capture(window: &mut Window, cx: &mut App, state: &mut Value) {
     use image::ImageEncoder as _;
 
     let viewport = window.viewport_size();

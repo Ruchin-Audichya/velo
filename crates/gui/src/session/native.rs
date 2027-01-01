@@ -312,6 +312,9 @@ const START_ATTEMPT: std::time::Duration = std::time::Duration::from_secs(2);
 /// and it is why nothing here watches the socket to decide the old daemon has
 /// gone: the socket goes first.
 fn connect_or_start() -> std::io::Result<Endpoint> {
+    if crate::qa_mode() {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
     // Only for the message: connecting is the endpoint's business, and on
     // Windows this is a pipe name rather than anything on disk.
     let path = velo_ipc::endpoint_path()

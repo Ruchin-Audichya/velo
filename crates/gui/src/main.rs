@@ -27,6 +27,8 @@ mod motion;
 #[cfg(windows)]
 mod own_notification;
 mod platform;
+#[cfg(windows)]
+mod qa_app;
 #[cfg(not(target_family = "wasm"))]
 mod qa_window;
 mod responsive;
@@ -46,6 +48,16 @@ use gpui_component::Root;
 
 use crate::app::{WhatsAppApp, init_app_bindings};
 
+fn qa_mode() -> bool {
+    static QA: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *QA.get_or_init(|| {
+        let mut args = std::env::args_os().skip(1);
+        cfg!(windows)
+            && args.next().is_some_and(|arg| arg == "--qa-window")
+            && args.next().is_some_and(|arg| arg == "--qa-app")
+    })
+}
+
 fn developer_mode() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
@@ -60,6 +72,13 @@ fn developer_mode() -> bool {
 /// function — which is why the platform differences below are `cfg`s inside
 /// it rather than two entry points that would drift.
 fn main() {
+    #[cfg(windows)]
+    if qa_mode() {
+        if qa_app::isolated() {
+            open_the_window();
+        }
+        return;
+    }
     #[cfg(not(target_family = "wasm"))]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--qa-window")) {
         qa_window::run();
@@ -126,7 +145,11 @@ fn open_the_window() {
         // Before anything asks for one: a page's text system starts empty and
         // resolving a font it has not been given is a panic, not a fallback.
         crate::platform::fonts(cx);
-        cx.set_app_identity(crate::platform::window_identity::APP_ID, "Velo");
+        if qa_mode() {
+            cx.set_app_identity("Velo.QA", "Velo QA");
+        } else {
+            cx.set_app_identity(crate::platform::window_identity::APP_ID, "Velo");
+        }
         gpui_component::init(cx);
         // Reads ~/.config/velo/theme.json over a preset. Cannot fail: a
         // missing or malformed file resolves to the product default and
@@ -175,10 +198,27 @@ fn open_the_window() {
             app_owns_titlebar_drag: true,
             ..Default::default()
         };
-        crate::platform::window_identity::apply(&mut options, cx);
+        if qa_mode() {
+            if let Some(bar) = options.titlebar.as_mut() {
+                bar.title = Some("Velo QA | Dummy account".into());
+            }
+        } else {
+            crate::platform::window_identity::apply(&mut options, cx);
+        }
+        #[cfg(windows)]
+        let observed = place.clone();
         let opening = cx.open_window(options, move |window, cx| {
             crate::platform::window_placement::keep_title_bar_on_screen(window);
             let view = cx.new(WhatsAppApp::new);
+            #[cfg(windows)]
+            if qa_mode() {
+                view.update(cx, |app, cx| {
+                    app.set_modal_window(window.window_handle());
+                    app.remember_window_place(place, window, cx);
+                    app.load_qa_chats(cx);
+                });
+                return cx.new(|cx| Root::new(view, window, cx));
+            }
             let unsent = view.downgrade();
             cx.on_app_quit(move |cx| {
                 let _ = unsent.update(cx, |app, cx| {
@@ -241,7 +281,13 @@ fn open_the_window() {
             match opening.await {
                 // When the tray starts Velo, the daemon is not the active
                 // application. Bring the new window forward once it exists.
-                Ok(_) => cx.update(|cx| cx.activate(true)),
+                Ok(_handle) => {
+                    cx.update(|cx| cx.activate(true));
+                    #[cfg(windows)]
+                    if qa_mode() {
+                        qa_app::serve(_handle.into(), cx, remembered, observed).await;
+                    }
+                }
                 Err(error) => {
                     log::error!("Failed to open main window: {error}");
                     cx.update(|cx| cx.quit());

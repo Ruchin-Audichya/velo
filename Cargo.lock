@@ -10260,6 +10260,7 @@ version = "2.0.0"
 dependencies = [
  "serde",
  "serde_json",
+ "tempfile",
  "usage-rs",
  "velo-ipc",
  "velo-wire",

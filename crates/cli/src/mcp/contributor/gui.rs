@@ -50,7 +50,7 @@ impl Bridge {
             return Ok(json!({"closed":true}));
         }
         if self.worker.is_none() {
-            self.worker = Some(Worker::start()?);
+            self.worker = Some(Worker::start(None)?);
         }
         let worker = self.worker.as_mut().ok_or("window_unavailable")?;
         let response = worker.request(action);
@@ -74,12 +74,28 @@ impl Drop for Worker {
 }
 
 impl Worker {
-    fn start() -> std::result::Result<Self, &'static str> {
+    fn start(root: Option<&std::path::Path>) -> std::result::Result<Self, &'static str> {
         let exe = std::env::current_exe()
             .map_err(|_| "cli_path_unavailable")?
             .with_file_name(format!("velo{}", std::env::consts::EXE_SUFFIX));
-        let child = Command::new(exe)
-            .arg("--qa-window")
+        let mut command = Command::new(exe);
+        if let Some(root) = root {
+            // Older preview builds must enter preview, never ordinary startup.
+            command.args(["--qa-window", "--qa-app"]);
+            command.current_dir(root);
+            for key in ["LOCALAPPDATA", "APPDATA", "USERPROFILE", "HOME"] {
+                command.env(key, root);
+            }
+            for key in ["TEMP", "TMP"] {
+                command.env(key, root);
+            }
+            for key in ["VELO_ACCOUNT", "VELO_LOCAL_ACCOUNT", "VELO_SOCKET"] {
+                command.env_remove(key);
+            }
+        } else {
+            command.arg("--qa-window");
+        }
+        let child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -123,5 +139,150 @@ impl Worker {
             return Err("capture_unavailable");
         }
         Ok(reply)
+    }
+}
+
+pub(super) fn geometry_tools() -> [Value; 2] {
+    [
+        json!({
+            "name":"move_window","description":"Move QA window to logical screen coordinates.",
+            "inputSchema":{"type":"object","additionalProperties":false,"required":["x","y"],
+                "properties":{"x":{"type":"integer","minimum":-16000,"maximum":16000},
+                    "y":{"type":"integer","minimum":-16000,"maximum":16000}}}
+        }),
+        json!({
+            "name":"resize_window","description":"Resize the window in logical pixels.",
+            "inputSchema":{"type":"object","additionalProperties":false,"required":["width","height"],
+                "properties":{"width":{"type":"integer","minimum":320,"maximum":3840},
+                    "height":{"type":"integer","minimum":280,"maximum":2160}}}
+        }),
+    ]
+}
+
+// Drop the process before its profile. A normal restart retains the directory.
+#[derive(Default)]
+pub(super) struct Application {
+    worker: Option<Worker>,
+    root: Option<tempfile::TempDir>,
+}
+
+impl Application {
+    fn saved(&self) -> Result {
+        let Some(root) = &self.root else {
+            return Ok(Value::Null);
+        };
+        let path = root.path().join("velo").join("window.json");
+        match std::fs::File::open(path) {
+            Ok(file) => {
+                let reader = file.take(64 * 1024);
+                serde_json::from_reader(reader).map_err(|_| "invalid_state")
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Null),
+            Err(_) => Err("state_unavailable"),
+        }
+    }
+
+    fn running(&mut self) -> std::result::Result<bool, &'static str> {
+        let Some(worker) = &mut self.worker else {
+            return Ok(false);
+        };
+        let exit = worker.child.try_wait().map_err(|_| "wait_failed")?;
+        if exit.is_some() {
+            self.worker = None;
+        }
+        Ok(self.worker.is_some())
+    }
+
+    fn request(&mut self, action: &str) -> Result {
+        let worker = self.worker.as_mut().ok_or("app_not_running")?;
+        let response = worker.request(action).and_then(|reply| {
+            if reply["qa_app"] == true {
+                Ok(reply)
+            } else {
+                Err("qa_app_build_required")
+            }
+        });
+        if response.is_err() {
+            self.worker = None;
+        }
+        response
+    }
+
+    fn stop(&mut self, action: &str) -> Result {
+        let worker = self.worker.as_mut().ok_or("app_not_running")?;
+        let input = worker.child.stdin.as_mut().ok_or("window_closed")?;
+        writeln!(input, "{action}").map_err(|_| "window_closed")?;
+        for _ in 0..150 {
+            if let Some(exit) = worker.child.try_wait().map_err(|_| "wait_failed")? {
+                self.worker = None;
+                if !exit.success() {
+                    return Err("abnormal_exit");
+                }
+                return Ok(json!({"closed":true,"path":action,"saved":self.saved()?}));
+            }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        Err("exit_timeout")
+    }
+
+    pub(super) fn call(&mut self, name: &str, args: &Value) -> Result {
+        let running = self.running()?;
+        match name {
+            "get_app_status" => Ok(json!({"running":running,"synthetic":true})),
+            "inspect_saved_window_state" => Ok(json!({"saved":self.saved()?})),
+            "reset_qa_environment" => {
+                self.worker = None;
+                if let Some(root) = self.root.take() {
+                    root.close().map_err(|_| "cleanup_failed")?;
+                }
+                Ok(json!({"reset":true}))
+            }
+            "launch_qa_app" | "reopen_window" | "restart_qa_app" => {
+                if running && name == "restart_qa_app" {
+                    self.stop("quit")?;
+                }
+                if self.root.is_none() {
+                    let root = tempfile::Builder::new()
+                        .prefix("velo-qa-")
+                        .tempdir()
+                        .map_err(|_| "profile_creation_failed")?;
+                    self.root = Some(root);
+                }
+                let saved = self.saved()?;
+                if self.worker.is_none() {
+                    let root = self.root.as_ref().ok_or("missing_profile")?;
+                    self.worker = Some(Worker::start(Some(root.path()))?);
+                }
+                let mut result = self.request("state")?;
+                result["saved_before_request"] = saved;
+                Ok(result)
+            }
+            "close_window" => self.stop("close"),
+            "quit_qa_app" => self.stop("quit"),
+            "get_ui_state" | "get_window_state" => self.request("state"),
+            "capture_test_screenshot" => self.request("capture"),
+            "maximize_window" => self.request("maximize"),
+            "minimize_window" => self.request("minimize"),
+            "restore_window" => self.request("restore"),
+            "move_window" | "resize_window" => {
+                let number = |key: &str, min, max| {
+                    args[key]
+                        .as_i64()
+                        .filter(|v| (min..=max).contains(v))
+                        .ok_or("invalid_geometry")
+                };
+                let (action, a, b) = if name == "move_window" {
+                    let x = number("x", -16000, 16000)?;
+                    let y = number("y", -16000, 16000)?;
+                    ("move", x, y)
+                } else {
+                    let width = number("width", 320, 3840)?;
+                    let height = number("height", 280, 2160)?;
+                    ("resize", width, height)
+                };
+                self.request(&format!("{action} {a} {b}"))
+            }
+            _ => Err("unsupported_tool"),
+        }
     }
 }

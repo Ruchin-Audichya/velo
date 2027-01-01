@@ -59,6 +59,8 @@ pub(crate) mod people;
 mod plugins_ctl;
 pub(crate) mod poll_composer;
 pub(crate) mod poll_votes;
+#[cfg(any(windows, test))]
+mod qa_chats;
 pub(crate) mod quick_reactions;
 pub(crate) mod reaction_stickers;
 pub(crate) mod reactors;
@@ -2019,7 +2021,7 @@ impl WhatsAppApp {
     pub fn new(cx: &mut Context<Self>) -> Self {
         // A quiet look for a newer Velo once the window has settled: well
         // after startup, so it never competes with the first paint or sync.
-        if !cfg!(test) && crate::updates::SUPPORTED {
+        if !cfg!(test) && !crate::qa_mode() && crate::updates::SUPPORTED {
             cx.spawn(async move |entity: WeakEntity<Self>, cx| {
                 crate::platform::sleep(std::time::Duration::from_secs(20)).await;
                 // A desktop client may stay in the tray for days. Keep a
@@ -2043,7 +2045,7 @@ impl WhatsAppApp {
             .detach();
         }
         // Downloads older than the cache keeps, cleared off the UI thread.
-        if !cfg!(test) && crate::platform::download::SAVES_OFF_THREAD {
+        if !cfg!(test) && !crate::qa_mode() && crate::platform::download::SAVES_OFF_THREAD {
             cx.background_spawn(async { crate::platform::download::prune_cache() })
                 .detach();
         }
@@ -4726,6 +4728,9 @@ impl WhatsAppApp {
     }
 
     pub fn retry_connection(&mut self, cx: &mut Context<Self>) {
+        if crate::qa_mode() {
+            return;
+        }
         self.reconnect(false, cx);
     }
 

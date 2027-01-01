@@ -972,4 +972,8 @@ pub struct McpArgs {
     /// Enable the isolated GPUI test window and its screenshot tools
     #[usage(long)]
     pub gui: bool,
+
+    /// Launch the Windows Velo UI with a disposable offline profile
+    #[usage(long)]
+    pub app: bool,
 }

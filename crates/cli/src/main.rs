@@ -208,6 +208,21 @@ fn main() -> ExitCode {
     // Validate global account/read-only options above before serving MCP so
     // an invalid profile fails immediately and tool subprocesses inherit them.
     if let Commands::Mcp(ref mcp) = command
+        && mcp.app
+    {
+        if !cfg!(windows)
+            || !mcp.serve
+            || mcp.live
+            || mcp.gui
+            || mcp.layout
+            || mcp.profile.as_deref() != Some("qa")
+        {
+            eprintln!("Use mcp --serve --profile qa --app on Windows");
+            return ExitCode::from(2);
+        }
+        return mcp::qa_app();
+    }
+    if let Commands::Mcp(ref mcp) = command
         && mcp.serve
     {
         let options = mcp::ServeOptions {

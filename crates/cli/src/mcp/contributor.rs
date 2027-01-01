@@ -25,7 +25,12 @@ pub fn qa(layout: bool, gui: bool) -> ExitCode {
     run(Profile::Qa(sandbox::Session::new(layout, gui)))
 }
 
+pub fn qa_app() -> ExitCode {
+    run(Profile::App(gui::Application::default()))
+}
+
 enum Profile {
+    App(gui::Application),
     Developer(Option<health::Probe>),
     Qa(sandbox::Session),
 }
@@ -34,7 +39,7 @@ impl Profile {
     fn name(&self) -> &'static str {
         match self {
             Self::Developer(_) => "developer",
-            Self::Qa(_) => "qa",
+            Self::Qa(_) | Self::App(_) => "qa",
         }
     }
 
@@ -62,6 +67,23 @@ impl Profile {
                 add("get_media_cache_stats", "Shared media cache size in bytes.");
             }
             Self::Developer(None) => {}
+            Self::App(_) => {
+                add("launch_qa_app", "Open Velo with offline test chats.");
+                add("get_app_status", "Check if QA is running.");
+                add("get_window_state", "Measure logical window bounds.");
+                add("get_ui_state", "Read QA window and saved placement.");
+                add("maximize_window", "Maximize the QA window.");
+                add("minimize_window", "Minimize the QA window.");
+                add("restore_window", "Restore the QA window.");
+                add("close_window", "Request normal Windows close (X).");
+                add("reopen_window", "Open again with the same QA profile.");
+                add("quit_qa_app", "Call GUI quit handler without tray click.");
+                add("restart_qa_app", "Restart with the same QA profile.");
+                add("inspect_saved_window_state", "Read QA window.json on disk.");
+                add("reset_qa_environment", "Discard QA process and data.");
+                add("capture_test_screenshot", "Capture only the QA window.");
+                tools.extend(gui::geometry_tools());
+            }
             Self::Qa(session) => {
                 if session.layout {
                     add("inspect_layout", "Check 36 message row sizes in Velo.");
@@ -98,6 +120,7 @@ impl Profile {
         match self {
             Self::Developer(Some(probe)) => probe.read(name),
             Self::Developer(None) => Err("live_access_disabled"),
+            Self::App(app) => app.call(name, args),
             Self::Qa(session) => session.call(name, args),
         }
     }
@@ -153,10 +176,11 @@ fn run(mut profile: Profile) -> ExitCode {
                 }
                 let empty = json!({});
                 let args = params.get("arguments").unwrap_or(&empty);
-                let expected = usize::from(matches!(
-                    name,
-                    "set_test_fault" | "replay_actions" | "perform_test_action"
-                ));
+                let expected = match name {
+                    "move_window" | "resize_window" => 2,
+                    "set_test_fault" | "replay_actions" | "perform_test_action" => 1,
+                    _ => 0,
+                };
                 if args.as_object().is_none_or(|obj| obj.len() != expected) {
                     return Some(failure(id, -32602, "invalid tool arguments"));
                 }
@@ -170,6 +194,7 @@ fn run(mut profile: Profile) -> ExitCode {
                     "get_capabilities" => Ok(json!({
                         "profile":profile.name(),"tools":names,
                         "live":matches!(profile, Profile::Developer(Some(_))),
+                        "app":matches!(profile, Profile::App(_)),
                         "gui":names.contains(&"get_ui_state"),"personal_chats":false
                     })),
                     "get_recent_errors" => Ok(json!({"scope":"mcp_session","errors":errors})),

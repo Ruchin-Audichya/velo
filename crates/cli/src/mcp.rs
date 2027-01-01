@@ -23,7 +23,7 @@ use std::process::{Command, ExitCode};
 use serde_json::{Value, json};
 
 mod contributor;
-pub use contributor::{developer, qa};
+pub use contributor::{developer, qa, qa_app};
 
 const PROTOCOL: &str = "2024-11-05";
 
