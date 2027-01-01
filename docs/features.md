@@ -78,7 +78,7 @@ The background service must be running and connected at the chosen time.
 - Follow your system's light and dark mode, with a theme for each, and its accent colour. `1.7.1` `1.8.0`
 - See-through windows on Windows, macOS and KDE. `1.8.0`
 - Message text from 90% to 150%, and four motion levels, including off. `1.3` `1.6.0`
-- English, हिन्दी and Português. `1.5.0` `1.5.2` Drafts of العربية, Français, Italiano, Español, Deutsch, 日本語 and 简体中文. `2.0` Then Polski.
+- English, हिन्दी and Português. `1.5.0` `1.5.2` Drafts of العربية, Français, Italiano, Español, Deutsch, 日本語 and 简体中文. `2.0` Then Polski and Türkçe.
 - The window reads from the right in Arabic. `2.0`
 - Settings with pages and a search that finds every switch. `2.0`
 - Snow in the window and on the Windows taskbar from 5 December to 5 January, with a switch for each. `2.0`

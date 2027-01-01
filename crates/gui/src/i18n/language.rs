@@ -130,6 +130,7 @@ languages! {
     Japanese(japanese, "languages/japanese.rs"), "ja", "日本語";
     Chinese(chinese, "languages/chinese.rs"), "zh", "简体中文";
     Polish(polish, "languages/polish.rs"), "pl", "Polski";
+    Turkish(turkish, "languages/turkish.rs"), "tr", "Türkçe";
 }
 
 impl Language {
