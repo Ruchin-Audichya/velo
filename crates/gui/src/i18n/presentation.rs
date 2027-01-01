@@ -109,6 +109,7 @@ impl Language {
             Language::Japanese => ["入力中", "入力中", "録音中", "録音中"],
             Language::Chinese => ["正在输入", "正在输入", "正在录音", "正在录音"],
             Language::Polish => ["pisze", "piszą", "nagrywa audio", "nagrywają audio"],
+            Language::Turkish => ["yazıyor", "yazıyor", "ses kaydediyor", "ses kaydediyor"],
             // English, and any language with no words of its own here yet.
             _ => {
                 return if compact {
@@ -227,6 +228,7 @@ impl Language {
         if person.is_self {
             return match self {
                 Language::Polish => "Ty",
+                Language::Turkish => "Siz",
                 _ => "você",
             }
             .to_owned();
@@ -315,9 +317,47 @@ impl Language {
         }
     }
 
+    /// A Turkish object takes an ending that depends on how the name sounds, so
+    /// the names follow a colon to stay as they are.
+    fn turkish_membership(self, event: &GroupMembership) -> String {
+        let actor = event.actor.as_ref();
+        let by_self = actor.is_some_and(|actor| actor.is_self);
+        let who = actor.map_or_else(|| "Birisi".to_owned(), |person| self.participant(person));
+        if event.action == MembershipAction::Remove
+            && event.participants.len() == 1
+            && actor.is_some_and(|actor| actor.same_person(&event.participants[0]))
+        {
+            return if by_self {
+                "Gruptan çıktınız".to_owned()
+            } else {
+                format!("{who} gruptan çıktı")
+            };
+        }
+        let names = match event.participants.as_slice() {
+            [] => "birisi".to_owned(),
+            [one] => self.participant(one),
+            [one, two] => format!("{} ve {}", self.participant(one), self.participant(two)),
+            [one, rest @ ..] => format!("{} ve {} kişi daha", self.participant(one), rest.len()),
+        };
+        let (own, other) = match event.action {
+            MembershipAction::Add => ("Gruba eklediniz", "gruba ekledi"),
+            MembershipAction::Remove => ("Gruptan çıkardınız", "gruptan çıkardı"),
+            MembershipAction::Promote => ("Yönetici yaptınız", "yönetici yaptı"),
+            MembershipAction::Demote => ("Yöneticilikten çıkardınız", "yöneticilikten çıkardı"),
+        };
+        if by_self {
+            format!("{own}: {names}")
+        } else {
+            format!("{who} {other}: {names}")
+        }
+    }
+
     pub fn membership(self, event: &GroupMembership) -> String {
         if self == Language::Polish {
             return self.polish_membership(event);
+        }
+        if self == Language::Turkish {
+            return self.turkish_membership(event);
         }
         if self != Language::Portuguese {
             return event.summary();
@@ -517,6 +557,51 @@ mod tests {
         event.action = MembershipAction::Remove;
         event.actor = Some(event.participants[0].clone());
         assert_eq!(Language::Polish.membership(&event), "Ola opuścił(a) grupę");
+    }
+
+    #[test]
+    fn turkish_has_its_own_typing_and_group_notices() {
+        let mut summary = TypingSummary {
+            typists: vec![Typist {
+                jid: "peer@example.invalid".into(),
+                name: "Deniz".into(),
+            }],
+            total: 1,
+            kind: ComposingKind::Text,
+        };
+        assert_eq!(Language::parse("tr-TR"), Language::Turkish);
+        assert_eq!(Language::Turkish.typing(&summary, false, true), "yazıyor…");
+        summary.total = 2;
+        assert_eq!(
+            Language::Turkish.typing(&summary, true, false),
+            "Deniz +1 yazıyor"
+        );
+        let person = NoticeParticipant {
+            jid: "10000000001@s.whatsapp.net".into(),
+            phone_jid: None,
+            lid: None,
+            offered_name: None,
+            label: Some("Deniz".into()),
+            is_self: false,
+            canonical_jid: None,
+        };
+        let mut event = GroupMembership {
+            action: MembershipAction::Add,
+            actor: Some(person.clone()),
+            participants: vec![person],
+        };
+        assert_eq!(
+            Language::Turkish.membership(&event),
+            "Deniz gruba ekledi: Deniz"
+        );
+        event.actor.as_mut().unwrap().is_self = true;
+        assert_eq!(
+            Language::Turkish.membership(&event),
+            "Gruba eklediniz: Deniz"
+        );
+        event.action = MembershipAction::Remove;
+        event.actor = Some(event.participants[0].clone());
+        assert_eq!(Language::Turkish.membership(&event), "Deniz gruptan çıktı");
     }
 
     #[test]
