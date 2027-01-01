@@ -290,7 +290,6 @@ impl WhatsAppApp {
                 account: Some(whose.clone()),
                 video: call.is_video,
                 shown: false,
-                answerable: true,
                 replies,
             },
             cx,

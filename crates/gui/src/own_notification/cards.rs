@@ -63,6 +63,9 @@ pub struct Cards {
     home: Home,
     stack: Stack,
     calls: Vec<Ringing>,
+    /// The call Velo is on has its card here.
+    hosting: bool,
+    watching: Option<gpui::Subscription>,
     /// Velo's own window is, which shows its account's calls itself.
     in_front: bool,
     clock: Instant,
@@ -114,9 +117,7 @@ impl Cards {
         let woken = wake.clone();
         cx.spawn_in(window, async move |this, cx| {
             loop {
-                let Ok(empty) =
-                    this.read_with(cx, |this, _| this.stack.is_empty() && this.calls.is_empty())
-                else {
+                let Ok(empty) = this.read_with(cx, |this, _| this.is_empty()) else {
                     return;
                 };
                 if empty {
@@ -139,6 +140,8 @@ impl Cards {
             home,
             stack: Stack::default(),
             calls: Vec::new(),
+            hosting: false,
+            watching: None,
             in_front: false,
             clock: Instant::now(),
             input,
@@ -154,6 +157,10 @@ impl Cards {
             unread: HashSet::new(),
             wake,
         }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.stack.is_empty() && self.calls.is_empty() && !self.hosting
     }
 
     fn now(&self) -> u64 {
@@ -173,14 +180,14 @@ impl Cards {
         let now = self.now();
         let sound = self.stack.push(message, now, &attention);
         self.wake.notify_one();
-        desktop::set_visible(!self.stack.is_empty() || !self.calls.is_empty());
+        desktop::set_visible(!self.is_empty());
         cx.notify();
         sound
     }
 
     /// Before the first card comes up.
     fn greet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.stack.is_empty() && self.calls.is_empty() {
+        if self.is_empty() {
             self.resting = desktop::mouse(window.scale_factor());
             // The language may be another one since.
             self.input.update(cx, |input, cx| {
@@ -303,6 +310,7 @@ impl Cards {
         let mut changed = self.follow(now, cx)
             | self.stack.tick(now, &attention)
             | self.tick_calls(now, cx)
+            | self.tick_live_call(cx)
             | self.moving;
         if let Some(pile) = self.stack.pile() {
             self.last_pile = Some(pile.clone());
@@ -330,6 +338,14 @@ impl Cards {
         if changed {
             cx.notify();
         }
+    }
+
+    /// Let go of the call once the app has it back.
+    fn tick_live_call(&mut self, cx: &App) -> bool {
+        let here = self
+            .app(cx)
+            .is_some_and(|app| app.call_is_in_the_corner(cx));
+        self.hosting && !here && std::mem::take(&mut self.hosting)
     }
 
     /// The window already has the keyboard here: the click itself took it.
@@ -1564,6 +1580,10 @@ impl Render for Cards {
 
         for call in self.call_cards(&ink, now, cx) {
             rows.push(call.into_any_element());
+        }
+        // Nearest to the corner, where it stays while the others come and go.
+        if let Some(call) = self.live_call(&ink, cx) {
+            rows.push(div().flex().justify_end().child(call).into_any_element());
         }
 
         let spots = self.spots.clone();

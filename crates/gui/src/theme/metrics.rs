@@ -438,12 +438,6 @@ tokens! {
     /// The narrowest a drawn bar gets, and the floor under a bar whose height
     /// is a level: a waveform column at silence is still a column.
     bar_thin = scaled(2.0);
-    /// A level meter's column.
-    bar = scaled(3.0);
-    /// A dot in a row of them, as the connecting indicator draws.
-    dot_small = scaled(3.0);
-    /// A single status dot beside a label.
-    dot = scaled(6.0);
     /// The floor under a badge that is otherwise a fraction of its avatar.
     badge_min = scaled(10.0);
     /// The round control drawn over a video: play, retry, or the spinner.
@@ -566,13 +560,8 @@ tokens! {
     // ---- call card ----------------------------------------------------
 
     call_card_width = dense(340.0);
-    /// Video and group need room for the picture, so they are wider.
+    /// The wider one, for longer words.
     call_card_width_wide = dense(380.0);
-    /// The drag handle strip along the card's top edge.
-    call_drag_handle_height = dense(26.0);
-    call_action_height = dense(42.0);
-    /// A round call control: mute, hang up, camera.
-    call_control = dense(44.0);
 
     // ---- audio --------------------------------------------------------
 

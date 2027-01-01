@@ -36,8 +36,6 @@ pub struct Call {
     pub video: bool,
     /// Velo's window shows this call itself while it is in front.
     pub shown: bool,
-    /// Not while another call is on: that one would have to end first.
-    pub answerable: bool,
     /// There is a chat for an answer in words.
     pub replies: bool,
 }
@@ -245,7 +243,38 @@ impl Cards {
         self.ask(cx, move |app, cx| act(app, &call, cx));
     }
 
-    /// Bring Velo forward for a call, answering it on the way or not.
+    /// Go on with the call Velo is on, until the app has it back.
+    pub fn host_call(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.greet(window, cx);
+        if self.watching.is_none()
+            && let Some(app) = self.home.app.upgrade()
+        {
+            self.watching = Some(WhatsAppApp::watch_call(&app, cx));
+        }
+        self.hosting = true;
+        self.wake.notify_one();
+        desktop::set_visible(true);
+        cx.notify();
+    }
+
+    /// The card of the call Velo is on, the same as in its window.
+    pub(super) fn live_call(&self, ink: &Ink, cx: &App) -> Option<AnyElement> {
+        let app = self.home.app.upgrade()?;
+        let state = app.read(cx);
+        if !self.hosting || !state.call_is_in_the_corner(cx) {
+            return None;
+        }
+        let setting = crate::components::call_card::Setting {
+            metrics: ink.m,
+            desktop: true,
+            above: true,
+            mark: &|corners| Some(self.mark("call", true, false, Some((corners, 1.)))),
+        };
+        crate::components::call_card::render_call(state, &app, setting, cx)
+    }
+
+    /// Bring Velo forward for a call. An answer to it does not: the call goes
+    /// on in the corner, where it was answered, if it may be there.
     fn come_to(&mut self, id: &str, accept: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(call) = self.calls.iter().find(|call| call.call.id == id) else {
             return;
@@ -253,9 +282,15 @@ impl Cards {
         let (call, home) = (call.call.clone(), self.home.clone());
         self.over(id, window, cx);
         cx.defer(move |cx| {
-            home.forward(cx, move |app, window, cx| {
+            let stay = accept && crate::own_notification::may_host(cx);
+            let act = move |app: &mut WhatsAppApp, window: &mut Window, cx: &mut Context<_>| {
                 app.come_to_call(&call.id, &call.chat, accept, window, cx);
-            });
+            };
+            if stay {
+                home.behind(cx, act);
+            } else {
+                home.forward(cx, act);
+            }
         });
     }
 
@@ -587,19 +622,17 @@ impl Cards {
                     });
                 })),
             )
-            .when(call.answerable, |el| {
+            .child({
                 let icon = if call.video {
                     ProductIcon::Video
                 } else {
                     ProductIcon::Phone
                 };
-                el.child(
-                    button("accept", ACCEPT, Icon::from(icon)).on_click(cx.listener(
-                        move |this, _, window, cx| {
-                            this.come_to(&accepted, true, window, cx);
-                        },
-                    )),
-                )
+                button("accept", ACCEPT, Icon::from(icon)).on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        this.come_to(&accepted, true, window, cx);
+                    },
+                ))
             })
     }
 }

@@ -16,9 +16,8 @@ formatted_catalog! {
     replying_to(name) => ("Replying to {name}", "Respondendo a {name}");
     to_chat(name) => ("To {name}", "Para {name}");
     remove_file(name) => ("Remove {name}", "Remover {name}");
-    on_call_with(name) => ("On call with {name}", "Em chamada com {name}");
     retry_in(secs) => ("Retry in {secs}s", "Tentar em {secs}s");
-    also_calling(name) => ("{name} is also calling", "{name} também está ligando");
+    call_ended_after(time) => ("Ended, {time}", "Encerrada, {time}");
     react_emoji(emoji) => ("React {emoji}", "Reagir com {emoji}");
     vote_for(option) => ("Vote for {option}", "Votar em {option}");
     select_up_to(count) => ("Select up to {count}", "Selecione até {count}");

@@ -14,7 +14,7 @@ use gpui_component::{Icon, IconName};
 use crate::app::{Destination, MessageListCache, OfflineRecovery, WhatsAppApp};
 use crate::components::{
     ChatListProps, EmptyState, InputAreaView, PluginContext, ProductIcon, StatusListProps,
-    StatusSelection, StatusViewProps, ViewerProps, ViewerThumbnail, WaitingFiles, parts, plugin_ui,
+    StatusSelection, StatusViewProps, ViewerProps, ViewerThumbnail, WaitingFiles, plugin_ui,
     render_call_card, render_chat_backdrop, render_chat_header, render_chat_list,
     render_conversation_search, render_media_viewer, render_message_list, render_nav_rail,
     render_picture_view, render_status_list, render_status_view, render_waiting_files,
@@ -23,7 +23,7 @@ use crate::components::{
 use crate::responsive::ResponsiveLayout;
 use crate::theme::{Metrics, material};
 
-use velo_core::{CallState, Chat};
+use velo_core::Chat;
 
 struct ResizeSidebar;
 
@@ -35,7 +35,6 @@ impl Render for ResizeSidebar {
 
 pub fn render_connected_view(
     app: &mut WhatsAppApp,
-    calls: &CallState,
     window: &mut Window,
     cx: &mut Context<WhatsAppApp>,
 ) -> impl IntoElement + use<> {
@@ -198,15 +197,6 @@ pub fn render_connected_view(
     if message_cache.is_some() && app.global_search.pending_jump.is_some() {
         app.retry_pending_search_jump(cx);
     }
-    // A call in a chat other than the one on screen is what the return banner
-    // is for; a call in *this* chat is already obvious from the card.
-    // Body observes state changes separately from video-frame notifications.
-    // Reading the Calls entity here would make GPUI Fast invalidate the body
-    // for every picture even when this banner has not changed.
-    let banner = calls
-        .active()
-        .filter(|call| open_chat.as_deref().is_none_or(|jid| jid != call.peer_jid))
-        .map(|call| (call.peer_name.clone(), call.elapsed_label()));
     // Rendered as an element here rather than passed down as state: the
     // search belongs to the conversation pane, and only this level has both
     // the app and the entity to drive it from.
@@ -549,7 +539,6 @@ pub fn render_connected_view(
                     ChatAreaProps {
                         selected_chat,
                         message_cache,
-                        banner,
                         typing: typing.as_ref(),
                         availability: availability.as_ref(),
                         members,
@@ -728,17 +717,12 @@ pub fn render_call_overlay(
     window: &mut Window,
     cx: &mut Context<WhatsAppApp>,
 ) -> Option<AnyElement> {
+    app.follow_caller(window, cx);
     let layout = app.responsive_layout(window, cx);
-    let call_focus = app.call_focus().clone();
-    render_call_card(
-        app.call_state(cx),
-        app.call_card(cx),
-        cx.entity().clone(),
-        &call_focus,
-        layout,
-        app,
-        cx,
-    )
+    let metrics = *layout.metrics();
+    // Below the bar of the conversation, whose buttons stay in reach.
+    let top = layout.header_height() + metrics.space_xxl();
+    render_call_card(app, cx.entity(), metrics, top, cx)
 }
 
 /// What the composer's slot shows in the open conversation.
@@ -780,7 +764,6 @@ fn composer_access(jid: Option<&str>, roster: Option<&velo_core::GroupRoster>) -
 struct ChatAreaProps<'a> {
     selected_chat: Option<&'a Chat>,
     message_cache: Option<MessageListCache>,
-    banner: Option<(String, String)>,
     typing: Option<&'a velo_core::TypingSummary>,
     availability: Option<&'a velo_core::Availability>,
     /// Who is in the open conversation, when it is a group the daemon has
@@ -858,7 +841,6 @@ fn render_chat_area(
     let ChatAreaProps {
         selected_chat,
         message_cache,
-        banner,
         typing,
         availability,
         members,
@@ -1022,9 +1004,6 @@ fn render_chat_area(
                     },
                 )
                 .children(search_bar)
-                .children(banner.map(|(name, elapsed)| {
-                    render_return_banner(name, elapsed, entity.clone(), metrics, cx)
-                }))
                 // One sheet of wallpaper under the timeline and the message
                 // box, whatever height the box has grown to.
                 .child(
@@ -1365,61 +1344,6 @@ fn render_composer_notice(
                 .text_color(cx.theme().muted_foreground)
                 .text_center()
                 .child(SharedString::from(line)),
-        )
-}
-
-/// "On call · 04:12 · Return to call", under the header of some other chat.
-///
-/// This is what makes the floating card safe to wander away from: the call is
-/// still findable from wherever the user ends up.
-fn render_return_banner(
-    name: String,
-    elapsed: String,
-    entity: Entity<WhatsAppApp>,
-    metrics: Metrics,
-    cx: &App,
-) -> impl IntoElement + use<> {
-    div()
-        .flex()
-        .items_center()
-        .gap(metrics.space_lg())
-        .px(metrics.space_xl())
-        .py(metrics.space_md())
-        .bg(cx.theme().primary.opacity(0.12))
-        .when(liquid_glass::clear(cx), |el| {
-            el.bg(crate::theme::material::panel(cx, cx.theme().sidebar))
-        })
-        .border_b_1()
-        .border_color(cx.theme().primary.opacity(0.35))
-        .child(
-            Icon::new(ProductIcon::Phone)
-                .size(metrics.icon_small())
-                .text_color(cx.theme().primary),
-        )
-        .child(
-            parts::one_line()
-                .flex_1()
-                .min_w_0()
-                .text_size(metrics.text_small())
-                .text_color(cx.theme().foreground)
-                .child(crate::tr!(on_call_with, name)),
-        )
-        .child(
-            div()
-                .font_features(crate::components::parts::tabular())
-                .text_size(metrics.text_meta())
-                .text_color(cx.theme().primary)
-                .child(elapsed),
-        )
-        .child(
-            Button::new("return-to-call")
-                .label(crate::tr!(ReturnToCall))
-                .icon(Icon::new(IconName::ArrowRight))
-                .ghost()
-                .cursor_pointer()
-                .on_click(move |_, _window, cx| {
-                    entity.update(cx, |app, cx| app.return_to_call(cx));
-                }),
         )
 }
 

@@ -20,6 +20,9 @@ pub enum ProductIcon {
     VideoOff,
     Mic,
     MicOff,
+    /// A weak line, and somebody who hears badly.
+    SignalLow,
+    Ear,
     /// Voice typing: sound going in, a text cursor coming out.
     VoiceTyping,
     Play,
@@ -53,7 +56,6 @@ pub enum ProductIcon {
     Person,
     Archive,
     WifiOff,
-    MinimizeCard,
     /// The status ring: a circle drawn as segments, one per update.
     CircleDashed,
     Channels,
@@ -113,13 +115,15 @@ pub enum ProductIcon {
 
 impl ProductIcon {
     /// Every icon, so a test can prove each one actually loads.
-    pub const ALL: [Self; 80] = [
+    pub const ALL: [Self; 81] = [
         Self::Phone,
         Self::PhoneOff,
         Self::Video,
         Self::VideoOff,
         Self::Mic,
         Self::MicOff,
+        Self::SignalLow,
+        Self::Ear,
         Self::VoiceTyping,
         Self::Play,
         Self::Pause,
@@ -151,7 +155,6 @@ impl ProductIcon {
         Self::Person,
         Self::Archive,
         Self::WifiOff,
-        Self::MinimizeCard,
         Self::CircleDashed,
         Self::Channels,
         Self::At,
@@ -205,6 +208,8 @@ impl ProductIcon {
             Self::VideoOff => "icons/video-off.svg",
             Self::Mic => "icons/mic.svg",
             Self::MicOff => "icons/mic-off.svg",
+            Self::SignalLow => "icons/signal-low.svg",
+            Self::Ear => "icons/ear.svg",
             Self::VoiceTyping => "icons/voice-typing.svg",
             Self::Play => "icons/play.svg",
             Self::Pause => "icons/pause.svg",
@@ -239,7 +244,6 @@ impl ProductIcon {
             Self::Person => "icons/person.svg",
             Self::Archive => "icons/archive.svg",
             Self::WifiOff => "icons/wifi-off.svg",
-            Self::MinimizeCard => "icons/minimize-card.svg",
             Self::CircleDashed => "icons/circle-dashed.svg",
             Self::Channels => "icons/channels.svg",
             Self::VeloMark => "icons/velo-mark.svg",

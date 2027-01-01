@@ -327,7 +327,6 @@ translation! {
     NoLongerAGroupMember => "आप इस ग्रुप में संदेश नहीं भेज सकते क्योंकि अब आप इसके सदस्य नहीं हैं।";
     OnlyChannelAdminsCanPost => "यहाँ केवल चैनल के एडमिन पोस्ट कर सकते हैं।";
     CheckingIfYouCanPostHere => "जाँच रहे हैं कि आप यहाँ पोस्ट कर सकते हैं...";
-    ReturnToCall => "कॉल पर वापस जाएँ";
     LinkYourPhone => "अपना फ़ोन लिंक करें";
     ThisDeviceStaysLinkedUntilYouUnlinkIt => "यह डिवाइस तब तक लिंक रहेगा जब तक आप इसे अनलिंक नहीं करते।";
     CodeRefreshesIn => "कोड बदलेगा";
@@ -344,8 +343,6 @@ translation! {
     RetryNow => "अभी फिर कोशिश करें";
     WorkOffline => "ऑफ़लाइन काम करें";
     TryAgain => "फिर कोशिश करें";
-    ConnectingText => "जुड़ रहे हैं…";
-    TheirCameraIsOff => "उनका कैमरा बंद है";
     TheirVideoStopped => "उनका वीडियो रुक गया है";
     SwapCallPictures => "दोनों तस्वीरें आपस में बदलें";
     TurnTheCameraOff => "कैमरा बंद करें";
@@ -353,20 +350,12 @@ translation! {
     Unmute => "अनम्यूट";
     Mute => "म्यूट";
     EndCall => "कॉल खत्म करें";
-    IncomingCall => "आ रही कॉल";
     Accept => "उठाएँ";
     Decline => "काटें";
     Calling => "कॉल हो रही है…";
     Ringing => "घंटी बज रही है…";
     NoAnswer => "कोई जवाब नहीं";
-    IncomingVideoCall => "आ रही वीडियो कॉल";
-    IncomingVoiceCall => "आ रही वॉइस कॉल";
-    EnterAcceptsEscDeclines => "enter उठाए · esc काटे";
     CallDeclined => "कॉल काट दी गई";
-    EscCancels => "esc रद्द करे";
-    Minimise => "छोटा करें";
-    OnCall => "कॉल पर";
-    YourMicrophoneIsMuted => "आपका माइक्रोफ़ोन म्यूट है";
     ChooseMicrophone => "माइक्रोफ़ोन चुनें";
     ChooseSpeaker => "स्पीकर चुनें";
     CallNothingArrives => "आप तक कोई आवाज़ नहीं पहुँच रही";
@@ -377,7 +366,6 @@ translation! {
     CallWeBreakUpHint => "आपकी आवाज़ का कुछ हिस्सा रास्ते में खो रहा है। आपका कनेक्शन कमज़ोर हो सकता है।";
     YourMicrophoneIsSilent => "उन्हें आपकी आवाज़ नहीं आ रही";
     YourMicrophoneIsSilentHint => "इस माइक्रोफ़ोन से कोई आवाज़ नहीं आ रही। दूसरा चुनें, या देखें कि ऐप्स को इसे इस्तेमाल करने की अनुमति है।";
-    YourMicrophoneIsOn => "आपका माइक्रोफ़ोन चालू है";
     Video => "वीडियो";
     TurningTheCameraOn => "कैमरा चालू हो रहा है…";
     Add => "जोड़ें";
@@ -1152,9 +1140,7 @@ sentences! {
     reply_sent_to => "{name} को जवाब भेजा गया";
     replies_count => "{count} जवाब";
     replying_to => "{name} को जवाब";
-    on_call_with => "{name} के साथ कॉल पर";
     retry_in => "{secs} से॰ में फिर कोशिश";
-    also_calling => "{name} का भी कॉल आ रहा है";
     react_emoji => "{emoji} से प्रतिक्रिया दें";
     vote_for => "{option} को वोट दें";
     open_target => "{target} खोलें";

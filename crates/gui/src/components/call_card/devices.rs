@@ -1,48 +1,18 @@
 //! Which microphone and speaker the call uses, chosen without leaving it.
 use super::*;
-use crate::theme::liquid_glass::{self, Surface};
-use gpui_component::Disableable as _;
+use crate::components::ProductIcon;
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{Disableable as _, Icon, IconName, Sizable as _};
 use velo_core::{CallDevice, CallDevicePreferences};
-
-/// The button that opens the menu before a call is connected, when there is
-/// no dock yet and choosing wrong means the first words are lost.
-pub(super) fn opener(
-    app: &WhatsAppApp,
-    entity: Entity<WhatsAppApp>,
-    m: Metrics,
-    cx: &App,
-) -> impl IntoElement + use<> {
-    let open = app.call_card(cx).device_menu;
-    div()
-        .debug_selector(|| "call-devices-opener".into())
-        .max_w_full()
-        .child(
-            Button::new("call-devices-opener")
-                .ghost()
-                .small()
-                .rounded_full()
-                .max_w_full()
-                .icon(ProductIcon::Mic)
-                .accessibility_label(crate::tr!(ChooseMicrophone))
-                .cursor_pointer()
-                .child(
-                    parts::one_line()
-                        .text_size(m.text_meta())
-                        .child(app.call_microphone_name(cx)),
-                )
-                .on_click(move |_, _, cx| {
-                    entity.update(cx, |app, cx| app.show_call_devices(!open, cx))
-                }),
-        )
-}
 
 pub(super) fn menu(
     app: &WhatsAppApp,
-    entity: Entity<WhatsAppApp>,
-    live: bool,
-    m: Metrics,
+    entity: &Entity<WhatsAppApp>,
+    setting: Setting,
+    ink: &Ink,
     cx: &App,
-) -> impl IntoElement + use<> {
+) -> AnyElement {
+    let m = setting.metrics;
     let close = entity.clone();
     let refresh = entity.clone();
     let test = entity.clone();
@@ -126,25 +96,19 @@ pub(super) fn menu(
         &preferences.speaker,
         |p, id| p.speaker = id,
     );
-    let menu = div()
-        .id("live-input-menu")
+    setting
+        .piece(setting.u(22.), ink)
         .debug_selector(|| "live-input-menu".into())
-        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .w_full()
+        .w(setting.u(272.))
         .flex()
         .flex_col()
-        .bg(cx.theme().popover)
-        .text_color(cx.theme().popover_foreground)
-        .border_1()
-        .border_color(cx.theme().border)
-        .rounded(m.radius_lg())
-        .shadow_lg()
-        .p(m.space_sm())
+        .text_color(ink.strong)
+        .p(m.space_md())
         .gap(m.space_xs())
         .child(
             div()
                 .id("call-device-choices")
-                .max_h(m.scaled(if live { 200. } else { 170. }))
+                .max_h(m.scaled(230.))
                 .overflow_y_scroll()
                 .child(title(ProductIcon::Mic, crate::tr!(Microphone)))
                 .children(microphones)
@@ -199,16 +163,6 @@ pub(super) fn menu(
                             close.update(cx, |app, cx| app.show_call_devices(false, cx))
                         }),
                 ),
-        );
-    div()
-        .absolute()
-        // Clear of the controls beneath, which stay usable while it is open.
-        .bottom(if live {
-            m.call_control() + m.space_xl() * 2. + m.space_lg()
-        } else {
-            m.space_md()
-        })
-        .left(m.space_md())
-        .right(m.space_md())
-        .child(liquid_glass::glass_panel(menu, Surface::Popover, cx))
+        )
+        .into_any_element()
 }

@@ -1,24 +1,61 @@
-//! Where the call card sits, and whether it is collapsed.
+//! Where the call card sits, and what it says once a call is over.
 //!
 //! The call itself lives in [`velo_core::CallState`], because the daemon
 //! owns the session and hands a window the whole thing on attach. What stays
 //! here is the part a second window must *not* inherit: this window's own
 //! placement of the card. The card floats over the app rather than blocking
-//! it, so its position and minimised flag outlive any single call — put it in
-//! a corner once and it stays there.
+//! it, so its position outlives any single call — put it in a corner once and
+//! it stays there.
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{Pixels, Point, Size, px};
+
+/// A size that painting reports, for the next frame to read.
+pub type Laid = Rc<Cell<Size<Pixels>>>;
+
+/// A call that has just ended, said on the card for a moment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallOver {
+    pub call_id: String,
+    pub peer_jid: String,
+    pub peer_name: String,
+    pub is_video: bool,
+    pub how: HowOver,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HowOver {
+    /// People talked, for this many seconds.
+    Talked(u32),
+    NoAnswer,
+    Declined,
+    /// It never came to be, or broke before anybody was heard.
+    Failed,
+}
+
+impl CallOver {
+    /// Long enough to read, and to press one of the buttons where there are
+    /// any.
+    pub fn stays(&self) -> Duration {
+        match self.how {
+            HowOver::Talked(_) => Duration::from_millis(1600),
+            _ => Duration::from_secs(8),
+        }
+    }
+}
 
 /// One window's presentation of whatever call is up.
 #[derive(Debug, Clone, Default)]
 pub struct CallCard {
-    /// Window-local presentation, reset when the call ends.
-    presentation: Presentation,
+    /// The card fills the window. Reset when the call ends.
+    maximized: bool,
     /// The microphone and speaker choices are open.
     pub(crate) device_menu: bool,
+    /// Somebody points at the line that says what is wrong.
+    pub(crate) hint: bool,
     /// Our own picture is the large one and theirs is in the corner.
     pub(crate) swapped: bool,
     /// Where the card was dragged to, as an offset from its default corner.
@@ -33,39 +70,25 @@ pub struct CallCard {
     /// is painted.
     ///
     /// Measured rather than assumed: the card is a different size ringing
-    /// than connected, wider for video, and a pill when minimised, and every
-    /// one of those changes with the density and the base font. Bounding a
-    /// drag by anything *but* the real size is how a card ends up half off
-    /// the window on one side and short of the edge on the other.
+    /// than connected and with a picture, and every one of those changes with
+    /// the density and the base font. Bounding a drag by anything *but* the
+    /// real size is how a card ends up half off the window on one side and
+    /// short of the edge on the other.
     ///
     /// A shared cell because the reporter is a paint callback, which outlives
     /// any borrow of this struct.
-    measured: Rc<Cell<Size<Pixels>>>,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum Presentation {
-    #[default]
-    Floating,
-    Minimized,
-    Maximized,
+    measured: Laid,
+    /// The room it may be dragged in, reported the same way.
+    room: Laid,
 }
 
 impl CallCard {
-    pub fn is_minimized(&self) -> bool {
-        self.presentation == Presentation::Minimized
-    }
-
     pub fn is_maximized(&self) -> bool {
-        self.presentation == Presentation::Maximized
+        self.maximized
     }
 
     pub fn toggle_maximized(&mut self) {
-        self.presentation = if self.is_maximized() {
-            Presentation::Floating
-        } else {
-            Presentation::Maximized
-        };
+        self.maximized = !self.maximized;
         self.end_drag();
     }
 
@@ -81,24 +104,15 @@ impl CallCard {
         self.offset
     }
 
-    pub fn set_minimized(&mut self, minimized: bool) {
-        self.presentation = if minimized {
-            Presentation::Minimized
-        } else {
-            Presentation::Floating
-        };
-        self.end_drag();
-    }
-
     /// The call went away.
     ///
-    /// A card that was minimised for the last call should not silently
-    /// swallow the next one's ring; the dragged position is deliberate and
-    /// stays.
+    /// The next one starts small and with nothing open; the dragged position
+    /// is deliberate and stays.
     pub fn call_ended(&mut self) {
         self.device_menu = false;
+        self.hint = false;
         self.swapped = false;
-        self.presentation = Presentation::Floating;
+        self.maximized = false;
         self.drag_anchor = None;
     }
 
@@ -107,7 +121,7 @@ impl CallCard {
         self.offset.y += delta.y;
     }
 
-    /// The pointer went down on the drag handle.
+    /// The pointer went down on the card.
     pub fn begin_drag(&mut self, at: Point<Pixels>) {
         if !self.is_maximized() {
             self.drag_anchor = Some(at);
@@ -138,19 +152,40 @@ impl CallCard {
         self.drag_anchor.is_some()
     }
 
-    /// Where the card should report what it laid out to.
-    pub fn measurement(&self) -> Rc<Cell<Size<Pixels>>> {
-        Rc::clone(&self.measured)
+    /// Where the card should report what it laid out to, and in what room.
+    pub fn measurements(&self) -> (Laid, Laid) {
+        (Rc::clone(&self.measured), Rc::clone(&self.room))
+    }
+
+    pub fn room(&self) -> Size<Pixels> {
+        self.room.get()
+    }
+
+    /// Whether the card rests `top` below the window's edge in the lower half
+    /// of the window, where a list has more room above it.
+    pub fn lies_low(&self, top: Pixels) -> bool {
+        let middle = top + self.offset.y + self.measured.get().height * 0.5;
+        middle > self.room.get().height * 0.5 && self.offset.y > px(0.0)
+    }
+
+    /// How much of the corner it starts in is taken by it.
+    pub fn takes_of_the_corner(&self) -> Pixels {
+        let card = self.measured.get();
+        if self.maximized || -self.offset.x > card.width || self.offset.y > card.height {
+            px(0.0)
+        } else {
+            self.offset.y + card.height
+        }
     }
 
     /// How far the card may travel from its corner, in this window.
     ///
     /// The card is pinned to the top-right and offset from there, so the
-    /// travel available is the window minus the card itself minus the inset
-    /// it sits at — on both axes. Zero until the card has been painted once,
+    /// travel available is the window minus the card itself minus what it
+    /// keeps free on either side: `inset`, and `top` above it. Zero until the card has been painted once,
     /// which is correct: nothing can be dragged before it exists.
-    fn travel(&self, viewport: Size<Pixels>, inset: Pixels) -> Point<Pixels> {
-        let card = self.measured.get();
+    fn travel(&self, top: Pixels, inset: Pixels) -> Point<Pixels> {
+        let (card, room) = (self.measured.get(), self.room.get());
         // The doc comment above is the invariant, and it has to be enforced
         // rather than assumed: an unmeasured card is zero by zero, and
         // subtracting that from the window says the card may travel the whole
@@ -160,8 +195,8 @@ impl CallCard {
             return Point::default();
         }
         Point {
-            x: (viewport.width - card.width - inset - inset).max(px(0.0)),
-            y: (viewport.height - card.height - inset - inset).max(px(0.0)),
+            x: (room.width - card.width - inset - inset).max(px(0.0)),
+            y: (room.height - card.height - top - inset).max(px(0.0)),
         }
     }
 
@@ -170,8 +205,8 @@ impl CallCard {
     /// Applied on every drag sample *and* on every frame: a window resized
     /// smaller than the offset the card was dragged to would otherwise leave
     /// it — and its hang-up control — off screen.
-    pub fn clamp_to(&mut self, viewport: Size<Pixels>, inset: Pixels) {
-        let travel = self.travel(viewport, inset);
+    pub fn clamp_to(&mut self, top: Pixels, inset: Pixels) {
+        let travel = self.travel(top, inset);
         // Left and down from the top-right corner, so x is negative travel
         // and y is positive.
         self.offset.x = self.offset.x.clamp(-travel.x, px(0.0));
@@ -182,8 +217,8 @@ impl CallCard {
     ///
     /// A window that shrinks and grows again should put the card back where
     /// it was rather than leaving it where the smaller window forced it.
-    pub fn drawn_offset(&self, viewport: Size<Pixels>, inset: Pixels) -> Point<Pixels> {
-        let travel = self.travel(viewport, inset);
+    pub fn drawn_offset(&self, top: Pixels, inset: Pixels) -> Point<Pixels> {
+        let travel = self.travel(top, inset);
         Point {
             x: self.offset.x.clamp(-travel.x, px(0.0)),
             y: self.offset.y.clamp(px(0.0), travel.y),
@@ -196,7 +231,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn maximizing_restores_the_dragged_position_and_never_reopens_collapsed() {
+    fn maximizing_restores_the_dragged_position() {
         let mut card = measured_card();
         card.drag_by(Point {
             x: px(-40.0),
@@ -212,25 +247,9 @@ mod tests {
         card.toggle_maximized();
         assert_eq!(card.offset(), offset);
         card.toggle_maximized();
-        card.set_minimized(true);
-        assert!(!card.is_maximized());
-        card.set_minimized(false);
-        assert!(!card.is_maximized());
-        card.toggle_maximized();
         card.call_ended();
         assert!(!card.is_maximized());
         assert_eq!(card.offset(), offset);
-    }
-
-    #[test]
-    fn a_minimised_card_reopens_for_the_next_call() {
-        let mut card = CallCard::default();
-        card.set_minimized(true);
-        card.call_ended();
-        assert!(
-            !card.is_minimized(),
-            "the next call must not ring into a collapsed pill"
-        );
     }
 
     #[test]
@@ -249,10 +268,11 @@ mod tests {
     /// travel 1000-340-40 = 620 left and 700-400-40 = 260 down.
     fn measured_card() -> CallCard {
         let card = CallCard::default();
-        card.measurement().set(Size {
+        card.measured.set(Size {
             width: px(340.0),
             height: px(400.0),
         });
+        card.room.set(window());
         card
     }
 
@@ -270,7 +290,7 @@ mod tests {
             x: px(-9000.0),
             y: px(9000.0),
         });
-        card.clamp_to(window(), px(20.0));
+        card.clamp_to(px(20.0), px(20.0));
         assert_eq!(
             card.offset().x,
             px(-620.0),
@@ -286,7 +306,7 @@ mod tests {
             x: px(200.0),
             y: px(-200.0),
         });
-        card.clamp_to(window(), px(20.0));
+        card.clamp_to(px(20.0), px(20.0));
         assert_eq!(card.offset(), Point::default());
     }
 
@@ -303,13 +323,41 @@ mod tests {
             width: px(500.0),
             height: px(700.0),
         };
+        card.room.set(cramped);
         assert_eq!(
-            card.drawn_offset(cramped, px(20.0)).x,
+            card.drawn_offset(px(20.0), px(20.0)).x,
             px(-120.0),
             "drawn where it fits"
         );
         assert_eq!(card.offset().x, px(-600.0), "remembered where it was put");
-        assert_eq!(card.drawn_offset(window(), px(20.0)).x, px(-600.0));
+        card.room.set(window());
+        assert_eq!(card.drawn_offset(px(20.0), px(20.0)).x, px(-600.0));
+    }
+
+    /// Below the bar of the conversation, which stays in reach.
+    #[test]
+    fn a_card_that_starts_lower_has_less_way_down() {
+        let mut card = measured_card();
+        card.drag_by(Point {
+            x: px(0.0),
+            y: px(9000.0),
+        });
+        card.clamp_to(px(90.0), px(20.0));
+        assert_eq!(card.offset().y, px(190.0));
+        assert!(card.lies_low(px(90.0)));
+        assert!(!measured_card().lies_low(px(90.0)));
+    }
+
+    /// Other cards of the same corner go below it, unless it was moved away.
+    #[test]
+    fn the_corner_is_free_once_the_card_is_elsewhere() {
+        let mut card = measured_card();
+        assert_eq!(card.takes_of_the_corner(), px(400.0));
+        card.drag_by(Point {
+            x: px(-350.0),
+            y: px(0.0),
+        });
+        assert_eq!(card.takes_of_the_corner(), px(0.0));
     }
 
     #[test]
@@ -319,7 +367,7 @@ mod tests {
             x: px(-100.0),
             y: px(100.0),
         });
-        card.clamp_to(window(), px(20.0));
+        card.clamp_to(px(20.0), px(20.0));
         assert_eq!(
             card.offset(),
             Point::default(),

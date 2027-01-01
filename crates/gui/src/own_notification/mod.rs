@@ -46,6 +46,17 @@ impl Home {
         let _ = self.window.update(cx, |_, window, cx| {
             cx.activate(true);
             window.activate_window();
+        });
+        self.behind(cx, act);
+    }
+
+    /// Have Velo do something in its window, and leave it where it is.
+    fn behind(
+        &self,
+        cx: &mut App,
+        act: impl FnOnce(&mut WhatsAppApp, &mut Window, &mut Context<WhatsAppApp>),
+    ) {
+        let _ = self.window.update(cx, |_, window, cx| {
             let _ = self.app.update(cx, |app, cx| act(app, window, cx));
         });
     }
@@ -88,10 +99,7 @@ pub fn start(app: WeakEntity<WhatsAppApp>, window: AnyWindowHandle, cx: &mut App
 /// Show `message`, soon. `false` when it is for Windows to show, or to keep
 /// quiet about.
 pub fn show(message: Message, cx: &mut App) -> bool {
-    if !crate::labs::tries(crate::labs::Trial::OwnNotifications)
-        || !cx.has_global::<Notifications>()
-        || !velo_platform::windows_desktop::may_show_own()
-    {
+    if !may_host(cx) {
         return false;
     }
     // Outside of whatever update this is called from: making a window makes
@@ -112,10 +120,7 @@ pub fn show(message: Message, cx: &mut App) -> bool {
 /// Show that somebody is calling, soon. `false` when that is for Windows to
 /// say.
 pub fn ring(call: Call, cx: &App) -> bool {
-    if !crate::labs::tries(crate::labs::Trial::OwnNotifications)
-        || !cx.has_global::<Notifications>()
-        || !velo_platform::windows_desktop::may_show_own()
-    {
+    if !may_host(cx) {
         return false;
     }
     let delivery = cx.global::<Notifications>().delivery.clone();
@@ -133,6 +138,45 @@ pub fn ring(call: Call, cx: &App) -> bool {
     })
     .detach();
     true
+}
+
+/// Whether Velo may draw in the corner right now.
+fn may_host(cx: &App) -> bool {
+    crate::labs::tries(crate::labs::Trial::OwnNotifications)
+        && cx.has_global::<Notifications>()
+        && velo_platform::windows_desktop::may_show_own()
+}
+
+/// Draw the card of the call Velo is on in the corner, for as long as the app
+/// says that it is there. `false` when that may not be.
+pub fn host_call(cx: &App) -> bool {
+    if !may_host(cx) {
+        return false;
+    }
+    let delivery = cx.global::<Notifications>().delivery.clone();
+    cx.spawn(async move |cx| {
+        let _guard = delivery.lock().await;
+        let hosted = match here(None, cx).await {
+            Ok(Some(cards)) => cards.update(cx, |cards, window, cx| cards.host_call(window, cx)),
+            Ok(None) => return,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = hosted {
+            log::error!("could not show the call in the corner: {error}");
+        }
+    })
+    .detach();
+    true
+}
+
+/// Bring Velo forward and do something in its window.
+pub fn forward(
+    cx: &mut App,
+    act: impl FnOnce(&mut WhatsAppApp, &mut Window, &mut Context<WhatsAppApp>),
+) {
+    if let Some(home) = cx.try_global::<Notifications>().map(|all| all.home.clone()) {
+        home.forward(cx, act);
+    }
 }
 
 /// Change the card of a call, once everything asked before has been done.

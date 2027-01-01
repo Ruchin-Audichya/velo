@@ -182,6 +182,11 @@ impl WaitingCall {
         &self.call.caller_name
     }
 
+    /// Who is calling, for a card of their own.
+    pub fn call(&self) -> &IncomingCall {
+        &self.call
+    }
+
     /// The parked offer itself, for a front end that wants to name its caller
     /// the way it names everyone else.
     pub fn call_mut(&mut self) -> &mut IncomingCall {

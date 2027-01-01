@@ -528,6 +528,7 @@ impl WhatsAppApp {
             UiEvent::CallMediaFailed { call_id, reason } => {
                 warn!("Call {call_id} could not bring up media: {reason}");
                 improve::note(Trouble::CallFailed);
+                self.call_broke(&call_id, cx);
                 self.notify_user(
                     crate::tr!(call_failed, reason),
                     crate::app::notices::Tone::Problem,
@@ -648,8 +649,8 @@ impl WhatsAppApp {
                     error
                 );
                 improve::note(Trouble::CallFailed);
-                // The call screen closes by itself. Without a word it looks
-                // as if the button had done nothing.
+                self.call_not_placed(&recipient_jid, cx);
+                // The card says that it failed, and this is why.
                 self.notify_user(crate::tr!(call_failed, error), notices::Tone::Problem, cx);
             }
         }

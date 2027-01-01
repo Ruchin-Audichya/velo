@@ -84,7 +84,7 @@ pub(crate) use whats_new::items as news_items;
 pub(crate) mod wrapped;
 
 pub use accounts::AccountRow;
-pub use calls::CallCard;
+pub use calls::{CallCard, CallOver, HowOver};
 pub(crate) use calls_ctl::UNHEARD_AFTER_MS;
 #[cfg(all(test, unix))]
 pub(crate) use calls_ctl::exercise_call_frame_adoption;
@@ -395,7 +395,7 @@ actions!(
         CloseOverlay,
         /// Mute or unmute the microphone of the live call.
         ToggleMute,
-        /// Bring a minimised call card back to full size.
+        /// Bring back the card of a ringing call that was closed.
         ReturnToCall,
         /// The previous picture in the fullscreen viewer.
         ViewerPrev,
@@ -991,6 +991,8 @@ pub struct WhatsAppApp {
     /// Focus target for the call card, so its actions are reachable from
     /// the keyboard while it floats over the app.
     call_focus: FocusHandle,
+    /// The field to answer the ringing caller in, and which call it is for.
+    caller_reply: Option<(String, Entity<gpui_component::input::InputState>)>,
     /// Focus target for the crop frame.
     crop_focus: FocusHandle,
     /// Focus target for the sent-message deletion confirmation modal.
@@ -2100,6 +2102,7 @@ impl WhatsAppApp {
             status_list_scroll: gpui::ScrollHandle::new(),
             chat_list_focus: cx.focus_handle(),
             call_focus: cx.focus_handle(),
+            caller_reply: None,
             crop_focus: cx.focus_handle(),
             message_delete_focus: cx.focus_handle(),
             root_focus: cx.focus_handle(),
@@ -3339,6 +3342,7 @@ impl WhatsAppApp {
                 app.presence.forget_availability();
                 app.unfocused_at = Some(wacore::time::Instant::now());
             }
+            app.follow_corner(cx);
             cx.notify();
         }));
     }
@@ -6821,6 +6825,14 @@ impl Render for WhatsAppApp {
         } else {
             cx.product().metrics.space_md()
         };
+        // And below the card of a call, which has that corner first.
+        let cards_top = cards_top
+            + match self.call_card(cx).takes_of_the_corner() {
+                taken if call_card && taken > gpui::Pixels::ZERO => {
+                    taken + cx.product().metrics.space_md()
+                }
+                _ => gpui::Pixels::ZERO,
+            };
         let offline_banner =
             self.offline_recovery()
                 .filter(|_| !conversation_strip)
