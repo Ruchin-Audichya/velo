@@ -5,6 +5,7 @@ mod artwork;
 mod avatar;
 mod call_card;
 pub(crate) mod call_history;
+pub mod centred_count;
 mod chat_header;
 mod chat_item;
 mod chat_list;

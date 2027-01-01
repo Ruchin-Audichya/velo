@@ -8,7 +8,7 @@
 use gpui::prelude::*;
 use gpui::{App, Div, Pixels, div};
 
-use crate::components::parts;
+use crate::components::centred_count::centred_count;
 use crate::theme::{ActiveProductTheme as _, Palette, Rgb, material};
 
 /// The unread label a badge shows: the count, or "99+" past ninety-nine.
@@ -57,11 +57,11 @@ fn colours(p: &Palette, ground: Rgb, muted: bool) -> (Rgb, Rgb) {
         )
 }
 
-fn pill(id: &str, waiting: Waiting, height: Pixels, cx: &App) -> Div {
+fn pill(id: &str, waiting: Waiting, height: Pixels, size: Pixels, cx: &App) -> Div {
     let product = cx.product();
     let (fill, ink) = colours(&product.palette, material::rail_colour(cx), waiting.muted);
     let selector = format!("nav-badge-{id}");
-    div()
+    let pill = div()
         .debug_selector(move || selector)
         .flex_shrink_0()
         .h(height)
@@ -71,16 +71,15 @@ fn pill(id: &str, waiting: Waiting, height: Pixels, cx: &App) -> Div {
         .justify_center()
         .whitespace_nowrap()
         .rounded_full()
-        .line_height(gpui::relative(1.))
-        .font_features(parts::tabular())
-        .font_weight(gpui::FontWeight::SEMIBOLD)
         .bg(gpui::rgb(fill.0))
-        .text_color(gpui::rgb(ink.0))
-        .child(
-            div()
-                .debug_selector(|| "nav-badge-label".into())
-                .child(badge_label(waiting.count)),
-        )
+        .text_color(gpui::rgb(ink.0));
+    centred_count(
+        pill,
+        badge_label(waiting.count),
+        size,
+        gpui::FontWeight::SEMIBOLD,
+        "nav-badge-label",
+    )
 }
 
 /// The number on an icon or a picture in the middle of a square `target`
@@ -108,18 +107,16 @@ pub fn count_on_corner(
         .rounded_full()
         .bg(material::rail_ring(cx))
         .child(
-            pill(id, waiting, metrics.rail_badge(), cx)
-                .px(metrics.scaled(3.5))
-                .text_size(metrics.text_micro()),
+            pill(id, waiting, metrics.rail_badge(), metrics.text_micro(), cx)
+                .px(metrics.scaled(3.5)),
         )
 }
 
 /// The number at the end of an item with a label.
 pub fn count_beside_label(id: &str, waiting: Waiting, cx: &App) -> impl IntoElement + use<> {
     let metrics = cx.product().metrics;
-    pill(id, waiting, metrics.rail_badge() + metrics.space_xxs(), cx)
-        .px(metrics.space_sm())
-        .text_size(metrics.text_meta())
+    let height = metrics.rail_badge() + metrics.space_xxs();
+    pill(id, waiting, height, metrics.text_meta(), cx).px(metrics.space_sm())
 }
 
 #[cfg(test)]
