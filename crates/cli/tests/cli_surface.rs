@@ -736,3 +736,50 @@ fn mcp_serve_forwards_read_only_and_local_account_to_daemon() {
     assert_eq!(hello["params"]["read_only"], serde_json::json!(true));
     assert_eq!(hello["params"]["local_account"], serde_json::json!(2));
 }
+
+/// Positional MCP arguments that begin with `-` (such as `-50% off` or
+/// `--help`) must be separated with `--` so the child `velo-cli` does not
+/// parse them as CLI flags.
+#[test]
+fn mcp_send_message_with_leading_dash_text_is_not_parsed_as_flag() {
+    use std::io::Write as _;
+
+    let mut command = cli();
+    command
+        .args(["--read-only", "mcp", "--serve"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = command.spawn().expect("spawn mcp --serve");
+    {
+        let mut stdin = child.stdin.take().expect("piped stdin");
+        stdin
+            .write_all(
+                br#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"send_message","arguments":{"to":"5511999990001","text":"--help"}}}
+"#,
+            )
+            .expect("write mcp request");
+    }
+    let out = child.wait_with_output().expect("wait for mcp --serve");
+    assert!(
+        out.status.success(),
+        "mcp --serve failed ({:?}): {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let reply: serde_json::Value =
+        serde_json::from_str(String::from_utf8_lossy(&out.stdout).trim())
+            .expect("valid json-rpc response");
+    assert_eq!(
+        reply["result"]["isError"],
+        serde_json::json!(true),
+        "expected read-only error, got {reply}"
+    );
+    let body = reply["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        !body.contains("Usage:"),
+        "leading-dash text was parsed as --help: {body}"
+    );
+}
