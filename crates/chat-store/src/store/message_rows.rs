@@ -168,6 +168,39 @@ pub(super) fn insert_message(
         });
     }
 
+    // Check for existing message with same msg_id, chat_jid, from_me, and sender_jid
+    // to prevent duplicates when the same message arrives from different devices
+    // but allow different senders to have messages with the same msg_id in the same chat
+    let existing_any = dsl::messages
+        .filter(dsl::device_id.eq(device_id))
+        .filter(dsl::chat_jid.eq(new.chat_jid))
+        .filter(dsl::msg_id.eq(new.msg_id))
+        .filter(dsl::from_me.eq(new.from_me))
+        .filter(dsl::sender_jid.eq(&sender))
+        .select((
+            dsl::id,
+            dsl::kind,
+            dsl::text_content,
+            dsl::proto,
+            dsl::proto_codec,
+        ))
+        .first::<(i64, String, Option<String>, Option<Vec<u8>>, i32)>(conn)
+        .optional()?;
+
+    if let Some((_existing_id, existing_kind, existing_text, existing_proto, existing_codec)) =
+        existing_any
+    {
+        // If content matches, skip insertion to prevent duplicates
+        let content_matches = existing_kind == new.kind
+            && existing_text.as_deref() == new.text
+            && existing_proto.as_deref() == new.proto
+            && existing_codec == new.proto_codec;
+
+        if content_matches {
+            return Ok(StoredRow::Skipped);
+        }
+        // If content differs, fall through to insert (might be a different message with same ID)
+    }
     let inserted = diesel::insert_into(dsl::messages)
         .values((
             dsl::device_id.eq(device_id),
