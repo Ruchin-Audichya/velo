@@ -1,5 +1,7 @@
 //! Indonesian. Terms follow the Indonesian WhatsApp apps. See `docs/localization.md`.
 
+#![allow(unreachable_patterns, reason = "complete translation covers all keys")]
+
 translation! {
     Accounts => "Akun";
     AllAccounts => "Semua akun";
