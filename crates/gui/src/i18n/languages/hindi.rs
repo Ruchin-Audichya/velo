@@ -553,6 +553,8 @@ translation! {
     DarkThemeSlot => "डार्क थीम";
     Custom => "कस्टम";
     Density => "घनत्व";
+    Icons => "आइकन";
+    IconsHint => "Velo अगली बार शुरू होने पर ये बदलेंगे।";
     MessageTextSize => "संदेश के अक्षरों का आकार";
     MessageSizeSample => "कल 10 बजे मिलते हैं! 👋";
     BaseFontSize => "अक्षरों का आकार";

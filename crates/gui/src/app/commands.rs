@@ -815,6 +815,18 @@ impl WhatsAppApp {
         });
     }
 
+    /// Choose which drawings the icons use, from the next start on.
+    pub fn set_icon_style(
+        &mut self,
+        style: crate::theme::icon_style::IconStyle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.update(cx, |settings, cx| {
+            settings.set_icon_style(style, window, cx)
+        });
+    }
+
     pub fn set_theme_motion(
         &mut self,
         motion: crate::motion::MotionLevel,

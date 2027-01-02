@@ -231,7 +231,9 @@ fn open_the_window() {
         .detach();
     };
 
-    let application = crate::platform::application().with_assets(assets::Assets);
+    let application = crate::platform::application().with_assets(assets::StyledAssets {
+        icons: theme::config::load().icon_style,
+    });
 
     // Who owns the run loop is a platform question, and it is answered
     // beneath `platform/` like every other one: a desktop blocks here for the

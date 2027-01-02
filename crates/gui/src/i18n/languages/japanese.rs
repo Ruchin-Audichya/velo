@@ -424,6 +424,8 @@ translation! {
     EditedByHand => "手動で編集済み";
     Custom => "カスタム";
     Density => "表示密度";
+    Icons => "アイコン";
+    IconsHint => "次回 Velo を起動したときに変わります。";
     MessageTextSize => "メッセージの文字サイズ";
     MessageSizeSample => "明日 10 時に会いましょう！👋";
     BaseFontSize => "基本の文字サイズ";

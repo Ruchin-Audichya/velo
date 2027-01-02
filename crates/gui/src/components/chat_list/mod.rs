@@ -261,7 +261,7 @@ fn render_title_bar(
                             id: "new-chat-press",
                             primary: true,
                             button,
-                            icon: Icon::new(IconName::Plus),
+                            icon: Icon::new(crate::components::ProductIcon::NewChat),
                             frame: metrics.icon_button(),
                             enabled: true,
                         }),

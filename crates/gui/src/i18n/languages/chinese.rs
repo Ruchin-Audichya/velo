@@ -424,6 +424,8 @@ translation! {
     EditedByHand => "手动编辑";
     Custom => "自定义";
     Density => "紧凑程度";
+    Icons => "图标";
+    IconsHint => "下次启动 Velo 时生效。";
     MessageTextSize => "消息文字大小";
     MessageSizeSample => "明天 10 点见！👋";
     BaseFontSize => "基础字号";

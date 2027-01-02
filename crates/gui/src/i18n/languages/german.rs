@@ -424,6 +424,8 @@ translation! {
     EditedByHand => "von Hand bearbeitet";
     Custom => "Eigenes";
     Density => "Dichte";
+    Icons => "Symbole";
+    IconsHint => "Sie ändern sich beim nächsten Start von Velo.";
     MessageTextSize => "Textgröße der Nachrichten";
     MessageSizeSample => "Bis morgen um 10! 👋";
     BaseFontSize => "Grundschriftgröße";

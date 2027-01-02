@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use super::accent::Accent;
 use super::doodle::{DoodleSize, UnknownDoodleSizeError};
+use super::icon_style::IconStyle;
 use super::metrics::Density;
 use super::palette::{Palette, Preset, Rgb};
 use super::quick_reactions;
@@ -88,6 +89,9 @@ pub struct ThemeFile {
     /// How far it shows: `frame`, `lists` or `everything`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub see_through: Option<String>,
+    /// Which drawings the icons use, by the ids in [`IconStyle`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon_style: Option<String>,
     /// `compact` (icons) or `expanded` (icons and labels).
     pub rail: Option<String>,
     /// How wide the chat list was dragged, in rems, so it follows the font
@@ -136,6 +140,8 @@ pub struct ThemeSettings {
     pub reduce_transparency: bool,
     pub window_material: WindowMaterial,
     pub see_through: SeeThrough,
+    /// Which drawings the icons use, from the next start on.
+    pub icon_style: IconStyle,
     /// The side rail shows labels beside its icons.
     pub rail_expanded: bool,
     /// The width the chat list was dragged to, in rems. What is drawn also
@@ -172,6 +178,7 @@ impl Default for ThemeSettings {
             reduce_transparency: false,
             window_material: WindowMaterial::default(),
             see_through: SeeThrough::default(),
+            icon_style: IconStyle::default(),
             rail_expanded: false,
             chat_list_width: None,
             favourites: Vec::new(),
@@ -372,6 +379,7 @@ impl ThemeSettings {
             usable
         });
 
+        let icon_style = choice(file.icon_style.as_deref(), &mut problems);
         let window_material = choice(file.window_material.as_deref(), &mut problems);
         let see_through = choice(file.see_through.as_deref(), &mut problems);
 
@@ -412,6 +420,7 @@ impl ThemeSettings {
             reduce_transparency: file.reduce_transparency.unwrap_or_default(),
             window_material,
             see_through,
+            icon_style,
             rail_expanded,
             chat_list_width,
             favourites: known_presets(&file.favourites, Preset::ALL.len()),
@@ -531,6 +540,8 @@ impl ThemeSettings {
                 .then(|| self.dark_theme.id().to_string()),
             // Older readers reject a document with a key they do not know.
             chat_list_width: self.chat_list_width,
+            icon_style: (self.icon_style != IconStyle::default())
+                .then(|| self.icon_style.id().to_string()),
             rail: Some(
                 if self.rail_expanded {
                     "expanded"
@@ -828,6 +839,7 @@ mod tests {
             reduce_transparency: true,
             window_material: WindowMaterial::MicaAlt,
             see_through: SeeThrough::Everything,
+            icon_style: IconStyle::WhatsApp,
             rail_expanded: true,
             chat_list_width: Some(31.5),
             favourites: vec![Preset::ClassicDark],
@@ -844,6 +856,7 @@ mod tests {
         assert!(reloaded.reduce_transparency);
         assert_eq!(reloaded.window_material, settings.window_material);
         assert_eq!(reloaded.see_through, settings.see_through);
+        assert_eq!(reloaded.icon_style, settings.icon_style);
 
         assert!(reloaded.problems.is_empty(), "{:?}", reloaded.problems);
         assert_eq!(reloaded.favourites, settings.favourites);

@@ -25,6 +25,7 @@ pub mod accent;
 mod apply;
 pub mod config;
 pub mod doodle;
+pub mod icon_style;
 pub mod liquid_glass;
 pub mod material;
 pub mod metrics;
@@ -155,6 +156,7 @@ pub struct ProductTheme {
     /// The system's own answer to see-through windows, as last asked.
     pub system_effects: bool,
     /// The side rail's saved width, carried so a Settings save keeps it.
+    icon_style: icon_style::IconStyle,
     rail_expanded: bool,
     /// The chat list's, for the same reason.
     chat_list_width: Option<f32>,
@@ -225,6 +227,7 @@ impl ProductTheme {
             see_through: settings.see_through,
             window: None,
             system_effects: false,
+            icon_style: settings.icon_style,
             rail_expanded: settings.rail_expanded,
             chat_list_width: settings.chat_list_width,
             problems: settings.problems,
@@ -257,6 +260,7 @@ impl ProductTheme {
             reduce_transparency: self.reduce_transparency,
             window_material: self.window_material,
             see_through: self.see_through,
+            icon_style: self.icon_style,
             rail_expanded: self.rail_expanded,
             chat_list_width: self.chat_list_width,
             problems: self.problems.clone(),

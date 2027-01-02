@@ -8,6 +8,9 @@
 //! renamed or deleted file is a compile error at every call site instead of a
 //! blank square at runtime — the same guarantee `IconName` gives for the
 //! library's own set. `icons_all_resolve` holds the two halves together.
+//!
+//! `icons/styles` holds other drawings of them, and of some of the library's,
+//! for whoever picks another [`crate::theme::icon_style::IconStyle`].
 
 use gpui_component::Icon;
 
@@ -48,6 +51,8 @@ pub enum ProductIcon {
     Lock,
     Grid,
     MessageSquare,
+    /// Starting a conversation: the same bubble with a plus.
+    NewChat,
     Messages,
     MessageDot,
     Person,
@@ -57,6 +62,9 @@ pub enum ProductIcon {
     /// The status ring: a circle drawn as segments, one per update.
     CircleDashed,
     Channels,
+    Communities,
+    /// Photos and files from every chat.
+    Media,
     /// Something in a group that tags or answers this account.
     At,
     /// A pinned chat, at the end of its row.
@@ -113,7 +121,7 @@ pub enum ProductIcon {
 
 impl ProductIcon {
     /// Every icon, so a test can prove each one actually loads.
-    pub const ALL: [Self; 80] = [
+    pub const ALL: [Self; 83] = [
         Self::Phone,
         Self::PhoneOff,
         Self::Video,
@@ -146,6 +154,7 @@ impl ProductIcon {
         Self::Lock,
         Self::Grid,
         Self::MessageSquare,
+        Self::NewChat,
         Self::Messages,
         Self::MessageDot,
         Self::Person,
@@ -154,6 +163,8 @@ impl ProductIcon {
         Self::MinimizeCard,
         Self::CircleDashed,
         Self::Channels,
+        Self::Communities,
+        Self::Media,
         Self::At,
         Self::Pin,
         Self::BellOff,
@@ -234,6 +245,7 @@ impl ProductIcon {
             Self::BellOff => "icons/bell-off.svg",
             Self::Grid => "icons/grid.svg",
             Self::MessageSquare => "icons/message-square.svg",
+            Self::NewChat => "icons/new-chat.svg",
             Self::Messages => "icons/messages.svg",
             Self::MessageDot => "icons/message-dot.svg",
             Self::Person => "icons/person.svg",
@@ -242,6 +254,8 @@ impl ProductIcon {
             Self::MinimizeCard => "icons/minimize-card.svg",
             Self::CircleDashed => "icons/circle-dashed.svg",
             Self::Channels => "icons/channels.svg",
+            Self::Communities => "icons/communities.svg",
+            Self::Media => "icons/media.svg",
             Self::VeloMark => "icons/velo-mark.svg",
             Self::AvatarPerson => "icons/avatar-person.svg",
             Self::AvatarGroup => "icons/avatar-group.svg",
@@ -293,6 +307,7 @@ impl From<ProductIcon> for Icon {
 mod tests {
     use super::ProductIcon;
     use crate::assets::CustomIcons;
+    use gpui::AssetSource as _;
 
     /// The enum and the asset folder are two halves of one thing; this is what
     /// keeps a renamed file from becoming a blank square in a toolbar.
@@ -318,10 +333,35 @@ mod tests {
             if path.starts_with("icons/art/") {
                 continue;
             }
+            // The other styles are checked below.
+            if path.starts_with("icons/styles/") {
+                continue;
+            }
             assert!(
                 known.contains(&path.as_ref()),
                 "{path} is embedded but no ProductIcon names it"
             );
+        }
+    }
+
+    /// A drawing under a name nobody asks for would never be seen.
+    #[test]
+    fn every_styled_icon_stands_in_for_an_existing_one() {
+        use crate::theme::icon_style::IconStyle;
+        for path in CustomIcons::iter() {
+            let Some((id, name)) = path
+                .strip_prefix("icons/styles/")
+                .and_then(|styled| styled.split_once('/'))
+            else {
+                continue;
+            };
+            let icons: IconStyle = id.parse().unwrap();
+            let usual = format!("icons/{name}");
+            let plain = crate::assets::Assets.load(&usual).unwrap();
+            assert!(plain.is_some(), "{path} stands in for nothing");
+            let drawn = |icons| crate::assets::StyledAssets { icons }.load(&usual).unwrap();
+            assert_eq!(drawn(IconStyle::Velo), plain);
+            assert_ne!(drawn(icons), plain, "{path} is no other drawing");
         }
     }
 }
