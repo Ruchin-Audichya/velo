@@ -95,8 +95,8 @@ macro_rules! languages {
 /// The labels of one language file.
 macro_rules! translation {
     ($($key:ident => $text:literal;)*) => {
+        #[allow(unreachable_patterns, reason = "complete languages cover all keys")]
         pub(super) const fn text(message: super::TextKey) -> Option<&'static str> {
-            #[allow(unreachable_patterns, reason = "complete languages cover all keys")]
             match message {
                 $(super::TextKey::$key => Some($text),)*
                 _ => None,
@@ -108,8 +108,8 @@ macro_rules! translation {
 /// The sentences of one language file, with their `{places}` to fill in.
 macro_rules! sentences {
     ($($key:ident => $text:literal;)*) => {
+        #[allow(unreachable_patterns, reason = "complete languages cover all keys")]
         pub(super) const fn sentence(sentence: super::Sentence) -> Option<&'static str> {
-            #[allow(unreachable_patterns, reason = "complete languages cover all keys")]
             match sentence {
                 $(super::Sentence::$key => Some($text),)*
                 _ => None,
@@ -248,7 +248,8 @@ macro_rules! formatted_catalog {
             allow(dead_code, reason = "the notification Velo draws itself is only on Windows")
         )]
         impl Language {
-            $(pub fn $key(self, $($arg: impl std::fmt::Display),*) -> String {
+            $(#[allow(unreachable_patterns, reason = "complete languages cover all keys")]
+            pub fn $key(self, $($arg: impl std::fmt::Display),*) -> String {
                 match self {
                     Self::English => format!($en, $($arg = $arg),*),
                     Self::Portuguese => format!($pt, $($arg = $arg),*),
