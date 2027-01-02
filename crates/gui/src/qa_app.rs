@@ -122,9 +122,8 @@ fn measure(window: &Window) -> Option<Value> {
             return None;
         }
         let mut origin = POINT::default();
-        let client = (ClientToScreen(hwnd, &mut origin) != 0).then(|| {
-            json!({"x":origin.x as f32 / scale,"y":origin.y as f32 / scale})
-        });
+        let client = (ClientToScreen(hwnd, &mut origin) != 0)
+            .then(|| json!({"x":origin.x as f32 / scale,"y":origin.y as f32 / scale}));
         Some(json!({
             "client_origin":client,"position_reference":"outer_frame",
             "size_reference":"client_viewport","units":"logical_pixels",
