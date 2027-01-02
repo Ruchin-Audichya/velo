@@ -198,10 +198,9 @@ macro_rules! catalog {
         fn untranslated_labels() {
             for &language in Language::ALL.iter().filter(|l| l.code() != "en" && l.code() != "pt") {
                 println!("{} ({}):", language.name(), language.code());
-                $(#[allow(unreachable_patterns)] match language.translated(TextKey::$key) {
-                    None => println!("    {} => {:?};", stringify!($key), $en),
-                    Some(_) => {}
-                };)*
+                $(if language.translated(TextKey::$key).is_none() {
+                    println!("    {} => {:?};", stringify!($key), $en);
+                })*
             }
         }
     }
@@ -274,10 +273,9 @@ macro_rules! formatted_catalog {
         fn untranslated_sentences() {
             for &language in Language::ALL.iter().filter(|l| l.code() != "en" && l.code() != "pt") {
                 println!("{} ({}):", language.name(), language.code());
-                $(#[allow(unreachable_patterns)] match language.translated_sentence(Sentence::$key) {
-                    None => println!("    {} => {:?};", stringify!($key), $en),
-                    Some(_) => {}
-                };)*
+                $(if language.translated_sentence(Sentence::$key).is_none() {
+                    println!("    {} => {:?};", stringify!($key), $en);
+                })*
             }
         }
     }
