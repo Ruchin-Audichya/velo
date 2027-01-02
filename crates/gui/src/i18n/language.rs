@@ -195,11 +195,10 @@ macro_rules! catalog {
         #[cfg(test)]
         #[test]
         #[ignore = "a list for translators, not a check"]
-        #[allow(unreachable_patterns, reason = "complete languages have no untranslated keys")]
         fn untranslated_labels() {
             for &language in Language::ALL.iter().filter(|l| l.code() != "en" && l.code() != "pt") {
                 println!("{} ({}):", language.name(), language.code());
-                $(match language.translated(TextKey::$key) {
+                $(#[allow(unreachable_patterns)] match language.translated(TextKey::$key) {
                     None => println!("    {} => {:?};", stringify!($key), $en),
                     Some(_) => {}
                 };)*
@@ -272,11 +271,10 @@ macro_rules! formatted_catalog {
         #[cfg(test)]
         #[test]
         #[ignore = "a list for translators, not a check"]
-        #[allow(unreachable_patterns, reason = "complete languages have no untranslated keys")]
         fn untranslated_sentences() {
             for &language in Language::ALL.iter().filter(|l| l.code() != "en" && l.code() != "pt") {
                 println!("{} ({}):", language.name(), language.code());
-                $(match language.translated_sentence(Sentence::$key) {
+                $(#[allow(unreachable_patterns)] match language.translated_sentence(Sentence::$key) {
                     None => println!("    {} => {:?};", stringify!($key), $en),
                     Some(_) => {}
                 };)*
