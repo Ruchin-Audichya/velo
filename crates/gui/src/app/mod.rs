@@ -40,6 +40,7 @@ pub(crate) mod group_actions;
 #[cfg(test)]
 mod hover_icon_tests;
 pub(crate) mod invite_prompt;
+mod last_chat;
 pub(crate) mod link_pictures;
 mod media;
 pub(crate) mod media_ctl;
@@ -1041,6 +1042,8 @@ pub struct WhatsAppApp {
     /// The most recent click wins focus. Older queued tags are still retried,
     /// but resolving one after a newer click must never navigate backward.
     latest_notification_tag: Option<String>,
+    /// The last conversation was opened again, or did not need to be.
+    last_chat_settled: bool,
     /// Backoff task for a chat-list page refusal. A refused page otherwise
     /// leaves a pending click waiting forever, while retrying inline can spin
     /// if the daemon keeps refusing it.
@@ -2115,6 +2118,7 @@ impl WhatsAppApp {
             modal_window: None,
             pending_notification_tags: VecDeque::new(),
             latest_notification_tag: None,
+            last_chat_settled: false,
             notification_retry_task: None,
             notification_retry_backoff: NOTIFICATION_PAGE_RETRY_DELAY,
             // Nothing has been opened to talk to yet, and a window that comes
@@ -3488,6 +3492,7 @@ impl WhatsAppApp {
         crate::own_notification::clear(cx);
         self.pending_notification_tags.clear();
         self.latest_notification_tag = None;
+        self.last_chat_settled = false;
         self.notification_retry_task = None;
         self.notification_retry_backoff = NOTIFICATION_PAGE_RETRY_DELAY;
         // A call is account state as much as a chat is. See
@@ -4517,6 +4522,7 @@ impl WhatsAppApp {
             self.away_from_latest = false;
         }
         self.selected_chat = Some(jid.clone());
+        self.remember_open_chat(Some(&jid));
         if switched {
             self.restore_waiting_files(cx);
         }
