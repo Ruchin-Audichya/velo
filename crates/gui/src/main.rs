@@ -15,6 +15,12 @@
 // `velo.exe` used to pop a terminal with the daemon in it. Debug keeps
 // its console so `cargo run` still shows logs where they can be read.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+// Complete language translations (e.g. Indonesian) generate match statements
+// with unreachable wildcard arms. Allow this lint at the crate level.
+#![allow(
+    clippy::unreachable_patterns,
+    reason = "complete translations cover all keys"
+)]
 
 mod app;
 mod assets;

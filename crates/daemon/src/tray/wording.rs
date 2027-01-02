@@ -34,6 +34,7 @@ fn sentence(kind: ForMe, language: &str, name: &str, text: &str) -> String {
         (ForMe::Mention, "ja") => format!("{name}さんがあなたをメンションしました: {text}"),
         (ForMe::Mention, "zh") => format!("{name} 提到了你：{text}"),
         (ForMe::Mention, "pl") => format!("{name} wspomina o Tobie: {text}"),
+        (ForMe::Mention, "id") => format!("{name} menyebut Anda: {text}"),
         (ForMe::Mention, _) => format!("{name} mentioned you: {text}"),
         (ForMe::Reply, "pt") => format!("{name} respondeu a você: {text}"),
         (ForMe::Reply, "hi") => format!("{name} ने आपको जवाब दिया: {text}"),
@@ -45,6 +46,7 @@ fn sentence(kind: ForMe, language: &str, name: &str, text: &str) -> String {
         (ForMe::Reply, "ja") => format!("{name}さんがあなたに返信しました: {text}"),
         (ForMe::Reply, "zh") => format!("{name} 回复了你：{text}"),
         (ForMe::Reply, "pl") => format!("{name} odpowiada Ci: {text}"),
+        (ForMe::Reply, "id") => format!("{name} membalas Anda: {text}"),
         (ForMe::Reply, _) => format!("{name} replied to you: {text}"),
     }
 }
@@ -102,6 +104,14 @@ fn menu_in(language: &str) -> MenuWords {
             "Połączenia",
             "Status",
         ],
+        "id" => [
+            "Buka",
+            "Sembunyikan",
+            "Keluar",
+            "Percakapan",
+            "Panggilan",
+            "Status",
+        ],
         _ => ["Open", "Hide", "Quit", "Chats", "Calls", "Status"],
     };
     MenuWords {
@@ -131,7 +141,7 @@ fn language() -> Option<String> {
 
 /// The languages the window has a file for.
 const KNOWN: &[&str] = &[
-    "en", "pt", "hi", "ar", "fr", "it", "es", "de", "ja", "zh", "pl",
+    "en", "pt", "hi", "ar", "fr", "it", "es", "de", "ja", "zh", "pl", "id",
 ];
 
 fn language_in(settings: &str) -> Option<String> {

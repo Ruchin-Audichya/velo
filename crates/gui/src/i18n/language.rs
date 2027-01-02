@@ -1,4 +1,12 @@
 //! Compiled UI messages. No parsing, allocation or I/O for static text.
+//!
+//! Complete language translations (e.g. Indonesian) generate match statements
+//! with unreachable wildcard arms. Allow this lint at the module level.
+#![allow(
+    clippy::unreachable_patterns,
+    reason = "complete translations cover all keys"
+)]
+
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -95,8 +103,8 @@ macro_rules! languages {
 /// The labels of one language file.
 macro_rules! translation {
     ($($key:ident => $text:literal;)*) => {
+        #[allow(unreachable_patterns, reason = "complete languages cover all keys")]
         pub(super) const fn text(message: super::TextKey) -> Option<&'static str> {
-            #[allow(unreachable_patterns, reason = "a complete table is allowed too")]
             match message {
                 $(super::TextKey::$key => Some($text),)*
                 _ => None,
@@ -108,8 +116,8 @@ macro_rules! translation {
 /// The sentences of one language file, with their `{places}` to fill in.
 macro_rules! sentences {
     ($($key:ident => $text:literal;)*) => {
+        #[allow(unreachable_patterns, reason = "complete languages cover all keys")]
         pub(super) const fn sentence(sentence: super::Sentence) -> Option<&'static str> {
-            #[allow(unreachable_patterns, reason = "a complete table is allowed too")]
             match sentence {
                 $(super::Sentence::$key => Some($text),)*
                 _ => None,
@@ -130,6 +138,7 @@ languages! {
     Japanese(japanese, "languages/japanese.rs"), "ja", "日本語";
     Chinese(chinese, "languages/chinese.rs"), "zh", "简体中文";
     Polish(polish, "languages/polish.rs"), "pl", "Polski";
+    Indonesian(indonesian, "languages/indonesian.rs"), "id", "Bahasa Indonesia";
 }
 
 impl Language {
@@ -185,6 +194,7 @@ macro_rules! catalog {
         }
         #[cfg(test)]
         #[test]
+        #[allow(clippy::unreachable_patterns, reason = "complete languages call translation functions with unreachable patterns")]
         fn every_message_has_a_translation() {
             for &language in Language::ALL {
                 for message in [$(TextKey::$key,)*] {
@@ -247,7 +257,8 @@ macro_rules! formatted_catalog {
             allow(dead_code, reason = "the notification Velo draws itself is only on Windows")
         )]
         impl Language {
-            $(pub fn $key(self, $($arg: impl std::fmt::Display),*) -> String {
+            $(#[allow(unreachable_patterns, reason = "complete languages cover all keys")]
+            pub fn $key(self, $($arg: impl std::fmt::Display),*) -> String {
                 match self {
                     Self::English => format!($en, $($arg = $arg),*),
                     Self::Portuguese => format!($pt, $($arg = $arg),*),
@@ -260,6 +271,7 @@ macro_rules! formatted_catalog {
         }
         #[cfg(test)]
         #[test]
+        #[allow(clippy::unreachable_patterns, reason = "complete languages call formatted methods with unreachable patterns")]
         fn formatted_messages_preserve_each_named_argument() {
             for &language in Language::ALL {
                 $(let value = language.$key($(stringify!($arg)),*);
