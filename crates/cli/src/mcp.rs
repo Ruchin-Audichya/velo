@@ -130,13 +130,13 @@ fn tools() -> Vec<Tool> {
                 let mut out = vec![
                     "messages".into(),
                     "list".into(),
-                    text(a, "chat")?,
                     "--limit".into(),
                     limit(a, 30),
                 ];
                 if let Some(before) = optional(a, "before") {
                     out.extend(["--before".into(), before]);
                 }
+                out.extend(["--".into(), text(a, "chat")?]);
                 Ok(out)
             },
         },
@@ -158,13 +158,13 @@ fn tools() -> Vec<Tool> {
                 let mut out = vec![
                     "messages".into(),
                     "search".into(),
-                    text(a, "query")?,
                     "--limit".into(),
                     limit(a, 20),
                 ];
                 if let Some(chat) = optional(a, "chat") {
                     out.extend(["--chat".into(), chat]);
                 }
+                out.extend(["--".into(), text(a, "query")?]);
                 Ok(out)
             },
         },
@@ -181,11 +181,15 @@ fn tools() -> Vec<Tool> {
                 })
             },
             args: |a| {
-                let mut out = vec!["contacts".into(), "search".into()];
+                let mut out = vec![
+                    "contacts".into(),
+                    "search".into(),
+                    "--limit".into(),
+                    limit(a, 20),
+                ];
                 if let Some(query) = optional(a, "query") {
-                    out.push(query);
+                    out.extend(["--".into(), query]);
                 }
-                out.extend(["--limit".into(), limit(a, 20)]);
                 Ok(out)
             },
         },
@@ -206,16 +210,11 @@ fn tools() -> Vec<Tool> {
                 })
             },
             args: |a| {
-                let mut out = vec![
-                    "send".into(),
-                    "text".into(),
-                    "--to".into(),
-                    text(a, "to")?,
-                    text(a, "text")?,
-                ];
+                let mut out = vec!["send".into(), "text".into(), "--to".into(), text(a, "to")?];
                 if let Some(reply) = optional(a, "reply_to") {
                     out.extend(["--reply-to".into(), reply]);
                 }
+                out.extend(["--".into(), text(a, "text")?]);
                 Ok(out)
             },
         },
@@ -223,7 +222,14 @@ fn tools() -> Vec<Tool> {
             name: "mark_read",
             description: "Mark a chat as read, which sends read receipts as opening it would.",
             schema: || chat_schema(CHAT),
-            args: |a| Ok(vec!["chats".into(), "mark-read".into(), text(a, "chat")?]),
+            args: |a| {
+                Ok(vec![
+                    "chats".into(),
+                    "mark-read".into(),
+                    "--".into(),
+                    text(a, "chat")?,
+                ])
+            },
         },
     ]
 }
@@ -448,11 +454,37 @@ mod tests {
         let find = |name: &str| tools.iter().find(|tool| tool.name == name).unwrap();
         assert_eq!(
             (find("send_message").args)(&json!({"to":"5511999990001","text":"hi"})).unwrap(),
-            ["send", "text", "--to", "5511999990001", "hi"]
+            ["send", "text", "--to", "5511999990001", "--", "hi"]
+        );
+        assert_eq!(
+            (find("send_message").args)(
+                &json!({"to":"5511999990001","text":"-50% off","reply_to":"MSG1"})
+            )
+            .unwrap(),
+            [
+                "send",
+                "text",
+                "--to",
+                "5511999990001",
+                "--reply-to",
+                "MSG1",
+                "--",
+                "-50% off",
+            ]
         );
         assert_eq!(
             (find("read_messages").args)(&json!({"chat":"1@g.us","limit":5})).unwrap(),
-            ["messages", "list", "1@g.us", "--limit", "5"]
+            ["messages", "list", "--limit", "5", "--", "1@g.us"]
+        );
+        assert_eq!(
+            (find("search_messages").args)(&json!({"query":"--help","chat":"1@g.us"})).unwrap(),
+            [
+                "messages", "search", "--limit", "20", "--chat", "1@g.us", "--", "--help",
+            ]
+        );
+        assert_eq!(
+            (find("search_contacts").args)(&json!({"query":"-alice"})).unwrap(),
+            ["contacts", "search", "--limit", "20", "--", "-alice"]
         );
         assert!((find("send_message").args)(&json!({"to":"x"})).is_err());
     }
