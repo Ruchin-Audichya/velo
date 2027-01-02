@@ -839,6 +839,8 @@ translation! {
     AutoDownloadVideosHint => "Automatycznie zapisuj przychodzące filmy w pamięci podręcznej.";
     AutoDownloadDocuments => "Dokumenty";
     AutoDownloadDocumentsHint => "Automatycznie pobieraj przychodzące dokumenty.";
+    AutoDownloadOwnMedia => "Uwzględniaj wysłane multimedia";
+    AutoDownloadOwnMediaHint => "Pobieraj automatycznie także zdjęcia, audio, filmy i dokumenty, które wysłałeś. Zostają w pamięci podręcznej i nigdy nie są automatycznie zapisywane w Pobranych.";
     AutoDownloadSaveToDownloads => "Zapisuj w folderze Pobrane";
     AutoDownloadSaveToDownloadsHint => "Kopiuj nowe zdjęcia, audio, filmy i dokumenty do folderu Pobrane, gdy przychodzą.";
     QuickReactions => "Szybkie reakcje";

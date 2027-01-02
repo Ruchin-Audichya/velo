@@ -377,7 +377,12 @@ impl WhatsAppApp {
     }
 
     /// Update a message's media data (used to cache downloaded media)
-    fn update_message_media_data(&mut self, message_id: &str, data: Arc<Vec<u8>>, cx: &mut App) {
+    fn update_message_media_data(
+        &mut self,
+        message_id: &str,
+        data: Arc<Vec<u8>>,
+        cx: &mut Context<Self>,
+    ) {
         self.update_chat_media_data(None, message_id, data, false, cx);
     }
 
@@ -387,7 +392,7 @@ impl WhatsAppApp {
         message_id: &str,
         data: Arc<Vec<u8>>,
         preview: bool,
-        cx: &mut App,
+        cx: &mut Context<Self>,
     ) {
         // Locate the owning chat through shared references first. Calling
         // `Arc::make_mut` while scanning used to clone every chat in the
@@ -399,7 +404,7 @@ impl WhatsAppApp {
         }) else {
             return;
         };
-        let mut touched: Option<String> = None;
+        let mut touched: Option<(String, bool)> = None;
         {
             let chat = std::sync::Arc::make_mut(&mut self.chats[chat_index]);
             if let Some(msg) = chat.messages.iter_mut().find(|m| m.id == message_id)
@@ -414,7 +419,10 @@ impl WhatsAppApp {
                     media.adopt_full_bytes(data);
                 }
                 info!("Cached media data for message {}", message_id);
-                touched = Some(chat.jid.clone());
+                touched = Some((
+                    chat.jid.clone(),
+                    !preview && media.media_type == MediaType::Video,
+                ));
             }
         }
         if touched.is_some() {
@@ -429,7 +437,7 @@ impl WhatsAppApp {
         // the message list is not the only thing derived from these messages,
         // and the status feed — which is — went on serving the version with no
         // bytes in it, so a downloaded update stayed "cannot be shown".
-        if let Some(jid) = touched {
+        if let Some((jid, video_bytes)) = touched {
             self.invalidate_message_cache(&jid, cx);
             // This is the other path that adds bytes, and the one that adds
             // them deliberately: a reader working back through an album,
@@ -439,6 +447,9 @@ impl WhatsAppApp {
             // may not take — the request that named it is often already
             // cleared by the time the bytes arrive.
             self.sweep_retained_media_keeping(Some(message_id), cx);
+            if video_bytes {
+                self.request_video_poster(&jid, message_id, cx);
+            }
         }
     }
     /// Preserve a successful short play before a user switch clears its evidence.
@@ -1286,6 +1297,7 @@ impl WhatsAppApp {
         if !self.is_connected()
             || self.client.is_none()
             || self.visible_chat.as_deref() != Some(chat_jid)
+            || (message.is_from_me && !auto.own_media)
             || !auto.includes(&media.media_type)
             || self.awaiting_cached_media(chat_jid, message)
             || self.is_downloading(&message.id)
@@ -1299,12 +1311,14 @@ impl WhatsAppApp {
             return false;
         }
         let downloadable = media.downloadable.as_ref().is_some_and(|d| !d.is_thumbnail);
+        let has_local_bytes = !media.data_is_preview && !media.data.is_empty();
         match media.media_type {
             MediaType::Image | MediaType::Sticker | MediaType::Audio => {
                 (media.data_is_preview || media.data.is_empty()) && downloadable
             }
             MediaType::Video => {
-                !self.video_players.contains_key(&message.id)
+                !has_local_bytes
+                    && !self.video_players.contains_key(&message.id)
                     && !self.saved_documents.contains_key(&document_scope_key(
                         &self.account_scope(),
                         chat_jid,
@@ -1353,15 +1367,23 @@ impl WhatsAppApp {
         {
             return;
         }
-        let Some((media, awaiting)) = self.find_chat(&chat_jid).and_then(|chat| {
+        let Some((media, awaiting, own)) = self.find_chat(&chat_jid).and_then(|chat| {
             chat.messages
                 .iter()
                 .find(|m| m.id == message_id)
-                .filter(|m| !m.is_from_me && !m.revoked && !crate::labs::hidden_by_delete(m))
+                .filter(|m| {
+                    !m.revoked
+                        && !crate::labs::hidden_by_delete(m)
+                        && (!m.is_from_me || auto.own_media)
+                })
                 .and_then(|m| {
-                    m.media
-                        .as_ref()
-                        .map(|media| (media.clone(), self.awaiting_cached_media(&chat_jid, m)))
+                    m.media.as_ref().map(|media| {
+                        (
+                            media.clone(),
+                            self.awaiting_cached_media(&chat_jid, m),
+                            m.is_from_me,
+                        )
+                    })
                 })
         }) else {
             return;
@@ -1398,8 +1420,11 @@ impl WhatsAppApp {
         // Only a message that has just arrived is written out as a file.
         // What was saved is forgotten when Velo closes and a save never
         // overwrites, so writing from a scroll through old messages would
-        // leave another "(1)" copy after every restart.
-        let save_to_downloads = !from_render
+        // leave another "(1)" copy after every restart. Own media is only
+        // fetched into the cache to draw it and replay it, never written out
+        // automatically.
+        let save_to_downloads = !own
+            && !from_render
             && auto.save_to_downloads
             && crate::platform::download::SUPPORTS_SAVED_FILE_ACTIONS;
         let downloadable = media.downloadable.clone().filter(|d| !d.is_thumbnail);
@@ -1472,7 +1497,8 @@ impl WhatsAppApp {
                 }
             }
             MediaType::Video => {
-                if self.video_players.contains_key(&message_id)
+                if has_local_bytes
+                    || self.video_players.contains_key(&message_id)
                     || self.saved_documents.contains_key(&scope)
                 {
                     return;
@@ -1490,7 +1516,7 @@ impl WhatsAppApp {
                         cx,
                     );
                 } else {
-                    self.fetch_auto_to_cache(message_id, dl, cx);
+                    self.fetch_auto_to_cache(chat_jid.clone(), message_id, dl, cx);
                 }
             }
             MediaType::Document => {
@@ -1502,7 +1528,7 @@ impl WhatsAppApp {
                     return;
                 }
                 if from_render {
-                    self.fetch_auto_to_cache(message_id, dl, cx);
+                    self.fetch_auto_to_cache(chat_jid.clone(), message_id, dl, cx);
                     return;
                 }
                 let destination = if save_to_downloads {
@@ -1583,6 +1609,7 @@ impl WhatsAppApp {
     /// the video or document later needs no download.
     fn fetch_auto_to_cache(
         &mut self,
+        chat_jid: String,
         message_id: String,
         downloadable: DownloadableMedia,
         cx: &mut Context<Self>,
@@ -1611,8 +1638,11 @@ impl WhatsAppApp {
                 ) {
                     return;
                 }
-                if let Err(e) = result {
-                    warn!("Auto-download to cache failed: {e}");
+                match result {
+                    Ok(data) => {
+                        app.ensure_video_poster_from_bytes(&chat_jid, &message_id, &data, cx);
+                    }
+                    Err(e) => warn!("Auto-download to cache failed: {e}"),
                 }
                 app.pump_auto_downloads(cx);
                 cx.notify();
@@ -1737,6 +1767,7 @@ impl WhatsAppApp {
                                 cx,
                             );
                         }
+                        app.ensure_video_poster_from_bytes(&scope.1, &scope.2, &data, cx);
                         cx.notify();
                         Some((app.document_state_generation, app.account_scope()))
                     }) else {
@@ -2511,9 +2542,12 @@ impl WhatsAppApp {
     pub fn video_player_state(&self, message_id: &str) -> Option<VideoPlayerState> {
         self.video_players.get(message_id).map(|p| p.state())
     }
-    /// The small first picture of a video that has been played.
+    /// The small first picture of a video: generated from its file, or kept
+    /// from playback.
     pub fn video_poster(&self, message_id: &str) -> Option<Arc<gpui::RenderImage>> {
-        self.video_players.get(message_id).and_then(|p| p.poster())
+        self.video_posters
+            .image(message_id)
+            .or_else(|| self.video_players.get(message_id).and_then(|p| p.poster()))
     }
     /// Get current video frame for a message (if playing).
     /// Returns an `Arc<RenderImage>` — YUV→RGBA was already converted when
@@ -3835,7 +3869,7 @@ mod tests {
     // `recording_test_session` and its socket pair exist on Linux only.
     #[cfg(target_os = "linux")]
     #[gpui::test]
-    fn auto_download_gates_categories_and_ignores_status_own_and_revoked(
+    fn auto_download_gates_categories_and_covers_own_but_ignores_status_and_revoked(
         cx: &mut gpui::TestAppContext,
     ) {
         let path = std::env::temp_dir().join(format!(
@@ -3867,6 +3901,7 @@ mod tests {
             audio: true,
             videos: true,
             documents: true,
+            own_media: false,
             save_to_downloads: false,
         };
         let dl_img = synthetic_downloadable("image/jpeg", 0xab);
@@ -3881,6 +3916,11 @@ mod tests {
         );
         let mut own_pending = ChatMessage::new_outgoing("own-img".into(), String::new());
         own_pending.media = incoming_pending.media.clone();
+        let mut own_video = ChatMessage::new_outgoing("own-video".into(), String::new());
+        own_video.media = Some(
+            velo_core::MediaContent::video(Arc::new(Vec::new()), Some(2))
+                .with_download(Some(synthetic_downloadable("video/mp4", 0xcd))),
+        );
         let mut revoked_pending = incoming_pending.clone();
         revoked_pending.id = "revoked-img".into();
         revoked_pending.revoked = true;
@@ -3922,14 +3962,27 @@ mod tests {
             app.find_chat_mut("peer@example.invalid")
                 .unwrap()
                 .messages
-                .extend([own_pending.clone(), revoked_pending.clone()]);
-            app.maybe_auto_download_with(
-                "peer@example.invalid".into(),
-                own_pending.id.clone(),
-                false,
-                auto,
-                cx,
-            );
+                .extend([
+                    own_pending.clone(),
+                    own_video.clone(),
+                    revoked_pending.clone(),
+                ]);
+            for (message, id) in [(&own_pending, "own-img"), (&own_video, "own-video")] {
+                assert!(!app.needs_auto_download(
+                    "peer@example.invalid",
+                    message,
+                    message.media.as_ref().unwrap(),
+                    auto,
+                ));
+                app.maybe_auto_download_with(
+                    "peer@example.invalid".into(),
+                    id.into(),
+                    false,
+                    auto,
+                    cx,
+                );
+                assert!(!app.is_downloading(id));
+            }
             app.maybe_auto_download_with(
                 "peer@example.invalid".into(),
                 revoked_pending.id.clone(),
@@ -3938,6 +3991,40 @@ mod tests {
                 cx,
             );
             assert!(app.auto_download_attempts.is_empty());
+
+            let own = crate::labs::AutoDownload {
+                own_media: true,
+                ..auto
+            };
+            app.maybe_auto_download_with(
+                "peer@example.invalid".into(),
+                revoked_pending.id.clone(),
+                false,
+                own,
+                cx,
+            );
+            assert!(app.auto_download_attempts.is_empty());
+            for (message, id) in [(&own_pending, "own-img"), (&own_video, "own-video")] {
+                assert!(app.needs_auto_download(
+                    "peer@example.invalid",
+                    message,
+                    message.media.as_ref().unwrap(),
+                    own,
+                ));
+                app.maybe_auto_download_with(
+                    "peer@example.invalid".into(),
+                    id.into(),
+                    false,
+                    own,
+                    cx,
+                );
+                assert!(app.is_downloading(id));
+                assert!(
+                    app.auto_download_attempts
+                        .contains(&("peer@example.invalid".to_string(), id.to_string(),))
+                );
+            }
+            assert!(app.document_transfers.rows.is_empty());
         });
 
         let _ = std::fs::remove_file(path);

@@ -229,6 +229,42 @@ impl WhatsAppApp {
             Some(Owner::Viewer(jid, id)) => Some((jid.clone(), id.clone())),
             _ => None,
         };
+        let mut poster_rows = Vec::new();
+        if let Some((jid, id)) = &row {
+            poster_rows.push((jid.clone(), id.clone()));
+        }
+        if let Some(Owner::Viewer(jid, id)) = &owner {
+            let viewer = self.viewer.read(cx);
+            if let Some(viewer) = viewer.showing()
+                && let Some(current) = viewer.items.iter().position(|item| item == id)
+            {
+                let start = current
+                    .saturating_sub(2)
+                    .min(viewer.items.len().saturating_sub(5));
+                for nearby in viewer.items.iter().skip(start).take(5) {
+                    poster_rows.push((jid.clone(), nearby.clone()));
+                }
+            }
+        }
+        poster_rows.sort();
+        poster_rows.dedup();
+        for (jid, id) in poster_rows {
+            let Some(message) = self
+                .chat_named(&jid)
+                .and_then(|chat| chat.messages.iter().find(|m| m.id == id))
+            else {
+                continue;
+            };
+            if message.revoked || crate::labs::hidden_by_delete(message) {
+                continue;
+            }
+            let Some(media) = message.media.as_ref() else {
+                continue;
+            };
+            if self.needs_video_poster(&id, media) {
+                self.request_video_poster(&jid, &id, cx);
+            }
+        }
         if let Some((jid, id)) = row {
             let targets = self
                 .chat_named(&jid)
@@ -364,6 +400,7 @@ impl WhatsAppApp {
                             .cloned()
                             .collect();
                         let mut patched = matches!(target.owner, Owner::Conversation(_));
+                        let mut poster_requests = Vec::new();
                         for recipient in recipients {
                             let (ix, message) = app
                                 .find_chat_mut(&recipient.jid)
@@ -388,6 +425,10 @@ impl WhatsAppApp {
                             } else {
                                 media.cache_key = None;
                                 media.adopt_full_bytes(Arc::clone(&bytes));
+                                if media.media_type == velo_core::MediaType::Video {
+                                    poster_requests
+                                        .push((recipient.jid.clone(), recipient.id.clone()));
+                                }
                             }
                             if patched {
                                 let updated = message.clone();
@@ -412,6 +453,9 @@ impl WhatsAppApp {
                             app.invalidate_message_cache(&target.jid, cx);
                         }
                         app.sweep_retained_media_keeping(Some(&target.id), cx);
+                        for (jid, id) in poster_requests {
+                            app.request_video_poster(&jid, &id, cx);
+                        }
                     } else if target.preview
                         && target.expected.media_type == velo_core::MediaType::Document
                         && let Some(media) = app

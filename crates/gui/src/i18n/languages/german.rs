@@ -577,6 +577,8 @@ translation! {
     AutoDownloadVideosHint => "Speichert eingehende Videos automatisch zwischen.";
     AutoDownloadDocuments => "Dokumente";
     AutoDownloadDocumentsHint => "Lädt eingehende Dokumente automatisch.";
+    AutoDownloadOwnMedia => "Gesendete Medien einbeziehen";
+    AutoDownloadOwnMediaHint => "Lädt auch Fotos, Audios, Videos und Dokumente, die du gesendet hast, automatisch. Sie bleiben im Cache und werden nie automatisch in Downloads gespeichert.";
     AutoDownloadSaveToDownloads => "Im Ordner Downloads speichern";
     AutoDownloadSaveToDownloadsHint => "Kopiert neue Fotos, Audios, Videos und Dokumente gleich beim Eintreffen in deinen Ordner Downloads.";
     QuickReactions => "Schnellreaktionen";

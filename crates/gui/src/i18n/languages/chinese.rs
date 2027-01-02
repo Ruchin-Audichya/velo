@@ -577,6 +577,8 @@ translation! {
     AutoDownloadVideosHint => "自动缓存收到的视频。";
     AutoDownloadDocuments => "文档";
     AutoDownloadDocumentsHint => "自动下载收到的文档。";
+    AutoDownloadOwnMedia => "包含已发送的媒体";
+    AutoDownloadOwnMediaHint => "同时自动获取你发送的照片、音频、视频和文档。它们保存在缓存中，绝不会自动保存到下载文件夹。";
     AutoDownloadSaveToDownloads => "保存到下载文件夹";
     AutoDownloadSaveToDownloadsHint => "新的照片、音频、视频和文档到达时，自动复制到你的下载文件夹。";
     QuickReactions => "快捷回应";

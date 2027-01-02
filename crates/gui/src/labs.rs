@@ -22,6 +22,12 @@ pub struct AutoDownload {
     pub audio: bool,
     pub videos: bool,
     pub documents: bool,
+    /// Also fetch media sent by this account when a chat shows it.
+    ///
+    /// Off by default: the original behaviour auto-downloaded only what
+    /// arrived from others. Own media is still never written to Downloads
+    /// automatically.
+    pub own_media: bool,
     pub save_to_downloads: bool,
 }
 
@@ -600,10 +606,13 @@ mod tests {
                 audio: true,
                 videos: false,
                 documents: true,
+                own_media: true,
                 save_to_downloads: true,
             },
             ..Labs::default()
         };
+        assert!(!legacy.auto_download.own_media);
+        assert!(configured.auto_download.own_media);
         assert!(configured.auto_download.any_media());
         assert!(
             configured

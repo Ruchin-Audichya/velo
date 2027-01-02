@@ -745,6 +745,8 @@ translation! {
     AutoDownloadVideosHint => "आने वाले वीडियो अपने-आप कैश में सेव करें।";
     AutoDownloadDocuments => "दस्तावेज़";
     AutoDownloadDocumentsHint => "आने वाले दस्तावेज़ अपने-आप डाउनलोड करें।";
+    AutoDownloadOwnMedia => "भेजी गई मीडिया शामिल करें";
+    AutoDownloadOwnMediaHint => "आपके भेजे गए फ़ोटो, ऑडियो, वीडियो और दस्तावेज़ भी अपने-आप लाएँ। ये कैश में रहते हैं और Downloads फ़ोल्डर में अपने-आप कभी नहीं सहेजे जाते।";
     AutoDownloadSaveToDownloads => "Downloads फ़ोल्डर में सहेजें";
     AutoDownloadSaveToDownloadsHint => "नए फ़ोटो, ऑडियो, वीडियो और दस्तावेज़ आते ही Downloads फ़ोल्डर में कॉपी करें।";
     QuickReactions => "त्वरित प्रतिक्रियाएँ";

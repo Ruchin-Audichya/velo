@@ -841,6 +841,8 @@ translation! {
     AutoDownloadVideosHint => "تخزين ملفات الفيديو الواردة مؤقتًا تلقائيًا.";
     AutoDownloadDocuments => "المستندات";
     AutoDownloadDocumentsHint => "تنزيل مرفقات المستندات الواردة تلقائيًا.";
+    AutoDownloadOwnMedia => "تضمين الوسائط المرسلة";
+    AutoDownloadOwnMediaHint => "جلب الصور والملفات الصوتية ومقاطع الفيديو والمستندات التي أرسلتها تلقائيًا أيضًا. تبقى في ذاكرة التخزين المؤقت ولا تُحفظ تلقائيًا في مجلد التنزيلات.";
     AutoDownloadSaveToDownloads => "الحفظ في مجلد التنزيلات";
     AutoDownloadSaveToDownloadsHint => "نسخ الصور والملفات الصوتية والفيديو والمستندات الجديدة إلى مجلد التنزيلات فور وصولها.";
     QuickReactions => "التفاعلات السريعة";
