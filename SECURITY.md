@@ -37,6 +37,11 @@ Settings → Privacy to avoid that request. Voice typing needs an initial
 model download. Treat a published checksum as an integrity check, not
 proof of publisher identity.
 
+To check that a download was published by this repository, use the
+[GitHub CLI](https://cli.github.com/):
+`gh attestation verify FILE --repo Ruchin-Audichya/velo`. Releases up to 2.0.0
+have no attestation. Velo's own updater doesn't check it.
+
 ## Unofficial client
 
 Velo isn't affiliated with WhatsApp or Meta. Using an unofficial client may
