@@ -487,6 +487,7 @@ pub fn render_connected_view(
                             .on_drag_move(
                                 move |event: &DragMoveEvent<ResizeSidebar>, window, cx| {
                                     drag_entity.update(cx, |app, cx| {
+                                        app.list_unfolded = false;
                                         let layout = app.responsive_layout(window, cx);
                                         if !layout.is_mobile() {
                                             let from_edge = if gpui::right_to_left() {

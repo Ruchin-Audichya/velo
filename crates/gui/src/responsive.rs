@@ -83,6 +83,7 @@ pub struct ResponsiveLayout {
     /// Room kept free beside every bubble, while messages are being chosen.
     bubble_inset: Pixels,
     beside_avatar: bool,
+    folds_list: bool,
 }
 
 impl ResponsiveLayout {
@@ -107,7 +108,30 @@ impl ResponsiveLayout {
             rail_fraction: 0.,
             bubble_inset: Pixels::ZERO,
             beside_avatar: false,
+            folds_list: false,
         }
+    }
+
+    /// The list has pictures to fold to.
+    pub fn with_folding_list(mut self, folds: bool) -> Self {
+        self.folds_list = folds;
+        self
+    }
+
+    /// Whether the list is only a strip of pictures, because its edge was
+    /// dragged to less than half way between the strip and the narrowest list.
+    pub fn is_list_folded(&self) -> bool {
+        let edge = (self.folded_list_width() + self.metrics.sidebar_width_min()) / 2.0;
+        self.folds_list
+            && !self.is_mobile()
+            && self
+                .sidebar_preference_rem
+                .is_some_and(|width| gpui::px(width * self.metrics.rem_size()) < edge)
+    }
+
+    /// One picture with the padding its row has in the whole list.
+    fn folded_list_width(&self) -> Pixels {
+        self.avatar_size() + (self.metrics.chat_row_padding_x() + self.metrics.space_md()) * 2.0
     }
 
     /// The layout of a bubble that shares its row with its sender's picture.
@@ -226,6 +250,9 @@ impl ResponsiveLayout {
     }
 
     pub fn sidebar_width(&self) -> Pixels {
+        if self.is_list_folded() {
+            return self.folded_list_width();
+        }
         let default = match self.breakpoint {
             Breakpoint::Desktop => self.metrics.sidebar_width(),
             Breakpoint::Tablet => (self.viewport.width * 0.35).clamp(
@@ -558,6 +585,35 @@ mod sticker_tests {
             let shown = at(900.0, wish).sidebar_width();
             assert!((f32::from(shown) / metrics.rem_size() - wish).abs() < 0.001);
         }
+    }
+
+    #[test]
+    fn dragging_the_edge_far_enough_folds_the_list_and_back_unfolds_it() {
+        let metrics = Metrics::default();
+        let at = |width: f32, wish| {
+            ResponsiveLayout::new(size(px(width), px(850.0)), MobilePanel::Chat, metrics)
+                .with_panes(Some(wish), false)
+                .with_folding_list(true)
+        };
+        let dragged = |to: f32| at(1280.0, 24.0).dragged_sidebar_rem(px(to));
+
+        let folded = at(1280.0, dragged(0.0));
+        assert!(folded.is_list_folded() && folded.show_sidebar());
+        assert!(folded.sidebar_width() < metrics.sidebar_width_min() / 2.0);
+        assert_eq!(
+            folded.sidebar_width() + folded.rail_width() + px(folded.chat_area_width()),
+            px(1280.0)
+        );
+
+        // Just past the narrowest list is still that list.
+        let narrowest = at(1280.0, dragged(200.0));
+        assert!(!narrowest.is_list_folded());
+        assert_eq!(narrowest.sidebar_width(), metrics.sidebar_width_min());
+        assert!(!at(1280.0, folded.dragged_sidebar_rem(px(300.0))).is_list_folded());
+
+        // Status has no strip, and a phone shows one pane.
+        assert!(!folded.with_folding_list(false).is_list_folded());
+        assert!(!at(400.0, dragged(0.0)).is_list_folded());
     }
 
     #[test]
