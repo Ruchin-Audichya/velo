@@ -831,6 +831,20 @@ fn request_media(
     cx: &mut App,
 ) {
     let message_id = &msg.id;
+    // A video without an embedded thumbnail gets one decoded from its file
+    // (or its saved poster) on the background executor.
+    if let Some(media) = msg.media.as_ref()
+        && media.media_type == velo_core::MediaType::Video
+        && !media.has_still_image()
+        && !msg.revoked
+        && !crate::labs::hidden_by_delete(msg)
+        && entity.read(cx).needs_video_poster(message_id, media)
+    {
+        let entity = entity.clone();
+        let chat = chat_jid.to_string();
+        let id = message_id.clone();
+        cx.defer(move |cx| entity.update(cx, |app, cx| app.request_video_poster(&chat, &id, cx)));
+    }
     // The media check comes first: `current` clones the settings, which
     // is too much for every text row of every frame.
     if let Some(media) = msg.media.as_ref()

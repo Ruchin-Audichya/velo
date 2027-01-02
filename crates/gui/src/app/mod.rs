@@ -77,6 +77,7 @@ pub(crate) mod sticker_maker;
 pub(crate) mod thread_replies;
 mod timeline_ctl;
 mod updating;
+mod video_posters;
 mod viewer;
 mod viewer_video;
 mod whats_new;
@@ -1307,6 +1308,8 @@ pub struct WhatsAppApp {
     pending_notices: HashMap<String, Vec<(String, chrono::DateTime<chrono::Utc>, SystemNotice)>>,
     /// Video players for each message (message_id -> VideoPlayer)
     video_players: HashMap<String, VideoPlayer>,
+    /// First-frame posters generated for videos without an embedded thumbnail.
+    video_posters: video_posters::Posters,
     /// Task for video frame updates
     #[allow(dead_code)]
     video_update_task: Option<Task<()>>,
@@ -2206,6 +2209,7 @@ impl WhatsAppApp {
             stale_rosters: std::collections::HashSet::new(),
             pending_notices: HashMap::new(),
             video_players: HashMap::new(),
+            video_posters: Default::default(),
             video_update_task: None,
             decoded_images: RefCell::new(IndexMap::new()),
             card_images: RefCell::new(IndexMap::new()),
@@ -3600,6 +3604,7 @@ impl WhatsAppApp {
         // Anything mid-flight against a message id that is about to be gone.
         // Playback itself is already stopped, above.
         self.video_players.clear();
+        self.video_posters.clear();
         self.downloads_in_flight.clear();
         self.channel_preview_attempts.clear();
         self.image_downloads_in_flight.clear();

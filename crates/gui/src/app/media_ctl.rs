@@ -377,7 +377,12 @@ impl WhatsAppApp {
     }
 
     /// Update a message's media data (used to cache downloaded media)
-    fn update_message_media_data(&mut self, message_id: &str, data: Arc<Vec<u8>>, cx: &mut App) {
+    fn update_message_media_data(
+        &mut self,
+        message_id: &str,
+        data: Arc<Vec<u8>>,
+        cx: &mut Context<Self>,
+    ) {
         self.update_chat_media_data(None, message_id, data, false, cx);
     }
 
@@ -387,7 +392,7 @@ impl WhatsAppApp {
         message_id: &str,
         data: Arc<Vec<u8>>,
         preview: bool,
-        cx: &mut App,
+        cx: &mut Context<Self>,
     ) {
         // Locate the owning chat through shared references first. Calling
         // `Arc::make_mut` while scanning used to clone every chat in the
@@ -399,7 +404,7 @@ impl WhatsAppApp {
         }) else {
             return;
         };
-        let mut touched: Option<String> = None;
+        let mut touched: Option<(String, bool)> = None;
         {
             let chat = std::sync::Arc::make_mut(&mut self.chats[chat_index]);
             if let Some(msg) = chat.messages.iter_mut().find(|m| m.id == message_id)
@@ -414,7 +419,10 @@ impl WhatsAppApp {
                     media.adopt_full_bytes(data);
                 }
                 info!("Cached media data for message {}", message_id);
-                touched = Some(chat.jid.clone());
+                touched = Some((
+                    chat.jid.clone(),
+                    !preview && media.media_type == MediaType::Video,
+                ));
             }
         }
         if touched.is_some() {
@@ -429,7 +437,7 @@ impl WhatsAppApp {
         // the message list is not the only thing derived from these messages,
         // and the status feed — which is — went on serving the version with no
         // bytes in it, so a downloaded update stayed "cannot be shown".
-        if let Some(jid) = touched {
+        if let Some((jid, video_bytes)) = touched {
             self.invalidate_message_cache(&jid, cx);
             // This is the other path that adds bytes, and the one that adds
             // them deliberately: a reader working back through an album,
@@ -439,6 +447,9 @@ impl WhatsAppApp {
             // may not take — the request that named it is often already
             // cleared by the time the bytes arrive.
             self.sweep_retained_media_keeping(Some(message_id), cx);
+            if video_bytes {
+                self.request_video_poster(&jid, message_id, cx);
+            }
         }
     }
     /// Preserve a successful short play before a user switch clears its evidence.
@@ -1490,7 +1501,7 @@ impl WhatsAppApp {
                         cx,
                     );
                 } else {
-                    self.fetch_auto_to_cache(message_id, dl, cx);
+                    self.fetch_auto_to_cache(chat_jid.clone(), message_id, dl, cx);
                 }
             }
             MediaType::Document => {
@@ -1502,7 +1513,7 @@ impl WhatsAppApp {
                     return;
                 }
                 if from_render {
-                    self.fetch_auto_to_cache(message_id, dl, cx);
+                    self.fetch_auto_to_cache(chat_jid.clone(), message_id, dl, cx);
                     return;
                 }
                 let destination = if save_to_downloads {
@@ -1583,6 +1594,7 @@ impl WhatsAppApp {
     /// the video or document later needs no download.
     fn fetch_auto_to_cache(
         &mut self,
+        chat_jid: String,
         message_id: String,
         downloadable: DownloadableMedia,
         cx: &mut Context<Self>,
@@ -1611,8 +1623,11 @@ impl WhatsAppApp {
                 ) {
                     return;
                 }
-                if let Err(e) = result {
-                    warn!("Auto-download to cache failed: {e}");
+                match result {
+                    Ok(data) => {
+                        app.ensure_video_poster_from_bytes(&chat_jid, &message_id, &data, cx);
+                    }
+                    Err(e) => warn!("Auto-download to cache failed: {e}"),
                 }
                 app.pump_auto_downloads(cx);
                 cx.notify();
@@ -1737,6 +1752,7 @@ impl WhatsAppApp {
                                 cx,
                             );
                         }
+                        app.ensure_video_poster_from_bytes(&scope.1, &scope.2, &data, cx);
                         cx.notify();
                         Some((app.document_state_generation, app.account_scope()))
                     }) else {
@@ -2511,9 +2527,12 @@ impl WhatsAppApp {
     pub fn video_player_state(&self, message_id: &str) -> Option<VideoPlayerState> {
         self.video_players.get(message_id).map(|p| p.state())
     }
-    /// The small first picture of a video that has been played.
+    /// The small first picture of a video: generated from its file, or kept
+    /// from playback.
     pub fn video_poster(&self, message_id: &str) -> Option<Arc<gpui::RenderImage>> {
-        self.video_players.get(message_id).and_then(|p| p.poster())
+        self.video_posters
+            .image(message_id)
+            .or_else(|| self.video_players.get(message_id).and_then(|p| p.poster()))
     }
     /// Get current video frame for a message (if playing).
     /// Returns an `Arc<RenderImage>` — YUV→RGBA was already converted when
