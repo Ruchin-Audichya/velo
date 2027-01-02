@@ -195,6 +195,7 @@ macro_rules! catalog {
         #[cfg(test)]
         #[test]
         #[ignore = "a list for translators, not a check"]
+        #[allow(unreachable_patterns, reason = "complete languages have no untranslated keys")]
         fn untranslated_labels() {
             for &language in Language::ALL.iter().filter(|l| l.code() != "en" && l.code() != "pt") {
                 println!("{} ({}):", language.name(), language.code());
@@ -271,6 +272,7 @@ macro_rules! formatted_catalog {
         #[cfg(test)]
         #[test]
         #[ignore = "a list for translators, not a check"]
+        #[allow(unreachable_patterns, reason = "complete languages have no untranslated keys")]
         fn untranslated_sentences() {
             for &language in Language::ALL.iter().filter(|l| l.code() != "en" && l.code() != "pt") {
                 println!("{} ({}):", language.name(), language.code());
