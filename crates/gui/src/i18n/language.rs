@@ -96,6 +96,7 @@ macro_rules! languages {
 macro_rules! translation {
     ($($key:ident => $text:literal;)*) => {
         pub(super) const fn text(message: super::TextKey) -> Option<&'static str> {
+            #[allow(unreachable_patterns, reason = "complete languages cover all keys")]
             match message {
                 $(super::TextKey::$key => Some($text),)*
                 _ => None,
@@ -108,6 +109,7 @@ macro_rules! translation {
 macro_rules! sentences {
     ($($key:ident => $text:literal;)*) => {
         pub(super) const fn sentence(sentence: super::Sentence) -> Option<&'static str> {
+            #[allow(unreachable_patterns, reason = "complete languages cover all keys")]
             match sentence {
                 $(super::Sentence::$key => Some($text),)*
                 _ => None,
