@@ -1,4 +1,9 @@
 //! Compiled UI messages. No parsing, allocation or I/O for static text.
+//!
+//! Complete language translations (e.g. Indonesian) generate match statements
+//! with unreachable wildcard arms. Allow this lint at the module level.
+#![allow(unreachable_patterns, reason = "complete translations cover all keys")]
+
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicU8, Ordering};
 
