@@ -236,7 +236,9 @@ impl Application {
                     Value::Null
                 };
                 if name == "get_qa_preferences" {
-                    return Ok(json!({"window":saved,"follow_system":current["ui"]["follow_system"]}));
+                    return Ok(
+                        json!({"window":saved,"follow_system":current["ui"]["follow_system"]}),
+                    );
                 }
                 Ok(json!({
                     "revision":option_env!("VELO_REV"),"platform":std::env::consts::OS,

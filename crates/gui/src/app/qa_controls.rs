@@ -163,7 +163,10 @@ impl WhatsAppApp {
                 }
             }
             "set_test_fault" => {
-                if !matches!(value, "offline" | "none" | "send_failed" | "download_failed") {
+                if !matches!(
+                    value,
+                    "offline" | "none" | "send_failed" | "download_failed"
+                ) {
                     return Err("invalid_fault");
                 }
                 if value == "offline" {
