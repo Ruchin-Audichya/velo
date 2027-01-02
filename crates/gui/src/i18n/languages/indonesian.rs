@@ -705,8 +705,8 @@ translation! {
     AddACaption => "Tambah keterangan";
     PreviewEnded => "Pratinjau berakhir.";
     CameraHasNotFinishedStoppingTryAgainBeforePlacingTheCall => "Kamera belum selesai ditutup. Coba lagi sebelum menelepon.";
-    RefreshSavedDeviceSettingsBeforeMakingChanges => "Refresh pengaturan tersimpan sebelum ubah."
-    ConnectToTheDaemonToConfigureDevices => "Hubungkan ke layanan latar untuk atur perangkat"
+    RefreshSavedDeviceSettingsBeforeMakingChanges => "Refresh pengaturan tersimpan sebelum ubah.";
+    ConnectToTheDaemonToConfigureDevices => "Hubungkan ke layanan latar untuk atur perangkat";
     DeviceRequestDidNotFinishRefreshDevicesAndTryAgain => "Permintaan perangkat tidak selesai. Refresh perangkat & coba lagi."
     CameraIsStillStoppingPressStopCameraPreviewToRetryBeforeCalling => "Kamera masih ditutup. Tekan Hentikan pratinjau kamera untuk coba lagi sebelum menelepon."
     EndTheCurrentCallBeforeOpeningACameraPreview => "Akhiri panggilan sekarang sebelum buka pratinjau kamera."
@@ -1431,7 +1431,7 @@ sentences! {
     latest_version => "Velo {version} versi terbaru.";
     version_available => "Velo {version} siap pakai.";
     update_check_failed => "Cek update gagal: {error}";
-    log_level_forced => "Startup {source} minta {level}. Sekarang pakai level di atas."
+    log_level_forced => "Startup {source} minta {level}. Sekarang pakai level di atas.";
     update_downloading => "Mengunduh Velo {version}";
     update_verifying => "Memverifikasi unduhan Velo {version}…";
     seconds_left => "~{seconds} dtk tersisa";
