@@ -96,7 +96,6 @@ macro_rules! languages {
 macro_rules! translation {
     ($($key:ident => $text:literal;)*) => {
         pub(super) const fn text(message: super::TextKey) -> Option<&'static str> {
-            #[allow(unreachable_patterns, reason = "a complete table is allowed too")]
             match message {
                 $(super::TextKey::$key => Some($text),)*
                 _ => None,
@@ -109,7 +108,6 @@ macro_rules! translation {
 macro_rules! sentences {
     ($($key:ident => $text:literal;)*) => {
         pub(super) const fn sentence(sentence: super::Sentence) -> Option<&'static str> {
-            #[allow(unreachable_patterns, reason = "a complete table is allowed too")]
             match sentence {
                 $(super::Sentence::$key => Some($text),)*
                 _ => None,
@@ -200,7 +198,7 @@ macro_rules! catalog {
         fn untranslated_labels() {
             for &language in Language::ALL.iter().filter(|l| l.code() != "en" && l.code() != "pt") {
                 println!("{} ({}):", language.name(), language.code());
-                $(#[allow(unreachable_patterns)] match language.translated(TextKey::$key) {
+                $(match language.translated(TextKey::$key) {
                     None => println!("    {} => {:?};", stringify!($key), $en),
                     Some(_) => {}
                 };)*
@@ -276,7 +274,7 @@ macro_rules! formatted_catalog {
         fn untranslated_sentences() {
             for &language in Language::ALL.iter().filter(|l| l.code() != "en" && l.code() != "pt") {
                 println!("{} ({}):", language.name(), language.code());
-                $(#[allow(unreachable_patterns)] match language.translated_sentence(Sentence::$key) {
+                $(match language.translated_sentence(Sentence::$key) {
                     None => println!("    {} => {:?};", stringify!($key), $en),
                     Some(_) => {}
                 };)*
