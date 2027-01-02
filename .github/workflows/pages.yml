@@ -96,7 +96,7 @@ jobs:
       # The build script that embeds gpui-component's icons runs on the host,
       # and `waproto` generates code with protoc — both are host builds even
       # though the artifact is wasm.
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: protoc,trunk@0.22.1
 
