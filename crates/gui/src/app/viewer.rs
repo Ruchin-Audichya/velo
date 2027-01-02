@@ -258,7 +258,8 @@ fn is_viewable(message: &ChatMessage) -> bool {
             && matches!(media.media_type, MediaType::Image | MediaType::Video)
             && (media.cache_key.is_some()
                 || (!media.data.is_empty() && !media.data_is_preview)
-                || (media.data_is_preview && media.downloadable.is_some()))
+                || (media.downloadable.is_some()
+                    && (media.data_is_preview || media.media_type == MediaType::Video)))
     })
 }
 
@@ -359,6 +360,29 @@ mod tests {
         thumbnail.data_is_preview = true;
         let messages = [message("clip", Some(thumbnail))];
         assert!(MediaViewer::open("chat".into(), "clip", &messages).is_none());
+    }
+
+    #[test]
+    fn a_video_with_no_thumbnail_but_a_download_opens_for_playback() {
+        let mut clip = video();
+        clip.data = std::sync::Arc::new(Vec::new());
+        clip.downloadable = Some(velo_core::DownloadableMedia {
+            direct_path: "/synthetic-video".into(),
+            media_key: vec![1; 32],
+            file_enc_sha256: vec![2; 32],
+            file_sha256: vec![3; 32],
+            static_url: None,
+            is_thumbnail: false,
+            file_length: 4096,
+            mime_type: "video/mp4".into(),
+            duration_secs: Some(12),
+            download_type: wacore::download::MediaType::Video,
+        });
+        let messages = [message("clip", Some(clip))];
+        assert!(
+            MediaViewer::open("chat".into(), "clip", &messages).is_some(),
+            "a video with a download and no poster is still something to play"
+        );
     }
 
     #[test]
