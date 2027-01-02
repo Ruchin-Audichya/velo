@@ -109,6 +109,7 @@ impl Language {
             Language::Japanese => ["入力中", "入力中", "録音中", "録音中"],
             Language::Chinese => ["正在输入", "正在输入", "正在录音", "正在录音"],
             Language::Polish => ["pisze", "piszą", "nagrywa audio", "nagrywają audio"],
+            Language::Indonesian => ["mengetik", "mengetik", "merekam suara", "merekam suara"],
             // English, and any language with no words of its own here yet.
             _ => {
                 return if compact {
@@ -227,6 +228,7 @@ impl Language {
         if person.is_self {
             return match self {
                 Language::Polish => "Ty",
+                Language::Indonesian => "Anda",
                 _ => "você",
             }
             .to_owned();
@@ -315,9 +317,46 @@ impl Language {
         }
     }
 
+    /// Indonesian places the names after a colon so they keep their form.
+    fn indonesian_membership(self, event: &GroupMembership) -> String {
+        let actor = event.actor.as_ref();
+        let by_self = actor.is_some_and(|actor| actor.is_self);
+        let who = actor.map_or_else(|| "Seseorang".to_owned(), |person| self.participant(person));
+        if event.action == MembershipAction::Remove
+            && event.participants.len() == 1
+            && actor.is_some_and(|actor| actor.same_person(&event.participants[0]))
+        {
+            return if by_self {
+                "Anda keluar dari grup".to_owned()
+            } else {
+                format!("{who} keluar dari grup")
+            };
+        }
+        let names = match event.participants.as_slice() {
+            [] => "seseorang".to_owned(),
+            [one] => self.participant(one),
+            [one, two] => format!("{} dan {}", self.participant(one), self.participant(two)),
+            [one, rest @ ..] => format!("{} dan {} orang lagi", self.participant(one), rest.len()),
+        };
+        let (own, other) = match event.action {
+            MembershipAction::Add => ("Anda menambah", "menambah"),
+            MembershipAction::Remove => ("Anda mengeluarkan", "mengeluarkan"),
+            MembershipAction::Promote => ("Anda menjadikan admin", "menjadikan admin"),
+            MembershipAction::Demote => ("Anda mencabut admin", "mencabut admin"),
+        };
+        if by_self {
+            format!("{own}: {names}")
+        } else {
+            format!("{who} {other}: {names}")
+        }
+    }
+
     pub fn membership(self, event: &GroupMembership) -> String {
         if self == Language::Polish {
             return self.polish_membership(event);
+        }
+        if self == Language::Indonesian {
+            return self.indonesian_membership(event);
         }
         if self != Language::Portuguese {
             return event.summary();
