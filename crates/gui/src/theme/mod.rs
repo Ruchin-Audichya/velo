@@ -280,7 +280,11 @@ impl ProductTheme {
     /// The hue standing for an identity — a group sender, an avatar, a
     /// participant in a call grid.
     pub fn speaker(&self, identity: &str) -> Hsla {
-        self.hsla(self.palette.speaker(identity))
+        let colour = palette::Portrait::of(identity, self.preset.is_dark()).map_or_else(
+            || self.palette.speaker(identity),
+            |portrait| portrait.figure,
+        );
+        self.hsla(colour)
     }
 }
 

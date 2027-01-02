@@ -16,7 +16,7 @@ use gpui_component::ActiveTheme as _;
 use gpui_component::{Icon, IconName};
 
 use crate::session::MediaCache;
-use crate::theme::ActiveProductTheme as _;
+use crate::theme::{ActiveProductTheme as _, palette::Portrait};
 
 /// Where a contact is, as far as the avatar needs to know.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,18 +106,23 @@ impl RenderOnce for Avatar {
         let palette = product.palette;
         let ground = self.ground.unwrap_or(cx.theme().sidebar);
 
-        // Match the speaker colour in group conversations.
-        let tint = palette.speaker(&self.identity);
-        let (disc, figure) = if product.preset.is_dark() {
-            (
-                palette.elevated.mix(tint, 0.22),
-                tint.mix(palette.foreground, 0.35),
-            )
+        // The same colours as the person's name in group conversations.
+        let dark = product.preset.is_dark();
+        let (disc, figure) = if let Some(portrait) = Portrait::of(&self.identity, dark) {
+            (portrait.disc, portrait.figure)
         } else {
-            (
-                palette.secondary.mix(tint, 0.16),
-                tint.mix(palette.foreground, 0.22),
-            )
+            let tint = palette.speaker(&self.identity);
+            if dark {
+                (
+                    palette.elevated.mix(tint, 0.22),
+                    tint.mix(palette.foreground, 0.35),
+                )
+            } else {
+                (
+                    palette.secondary.mix(tint, 0.16),
+                    tint.mix(palette.foreground, 0.22),
+                )
+            }
         };
         let silhouette = if self.is_group {
             crate::components::ProductIcon::AvatarGroup
