@@ -969,6 +969,13 @@ fn storage(
             auto.documents,
             |a, on| a.documents = on,
         ),
+        switch_row(
+            "auto-download-own-media",
+            crate::tr!(AutoDownloadOwnMedia),
+            crate::tr!(AutoDownloadOwnMediaHint),
+            auto.own_media,
+            |a, on| a.own_media = on,
+        ),
     ];
     if crate::platform::download::SUPPORTS_SAVED_FILE_ACTIONS {
         auto_rows.push(switch_row(

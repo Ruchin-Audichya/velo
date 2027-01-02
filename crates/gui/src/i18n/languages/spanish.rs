@@ -577,6 +577,8 @@ translation! {
     AutoDownloadVideosHint => "Guarda automáticamente los vídeos que recibes.";
     AutoDownloadDocuments => "Documentos";
     AutoDownloadDocumentsHint => "Descarga automáticamente los documentos que recibes.";
+    AutoDownloadOwnMedia => "Incluir archivos enviados";
+    AutoDownloadOwnMediaHint => "Descarga automáticamente también las fotos, audios, videos y documentos que envías. Se almacenan en la caché y no se guardan en Descargas.";
     AutoDownloadSaveToDownloads => "Guardar en la carpeta Descargas";
     AutoDownloadSaveToDownloadsHint => "Copia las fotos, audios, vídeos y documentos nuevos en tu carpeta Descargas a medida que llegan.";
     QuickReactions => "Reacciones rápidas";

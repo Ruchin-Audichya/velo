@@ -848,7 +848,6 @@ fn request_media(
     // The media check comes first: `current` clones the settings, which
     // is too much for every text row of every frame.
     if let Some(media) = msg.media.as_ref()
-        && !msg.is_from_me
         && !msg.revoked
         && chat_jid != velo_core::STATUS_BROADCAST_JID
         && let labs = crate::labs::current()

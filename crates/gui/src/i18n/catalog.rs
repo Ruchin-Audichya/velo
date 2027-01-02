@@ -840,6 +840,8 @@ catalog! {
     AutoDownloadVideosHint => ("Automatically cache incoming video files.", "Salvar em cache os vídeos recebidos automaticamente.");
     AutoDownloadDocuments => ("Documents", "Documentos");
     AutoDownloadDocumentsHint => ("Automatically download incoming document attachments.", "Baixar automaticamente documentos recebidos.");
+    AutoDownloadOwnMedia => ("Include sent media", "Incluir mídias enviadas");
+    AutoDownloadOwnMediaHint => ("Also automatically fetch photos, audio, videos and documents you sent. They stay in the cache and are never saved to Downloads automatically.", "Baixar automaticamente também fotos, áudios, vídeos e documentos que você enviou. Eles ficam no cache e nunca são salvos em Downloads automaticamente.");
     AutoDownloadSaveToDownloads => ("Save to Downloads folder", "Salvar na pasta Downloads");
     AutoDownloadSaveToDownloadsHint => ("Copy new photos, audio, videos and documents to your Downloads folder as they arrive.", "Copiar novas fotos, áudios, vídeos e documentos para a pasta Downloads assim que chegarem.");
     QuickReactions => ("Quick reactions", "Reações rápidas");

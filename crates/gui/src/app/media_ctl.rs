@@ -1297,6 +1297,7 @@ impl WhatsAppApp {
         if !self.is_connected()
             || self.client.is_none()
             || self.visible_chat.as_deref() != Some(chat_jid)
+            || (message.is_from_me && !auto.own_media)
             || !auto.includes(&media.media_type)
             || self.awaiting_cached_media(chat_jid, message)
             || self.is_downloading(&message.id)
@@ -1310,12 +1311,14 @@ impl WhatsAppApp {
             return false;
         }
         let downloadable = media.downloadable.as_ref().is_some_and(|d| !d.is_thumbnail);
+        let has_local_bytes = !media.data_is_preview && !media.data.is_empty();
         match media.media_type {
             MediaType::Image | MediaType::Sticker | MediaType::Audio => {
                 (media.data_is_preview || media.data.is_empty()) && downloadable
             }
             MediaType::Video => {
-                !self.video_players.contains_key(&message.id)
+                !has_local_bytes
+                    && !self.video_players.contains_key(&message.id)
                     && !self.saved_documents.contains_key(&document_scope_key(
                         &self.account_scope(),
                         chat_jid,
@@ -1364,15 +1367,23 @@ impl WhatsAppApp {
         {
             return;
         }
-        let Some((media, awaiting)) = self.find_chat(&chat_jid).and_then(|chat| {
+        let Some((media, awaiting, own)) = self.find_chat(&chat_jid).and_then(|chat| {
             chat.messages
                 .iter()
                 .find(|m| m.id == message_id)
-                .filter(|m| !m.is_from_me && !m.revoked && !crate::labs::hidden_by_delete(m))
+                .filter(|m| {
+                    !m.revoked
+                        && !crate::labs::hidden_by_delete(m)
+                        && (!m.is_from_me || auto.own_media)
+                })
                 .and_then(|m| {
-                    m.media
-                        .as_ref()
-                        .map(|media| (media.clone(), self.awaiting_cached_media(&chat_jid, m)))
+                    m.media.as_ref().map(|media| {
+                        (
+                            media.clone(),
+                            self.awaiting_cached_media(&chat_jid, m),
+                            m.is_from_me,
+                        )
+                    })
                 })
         }) else {
             return;
@@ -1409,8 +1420,11 @@ impl WhatsAppApp {
         // Only a message that has just arrived is written out as a file.
         // What was saved is forgotten when Velo closes and a save never
         // overwrites, so writing from a scroll through old messages would
-        // leave another "(1)" copy after every restart.
-        let save_to_downloads = !from_render
+        // leave another "(1)" copy after every restart. Own media is only
+        // fetched into the cache to draw it and replay it, never written out
+        // automatically.
+        let save_to_downloads = !own
+            && !from_render
             && auto.save_to_downloads
             && crate::platform::download::SUPPORTS_SAVED_FILE_ACTIONS;
         let downloadable = media.downloadable.clone().filter(|d| !d.is_thumbnail);
@@ -1483,7 +1497,8 @@ impl WhatsAppApp {
                 }
             }
             MediaType::Video => {
-                if self.video_players.contains_key(&message_id)
+                if has_local_bytes
+                    || self.video_players.contains_key(&message_id)
                     || self.saved_documents.contains_key(&scope)
                 {
                     return;
@@ -3854,7 +3869,7 @@ mod tests {
     // `recording_test_session` and its socket pair exist on Linux only.
     #[cfg(target_os = "linux")]
     #[gpui::test]
-    fn auto_download_gates_categories_and_ignores_status_own_and_revoked(
+    fn auto_download_gates_categories_and_covers_own_but_ignores_status_and_revoked(
         cx: &mut gpui::TestAppContext,
     ) {
         let path = std::env::temp_dir().join(format!(
@@ -3886,6 +3901,7 @@ mod tests {
             audio: true,
             videos: true,
             documents: true,
+            own_media: false,
             save_to_downloads: false,
         };
         let dl_img = synthetic_downloadable("image/jpeg", 0xab);
@@ -3900,6 +3916,11 @@ mod tests {
         );
         let mut own_pending = ChatMessage::new_outgoing("own-img".into(), String::new());
         own_pending.media = incoming_pending.media.clone();
+        let mut own_video = ChatMessage::new_outgoing("own-video".into(), String::new());
+        own_video.media = Some(
+            velo_core::MediaContent::video(Arc::new(Vec::new()), Some(2))
+                .with_download(Some(synthetic_downloadable("video/mp4", 0xcd))),
+        );
         let mut revoked_pending = incoming_pending.clone();
         revoked_pending.id = "revoked-img".into();
         revoked_pending.revoked = true;
@@ -3941,14 +3962,27 @@ mod tests {
             app.find_chat_mut("peer@example.invalid")
                 .unwrap()
                 .messages
-                .extend([own_pending.clone(), revoked_pending.clone()]);
-            app.maybe_auto_download_with(
-                "peer@example.invalid".into(),
-                own_pending.id.clone(),
-                false,
-                auto,
-                cx,
-            );
+                .extend([
+                    own_pending.clone(),
+                    own_video.clone(),
+                    revoked_pending.clone(),
+                ]);
+            for (message, id) in [(&own_pending, "own-img"), (&own_video, "own-video")] {
+                assert!(!app.needs_auto_download(
+                    "peer@example.invalid",
+                    message,
+                    message.media.as_ref().unwrap(),
+                    auto,
+                ));
+                app.maybe_auto_download_with(
+                    "peer@example.invalid".into(),
+                    id.into(),
+                    false,
+                    auto,
+                    cx,
+                );
+                assert!(!app.is_downloading(id));
+            }
             app.maybe_auto_download_with(
                 "peer@example.invalid".into(),
                 revoked_pending.id.clone(),
@@ -3957,6 +3991,40 @@ mod tests {
                 cx,
             );
             assert!(app.auto_download_attempts.is_empty());
+
+            let own = crate::labs::AutoDownload {
+                own_media: true,
+                ..auto
+            };
+            app.maybe_auto_download_with(
+                "peer@example.invalid".into(),
+                revoked_pending.id.clone(),
+                false,
+                own,
+                cx,
+            );
+            assert!(app.auto_download_attempts.is_empty());
+            for (message, id) in [(&own_pending, "own-img"), (&own_video, "own-video")] {
+                assert!(app.needs_auto_download(
+                    "peer@example.invalid",
+                    message,
+                    message.media.as_ref().unwrap(),
+                    own,
+                ));
+                app.maybe_auto_download_with(
+                    "peer@example.invalid".into(),
+                    id.into(),
+                    false,
+                    own,
+                    cx,
+                );
+                assert!(app.is_downloading(id));
+                assert!(
+                    app.auto_download_attempts
+                        .contains(&("peer@example.invalid".to_string(), id.to_string(),))
+                );
+            }
+            assert!(app.document_transfers.rows.is_empty());
         });
 
         let _ = std::fs::remove_file(path);

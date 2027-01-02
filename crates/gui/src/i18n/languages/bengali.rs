@@ -34,6 +34,8 @@ translation! {
     Appearance => "চেহারা";
     Chats => "চ্যাট";
     Language => "ভাষা";
+    AutoDownloadOwnMedia => "পাঠানো মিডিয়া অন্তর্ভুক্ত করুন";
+    AutoDownloadOwnMediaHint => "আপনি যে ছবি, অডিও, ভিডিও ও নথি পাঠিয়েছেন সেগুলোও স্বয়ংক্রিয়ভাবে আনুন। এগুলো ক্যাশে থাকে এবং Downloads ফোল্ডারে কখনো স্বয়ংক্রিয়ভাবে সেভ হয় না।";
 }
 
 sentences! {

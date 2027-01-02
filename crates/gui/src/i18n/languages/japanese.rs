@@ -577,6 +577,8 @@ translation! {
     AutoDownloadVideosHint => "届いた動画を自動で保存します。";
     AutoDownloadDocuments => "書類";
     AutoDownloadDocumentsHint => "届いた書類を自動でダウンロードします。";
+    AutoDownloadOwnMedia => "送信したメディアを含める";
+    AutoDownloadOwnMediaHint => "自分が送信した写真、音声、動画、書類も自動で取得します。キャッシュに残り、ダウンロードフォルダーには自動保存されません。";
     AutoDownloadSaveToDownloads => "ダウンロードフォルダーに保存";
     AutoDownloadSaveToDownloadsHint => "新しい写真、音声、動画、書類を届いたときにダウンロードフォルダーへコピーします。";
     QuickReactions => "クイックリアクション";
