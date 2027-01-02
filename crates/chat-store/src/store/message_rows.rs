@@ -193,7 +193,7 @@ pub(super) fn insert_message(
         // If content matches, skip insertion to prevent duplicates
         let content_matches = existing_kind == new.kind
             && existing_text.as_deref() == new.text
-            && existing_proto.as_deref() == new.proto.as_deref()
+            && existing_proto.as_deref() == new.proto
             && existing_codec == new.proto_codec;
 
         if content_matches {
