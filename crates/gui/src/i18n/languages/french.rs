@@ -130,6 +130,8 @@ translation! {
     Next => "Suivant";
     GraphicsMotion => "Graphismes et animations";
     ReduceTransparency => "Réduire la transparence";
+    SystemTitleBar => "Utiliser la barre de titre du système";
+    SystemTitleBarHint => "Elle change au prochain démarrage de Velo.";
     WindowMaterialTitle => "Transparence de la fenêtre";
     MaterialOff => "Désactivée";
     MaterialAcrylic => "Acrylique";

@@ -217,6 +217,8 @@ translation! {
     Next => "التالي";
     GraphicsMotion => "الرسومات والحركة";
     ReduceTransparency => "تقليل الشفافية";
+    SystemTitleBar => "استخدام شريط عنوان النظام";
+    SystemTitleBarHint => "يتغير عند تشغيل Velo في المرة القادمة.";
     WindowMaterialTitle => "شفافية النافذة";
     MaterialOff => "إيقاف";
     MaterialAcrylic => "أكريليك";

@@ -201,6 +201,13 @@ fn entries() -> Vec<(S, &'static str, &'static str)> {
             ),
         ]);
     }
+    if crate::platform::title_bar::OFFERED_BY_SYSTEM {
+        entries.push((
+            S::Language,
+            tr!(SystemTitleBar),
+            "window decorations frame header tiling",
+        ));
+    }
     if crate::winter::season() {
         entries.push((
             S::Appearance,

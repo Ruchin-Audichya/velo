@@ -11,7 +11,7 @@
 //! Not drawn on the web, where the browser owns the frame.
 
 use gpui::{
-    App, Entity, InteractiveElement as _, IntoElement, ParentElement, Styled, div,
+    App, Entity, InteractiveElement as _, IntoElement, ParentElement, Styled, Window, div,
     prelude::FluentBuilder as _,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -21,6 +21,11 @@ use crate::app::WhatsAppApp;
 
 use crate::components::{ProductIcon, parts};
 use crate::theme::{ActiveProductTheme as _, material};
+
+/// Whether Velo draws the strip itself.
+pub fn draws_window_bar(window: &Window, cx: &App) -> bool {
+    !crate::platform::title_bar::drawn_by_system(cx.product().system_title_bar, window)
+}
 
 pub fn render_window_bar(
     chats: bool,

@@ -1084,6 +1084,7 @@ pub(super) fn render_motion(
 ) -> impl IntoElement + use<> {
     let active = settings.draft.motion;
     let toggle = entity.clone();
+    let title_bar = entity.clone();
     group(
         label(crate::tr!(GraphicsMotion), metrics, cx),
         div()
@@ -1103,6 +1104,29 @@ pub(super) fn render_motion(
                         });
                     }),
             )
+            .when(crate::platform::title_bar::OFFERED_BY_SYSTEM, |column| {
+                column.child(
+                    gpui_component::switch::Switch::new("system-title-bar")
+                        .label(crate::tr!(SystemTitleBar))
+                        .accessibility_label(crate::tr!(SystemTitleBar))
+                        .large()
+                        .checked(settings.draft.system_title_bar)
+                        .cursor_pointer()
+                        .on_click(move |system, window, cx| {
+                            title_bar.update(cx, |app, cx| {
+                                app.set_system_title_bar(*system, window, cx)
+                            });
+                        }),
+                )
+            })
+            .when(crate::platform::title_bar::SETTLED_AT_OPENING, |column| {
+                column.child(
+                    div()
+                        .text_size(metrics.text_small())
+                        .text_color(cx.theme().muted_foreground)
+                        .child(crate::tr!(SystemTitleBarHint)),
+                )
+            })
             .child(label(crate::tr!(MotionTitle), metrics, cx))
             .child(div().flex().flex_wrap().gap(metrics.space_md()).children(
                 crate::motion::MotionLevel::ALL.into_iter().map(|level| {

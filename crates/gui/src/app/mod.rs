@@ -6833,11 +6833,8 @@ impl Render for WhatsAppApp {
                     )
                 });
         #[cfg(not(target_family = "wasm"))]
-        let window_bar = Some(crate::components::render_window_bar(
-            connected,
-            cx.entity(),
-            cx,
-        ));
+        let window_bar = crate::components::draws_window_bar(window, cx)
+            .then(|| crate::components::render_window_bar(connected, cx.entity(), cx));
         #[cfg(target_family = "wasm")]
         let window_bar: Option<gpui::Empty> = None;
         // Keep a single cover crop in window coordinates. The cached body,

@@ -130,6 +130,8 @@ translation! {
     Next => "Weiter";
     GraphicsMotion => "Grafik und Bewegung";
     ReduceTransparency => "Transparenz verringern";
+    SystemTitleBar => "Titelleiste des Systems verwenden";
+    SystemTitleBarHint => "Sie ändert sich beim nächsten Start von Velo.";
     WindowMaterialTitle => "Fenstertransparenz";
     MaterialOff => "Aus";
     MaterialAcrylic => "Acryl";

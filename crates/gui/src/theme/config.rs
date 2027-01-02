@@ -81,6 +81,9 @@ pub struct ThemeFile {
     pub motion: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reduce_transparency: Option<bool>,
+    /// Leave the title bar to the system.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub system_title_bar: Option<bool>,
     /// What an ordinary theme's window is made of, by the ids in
     /// [`super::window_material::WindowMaterial`].
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -134,6 +137,7 @@ pub struct ThemeSettings {
     pub quick_reactions: Vec<&'static str>,
     pub motion: crate::motion::MotionLevel,
     pub reduce_transparency: bool,
+    pub system_title_bar: bool,
     pub window_material: WindowMaterial,
     pub see_through: SeeThrough,
     /// The side rail shows labels beside its icons.
@@ -170,6 +174,7 @@ impl Default for ThemeSettings {
             quick_reactions: quick_reactions::USUAL.to_vec(),
             motion: crate::motion::MotionLevel::default(),
             reduce_transparency: false,
+            system_title_bar: false,
             window_material: WindowMaterial::default(),
             see_through: SeeThrough::default(),
             rail_expanded: false,
@@ -410,6 +415,7 @@ impl ThemeSettings {
             quick_reactions,
             motion,
             reduce_transparency: file.reduce_transparency.unwrap_or_default(),
+            system_title_bar: file.system_title_bar.unwrap_or_default(),
             window_material,
             see_through,
             rail_expanded,
@@ -520,6 +526,7 @@ impl ThemeSettings {
             }),
             motion: Some(self.motion.id().to_string()),
             reduce_transparency: self.reduce_transparency.then_some(true),
+            system_title_bar: self.system_title_bar.then_some(true),
             window_material: (self.window_material != WindowMaterial::default())
                 .then(|| self.window_material.id().to_string()),
             see_through: (self.see_through != SeeThrough::default())
@@ -826,6 +833,7 @@ mod tests {
             quick_reactions: vec!["🔥", "🎉"],
             motion: crate::motion::MotionLevel::Expressive,
             reduce_transparency: true,
+            system_title_bar: true,
             window_material: WindowMaterial::MicaAlt,
             see_through: SeeThrough::Everything,
             rail_expanded: true,
@@ -842,6 +850,7 @@ mod tests {
         let json = serde_json::to_string(&settings.to_file()).unwrap();
         let reloaded = parse(&json);
         assert!(reloaded.reduce_transparency);
+        assert!(reloaded.system_title_bar);
         assert_eq!(reloaded.window_material, settings.window_material);
         assert_eq!(reloaded.see_through, settings.see_through);
 
