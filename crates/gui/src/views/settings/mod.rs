@@ -622,6 +622,7 @@ fn description_for(section: SettingsSection) -> Option<&'static str> {
         SettingsSection::Language => crate::tr!(AboutLanguage),
         SettingsSection::Storage => crate::tr!(AboutStorage),
         SettingsSection::Privacy => crate::tr!(AboutPrivacy),
+        SettingsSection::Developer => "MCP setup for contributors",
         SettingsSection::Updates => crate::tr!(AboutUpdates),
         SettingsSection::Advanced => crate::tr!(AboutTroubleshooting),
         SettingsSection::Plugins => match crate::platform::plugins::home() {
@@ -653,12 +654,12 @@ fn icon_for(section: SettingsSection) -> Icon {
         SettingsSection::Language => Icon::new(ProductIcon::Globe),
         SettingsSection::Storage => Icon::new(IconName::HardDrive),
         SettingsSection::Privacy => Icon::new(ProductIcon::Shield),
+        SettingsSection::Advanced | SettingsSection::Developer => Icon::new(ProductIcon::Bug),
         SettingsSection::Shortcuts => Icon::new(ProductIcon::Keyboard),
         SettingsSection::Labs => Icon::new(ProductIcon::Flask),
         SettingsSection::Updates => Icon::new(ProductIcon::Refresh),
         SettingsSection::News => Icon::new(ProductIcon::Sparkle),
         SettingsSection::About => Icon::new(ProductIcon::Heart),
         SettingsSection::Plugins => Icon::new(IconName::LayoutDashboard),
-        SettingsSection::Advanced => Icon::new(ProductIcon::Bug),
     }
 }

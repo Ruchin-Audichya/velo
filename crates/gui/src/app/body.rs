@@ -763,6 +763,7 @@ pub(super) mod tests {
                         SettingsSection::Advanced,
                         &["settings-theme-file-header", "settings-theme-file-actions"][..],
                     ),
+                    (SettingsSection::Developer, &["mcp-guide-control"][..]),
                 ] {
                     visual.update(|_, cx| {
                         app.update(cx, |app, cx| app.set_settings_section(section, cx));

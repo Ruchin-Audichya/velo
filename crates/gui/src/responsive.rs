@@ -474,6 +474,50 @@ impl ResponsiveLayout {
     }
 }
 
+/// Run the production sizing rules without constructing a window or a session.
+/// Keep the entire batch small enough for one pipe write on Windows.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn report_layout() {
+    use crate::theme::metrics::Density;
+    use gpui::{px, size};
+    use std::io::Write as _;
+
+    let mut rows = Vec::new();
+    for font in [12, 16, 24] {
+        let metrics = Metrics::new(font as f32, Density::Comfortable);
+        for width in [320, 375, 480, 768, 1024, 1440] {
+            let viewport = size(px(width as f32), px(900.));
+            let base = ResponsiveLayout::new(viewport, MobilePanel::Chat, metrics);
+            for group in [false, true] {
+                let (layout, avatar) = if group {
+                    (
+                        base.with_sender_avatar(),
+                        metrics.avatar_inline() + metrics.space_md(),
+                    )
+                } else {
+                    (base, Pixels::ZERO)
+                };
+                let room = px(layout.chat_area_width()) - layout.conversation_padding() * 2.;
+                let media = layout.max_media_size().max(layout.max_video_size());
+                let bubble = px(media) + metrics.media_inset() * 2.;
+                let row = bubble + avatar + metrics.space_md() + layout.hover_actions_width();
+                let fits = media > 0. && bubble <= layout.max_bubble_width() && row <= room;
+                rows.push(serde_json::json!([
+                    width,
+                    font,
+                    group,
+                    f32::from(room),
+                    f32::from(row),
+                    media,
+                    fits
+                ]));
+            }
+        }
+    }
+    let report = serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"rows":rows});
+    let _ = writeln!(std::io::stdout().lock(), "{report}");
+}
+
 #[cfg(test)]
 mod sticker_tests {
     use super::*;

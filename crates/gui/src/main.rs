@@ -27,6 +27,12 @@ mod motion;
 #[cfg(windows)]
 mod own_notification;
 mod platform;
+#[cfg(windows)]
+mod qa_app;
+#[cfg(any(windows, test))]
+mod qa_trace;
+#[cfg(not(target_family = "wasm"))]
+mod qa_window;
 mod responsive;
 mod retained_image;
 mod session;
@@ -44,6 +50,23 @@ use gpui_component::Root;
 
 use crate::app::{WhatsAppApp, init_app_bindings};
 
+fn qa_mode() -> bool {
+    static QA: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *QA.get_or_init(|| {
+        let mut args = std::env::args_os().skip(1);
+        cfg!(windows)
+            && args.next().is_some_and(|arg| arg == "--qa-window")
+            && args.next().is_some_and(|arg| arg == "--qa-app")
+    })
+}
+
+fn developer_mode() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        !cfg!(target_family = "wasm") && std::env::args_os().any(|arg| arg == "--developer-mode")
+    })
+}
+
 /// The window, on whatever this was built for.
 ///
 /// On the desktop this is the process entry point. Built for wasm and run
@@ -51,6 +74,27 @@ use crate::app::{WhatsAppApp, init_app_bindings};
 /// function — which is why the platform differences below are `cfg`s inside
 /// it rather than two entry points that would drift.
 fn main() {
+    #[cfg(windows)]
+    if qa_mode() {
+        if qa_app::isolated() {
+            qa_app::record_startup();
+            crate::platform::clocks();
+            crate::platform::watch_for_departure();
+            crate::platform::with_downloaded_fonts(open_the_window);
+        }
+        return;
+    }
+    #[cfg(not(target_family = "wasm"))]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--qa-window")) {
+        qa_window::run();
+        return;
+    }
+    #[cfg(not(target_family = "wasm"))]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--qa-layout")) {
+        // Before migration, settings, network, single-instance handling or account access.
+        responsive::report_layout();
+        return;
+    }
     if crate::platform::pdf::worker() || velo_speech::worker() {
         return;
     }
@@ -106,7 +150,11 @@ fn open_the_window() {
         // Before anything asks for one: a page's text system starts empty and
         // resolving a font it has not been given is a panic, not a fallback.
         crate::platform::fonts(cx);
-        cx.set_app_identity(crate::platform::window_identity::APP_ID, "Velo");
+        if qa_mode() {
+            cx.set_app_identity("Velo.QA", "Velo QA");
+        } else {
+            cx.set_app_identity(crate::platform::window_identity::APP_ID, "Velo");
+        }
         gpui_component::init(cx);
         // Reads ~/.config/velo/theme.json over a preset. Cannot fail: a
         // missing or malformed file resolves to the product default and
@@ -120,6 +168,8 @@ fn open_the_window() {
         // suits this screen is corrected by `window_placement` once the window
         // exists; this only chooses where the first frame appears.
         let remembered = crate::platform::window_state::load(cx);
+        #[cfg(windows)]
+        qa_app::trace("loaded", remembered);
         let window_bounds = remembered.map_or_else(
             || WindowBounds::Windowed(Bounds::centered(None, opening_size(cx), cx)),
             crate::platform::window_state::WindowState::opening_bounds,
@@ -133,6 +183,8 @@ fn open_the_window() {
         place.set(remembered);
         let place_at_quit = place.clone();
         cx.on_app_quit(move |cx| {
+            #[cfg(windows)]
+            qa_app::trace("quit_snapshot", place_at_quit.get());
             if let Some(state) = place_at_quit.get() {
                 crate::platform::window_state::Record::new(state, cx).save();
             }
@@ -155,10 +207,41 @@ fn open_the_window() {
             app_owns_titlebar_drag: true,
             ..Default::default()
         };
-        crate::platform::window_identity::apply(&mut options, cx);
+        if qa_mode() {
+            if let Some(bar) = options.titlebar.as_mut() {
+                bar.title = Some("Velo QA | Dummy account".into());
+            }
+        } else {
+            crate::platform::window_identity::apply(&mut options, cx);
+        }
+        #[cfg(windows)]
+        let observed = place.clone();
+        #[cfg(windows)]
+        let (view_tx, view_rx) = smol::channel::bounded(1);
+        #[cfg(windows)]
+        let (control, events) = qa_mode()
+            .then(crate::session::qa_channel)
+            .map(|(sender, events)| (sender.ui(), events))
+            .unzip();
         let opening = cx.open_window(options, move |window, cx| {
+            #[cfg(windows)]
+            qa_app::sample("before_placement", window);
             crate::platform::window_placement::keep_title_bar_on_screen(window);
+            #[cfg(windows)]
+            qa_app::sample("after_placement", window);
             let view = cx.new(WhatsAppApp::new);
+            #[cfg(windows)]
+            if let Some(events) = events {
+                let _ = view_tx.try_send(view.downgrade());
+                view.update(cx, |app, cx| {
+                    app.set_notification_window(window.window_handle());
+                    app.set_modal_window(window.window_handle());
+                    app.remember_window_place(place, window, cx);
+                    app.qa_events(events, cx);
+                    app.load_qa_chats(cx);
+                });
+                return cx.new(|cx| Root::new(view, window, cx));
+            }
             let unsent = view.downgrade();
             cx.on_app_quit(move |cx| {
                 let _ = unsent.update(cx, |app, cx| {
@@ -221,7 +304,19 @@ fn open_the_window() {
             match opening.await {
                 // When the tray starts Velo, the daemon is not the active
                 // application. Bring the new window forward once it exists.
-                Ok(_) => cx.update(|cx| cx.activate(true)),
+                Ok(_handle) => {
+                    cx.update(|cx| cx.activate(true));
+                    #[cfg(windows)]
+                    if let Some(sender) = control {
+                        let handle = _handle.into();
+                        let Ok(view) = view_rx.try_recv() else {
+                            cx.update(|cx| cx.quit());
+                            return;
+                        };
+                        let ui = qa_app::Ui::new(view);
+                        qa_app::serve(handle, cx, remembered, observed, sender, ui).await;
+                    }
+                }
                 Err(error) => {
                     log::error!("Failed to open main window: {error}");
                     cx.update(|cx| cx.quit());

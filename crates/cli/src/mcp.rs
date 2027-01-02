@@ -2,7 +2,8 @@
 //! client) can read and send WhatsApp messages through the daemon the way the
 //! Chrome extension lets it use a browser.
 //!
-//! Every tool is one of this binary's own `--json` commands, run as a child
+//! Contributor profiles use separate handlers without access to these tools.
+//! Each original tool is one of this binary's own `--json` commands, run as a child
 //! process. Nothing about the protocol, the account or the daemon is written a
 //! second time here: what a tool can do is exactly what the CLI can, with the
 //! same refusals, and a fix to a command is a fix to its tool.
@@ -20,6 +21,9 @@ use std::io::{BufRead as _, Write as _};
 use std::process::{Command, ExitCode};
 
 use serde_json::{Value, json};
+
+mod contributor;
+pub use contributor::{developer, qa, qa_app};
 
 const PROTOCOL: &str = "2024-11-05";
 
@@ -351,22 +355,38 @@ fn handle(request: &Value, tools: &[Tool], options: &ServeOptions) -> Option<Val
 /// Serve MCP on stdin/stdout until the client closes stdin.
 pub fn serve(options: &ServeOptions) -> ExitCode {
     let tools = tools();
+    serve_stdio(|request| handle(request, &tools, options))
+}
+
+fn serve_stdio(mut dispatch: impl FnMut(&Value) -> Option<Value>) -> ExitCode {
     let stdin = std::io::stdin();
+    let mut input = stdin.lock();
     let mut stdout = std::io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else {
-            break;
+    // Bound memory even when a client never terminates its frame.
+    const MAX_FRAME: u64 = 1024 * 1024;
+    let mut line = Vec::new();
+    loop {
+        use std::io::Read as _;
+
+        line.clear();
+        let mut frame = input.by_ref().take(MAX_FRAME + 1);
+        let Ok(size) = frame.read_until(b'\n', &mut line) else {
+            return ExitCode::FAILURE;
         };
-        if line.trim().is_empty() {
+        if size == 0 {
+            break;
+        }
+        if size as u64 > MAX_FRAME {
+            let error = failure(&Value::Null, -32600, "MCP frame exceeds 1 MiB");
+            let _ = writeln!(stdout, "{error}");
+            return ExitCode::FAILURE;
+        }
+        if line.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(request) => handle(&request, &tools, options),
-            Err(error) => Some(failure(
-                &Value::Null,
-                -32700,
-                &format!("parse error: {error}"),
-            )),
+        let reply = match serde_json::from_slice::<Value>(&line) {
+            Ok(request) => dispatch(&request),
+            Err(_) => Some(failure(&Value::Null, -32700, "invalid JSON")),
         };
         if let Some(reply) = reply
             && (writeln!(stdout, "{reply}").is_err() || stdout.flush().is_err())

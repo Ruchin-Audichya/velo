@@ -31,6 +31,7 @@ pub enum SettingsSection {
     Language,
     Storage,
     Privacy,
+    Developer,
     Shortcuts,
     /// Experiments, with Plugins reached from inside.
     Labs,
@@ -60,7 +61,13 @@ impl SettingsSection {
             Self::Privacy,
             Self::Shortcuts,
         ],
-        &[Self::Labs, Self::Updates, Self::News, Self::About],
+        &[
+            Self::Labs,
+            Self::Updates,
+            Self::News,
+            Self::About,
+            Self::Developer,
+        ],
     ];
 
     /// Every section there is a way to, in the order they are listed.
@@ -76,6 +83,7 @@ impl SettingsSection {
     /// its server.
     pub fn offered(self) -> bool {
         match self {
+            Self::Developer => crate::developer_mode(),
             Self::Updates | Self::News => !cfg!(target_family = "wasm"),
             _ => true,
         }
@@ -101,6 +109,7 @@ impl SettingsSection {
             Self::Language => crate::tr!(SettingsLanguage),
             Self::Storage => crate::tr!(SettingsStorage),
             Self::Privacy => crate::tr!(SettingsPrivacy),
+            Self::Developer => "Developer Tools",
             Self::Shortcuts => crate::tr!(SettingsShortcuts),
             Self::Labs => "Velo Labs",
             Self::Updates => crate::tr!(SettingsUpdates),
@@ -122,6 +131,7 @@ impl SettingsSection {
             Self::Language => "language",
             Self::Storage => "storage",
             Self::Privacy => "privacy",
+            Self::Developer => "developer",
             Self::Shortcuts => "shortcuts",
             Self::Labs => "labs",
             Self::Updates => "updates",

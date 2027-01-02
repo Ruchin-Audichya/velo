@@ -192,6 +192,8 @@ Run `target/release/velo` or `target\release\velo.exe` with the daemon beside it
 
 ## Community
 
+Contributors can [set up Velo MCP](docs/developer-mcp.md) to replay a failed download with fake chats or check message widths without signing into WhatsApp.
+
 **What takes too many clicks in your daily chats?** [Tell us in Discussions](https://github.com/Ruchin-Audichya/velo/discussions) or [report a bug](https://github.com/Ruchin-Audichya/velo/issues/new/choose) with your version, platform and steps using fictional data. Keep QR codes, phone numbers and real messages private. For security issues, follow [SECURITY.md](SECURITY.md).
 
 If Velo is useful to you, [star the repository](https://github.com/Ruchin-Audichya/velo) or help with a keyboard shortcut, a translation or a reproducible test. We’re working toward **1,000 stars**.

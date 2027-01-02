@@ -134,6 +134,8 @@ impl Record {
 
     /// Remember it for the next launch. Writes only what is new.
     pub fn save(self) {
+        #[cfg(windows)]
+        crate::qa_app::trace("save_requested", Some(self.state));
         imp::update(|stored| stored.remember(self.state, &self.screens));
     }
 }
@@ -274,12 +276,16 @@ impl Stored {
         if let Some((place, state)) = known
             && let Some(screen) = place.screen(state, screens)
         {
+            #[cfg(windows)]
+            crate::qa_app::trace("matched_screen_set", Some(state));
             return Some(WindowState {
                 display: OPENS_ON_A_NAMED_SCREEN.then_some(screen.id),
                 ..state
             });
         }
         let state = self.last.state()?;
+        #[cfg(windows)]
+        crate::qa_app::trace("fallback_placement", Some(state));
         let screen = self
             .last
             .screen(state, screens)
@@ -453,14 +459,27 @@ mod imp {
         let before = load();
         let mut stored = before.clone().unwrap_or_default();
         change(&mut stored);
+        #[cfg(windows)]
+        if crate::qa_mode() {
+            crate::qa_app::trace("save_locked", stored.last.state());
+        }
         if before.as_ref() == Some(&stored) {
+            #[cfg(windows)]
+            crate::qa_app::trace("unchanged", None);
             return;
         }
         let Ok(document) = serde_json::to_string(&stored) else {
             return;
         };
         if let Err(error) = crate::platform::prefs::replace_document(&path, &document) {
+            #[cfg(windows)]
+            crate::qa_app::trace("write_failed", None);
             log::warn!("could not save window placement: {error}");
+        } else {
+            #[cfg(windows)]
+            if crate::qa_mode() {
+                crate::qa_app::trace("written", stored.last.state());
+            }
         }
     }
 }
@@ -511,6 +530,19 @@ mod tests {
 
     fn reread(stored: &Stored) -> Stored {
         serde_json::from_str(&serde_json::to_string(stored).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn qa_restart_selects_the_last_write_for_the_same_screen() {
+        let mut stored = Stored::default();
+        let normal = state(230., 150., 890., 610., false);
+        let enlarged = state(230., 150., 890., 610., true);
+        for place in [normal, enlarged, normal] {
+            stored.remember(place, &[wide()]);
+            let loaded = reread(&stored).place_on(&[wide()]).unwrap();
+            assert_eq!(loaded.bounds, place.bounds);
+            assert_eq!(loaded.maximized, place.maximized);
+        }
     }
 
     #[test]

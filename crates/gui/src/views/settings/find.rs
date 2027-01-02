@@ -201,6 +201,13 @@ fn entries() -> Vec<(S, &'static str, &'static str)> {
             ),
         ]);
     }
+    if S::Developer.offered() {
+        entries.push((
+            S::Developer,
+            S::Developer.label(),
+            "mcp qa testing assistant codex claude opencode",
+        ));
+    }
     if crate::winter::season() {
         entries.push((
             S::Appearance,
@@ -350,6 +357,12 @@ mod tests {
 
     fn titles(query: &str) -> Vec<Found> {
         search(query)
+    }
+
+    #[test]
+    fn developer_tools_are_hidden_on_a_normal_launch() {
+        assert!(!SettingsSection::Developer.offered());
+        assert!(search("mcp").is_empty());
     }
 
     #[test]

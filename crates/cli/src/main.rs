@@ -208,14 +208,38 @@ fn main() -> ExitCode {
     // Validate global account/read-only options above before serving MCP so
     // an invalid profile fails immediately and tool subprocesses inherit them.
     if let Commands::Mcp(ref mcp) = command
+        && mcp.app
+    {
+        if !cfg!(windows)
+            || !mcp.serve
+            || mcp.live
+            || mcp.gui
+            || mcp.layout
+            || mcp.profile.as_deref() != Some("qa")
+        {
+            eprintln!("Use mcp --serve --profile qa --app on Windows");
+            return ExitCode::from(2);
+        }
+        return mcp::qa_app();
+    }
+    if let Commands::Mcp(ref mcp) = command
         && mcp.serve
     {
-        return mcp::serve(&mcp::ServeOptions {
+        let options = mcp::ServeOptions {
             read_only: cli.read_only,
             account,
             local_account,
             socket: cli.socket,
-        });
+        };
+        return match (mcp.profile.as_deref(), mcp.live, mcp.layout || mcp.gui) {
+            (None, false, false) => mcp::serve(&options),
+            (Some("developer"), live, false) => mcp::developer(&options, live),
+            (Some("qa"), false, layout) => mcp::qa(layout, mcp.gui),
+            _ => {
+                eprintln!("Use --profile developer [--live] or --profile qa [--layout] [--gui]");
+                ExitCode::from(2)
+            }
+        };
     }
 
     // Connect, starting the daemon beside this binary when nothing is

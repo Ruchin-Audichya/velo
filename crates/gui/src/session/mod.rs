@@ -101,6 +101,23 @@ use velo_ipc::{
 
 pub use self::sink::Events;
 use self::sink::{ReaderSink, UiSink};
+#[cfg(any(windows, all(test, not(target_family = "wasm"))))]
+pub(crate) use self::sink::{UiSink as QaControl, channel as qa_channel};
+
+#[cfg(all(test, not(target_family = "wasm")))]
+#[test]
+fn qa_control_events_arrive_in_order_without_a_daemon() {
+    let (sender, mut events) = qa_channel();
+    let control: QaControl = sender.ui();
+    assert!(control.try_send(FromDaemon::ShowWindow).is_ok());
+    assert!(control.try_send(FromDaemon::HideWindow).is_ok());
+    assert!(control.try_send(FromDaemon::Quit).is_ok());
+    drop(control);
+    drop(sender);
+    assert!(matches!(events.try_recv(), Ok(FromDaemon::ShowWindow)));
+    assert!(matches!(events.try_recv(), Ok(FromDaemon::HideWindow)));
+    assert!(matches!(events.try_recv(), Ok(FromDaemon::Quit)));
+}
 
 /// What this account occupies on disk, as the daemon measured it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

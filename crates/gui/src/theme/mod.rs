@@ -314,6 +314,11 @@ pub fn init(cx: &mut App) {
     install_resolved(settings, 1.0, loaded_at, cx);
 }
 
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn init_qa(cx: &mut App) {
+    install_resolved(ThemeSettings::default(), 1.0, None, cx);
+}
+
 /// Install a resolved theme, replacing whatever is active.
 ///
 /// Used by startup, by the Settings editor, and by [`reload_if_changed`]. The

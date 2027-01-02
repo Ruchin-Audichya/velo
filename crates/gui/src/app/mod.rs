@@ -59,6 +59,10 @@ pub(crate) mod people;
 mod plugins_ctl;
 pub(crate) mod poll_composer;
 pub(crate) mod poll_votes;
+#[cfg(any(windows, test))]
+mod qa_chats;
+#[cfg(any(windows, test))]
+mod qa_controls;
 pub(crate) mod quick_reactions;
 pub(crate) mod reaction_stickers;
 pub(crate) mod reactors;
@@ -2003,6 +2007,8 @@ impl WhatsAppApp {
                     // the daemon drops behind it rather than waiting to be
                     // raised again.
                     FromDaemon::HideWindow | FromDaemon::Quit => {
+                        #[cfg(windows)]
+                        crate::qa_app::trace("gui_exit_event", None);
                         cx.update(crate::platform::leave);
                         Ok(())
                     }
@@ -2019,7 +2025,7 @@ impl WhatsAppApp {
     pub fn new(cx: &mut Context<Self>) -> Self {
         // A quiet look for a newer Velo once the window has settled: well
         // after startup, so it never competes with the first paint or sync.
-        if !cfg!(test) && crate::updates::SUPPORTED {
+        if !cfg!(test) && !crate::qa_mode() && crate::updates::SUPPORTED {
             cx.spawn(async move |entity: WeakEntity<Self>, cx| {
                 crate::platform::sleep(std::time::Duration::from_secs(20)).await;
                 // A desktop client may stay in the tray for days. Keep a
@@ -2043,7 +2049,7 @@ impl WhatsAppApp {
             .detach();
         }
         // Downloads older than the cache keeps, cleared off the UI thread.
-        if !cfg!(test) && crate::platform::download::SAVES_OFF_THREAD {
+        if !cfg!(test) && !crate::qa_mode() && crate::platform::download::SAVES_OFF_THREAD {
             cx.background_spawn(async { crate::platform::download::prune_cache() })
                 .detach();
         }
@@ -3364,6 +3370,8 @@ impl WhatsAppApp {
         cx: &mut Context<Self>,
     ) {
         if let Some(place) = WindowState::of(window, cx) {
+            #[cfg(windows)]
+            crate::qa_app::trace("initial_observation", Some(place));
             shared.set(Some(place));
         }
         self.window_place_observer =
@@ -3375,11 +3383,15 @@ impl WhatsAppApp {
                 if shared.replace(Some(place)) == Some(place) {
                     return;
                 }
+                #[cfg(windows)]
+                crate::qa_app::trace("bounds_changed", Some(place));
                 app.window_place_save = Some(cx.spawn_in(window, async move |_, cx| {
                     crate::platform::sleep(window_state::SETTLE).await;
                     let record = cx.update(|window, cx| {
-                        WindowState::of(window, cx)
-                            .map(|place| window_state::Record::new(place, cx))
+                        let current = WindowState::of(window, cx);
+                        #[cfg(windows)]
+                        crate::qa_app::trace("timer_snapshot", current);
+                        current.map(|place| window_state::Record::new(place, cx))
                     });
                     if let Ok(Some(record)) = record {
                         cx.background_spawn(async move { record.save() }).await;
@@ -4726,6 +4738,9 @@ impl WhatsAppApp {
     }
 
     pub fn retry_connection(&mut self, cx: &mut Context<Self>) {
+        if crate::qa_mode() {
+            return;
+        }
         self.reconnect(false, cx);
     }
 

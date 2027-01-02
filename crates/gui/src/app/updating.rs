@@ -8,6 +8,9 @@ impl WhatsAppApp {
     /// hears the answer either way; the check Velo makes by itself speaks only
     /// when there is something to install.
     pub fn check_for_updates(&mut self, asked: bool, cx: &mut Context<Self>) {
+        if crate::qa_mode() {
+            return;
+        }
         if matches!(
             self.update,
             UpdateState::Checking | UpdateState::Installing(_)

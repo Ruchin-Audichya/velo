@@ -43,6 +43,7 @@ pub fn render(
         SettingsSection::Language => general::language(settings, entity, metrics, cx),
         SettingsSection::Storage => storage(app, entity, metrics, cx),
         SettingsSection::Privacy => privacy(entity, metrics, cx),
+        SettingsSection::Developer => developer_setup(entity, metrics, cx),
         SettingsSection::Shortcuts => general::shortcuts(metrics, cx),
         SettingsSection::Labs => super::labs::render(app, entity, metrics, cx),
         SettingsSection::Updates => general::updates(app, entity, metrics, cx),
@@ -822,6 +823,126 @@ fn help_improve(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> AnyE
     }
     group(
         label(crate::tr!(HelpImprove), metrics, cx),
+        setting_card(rows, metrics, cx),
+        metrics,
+    )
+    .into_any_element()
+}
+
+fn developer_setup(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> AnyElement {
+    use crate::app::notices::Tone;
+
+    let mut rows = Vec::new();
+    let guide_owner = entity.clone();
+    {
+        let cli = format!("velo-cli{}", std::env::consts::EXE_SUFFIX);
+        let path = std::env::current_exe()
+            .map(|exe| exe.with_file_name(&cli))
+            .ok()
+            .filter(|path| path.is_file());
+        let command = path
+            .as_ref()
+            .map_or(cli, |path| path.to_string_lossy().into_owned());
+        let status = if path.is_some() {
+            "CLI found beside Velo. Your AI app starts and stops the connection."
+        } else {
+            "CLI missing beside Velo. Install velo-cli or edit the copied path."
+        };
+        rows.push(setting_row(
+            "Setup guide",
+            Some(status),
+            div().debug_selector(|| "mcp-guide-control".into()).child(
+                on_card(Button::new("mcp-guide"), cx)
+                    .small()
+                    .label("Copy guide")
+                    .on_click(move |_, _, cx| {
+                        let guide = include_str!(concat!(
+                            env!("CARGO_MANIFEST_DIR"),
+                            "/../../docs/developer-mcp.md"
+                        ));
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(guide.into()));
+                        guide_owner.update(cx, |app, cx| {
+                            app.notify_user("Setup guide copied to clipboard", Tone::Info, cx);
+                        });
+                    }),
+            ),
+            metrics,
+            cx,
+        ));
+        for (id, title, hint, profile, flag) in [
+            (
+                "mcp-qa",
+                "Offline QA",
+                "Try fake chats and downloads.",
+                "qa",
+                "",
+            ),
+            (
+                "mcp-layout",
+                "Layout tests",
+                "Use the matching Velo app to check message widths.",
+                "qa",
+                "--layout",
+            ),
+            (
+                "mcp-gui",
+                "Test window",
+                "Control a synthetic window. Captures can reach your AI app.",
+                "qa",
+                "--gui",
+            ),
+            (
+                "mcp-app",
+                "Full application QA",
+                "Open Velo with dummy chats. Screenshots can reach your AI app.",
+                "qa",
+                "--app",
+            ),
+            (
+                "mcp-dev",
+                "Diagnostics",
+                "Inspect the CLI and its recent tool calls.",
+                "developer",
+                "",
+            ),
+            (
+                "mcp-live",
+                "Live diagnostics",
+                "Share connection status and cache size with your AI app.",
+                "developer",
+                "--live",
+            ),
+        ] {
+            if flag == "--app" && !cfg!(windows) {
+                continue;
+            }
+            let owner = entity.clone();
+            let mut args = vec!["mcp", "--serve", "--profile", profile];
+            if !flag.is_empty() {
+                args.push(flag);
+            }
+            let config = serde_json::json!({
+                "mcpServers": {"velo": {"command": command, "args":args}}
+            });
+            rows.push(setting_row(
+                title,
+                Some(hint),
+                on_card(Button::new(id), cx)
+                    .small()
+                    .label("Copy JSON")
+                    .on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(config.to_string()));
+                        owner.update(cx, |app, cx| {
+                            app.notify_user("Configuration copied to clipboard", Tone::Info, cx);
+                        });
+                    }),
+                metrics,
+                cx,
+            ));
+        }
+    }
+    group(
+        label("MCP setup", metrics, cx),
         setting_card(rows, metrics, cx),
         metrics,
     )
