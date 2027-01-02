@@ -8,7 +8,9 @@ use std::time::Duration;
 use gpui::{AnyWindowHandle, AsyncApp, Window, px, size};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde_json::{Value, json};
-use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
+use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+use windows_sys::Win32::System::Threading::{GetStartupInfoW, STARTF_USESHOWWINDOW, STARTUPINFOW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SW_MAXIMIZE, SW_MINIMIZE,
     SW_RESTORE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindowAsync, WM_CLOSE,
@@ -19,24 +21,44 @@ use crate::qa_window::{capture, read_action, write_reply};
 use crate::session::{FromDaemon, QaControl};
 
 static LAST_CHANGE: AtomicI64 = AtomicI64::new(0);
+static STARTUP: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+
+pub(crate) fn record_startup() {
+    // SAFETY: this output buffer contains only integers and raw pointers.
+    let mut info: STARTUPINFOW = unsafe { std::mem::zeroed() };
+    // SAFETY: Windows populates a full writable structure for this process.
+    // Never serialize handles, desktop names, command lines or environment.
+    unsafe { GetStartupInfoW(&mut info) };
+    let explicit = info.dwFlags & STARTF_USESHOWWINDOW != 0;
+    let show = explicit.then_some(info.wShowWindow);
+    let startup = json!({"use_show_window":explicit,"show_window":show});
+    record("windows_startup", startup.clone());
+    let _ = STARTUP.set(startup);
+}
 
 // The parent rotates this file only between processes. The file contains
 // window measurements only, never app events, chat contents or user paths.
 fn record(event: &str, value: Value) {
-    static COUNT: Mutex<u32> = Mutex::new(0);
-    let mut seq = COUNT.lock().unwrap_or_else(|e| e.into_inner());
-    if *seq >= 256 {
-        return;
-    }
-    *seq += 1;
+    static ROWS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+    let mut rows = ROWS.lock().unwrap_or_else(|e| e.into_inner());
     let ms = wacore::time::now_millis();
-    let row = json!({"seq":*seq,"ms":ms,"event":event,"value":value});
+    let compacted = crate::qa_trace::push(&mut rows, ms, event, value);
     let Some(root) = std::env::var_os("LOCALAPPDATA") else {
         return;
     };
     let path = std::path::PathBuf::from(root).join("qa-window.jsonl");
+    if compacted {
+        let mut bytes = Vec::new();
+        for row in rows.iter() {
+            let _ = writeln!(bytes, "{row}");
+        }
+        let _ = std::fs::write(path, bytes);
+        return;
+    }
     let mut options = std::fs::OpenOptions::new();
-    if let Ok(mut file) = options.create(true).append(true).open(path) {
+    if let Some(row) = rows.last()
+        && let Ok(mut file) = options.create(true).append(true).open(path)
+    {
         let _ = writeln!(file, "{row}");
     }
 }
@@ -99,7 +121,13 @@ fn measure(window: &Window) -> Option<Value> {
         if GetWindowRect(hwnd, &mut rect) == 0 {
             return None;
         }
+        let mut origin = POINT::default();
+        let client = (ClientToScreen(hwnd, &mut origin) != 0).then(|| {
+            json!({"x":origin.x as f32 / scale,"y":origin.y as f32 / scale})
+        });
         Some(json!({
+            "client_origin":client,"position_reference":"outer_frame",
+            "size_reference":"client_viewport","units":"logical_pixels",
             "x":rect.left as f32 / scale,"y":rect.top as f32 / scale,
             "width":f32::from(viewport.width),"height":f32::from(viewport.height),
             "outer_width":(rect.right - rect.left) as f32 / scale,
@@ -203,7 +231,7 @@ pub(crate) async fn serve(
                 continue;
             }
             let mut previous = before.clone();
-            let interval = if quick { 5 } else { 50 };
+            let interval = if quick { 1 } else { 50 };
             for _ in 0..(2000 / interval) {
                 crate::platform::sleep(Duration::from_millis(interval)).await;
                 let Ok(Some(now)) = handle.update(cx, |_, window, _| measure(window)) else {
@@ -226,6 +254,7 @@ pub(crate) async fn serve(
             state["loaded"] = placement(loaded);
             state["remembered"] = placement(observed.get());
             state["qa_app"] = json!(true);
+            state["windows_startup"] = STARTUP.get()?.clone();
             state["observed_change"] = json!(changed);
             let last = LAST_CHANGE.load(Ordering::Relaxed);
             if last != 0 {

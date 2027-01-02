@@ -92,6 +92,17 @@ impl Profile {
                 add("start_qa_tray", "Show a separate Windows QA tray icon.");
                 add("get_qa_tray_status", "Read tray and last menu action.");
                 add("get_window_trace", "Read current and prior QA timelines.");
+                tools.push(json!({
+                    "name":"compare_window_launches",
+                    "description":"With QA closed and placement saved, launch disposable copies with direct, normal and maximized Windows startup instructions. Compare startup and disk state. Does not invoke Explorer.",
+                    "inputSchema":{"type":"object","additionalProperties":false,"properties":{}}
+                }));
+                tools.push(json!({
+                    "name":"launch_qa_with_mode",
+                    "description":"Launch the closed QA app with a Windows show mode. Uses this session's saved placement.",
+                    "inputSchema":{"type":"object","additionalProperties":false,"required":["mode"],
+                        "properties":{"mode":{"type":"string","enum":["direct","normal","maximized"]}}}
+                }));
                 tools.extend(gui::geometry_tools());
                 tools.push(json!({
                     "name":"qa_tray_action",
@@ -211,6 +222,7 @@ fn run(mut profile: Profile) -> ExitCode {
                     "test_window_restarts" | "test_save_order" => 2,
                     "set_test_fault" | "replay_actions" => 1,
                     "perform_test_action" | "qa_tray_action" => 1,
+                    "launch_qa_with_mode" => 1,
                     _ => 0,
                 };
                 if args.as_object().is_none_or(|obj| obj.len() != expected) {

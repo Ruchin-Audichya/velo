@@ -122,7 +122,8 @@ impl Host {
             if initial["minimized"] == true {
                 return Err("restore_before_test");
             }
-            let first = self.gui.toggle(initial["maximized"] == false, false)?;
+            let quick = delay < 150;
+            let first = self.gui.toggle(initial["maximized"] == false, quick)?;
             let age = first["since_change_ms"].as_u64().ok_or("no_bounds_event")?;
             std::thread::sleep(Duration::from_millis(delay.saturating_sub(age)));
             let before = if reverse {
@@ -175,7 +176,10 @@ impl Host {
                 [last, prior] if reverse => Some(last - prior),
                 _ => None,
             };
+            let actual = if reverse { gap } else { elapsed };
+            let under_100 = actual.map(|ms| (0..100).contains(&ms));
             runs.push(json!({
+                "delay_observed_ms":actual,"under_100_ms":under_100,
                 "first_change":first,"before":before,"saved_at_exit":exit["saved"],
                 "last_two_bounds_gap_ms":gap,
                 "geometry_matches_within_1px":geometry,"opening":opened,

@@ -50,7 +50,7 @@ impl Bridge {
             return Ok(json!({"closed":true}));
         }
         if self.worker.is_none() {
-            self.worker = Some(Worker::start(None)?);
+            self.worker = Some(Worker::start(None, Launch::Direct)?);
         }
         let worker = self.worker.as_mut().ok_or("window_unavailable")?;
         let response = worker.request(action);
@@ -58,6 +58,32 @@ impl Bridge {
             self.worker = None;
         }
         response
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Launch {
+    Direct,
+    Normal,
+    Maximized,
+}
+
+impl Launch {
+    fn parse(mode: &Value) -> std::result::Result<Self, &'static str> {
+        match mode.as_str() {
+            Some("direct") => Ok(Self::Direct),
+            Some("normal") => Ok(Self::Normal),
+            Some("maximized") => Ok(Self::Maximized),
+            _ => Err("invalid_launch_mode"),
+        }
+    }
+
+    fn show(self) -> Option<u16> {
+        match self {
+            Self::Direct => None,
+            Self::Normal => Some(1),
+            Self::Maximized => Some(3),
+        }
     }
 }
 
@@ -74,11 +100,26 @@ impl Drop for Worker {
 }
 
 impl Worker {
-    fn start(root: Option<&std::path::Path>) -> std::result::Result<Self, &'static str> {
+    fn start(
+        root: Option<&std::path::Path>,
+        mode: Launch,
+    ) -> std::result::Result<Self, &'static str> {
         let exe = std::env::current_exe()
             .map_err(|_| "cli_path_unavailable")?
             .with_file_name(format!("velo{}", std::env::consts::EXE_SUFFIX));
         let mut command = Command::new(exe);
+        if let Some(show) = mode.show() {
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt as _;
+                command.show_window(show);
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = show;
+                return Err("windows_required");
+            }
+        }
         if let Some(root) = root {
             // Older preview builds must enter preview, never ordinary startup.
             command.args(["--qa-window", "--qa-app"]);
@@ -168,6 +209,52 @@ pub(super) struct Application {
 }
 
 impl Application {
+    fn profile() -> std::result::Result<tempfile::TempDir, &'static str> {
+        tempfile::Builder::new()
+            .prefix("velo-qa-")
+            .tempdir()
+            .map_err(|_| "profile_creation_failed")
+    }
+
+    fn compare(&self) -> Result {
+        let seed = self.saved()?;
+        if !seed["maximized"].is_boolean() {
+            return Err("save_qa_placement_first");
+        }
+        let mut runs = Vec::new();
+        for mode in ["direct", "normal", "maximized"] {
+            let root = Self::profile()?;
+            let dir = root.path().join("velo");
+            std::fs::create_dir(&dir).map_err(|_| "profile_creation_failed")?;
+            let bytes = serde_json::to_vec(&seed).map_err(|_| "invalid_state")?;
+            std::fs::write(dir.join("window.json"), bytes).map_err(|_| "seed_failed")?;
+            let mut trial = Self {
+                root: Some(root),
+                ..Self::default()
+            };
+            let args = json!({"mode":mode});
+            let opened = trial.call("launch_qa_with_mode", &args)?;
+            std::thread::sleep(Duration::from_millis(1500));
+            let after = trial.request("state")?;
+            let saved = trial.saved()?;
+            let exit = trial.stop("tray_quit")?;
+            let expected = Launch::parse(&args["mode"])?.show();
+            let startup = &opened["windows_startup"];
+            let verified = startup["use_show_window"] == expected.is_some()
+                && startup["show_window"] == json!(expected);
+            let same = seed["maximized"] == after["maximized"];
+            runs.push(json!({
+                "mode":mode,"initial":opened,"after":after,"disk_before_quit":saved,
+                "startup_instruction_verified":verified,
+                "disk_changed_before_quit":saved != seed,
+                "disk_changed_after_quit":exit["saved"] != seed,
+                "disk_after_quit":exit["saved"],"maximized_matches_seed":same,
+                "trace":trial.timeline()
+            }));
+        }
+        Ok(json!({"baseline":seed,"runs":runs,"launcher":"CreateProcess"}))
+    }
+
     #[cfg(windows)]
     pub(super) fn toggle(&mut self, maximize: bool, quick: bool) -> Result {
         let action = if maximize { "maximize" } else { "restore" };
@@ -192,7 +279,7 @@ impl Application {
         let Ok(file) = std::fs::File::open(root.path().join("qa-window.jsonl")) else {
             return Vec::new();
         };
-        BufReader::new(file.take(256 * 1024))
+        BufReader::new(file.take(1024 * 1024))
             .lines()
             .map_while(std::result::Result::ok)
             .filter_map(|line| serde_json::from_str(&line).ok())
@@ -272,6 +359,9 @@ impl Application {
 
     pub(super) fn call(&mut self, name: &str, args: &Value) -> Result {
         let running = self.running()?;
+        if running && matches!(name, "compare_window_launches" | "launch_qa_with_mode") {
+            return Err("close_qa_app_first");
+        }
         match name {
             "get_app_status" => Ok(json!({"running":running,"synthetic":true})),
             "get_window_trace" => {
@@ -287,16 +377,18 @@ impl Application {
                 }
                 Ok(json!({"reset":true}))
             }
-            "launch_qa_app" | "reopen_window" | "restart_qa_app" => {
+            "compare_window_launches" => self.compare(),
+            "launch_qa_app" | "reopen_window" | "restart_qa_app" | "launch_qa_with_mode" => {
+                let mode = if name == "launch_qa_with_mode" {
+                    Launch::parse(&args["mode"])?
+                } else {
+                    Launch::Direct
+                };
                 if running && name == "restart_qa_app" {
                     self.stop("quit")?;
                 }
                 if self.root.is_none() {
-                    let root = tempfile::Builder::new()
-                        .prefix("velo-qa-")
-                        .tempdir()
-                        .map_err(|_| "profile_creation_failed")?;
-                    self.root = Some(root);
+                    self.root = Some(Self::profile()?);
                 }
                 let saved = self.saved()?;
                 if self.worker.is_none() {
@@ -304,7 +396,7 @@ impl Application {
                     self.prior = self.timeline();
                     let path = root.path().join("qa-window.jsonl");
                     std::fs::File::create(path).map_err(|_| "trace_reset_failed")?;
-                    self.worker = Some(Worker::start(Some(root.path()))?);
+                    self.worker = Some(Worker::start(Some(root.path()), mode)?);
                 }
                 let mut result = self.request("state")?;
                 result["saved_before_request"] = saved;
@@ -337,5 +429,28 @@ impl Application {
             }
             _ => Err("unsupported_tool"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_explicit_launches_set_a_windows_show_command() {
+        assert_eq!(Launch::Direct.show(), None);
+        assert_eq!(Launch::Normal.show(), Some(1));
+        assert_eq!(Launch::Maximized.show(), Some(3));
+        assert!(Launch::parse(&json!("hidden")).is_err());
+        assert!(Launch::parse(&json!(1)).is_err());
+    }
+
+    #[test]
+    fn comparison_requires_a_saved_qa_placement() {
+        let mut app = Application::default();
+        let result = app.call("compare_window_launches", &json!({}));
+        assert_eq!(result, Err("save_qa_placement_first"));
+        assert!(app.worker.is_none());
+        assert!(app.root.is_none());
     }
 }

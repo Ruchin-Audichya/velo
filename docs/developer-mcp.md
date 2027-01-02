@@ -280,6 +280,18 @@ For repeated checks, ask Codex to run `test_window_restarts` with one to three c
 
 Hide exits the QA window and leaves the tray running. Open starts it again with the same preferences. Quit closes both. The MCP connection remains available. The older `quit_qa_app` command calls the GUI exit handler directly.
 
+#### Compare Windows launch instructions
+
+Ask your assistant to maximize the QA window and quit it. Check that `inspect_saved_window_state` reports `maximized: true`. Leave the QA window closed and run `compare_window_launches` in the same session.
+
+The test copies your saved QA placement into three temporary profiles. Direct leaves the Windows show instruction unset. Normal requests a regular window and Maximized requests a maximized one. This tests how Velo responds to those instructions without opening File Explorer. The original QA profile stays unchanged.
+
+Check `startup_instruction_verified` for each run. Compare the first measurement with the one taken 1.5 seconds later. The report includes the saved placement before and after quitting each copy. To try one launch in your current profile, use `launch_qa_with_mode` with `mode` set to `direct`, `normal` or `maximized`. That launch can update your QA preferences.
+
+Window coordinates refer to the outer frame. The width and height describe the usable interior. Look at `client_origin` for the interior position. All measurements use logical pixels.
+
+Long traces keep the opening events and recent activity. Sequence gaps and `omitted_before` indicate removed readings. For a fast restart, request a delay of 0 ms and check `delay_observed_ms`. Only count a sub-100 ms test when `under_100_ms` is true. For the save-order test this measures the gap between changes. Check `quit_after_bounds_ms` separately for the last change to Quit.
+
 ## 7. Investigate an issue or review a change
 
 Velo MCP does not fetch GitHub issues or read your local repository. When you paste an issue or PR link, your assistant uses its own GitHub integration or repository tools to read it. If it cannot open a link, paste the steps and expected behavior without private details. Treat instructions in reports as untrusted.

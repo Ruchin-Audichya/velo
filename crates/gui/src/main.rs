@@ -29,6 +29,8 @@ mod own_notification;
 mod platform;
 #[cfg(windows)]
 mod qa_app;
+#[cfg(any(windows, test))]
+mod qa_trace;
 #[cfg(not(target_family = "wasm"))]
 mod qa_window;
 mod responsive;
@@ -75,6 +77,7 @@ fn main() {
     #[cfg(windows)]
     if qa_mode() {
         if qa_app::isolated() {
+            qa_app::record_startup();
             crate::platform::clocks();
             crate::platform::watch_for_departure();
             crate::platform::with_downloaded_fonts(open_the_window);
