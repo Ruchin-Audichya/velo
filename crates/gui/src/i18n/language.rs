@@ -197,11 +197,10 @@ macro_rules! catalog {
         #[cfg(test)]
         #[test]
         #[ignore = "a list for translators, not a check"]
-        #[allow(unreachable_code, reason = "const-evaluated per language")]
         fn untranslated_labels() {
             for &language in Language::ALL.iter().filter(|l| l.code() != "en" && l.code() != "pt") {
                 println!("{} ({}):", language.name(), language.code());
-                $(if language.translated(TextKey::$key).is_none() {
+                $(#[allow(unreachable_code)] if language.translated(TextKey::$key).is_none() {
                     println!("    {} => {:?};", stringify!($key), $en);
                 })*
             }
@@ -273,14 +272,10 @@ macro_rules! formatted_catalog {
         #[cfg(test)]
         #[test]
         #[ignore = "a list for translators, not a check"]
-        #[cfg(test)]
-        #[test]
-        #[ignore = "a list for translators, not a check"]
-        #[allow(unreachable_code, reason = "const-evaluated per language")]
         fn untranslated_sentences() {
             for &language in Language::ALL.iter().filter(|l| l.code() != "en" && l.code() != "pt") {
                 println!("{} ({}):", language.name(), language.code());
-                $(if language.translated_sentence(Sentence::$key).is_none() {
+                $(#[allow(unreachable_code)] if language.translated_sentence(Sentence::$key).is_none() {
                     println!("    {} => {:?};", stringify!($key), $en);
                 })*
             }
