@@ -100,9 +100,9 @@ use velo_ipc::{
 };
 
 pub use self::sink::Events;
+use self::sink::{ReaderSink, UiSink};
 #[cfg(any(windows, all(test, not(target_family = "wasm"))))]
 pub(crate) use self::sink::{UiSink as QaControl, channel as qa_channel};
-use self::sink::{ReaderSink, UiSink};
 
 #[cfg(all(test, not(target_family = "wasm")))]
 #[test]
