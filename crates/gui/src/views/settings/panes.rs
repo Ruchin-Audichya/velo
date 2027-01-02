@@ -892,6 +892,13 @@ fn developer_setup(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> A
                 "--gui",
             ),
             (
+                "mcp-app",
+                "Full application QA",
+                "Open Velo with dummy chats. Screenshots can reach your AI app.",
+                "qa",
+                "--app",
+            ),
+            (
                 "mcp-dev",
                 "Diagnostics",
                 "Inspect the CLI and its recent tool calls.",
@@ -906,6 +913,9 @@ fn developer_setup(entity: Entity<WhatsAppApp>, metrics: Metrics, cx: &App) -> A
                 "--live",
             ),
         ] {
+            if flag == "--app" && !cfg!(windows) {
+                continue;
+            }
             let owner = entity.clone();
             let mut args = vec!["mcp", "--serve", "--profile", profile];
             if !flag.is_empty() {

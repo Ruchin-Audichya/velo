@@ -61,6 +61,8 @@ pub(crate) mod poll_composer;
 pub(crate) mod poll_votes;
 #[cfg(any(windows, test))]
 mod qa_chats;
+#[cfg(any(windows, test))]
+mod qa_controls;
 pub(crate) mod quick_reactions;
 pub(crate) mod reaction_stickers;
 pub(crate) mod reactors;

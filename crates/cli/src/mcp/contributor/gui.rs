@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 
 use super::Result;
 
+pub(in crate::mcp::contributor) mod explore;
+
 const ACTIONS: [&str; 8] = [
     "loading",
     "connecting",
@@ -206,6 +208,7 @@ pub(super) struct Application {
     worker: Option<Worker>,
     root: Option<tempfile::TempDir>,
     prior: Vec<Value>,
+    exploration: Box<explore::Session>,
 }
 
 impl Application {
@@ -319,6 +322,11 @@ impl Application {
             return Ok(false);
         };
         let exit = worker.child.try_wait().map_err(|_| "wait_failed")?;
+        if let Some(status) = exit.as_ref()
+            && !status.success()
+        {
+            self.exploration.last_crash = Some(status.code());
+        }
         if exit.is_some() {
             self.worker = None;
         }
@@ -359,6 +367,9 @@ impl Application {
 
     pub(super) fn call(&mut self, name: &str, args: &Value) -> Result {
         let running = self.running()?;
+        if explore::supports(name) {
+            return self.explore(name, args);
+        }
         if running && matches!(name, "compare_window_launches" | "launch_qa_with_mode") {
             return Err("close_qa_app_first");
         }
@@ -372,6 +383,7 @@ impl Application {
             "reset_qa_environment" => {
                 self.worker = None;
                 self.prior.clear();
+                *self.exploration = explore::Session::default();
                 if let Some(root) = self.root.take() {
                     root.close().map_err(|_| "cleanup_failed")?;
                 }

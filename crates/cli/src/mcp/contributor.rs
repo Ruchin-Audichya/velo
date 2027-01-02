@@ -104,6 +104,7 @@ impl Profile {
                         "properties":{"mode":{"type":"string","enum":["direct","normal","maximized"]}}}
                 }));
                 tools.extend(gui::geometry_tools());
+                tools.extend(gui::explore::catalog());
                 tools.push(json!({
                     "name":"qa_tray_action",
                     "description":"Invoke the isolated tray handler. This is not a mouse click.",
@@ -217,14 +218,11 @@ fn run(mut profile: Profile) -> ExitCode {
                 }
                 let empty = json!({});
                 let args = params.get("arguments").unwrap_or(&empty);
-                let expected = match name {
-                    "move_window" | "resize_window" => 2,
-                    "test_window_restarts" | "test_save_order" => 2,
-                    "set_test_fault" | "replay_actions" => 1,
-                    "perform_test_action" | "qa_tray_action" => 1,
-                    "launch_qa_with_mode" => 1,
-                    _ => 0,
-                };
+                let expected = tools
+                    .iter()
+                    .find(|tool| tool["name"] == name)
+                    .and_then(|tool| tool["inputSchema"]["required"].as_array())
+                    .map_or(0, Vec::len);
                 if args.as_object().is_none_or(|obj| obj.len() != expected) {
                     return Some(failure(id, -32602, "invalid tool arguments"));
                 }

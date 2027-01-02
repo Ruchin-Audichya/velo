@@ -217,6 +217,8 @@ fn open_the_window() {
         #[cfg(windows)]
         let observed = place.clone();
         #[cfg(windows)]
+        let (view_tx, view_rx) = smol::channel::bounded(1);
+        #[cfg(windows)]
         let (control, events) = qa_mode()
             .then(crate::session::qa_channel)
             .map(|(sender, events)| (sender.ui(), events))
@@ -230,6 +232,7 @@ fn open_the_window() {
             let view = cx.new(WhatsAppApp::new);
             #[cfg(windows)]
             if let Some(events) = events {
+                let _ = view_tx.try_send(view.downgrade());
                 view.update(cx, |app, cx| {
                     app.set_notification_window(window.window_handle());
                     app.set_modal_window(window.window_handle());
@@ -306,7 +309,12 @@ fn open_the_window() {
                     #[cfg(windows)]
                     if let Some(sender) = control {
                         let handle = _handle.into();
-                        qa_app::serve(handle, cx, remembered, observed, sender).await;
+                        let Ok(view) = view_rx.try_recv() else {
+                            cx.update(|cx| cx.quit());
+                            return;
+                        };
+                        let ui = qa_app::Ui::new(view);
+                        qa_app::serve(handle, cx, remembered, observed, sender, ui).await;
                     }
                 }
                 Err(error) => {

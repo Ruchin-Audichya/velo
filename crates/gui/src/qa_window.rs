@@ -254,7 +254,7 @@ pub(crate) fn read_action() -> Option<String> {
     let mut action = String::new();
     std::io::stdin()
         .lock()
-        .take(64)
+        .take(8192)
         .read_line(&mut action)
         .ok()?;
     action.ends_with('\n').then(|| action.trim().to_owned())

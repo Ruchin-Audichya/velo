@@ -280,6 +280,27 @@ For repeated checks, ask Codex to run `test_window_restarts` with one to three c
 
 Hide exits the QA window and leaves the tray running. Open starts it again with the same preferences. Quit closes both. The MCP connection remains available. The older `quit_qa_app` command calls the GUI exit handler directly.
 
+#### Try the chat controls on Windows
+
+Use the same `velo-qa` server with `--app`. You can also copy its configuration from Full application QA in Developer Tools. You only need `--developer-mode` to see that page.
+
+Paste this into Codex after you connect.
+
+> Use only velo-qa. Check get_capabilities and stop unless app is true and both live and personal_chats are false. Launch the QA app if needed. Clear the recording. Load the personal scenario and type `Offline QA` in the composer. Simulate sending it. Show me a screenshot and compare the last two UI states. Replay the recording in a temporary profile. Report any difference in message count. Leave the original QA window open.
+
+Use made-up text. The recording includes the draft you type. Screenshots go to your AI app. Check both before sharing.
+
+- Ask for `get_ui_tree` to see available controls and measured message rows. Use `find_element` to look up a control and `inspect_element` for its details. A listed control can be off screen. Check a screenshot for clipping.
+- Use `load_scenario` with `large_history` for 1,000 messages. Try `scroll_view` with `top` or `bottom`. For the middle, use `drag_element` with the string `50`. This scrolls to a row. It does not test mouse dragging.
+- Other scenarios include `group`, `unread`, `unicode`, `empty`, `archived`, `long_messages` and `media`. Loading a scenario opens its chat and keeps earlier changes.
+- Use `select_message` with a message ID to select or deselect it. Try `open_context_menu` with no selection. Use `press_key` with `escape` to dismiss the menu.
+- Use `navigate_to` with `appearance`, then `click_element` with `follow_system`. Check `get_qa_preferences` while the page is open. Use `close_settings` as the next navigation ID.
+- In a fresh media chat, set `set_test_fault` to `download_failed`. Call `simulate_download` and check that `document_loaded` stays false. Set the fault to `none` and retry. You can also try `offline` or `send_failed`. These tests use local data and skip network transfers.
+
+The controls call Velo handlers directly. They cover a subset of the interface. Use `wait_for_ui` to check for a target after a change. Compare screenshots separately from the summaries in `compare_ui_states`.
+
+For a bug report, ask for `collect_bug_evidence` and review the results. The action log omits draft text. `get_recent_crashes` only reports abnormal exits the controller observed. Use `clear_recording` before each test. `get_recording` keeps the first 32 semantic actions and flags longer recordings. Manual clicks and window restarts are outside this recording. Both `replay_actions` and `run_regression_suite` open a separate QA window with fresh data and close it when done.
+
 #### Compare Windows launch instructions
 
 Ask your assistant to maximize the QA window and quit it. Check that `inspect_saved_window_state` reports `maximized: true`. Leave the QA window closed and run `compare_window_launches` in the same session.

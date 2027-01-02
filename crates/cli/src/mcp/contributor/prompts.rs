@@ -8,7 +8,7 @@ const TASKS: [(&str, &str); 4] = [
     ),
     (
         "explore_feature",
-        "Use available offline checks to explore this feature. Try offline and failed downloads with recovery and cache hits. If layout inspection is available, identify failing widths. Minimize each failing sequence and distinguish suspected defects from reproduced bugs.",
+        "Use available offline checks to explore this feature. If the QA app is available, launch it, inspect get_ui_tree, load a relevant scenario and compare before and after screenshots. Use dummy text only. Minimize failures with get_recording and replay_actions. Check recovery after clearing faults. Distinguish simulated results from visible defects.",
     ),
     (
         "verify_fix",

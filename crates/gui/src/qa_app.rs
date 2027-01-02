@@ -20,6 +20,46 @@ use crate::platform::window_state::{Shared, WindowState};
 use crate::qa_window::{capture, read_action, write_reply};
 use crate::session::{FromDaemon, QaControl};
 
+pub(crate) struct Ui {
+    view: gpui::WeakEntity<crate::app::WhatsAppApp>,
+    fault: String,
+}
+
+impl Ui {
+    pub(crate) fn new(view: gpui::WeakEntity<crate::app::WhatsAppApp>) -> Self {
+        Self {
+            view,
+            fault: "none".into(),
+        }
+    }
+
+    fn run(&mut self, request: &Value, window: &mut Window, cx: &mut gpui::App) -> Value {
+        let Some(view) = self.view.upgrade() else {
+            return json!({"error":"view_closed"});
+        };
+        let verb = request["tool"].as_str().unwrap_or_default();
+        let value = request["value"].as_str().unwrap_or_default();
+        if verb == "press_key" {
+            if !matches!(value, "escape" | "up" | "down" | "left" | "right" | "tab") {
+                return json!({"error":"key_unavailable"});
+            }
+            let Ok(key) = gpui::Keystroke::parse(value) else {
+                return json!({"error":"invalid_key"});
+            };
+            window.dispatch_keystroke(key, cx);
+        } else if verb != "inspect" {
+            let result = view.update(cx, |app, cx| {
+                app.qa_action(verb, value, &mut self.fault, window, cx)
+            });
+            if let Err(error) = result {
+                return json!({"error":error});
+            }
+        }
+        window.refresh();
+        Value::Null
+    }
+}
+
 static LAST_CHANGE: AtomicI64 = AtomicI64::new(0);
 static STARTUP: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
 
@@ -186,9 +226,38 @@ pub(crate) async fn serve(
     loaded: Option<WindowState>,
     observed: Shared,
     control: QaControl,
+    mut ui: Ui,
 ) {
     let _ = handle.update(cx, |_, window, _| sample("activated", window));
     while let Some(action) = smol::unblock(read_action).await {
+        if let Some(raw) = action.strip_prefix("ui ") {
+            let Ok(request) = serde_json::from_str::<Value>(raw) else {
+                break;
+            };
+            let result = handle.update(cx, |_, window, cx| ui.run(&request, window, cx));
+            let Ok(status) = result else {
+                break;
+            };
+            crate::platform::sleep(Duration::from_millis(75)).await;
+            let Ok(Some(reply)) = handle.update(cx, |_, window, cx| {
+                let view = ui.view.upgrade()?;
+                let mut reply = measure(window)?;
+                reply["synthetic"] = json!(true);
+                reply["revision"] = json!(option_env!("VELO_REV"));
+                reply["qa_app"] = json!(true);
+                reply["ui"] = view.read(cx).qa_snapshot(&ui.fault, cx);
+                if !status.is_null() {
+                    reply["error"] = status["error"].clone();
+                }
+                Some(reply)
+            }) else {
+                break;
+            };
+            if !smol::unblock(move || write_reply(reply)).await {
+                break;
+            }
+            continue;
+        }
         if matches!(action.as_str(), "tray_hide" | "tray_quit") {
             let message = if action == "tray_hide" {
                 FromDaemon::HideWindow
@@ -260,6 +329,10 @@ pub(crate) async fn serve(
                 state["since_change_ms"] = json!(wacore::time::now_millis() - last);
             }
             record("measured", state.clone());
+            if action == "state" {
+                let view = ui.view.upgrade()?;
+                state["ui"] = view.read(cx).qa_snapshot(&ui.fault, cx);
+            }
             if action == "capture" {
                 capture(window, cx, &mut state);
             }

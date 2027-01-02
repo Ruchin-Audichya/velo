@@ -28,6 +28,7 @@ Run one of these commands as the stdio server in your MCP client.
 ```sh
 velo-cli mcp --serve --profile qa
 velo-cli mcp --serve --profile qa --gui
+velo-cli mcp --serve --profile qa --app
 velo-cli mcp --serve --profile developer
 velo-cli mcp --serve --profile developer --live
 ```
@@ -43,6 +44,10 @@ from this MCP session. They record tool names and fixed error codes only.
 Rejected protocol requests and personal application logs are excluded.
 
 ### Offline QA
+
+On Windows, use `--app` for the desktop interface with dummy chats. See the
+[chat controls walkthrough](developer-mcp.md#try-the-chat-controls-on-windows).
+Use fake drafts because recordings include typed text.
 
 The optional `--gui` flag adds a separate synthetic test window and also
 enables the layout check. On Windows the client can request an image of that
