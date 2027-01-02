@@ -194,6 +194,7 @@ macro_rules! catalog {
         }
         #[cfg(test)]
         #[test]
+        #[allow(clippy::unreachable_patterns, reason = "complete languages call translation functions with unreachable patterns")]
         fn every_message_has_a_translation() {
             for &language in Language::ALL {
                 for message in [$(TextKey::$key,)*] {
@@ -270,6 +271,7 @@ macro_rules! formatted_catalog {
         }
         #[cfg(test)]
         #[test]
+        #[allow(clippy::unreachable_patterns, reason = "complete languages call formatted methods with unreachable patterns")]
         fn formatted_messages_preserve_each_named_argument() {
             for &language in Language::ALL {
                 $(let value = language.$key($(stringify!($arg)),*);
